@@ -63,6 +63,10 @@ class Reading : public Formosa::Mandarin::BopomofoReadingBuffer {
   std::string symbols() const;
   // Romanized: whether `key` goes on spelling the open syllable (zh then a, ch then ' in 威妥瑪).
   bool continues(char key) const;
+  // Romanized: how many of the last letters go on to begin the next syllable with the vowel `key`
+  // that cannot go on spelling, as 漢語拼音 writes them, the rest still a whole syllable: bango is
+  // ban go (辦公), bang o needs bang'o. 0 for none, and always for 雙拼 and 國語羅馬字.
+  size_t carried(char key) const;
   // Romanized: whether the letters spell a whole syllable rather than an initial alone.
   bool isWhole() const;
   // Whether the tone is the spelling's (國語羅馬字's haur for ㄏㄠˊ), so no digit follows it.

@@ -213,6 +213,17 @@ bool Reading::continues(char key) const {
   return romanized() && SpellingsOf(romanization_).prefixes.count(letters_ + key);
 }
 
+size_t Reading::carried(char key) const {
+  if (!romanized() || romanization_ == Romanization::kGwoyeu || romanization_ >= Romanization::kMicrosoft) return 0;
+  if (std::string_view("aeiouv").find(key) == std::string_view::npos || continues(key)) return 0;
+  const Spellings& spellings = SpellingsOf(romanization_);
+  for (size_t count = 1; count < letters_.size(); count++) {
+    size_t cut = letters_.size() - count;
+    if (spellings.whole.count(letters_.substr(0, cut)) && spellings.prefixes.count(letters_.substr(cut) + key)) return count;
+  }
+  return 0;
+}
+
 bool Reading::isWhole() const {
   bool whole = false;
   return romanized() && !Parse(romanization_, letters_, &whole).empty() && whole;

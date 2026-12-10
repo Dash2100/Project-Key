@@ -839,6 +839,10 @@ int main(int argc, char** argv) {
     hanyu.clear();
     type(hanyu, "nihao");
     assert(hanyu.readingCount() == 2 && hanyu.text() == "你好");
+    // A consonant before a vowel begins the next syllable, as 漢語拼音 writes it: bangongshi is ban gong shi.
+    hanyu.clear();
+    type(hanyu, "bangongshi");
+    assert(hanyu.readingCount() == 3 && hanyu.text() == "辦公室");
     // ' ends a syllable without a tone: xi'an is two, xian one.
     hanyu.clear();
     type(hanyu, "xi'an");

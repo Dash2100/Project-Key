@@ -823,8 +823,21 @@ Composer::KeyResult Composer::typeReadingKey(char key) {
     return KeyResult::kHandled;
   }
   bool shown = readingShown_;
+  std::string carried;  // the open syllable's last letters, which begin the next with the key (ban-go for bango)
   // A romanization's letter that cannot go on spelling always begins the next syllable (nihao for 你好).
   if ((readingShown_ || !abbreviated_ || reading_.romanized()) && !reading_.isEmpty() && startsSyllable(key)) {
+    if (size_t count = reading_.carried(key)) {
+      std::string letters = reading_.composedString();
+      hideReading();
+      for (size_t i = 0; i < count; i++) reading_.backspace();
+      showReading(/*ending=*/true);
+      if (readingShown_) {
+        carried = letters.substr(letters.size() - count);
+      } else {  // the rest has no word: the letters stay as they were
+        for (char letter : letters.substr(letters.size() - count)) reading_.combineKey(letter);
+        showReading();
+      }
+    }
     if (!readingShown_) showReading(/*ending=*/true);  // without abbreviated, the syllable goes in as its word now
     if (!readingShown_ && reading_.romanized()) return KeyResult::kInvalid;  // letters that make no word yet stay
     shown = shown || readingShown_;
@@ -832,6 +845,7 @@ Composer::KeyResult Composer::typeReadingKey(char key) {
   }
   Reading untoned = reading_;
   hideReading();
+  for (char letter : carried) reading_.combineKey(letter);
   reading_.combineKey(key);
   // A tone spelled in the letters (國語羅馬字's bar for ㄅㄚˊ) keeps the syllable open: barn goes on.
   if (reading_.hasToneMarker() && !reading_.hasToneMarkerOnly() && !reading_.spelled()) return insertPendingSyllable(untoned);
