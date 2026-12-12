@@ -99,7 +99,7 @@ struct WelcomeForm: View {
           HStack(spacing: 14) {
             Hint(key: "Space", label: "選字")
             Hint(key: "Enter", label: "送出")
-            Hint(key: "⇧", label: "單按切換中英")
+            Hint(key: "⇧", label: "單按切換語言")
           }
           .padding(.leading, 46)
           TextEditor(text: $tried)

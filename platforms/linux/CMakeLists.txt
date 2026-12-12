@@ -78,6 +78,10 @@ target_include_directories(PoolStressTest PRIVATE "${CORE}")
 target_link_libraries(PoolStressTest engine Threads::Threads)
 
 set(DATA_DIR "${CMAKE_INSTALL_FULL_DATADIR}/fcitx5/projectkey")
+add_executable(RowsTest Settings/RowsTest.cpp)
+target_include_directories(RowsTest PRIVATE "${CORE}")
+target_compile_definitions(RowsTest PRIVATE PROJECTKEY_DATA_DIR="${DATA_DIR}")
+
 # On Wayland: the input method popups the candidate window goes into (wlroots' protocol, as Fcitx5
 # uses) or, under KWin's input method (v1), its input panel surfaces, the blur behind them where the compositor offers it (wayland-protocols' staging, newer than
 # the distributions') with the alpha that fades it along, and the fractional scale (125%, 150%) they

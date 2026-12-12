@@ -341,7 +341,7 @@ void Controller::makeComposer() {
   int keyboardLayout = KeyboardLayoutInUse(*env_.settings);
   bool single = RomanizationOf(keyboardLayout) == Romanization::kNone && env_.settings->flag(Setting::kBoBan);
   bool abbreviated = !single && env_.settings->flag(Setting::kAbbreviated);
-  bool omitTones = !single && env_.settings->flag(Setting::kOmitTones);
+  bool omitTones = !single && !abbreviated && RomanizationOf(keyboardLayout) == Romanization::kNone && env_.settings->flag(Setting::kOmitTones);
   bool fuzzy = env_.settings->flag(Setting::kFuzzySounds);
   bool rememberChoices = env_.settings->flag(Setting::kRememberChoices);
   bool openWord = !single && env_.settings->get(Setting::kReturnAction) == 1;
@@ -960,6 +960,7 @@ void Controller::toggleFullWidth() {
 }
 
 void Controller::toggleSimplified() {
+  shiftAlone_ = false;  // the shortcut may include Shift and bypass handleKey
   if (!SwitchesScript(*env_.settings)) return;
   int own = env_.settings->get(Setting::kSimplifiedKeyboardLayout);
   bool layoutChanges = own >= 0 && own != env_.settings->get(Setting::kKeyboardLayout);

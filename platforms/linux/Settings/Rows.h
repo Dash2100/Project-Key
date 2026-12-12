@@ -335,6 +335,10 @@ bool RowEnabled(const Row& row, Value value) {
   auto on = [&value](const std::string& key) { return value(key) == "True"; };
   const std::string key = row.key;
   if (row.enabledWith && !on(row.enabledWith)) return false;
+  if (key == "TraditionalChinese" || key == "Simplified") {
+    const auto other = key == "TraditionalChinese" ? "Simplified" : "TraditionalChinese";
+    return !on(key) || on(other) || value("Japanese") != "關閉";
+  }
   // 繁簡 switches between the two, so both are on (SwitchesScript).
   if (key == "SimplifiedToggle" || key == "SimplifiedKey") return on("Simplified") && on("TraditionalChinese");
   // Shift has two languages to go between: 英, or 中 and 日 (CanSwitchModes).
@@ -343,6 +347,7 @@ bool RowEnabled(const Row& row, Value value) {
     return on("EnglishMode") || ((on("TraditionalChinese") || on("Simplified")) && !japanese.empty() && japanese != "關閉");
   }
   if (key == "ProofPreview" || key == "ChoosingProof") return !on("InputWindow");
+  if (key == "ModePerApp") return on("EnglishMode") || on("FullWidthToggle");
   if (key == "RowWidth") return value("Vertical") != "直式";
   // ㄅ半 applies to Zhuyin only. Keep shared options available for other enabled layouts.
   const auto zhuyin = [](const std::string& layout) {
@@ -357,9 +362,11 @@ bool RowEnabled(const Row& row, Value value) {
   const bool sentence = chineseSentence || value("Japanese") != "關閉";
   if (key == "BoBan") return hasZhuyin;
   if (key == "SpaceAction") return hasZhuyin && !on("BoBan");
-  if (key == "OmitTones" || key == "Abbreviated" || key == "AssociatedPhrases") return chineseSentence;
+  if (key == "OmitTones") return hasZhuyin && !on("BoBan") && !on("Abbreviated");
+  if (key == "FuzzySounds") return on("TraditionalChinese") || on("Simplified");
+  if (key == "Abbreviated" || key == "AssociatedPhrases") return chineseSentence;
   if (key == "KeypadPicks") return (sentence && on("TypingCandidates")) || (chineseSentence && on("AssociatedPhrases"));
-  if (key == "TypingCandidates" || key == "ReturnAction" || key == "NextDoubtful") return sentence;
+  if (key == "CandidatePosition" || key == "TypingCandidates" || key == "ReturnAction" || key == "NextDoubtful") return sentence;
   return true;
 }
 
@@ -495,36 +502,41 @@ inline const std::vector<Group>& Groups() {
            {Row::kChoice, "Japanese", "日文輸入（Beta）", "多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 Tab 轉換", {"關閉", "羅馬字", "注音", "かな"}, {"關閉", "羅馬字（shi：し）", "注音（ㄒㄧ：し）", "JIS かな（d：し）"}},
            {Row::kHeading, "", "英文"},
            {Row::kToggle, "EnglishMode", "啟用", "關閉後，切換語言時會略過英文"},
+           {Row::kHeading, "", "應用程式"},
+           {Row::kToggle, "ModePerApp", "記住各 App 的輸入狀態", "切回 App 時恢復英文及全半形狀態"},
        }},
-      {"模式切換", "preferences-desktop-locale-symbolic",
+      {"快捷鍵", "preferences-desktop-keyboard-shortcuts-symbolic",
        {
-           {Row::kHeading, "", "語言"},
-           {Row::kToggle, "ShiftToggle", "單按 Shift 切換語言", "打字後按一下回到上一個語言，連按可輪流切換已啟用的語言"},
-           {Row::kToggle, "CapsLockToggle", "Caps Lock 切換英文", "在英文與上次使用的語言間切換。未啟用單按 Shift 時，依序切換已啟用的語言", {}, {}, "EnglishMode"},
-           {Row::kHeading, "", "繁簡"},
+           {Row::kHeading, "", "切換語言"},
+           {Row::kToggle, "ShiftToggle", "單按 Shift 切換語言", "單按回到上次使用的語言，連按可輪流切換已啟用的語言"},
+           {Row::kToggle, "CapsLockToggle", "Caps Lock 切換英文", "切換英文與上次使用的語言。關閉 Shift 切換時可輪流切換所有語言", {}, {}, "EnglishMode"},
+           {Row::kHeading, "", "繁簡切換"},
            {Row::kToggle, "SimplifiedToggle", "快捷鍵切換繁簡", "繁體中文與簡體中文都啟用時可用"},
            {Row::kShortcut, "SimplifiedKey", "繁簡切換鍵", nullptr, {}, {}, "SimplifiedToggle"},
-           {Row::kHeading, "", "全形"},
+           {Row::kHeading, "", "全半形"},
            {Row::kToggle, "FullWidthToggle", "Shift+Space 切換全形", "全形時英數與符號打成全形"},
-           {Row::kToggle, "ModePerApp", "各 App 分開記住英文與全形狀態", "切回 App 時恢復它上次的狀態"},
-           {Row::kHeading, "", "Tab 轉換"},
-           {Row::kToggle, "EnglishToZhuyin", "英文轉注音", "用英文輸入 ji3，按 Tab 成「我」，開日文時 kitte 成「切手」", {}, {}, "EnglishMode"},
-           {Row::kToggle, "ZhuyinToEnglish", "注音轉英文", "中文或日文（羅馬字）模式打的 hello 按 Tab 成英文"},
+           {Row::kHeading, "", "表情符號"},
+           {Row::kToggle, "EmojiList", "表情符號表"},
+           {Row::kShortcut, "EmojiKey", "表情符號表鍵", nullptr, {}, {}, "EmojiList"},
        }},
       {"打字", "document-edit-symbolic",
        {
+           {Row::kHeading, "", "注音與拼音"},
            {Row::kToggle, "BoBan", "ㄅ半模式", "注音逐字選字，輸入聲調後按數字鍵立即送出，空白鍵翻頁"},
            {Row::kToggle, "OmitTones", "省略聲調", "ㄕㄉㄜ 直接成「是的」"},
            {Row::kToggle, "Abbreviated", "簡拼", "ㄨㄇ 成「我們」"},
            {Row::kToggle, "FuzzySounds", "近似音", "ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出"},
-           {Row::kToggle, "EmojiList", "表情符號表"},
-           {Row::kShortcut, "EmojiKey", "表情符號表鍵", nullptr, {}, {}, "EmojiList"},
+           {Row::kHeading, "", "Tab 轉換"},
+           {Row::kToggle, "EnglishToZhuyin", "英文轉中文或日文", "用英文輸入 ji3，按 Tab 成「我」，開日文時 kitte 成「切手」", {}, {}, "EnglishMode"},
+           {Row::kToggle, "ZhuyinToEnglish", "中文或日文轉英文", "中文或日文（羅馬字）模式打的 hello 按 Tab 成英文"},
        }},
 #ifdef PROJECTKEY_ADVANCED_MODEL
       {"語音輸入", "audio-input-microphone-symbolic",
        {
+           {Row::kHeading, "", "錄音"},
            {Row::kToggle, "Dictation", "語音輸入（Beta）", "按住語音輸入鍵說話，放開後輸入；連按兩下則持續錄音"},
-           {Row::kKey, "DictationKey", "語音輸入鍵", "開啟語音輸入時只用來錄音，App 收不到"},
+           {Row::kKey, "DictationKey", "語音輸入鍵", "開啟語音輸入時只用來錄音，App 收不到", {}, {}, "Dictation"},
+           {Row::kHeading, "", "辨識模型"},
            {Row::kChoice, "SpeechModel", "語音模型", "語音輸入使用的模型；可兩個都下載，切換後立即改用", {"台灣黑熊", "Qwen3-ASR"}},
            // AddOnRow: its version, or a download
            {Row::kSpeechModel, "blackbear", kSpeechModels[0].title, "OpenFormosa 開發，聽得懂臺灣國語；約 1.5 GB"},
@@ -533,11 +545,12 @@ inline const std::vector<Group>& Groups() {
 #endif
       {"候選視窗", "view-grid-symbolic",
        {
-           {Row::kChoice, "CandidatePosition", "位置", "開啟候選時選游標後或游標前的詞", {"游標後", "游標前"}, {"游標後（Windows）", "游標前（macOS）"}},
+           {Row::kHeading, "", "顯示與排列"},
            {Row::kToggle, "TypingCandidates", "輸入時顯示候選字", "關閉後可按 ↓ 選字，整句預覽仍依下方設定顯示"},
            {Row::kChoice, "Vertical", "候選字排列", "直式一行一個候選字，↑↓ 選字，←→ 換頁", {"橫式", "直式"}},
            {Row::kChoice, "GridColumns", "每列欄數", nullptr, {"6", "7", "8", "9"}},
            {Row::kChoice, "RowWidth", "候選列寬度", "自動隨候選字長短排列；固定時每格等寬", {"自動", "固定"}},
+           {Row::kHeading, "", "顏色與效果"},
            {Row::kChoice, "Appearance", "外觀", "模糊需要 KDE、GNOME、niri，或開了輸入法模糊的 Hyprland。", {"自動", "淺色", "深色", "模糊"}},
            {Row::kThemeColor, "ThemeColor", "主題色", nullptr, {"青綠", "藍", "紫", "粉", "橘", "綠", "石墨", "跟隨系統", "自訂"}},
            {Row::kThemeColor, "BadgeColor", "切換提示色", "切換語言或全形時的浮動提示顏色",
@@ -550,23 +563,30 @@ inline const std::vector<Group>& Groups() {
        true},
       {"選字", "view-list-ordered-symbolic",
        {
+           {Row::kHeading, "", "選字行為"},
+           {Row::kChoice, "CandidatePosition", "選字起點", "開啟選字時，先選游標前或游標後的詞", {"游標後", "游標前"}, {"游標後（Windows）", "游標前（macOS）"}},
            {Row::kToggle, "NextDoubtful", "選完跳到下一個可疑處", "選字後移到下一個可能選錯的字"},
            {Row::kToggle, "AssociatedPhrases", "聯想詞", "送出後列出常接的詞，Shift 加數字選取"},
+           {Row::kHeading, "", "操作方式"},
            {Row::kToggle, "KeypadPicks", "數字鍵盤選字", "打字時用數字鍵盤選候選列的字"},
            {Row::kToggle, "WheelScroll", "滾輪捲動候選列", "在候選視窗上捲動時逐列移動"},
+           {Row::kHeading, "", "組字與送出"},
            {Row::kChoice, "SpaceAction", "空白鍵", "組字時按空白鍵的動作；注音還沒打完時一律當作一聲，選「無動作」時按 ↓ 選字",
             {"選字", "輸入空白", "送出整句", "無動作"}},
            {Row::kChoice, "ReturnAction", "Enter 鍵", "組字時按 Enter 的動作；送出整句會把沒加聲調的音節也換成字", {"原樣送出", "送出整句"}},
        }},
       {"詞庫", "accessories-dictionary-symbolic",
        {
+           {Row::kHeading, "", "個人化學習"},
            {Row::kToggle, "RememberChoices", "記住選過的字", "選過的字之後排在前面"},
            {Row::kClearChoices, "", "選字紀錄"},
-           {Row::kHeading, "", ""},
+           {Row::kHeading, "", "中文詞庫"},
            {Row::kEditPhrases, "phrases.txt", "自訂詞", "每行一個詞和注音或拼音，如 小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ"},
            {Row::kEditPhrases, "exclude-phrases.txt", "排除詞", "選字時按 Delete 也會加入"},
+           {Row::kHeading, "", "日文詞庫"},
            {Row::kEditPhrases, "japanese-phrases.txt", "日文自訂詞", "每行一個詞和讀音，如 漢字 か-ん-じ"},
            {Row::kEditPhrases, "japanese-exclude-phrases.txt", "日文排除詞", "選字時按 Delete 也會加入"},
+           {Row::kHeading, "", "資料位置"},
            {Row::kShowFolder, "", "資料夾", "自訂詞、排除詞與選字紀錄存放處"},
        }},
       // Shown under 關於, the page the window adds last; the icon is that page's.

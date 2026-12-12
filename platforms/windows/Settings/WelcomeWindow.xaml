@@ -64,7 +64,7 @@
               </StackPanel>
               <StackPanel Orientation="Horizontal" Spacing="6">
                 <Border Style="{StaticResource Keycap}"><TextBlock FontSize="12" Text="Shift" /></Border>
-                <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="單按切換中英" />
+                <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="單按切換語言" />
               </StackPanel>
             </StackPanel>
             <TextBox x:Name="Try" Height="76" Margin="42,0,0,0" AcceptsReturn="True" FontSize="15" TextChanged="OnTyped" TextWrapping="Wrap" />

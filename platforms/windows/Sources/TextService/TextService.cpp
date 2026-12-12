@@ -515,7 +515,13 @@ void TextService::keyDown(ITfContext* context, WPARAM wParam, LPARAM lParam, BOO
   }
   switch (wParam) {
     case VK_SHIFT:
-      if (!repeat) request(context, {Protocol::Request::kShift, {}, true});
+      if (!repeat) {
+        const auto mods = CurrentModifierKeys();
+        if (mods.lctrl || mods.rctrl || mods.lalt || mods.ralt || mods.win)
+          engine_.send({Protocol::Request::kOtherModifier});
+        else
+          request(context, {Protocol::Request::kShift, {}, true});
+      }
       return;
     case VK_CAPITAL:
       if (capsLockEchoes_ > 0) {  // sent by syncCapsLock, not pressed

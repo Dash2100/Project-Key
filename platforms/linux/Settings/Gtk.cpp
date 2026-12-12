@@ -892,6 +892,7 @@ void Activate(GtkApplication* app) {
   if (available) RefreshEnabled(gated);
 
   GtkWidget* about = adw_preferences_group_new();
+  adw_preferences_group_set_title(ADW_PREFERENCES_GROUP(about), "版本與更新");
   GtkWidget* value = nullptr;
   adw_preferences_group_add(ADW_PREFERENCES_GROUP(about), InfoRow("版本", &value, PROJECTKEY_VERSION));
   adw_preferences_group_add(ADW_PREFERENCES_GROUP(about), InfoRow("更新", &value, "檢查中…"));
@@ -906,15 +907,18 @@ void Activate(GtkApplication* app) {
   adw_preferences_group_add(ADW_PREFERENCES_GROUP(about), InfoRow("選字模型", &value, InstalledModelsText().c_str()));
   gtk_label_set_selectable(GTK_LABEL(value), false);  // it may become a link
   CheckForModels(GTK_LABEL(value));
-  adw_preferences_group_add(ADW_PREFERENCES_GROUP(about), InfoRow("授權", &value, "MIT"));
+  GtkWidget* credits = adw_preferences_group_new();
+  adw_preferences_group_set_title(ADW_PREFERENCES_GROUP(credits), "專案資訊");
+  adw_preferences_group_add(ADW_PREFERENCES_GROUP(credits), InfoRow("授權", &value, "MIT"));
   GtkWidget* engine = adw_action_row_new();
   adw_preferences_row_set_title(ADW_PREFERENCES_ROW(engine), "引擎與詞庫");
   GtkWidget* link = gtk_link_button_new_with_label(kEngineUrl, "McBopomofo");
   gtk_widget_set_valign(link, GTK_ALIGN_CENTER);
   adw_action_row_add_suffix(ADW_ACTION_ROW(engine), link);
-  adw_preferences_group_add(ADW_PREFERENCES_GROUP(about), engine);
+  adw_preferences_group_add(ADW_PREFERENCES_GROUP(credits), engine);
   GtkWidget* page = adw_preferences_page_new();
   adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), ADW_PREFERENCES_GROUP(about));
+  adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), ADW_PREFERENCES_GROUP(credits));
   if (reset) adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), ADW_PREFERENCES_GROUP(reset));
   gtk_stack_add_named(GTK_STACK(stack), page, "關於");
   listed.push_back({"關於", resetSection ? resetSection->icon : "help-about-symbolic", true});
@@ -1157,7 +1161,7 @@ void ActivateWelcome(GtkApplication* app) {
   welcome->hints = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 14);
   gtk_box_append(GTK_BOX(welcome->hints), Hint("space", "選字"));
   gtk_box_append(GTK_BOX(welcome->hints), Hint("Return", "送出"));
-  gtk_box_append(GTK_BOX(welcome->hints), Hint("Shift_L", "單按切換中英"));
+  gtk_box_append(GTK_BOX(welcome->hints), Hint("Shift_L", "單按切換語言"));
   gtk_box_append(GTK_BOX(tryBox), welcome->hints);
   welcome->text = gtk_text_view_new();
   gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(welcome->text), GTK_WRAP_WORD_CHAR);

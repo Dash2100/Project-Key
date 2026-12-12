@@ -606,7 +606,7 @@ int Welcome(QApplication& app, QDBusInterface& controller) {
   switchCell->addWidget(shortcut);
   switchCell->addWidget(inUse);
   grid->addLayout(switchCell, 1, 3, Qt::AlignRight);
-  QLabel* hints = dim("Space 選字　　Enter 送出　　單按 Shift 切換中英");
+  QLabel* hints = dim("Space 選字　　Enter 送出　　單按 Shift 切換語言");
   grid->addWidget(hints, 3, 1, 1, 3);
   auto* text = new QPlainTextEdit;
   text->setFixedHeight(76);
@@ -995,6 +995,7 @@ int main(int argc, char** argv) {
   showConfig.push_back(refreshEnabled);  // last: after 恢復原廠設定, with the controls shown again
   auto* version = new QLabel(PROJECTKEY_VERSION);
   version->setTextInteractionFlags(Qt::TextSelectableByMouse);
+  about->addRow(bold("版本與更新"));
   about->addRow("版本：", version);
   auto* update = new QLabel("檢查中…");
   update->setOpenExternalLinks(true);
@@ -1002,6 +1003,7 @@ int main(int argc, char** argv) {
   addToggle(about, kCheckForUpdatesRow);
   auto* models = new QLabel(QString::fromStdString(InstalledModelsText()));
   about->addRow("選字模型：", models);
+  about->addRow(bold("專案資訊"));
   about->addRow("授權：", new QLabel("MIT"));
   auto* engine = new QLabel(QString("<a href=\"%1\">McBopomofo</a>").arg(kEngineUrl));
   engine->setOpenExternalLinks(true);

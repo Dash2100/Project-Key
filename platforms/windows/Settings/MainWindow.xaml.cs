@@ -114,15 +114,20 @@ public sealed partial class MainWindow : Window {
       bool zhuyin = (TraditionalChinese.IsOn && traditionalZhuyin) || (Simplified.IsOn && simplifiedZhuyin);
       bool pinyin = (TraditionalChinese.IsOn && !traditionalZhuyin) || (Simplified.IsOn && !simplifiedZhuyin);
       bool sentence = pinyin || (zhuyin && !BoBan.IsOn);
+      ModePerAppCard.IsEnabled = EnglishMode.IsOn || FullWidthToggle.IsOn;
+      DictationKeyCard.IsEnabled = Dictation.IsOn;
+      FuzzySoundsCard.IsEnabled = chinese;
       BoBanCard.IsEnabled = zhuyin;
-      OmitTonesCard.IsEnabled = AbbreviatedCard.IsEnabled = AssociatedPhrasesCard.IsEnabled = sentence;
+      OmitTonesCard.IsEnabled = zhuyin && !BoBan.IsOn && !Abbreviated.IsOn;
+      AbbreviatedCard.IsEnabled = AssociatedPhrasesCard.IsEnabled = sentence;
       SpaceActionCard.IsEnabled = zhuyin && !BoBan.IsOn;
-      ReturnActionCard.IsEnabled = NextDoubtfulCard.IsEnabled = TypingCandidatesCard.IsEnabled = sentence || japanese;
+      CandidatePositionCard.IsEnabled = ReturnActionCard.IsEnabled = NextDoubtfulCard.IsEnabled = TypingCandidatesCard.IsEnabled = sentence || japanese;
       KeypadPicksCard.IsEnabled = ((sentence || japanese) && TypingCandidates.IsOn) || (sentence && AssociatedPhrases.IsOn);
       ProofPreviewCard.IsEnabled = ChoosingProofCard.IsEnabled = !InputWindow.IsOn;
       RowWidthCard.IsEnabled = Vertical.SelectedIndex == 0;
     }
-    foreach (var toggle in new[] { TraditionalChinese, Simplified, SimplifiedToggle, EnglishMode, BoBan, TypingCandidates, AssociatedPhrases, InputWindow })
+    foreach (var toggle in new[] { TraditionalChinese, Simplified, SimplifiedToggle, EnglishMode, BoBan, Abbreviated, FullWidthToggle,
+                                 Dictation, TypingCandidates, AssociatedPhrases, InputWindow })
       toggle.Toggled += (_, _) => UpdateAvailability();
     foreach (var box in new[] { Japanese, InputMethod, SimplifiedInputMethod, Vertical })
       box.SelectionChanged += (_, _) => UpdateAvailability();

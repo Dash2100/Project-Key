@@ -193,13 +193,13 @@ FCITX_CONFIGURATION(
     fcitx::Option<bool> capsLockToggle{this, "CapsLockToggle", "Caps Lock 切換英文", DefaultFlag(Setting::kCapsLockToggle)};
     fcitx::Option<bool> shiftToggle{this, "ShiftToggle", "單按 Shift 切換語言", DefaultFlag(Setting::kShiftToggle)};
     fcitx::Option<bool> fullWidthToggle{this, "FullWidthToggle", "Shift+Space 切換全形", DefaultFlag(Setting::kFullWidthToggle)};
-    fcitx::Option<bool> modePerApp{this, "ModePerApp", "各 App 分開記住英文與全形狀態", DefaultFlag(Setting::kModePerApp)};
+    fcitx::Option<bool> modePerApp{this, "ModePerApp", "記住各 App 的輸入狀態", DefaultFlag(Setting::kModePerApp)};
     fcitx::OptionWithAnnotation<Japanese, JapaneseI18NAnnotation> japanese{
         this, "Japanese", "日文輸入（Beta）", static_cast<Japanese>(Settings::DefaultValue(Setting::kJapanese))};
     fcitx::Option<bool> typingCandidates{this, "TypingCandidates", "輸入時顯示候選字", DefaultFlag(Setting::kTypingCandidates)};
     fcitx::Option<bool> inputWindow{this, "InputWindow", "獨立輸入視窗", DefaultFlag(Setting::kInputWindow)};
-    fcitx::Option<bool> englishToZhuyin{this, "EnglishToZhuyin", "Tab 英文轉注音", DefaultFlag(Setting::kEnglishToZhuyin)};
-    fcitx::Option<bool> zhuyinToEnglish{this, "ZhuyinToEnglish", "Tab 注音轉英文", DefaultFlag(Setting::kZhuyinToEnglish)};
+    fcitx::Option<bool> englishToZhuyin{this, "EnglishToZhuyin", "Tab 英文轉中文或日文", DefaultFlag(Setting::kEnglishToZhuyin)};
+    fcitx::Option<bool> zhuyinToEnglish{this, "ZhuyinToEnglish", "Tab 中文或日文轉英文", DefaultFlag(Setting::kZhuyinToEnglish)};
     fcitx::Option<bool> traditionalChinese{this, "TraditionalChinese", "繁體中文", DefaultFlag(Setting::kTraditionalChinese)};
     fcitx::Option<bool> simplified{this, "Simplified", "簡體中文", DefaultFlag(Setting::kSimplified)};
     fcitx::OptionWithAnnotation<SimplifiedKeyboardLayout, SimplifiedKeyboardLayoutI18NAnnotation> simplifiedKeyboardLayout{
@@ -976,18 +976,27 @@ class Engine : public fcitx::InputMethodEngineV2 {
       dbus->call<fcitx::IDBusModule::bus>()->addObjectVTable("/projectkey", "org.projectkey.Engine", settingsObject_);
     }
     // Fcitx5 takes Left Shift to switch input methods before an engine sees it;
-    // while Project Key is on and Shift switches 中／英, Shift is its instead.
+    // while Project Key uses Shift for language switching or dictation, handle it here.
     shiftWatcher_ = instance_->watchEvent(
         fcitx::EventType::InputContextKeyEvent, fcitx::EventWatcherPhase::PreInputMethod, [this](fcitx::Event& e) {
           auto& event = static_cast<fcitx::KeyEvent&>(e);
           fcitx::KeySym sym = event.rawKey().sym();
-          if ((sym != FcitxKey_Shift_L && sym != FcitxKey_Shift_R) || instance_->inputMethodEngine(event.inputContext()) != this ||
-              !SwitchesMode(settings_, Setting::kShiftToggle)) {
+          if ((sym != FcitxKey_Shift_L && sym != FcitxKey_Shift_R) || instance_->inputMethodEngine(event.inputContext()) != this) {
             return;
           }
+          bool voice = kDictates && settings_.flag(Setting::kDictation) && isDictationKey(event);
+          if (!voice && !SwitchesMode(settings_, Setting::kShiftToggle)) return;
           Session* session = event.inputContext()->propertyFor(&factory_);
           Active active(session);
-          session->controller.handleShift(!event.isRelease());
+          if (voice) {
+            handleDictationKey(session->controller, event);
+            return;
+          }
+          const auto mods = event.rawKey().states();
+          if (mods.test(fcitx::KeyState::Ctrl) || mods.test(fcitx::KeyState::Alt) || mods.test(fcitx::KeyState::Super))
+            session->controller.handleOtherModifier();
+          else
+            session->controller.handleShift(!event.isRelease());
           event.filter();  // the app still gets the key
         });
     caretWatcher_ = instance_->watchEvent(
@@ -1040,12 +1049,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
     }
     // While dictation is on, its key is Project Key's, pressed and released.
     if (kDictates && settings_.flag(Setting::kDictation) && isDictationKey(event)) {
-      if (dictation_.loaded()) {
-        controller.dictationKey(!event.isRelease());
-      } else if (!event.isRelease()) {
-        controller.dictationUnavailable(dictation_.loading());
-      }
-      event.filterAndAccept();
+      handleDictationKey(controller, event);
       return;
     }
     switch (sym) {
@@ -1191,6 +1195,15 @@ class Engine : public fcitx::InputMethodEngineV2 {
   void reloadConfig() override { fcitx::readAsIni(config_, kConfigPath); }
 
  private:
+  void handleDictationKey(Controller& controller, fcitx::KeyEvent& event) {
+    if (dictation_.loaded()) {
+      controller.dictationKey(!event.isRelease());
+    } else if (!event.isRelease()) {
+      controller.dictationUnavailable(dictation_.loading());
+    }
+    event.filterAndAccept();
+  }
+
   // The dictation key pressed or released: a lone key whatever is held with it; a combination
   // (Ctrl+Space) pressed as itself, and then its key, repeating or released, whatever is let go first.
   // The settings save a letter as typed (Control+d); the event's key is normalized (Control+D), and its

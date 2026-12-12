@@ -64,7 +64,7 @@ struct SettingsForm: View {
 
   // The pages, listed in a sidebar as on the other platforms; 語音輸入 only where it is supported.
   private enum Page: String, CaseIterable {
-    case method = "輸入方式", mode = "模式切換", typing = "打字", voice = "語音輸入"
+    case method = "輸入方式", mode = "快捷鍵", typing = "打字", voice = "語音輸入"
     case window = "候選視窗", choose = "選字", words = "詞庫"
     case about = "關於"
     static let runs: [[Page]] = [[.method, .mode, .typing, .voice], [.window, .choose, .words], [.about]]
@@ -72,7 +72,7 @@ struct SettingsForm: View {
     var symbol: String {
       switch self {
       case .method: "keyboard.fill"
-      case .mode: "globe"
+      case .mode: "command"
       case .typing: "wand.and.stars"
       case .voice: "mic.fill"
       case .window: "rectangle.split.3x1.fill"
@@ -224,20 +224,27 @@ struct SettingsForm: View {
           Text("關閉後，切換語言時會略過英文")
         }
       }
+      Section("應用程式") {
+        Toggle(isOn: $modePerApp) {
+          Text("記住各 App 的輸入狀態")
+          Text("切回 App 時恢復英文及全半形狀態")
+        }
+        .disabled(!englishMode && !fullWidthToggle)
+      }
     case .mode:
-      Section("語言") {
+      Section("切換語言") {
         Toggle(isOn: $shiftToggle) {
           Text("單按 ⇧ 切換語言").foregroundStyle(shiftLabel)
-          Text("打字後按一下回到上一個語言，連按可輪流切換已啟用的語言")
+          Text("單按回到上次使用的語言，連按可輪流切換已啟用的語言")
         }
         .disabled(!canShift)
         Toggle(isOn: $capsLockToggle) {
           Text("⇪ 切換英文").foregroundStyle(englishLabel)
-          Text("在英文與上次使用的語言間切換。未啟用單按 ⇧ 時，依序切換已啟用的語言")
+          Text("切換英文與上次使用的語言。關閉 ⇧ 切換時可輪流切換所有語言")
         }
         .disabled(!englishMode)
       }
-      Section("繁簡") {
+      Section("繁簡切換") {
         Toggle(isOn: $simplifiedToggle) {
           Text("快捷鍵切換繁簡").foregroundStyle(scriptSwitchLabel)
           Text("繁體中文與簡體中文都啟用時可用")
@@ -247,24 +254,57 @@ struct SettingsForm: View {
                           allowLoneModifier: false, activeRecorder: $recordingTarget, labelColor: scriptKeyLabel)
           .disabled(!simplified || !traditional || !simplifiedToggle)
       }
-      Section("全形") {
+      Section("全半形") {
         Toggle(isOn: $fullWidthToggle) {
           Text("⇧ Space 切換全形")
           Text("全形時英數與符號打成全形")
         }
-        Toggle(isOn: $modePerApp) {
-          Text("各 App 分開記住英文與全形狀態")
-          Text("切回 App 時恢復它上次的狀態")
+      }
+      Section("表情符號") {
+        Toggle(isOn: $emojiList) {
+          Text("表情符號表")
+          if emojiKeyCode == Int(kVK_ANSI_Grave) &&
+             (NSEvent.ModifierFlags(rawValue: UInt(emojiModifiers)).intersection(hotkeyModifierMask) == .shift) {
+            Text("按 ~ 開啟；關閉時直接打出～")
+          } else {
+            Text("按 \(formatHotkey(keyCode: emojiKeyCode, modifiers: emojiModifiers)) 開啟；~ 直接打出～")
+          }
         }
+        HotkeyRecorderRow(id: "emoji", title: "表情符號表鍵", keyCode: $emojiKeyCode, modifiers: $emojiModifiers,
+                          allowLoneModifier: false, activeRecorder: $recordingTarget)
+          .disabled(!emojiList)
+      }
+    case .typing:
+      Section("注音與拼音") {
+        Toggle(isOn: $boBan) {
+          Text("ㄅ半模式")
+          Text("注音逐字選字，輸入聲調後按數字鍵立即送出，空白鍵翻頁")
+        }
+        .disabled(!hasZhuyin)
+        Toggle(isOn: $omitTones) {
+          Text("省略聲調").foregroundStyle(sentenceLabel)
+          Text("ㄕㄉㄜ 直接成「是的」")
+        }
+        .disabled(!hasZhuyin || boBan || abbreviated)
+        Toggle(isOn: $abbreviated) {
+          Text("簡拼").foregroundStyle(sentenceLabel)
+          Text("ㄨㄇ 成「我們」")
+        }
+        .disabled(!chineseSentence)
+        Toggle(isOn: $fuzzySounds) {
+          Text("近似音")
+          Text("ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出")
+        }
+        .disabled(!traditional && !simplified)
       }
       Section("⇥ 轉換") {
         Toggle(isOn: $englishToZhuyin) {
-          Text("英文轉注音").foregroundStyle(englishLabel)
+          Text("英文轉中文或日文").foregroundStyle(englishLabel)
           Text("用英文輸入 ji3，按 ⇥ 成「我」，開日文時 kitte 成「切手」")
         }
         .disabled(!englishMode)
         Toggle(isOn: $zhuyinToEnglish) {
-          Text("注音轉英文")
+          Text("中文或日文轉英文")
           Text("中文或日文（羅馬字）模式打的 hello 按 ⇥ 成英文")
         }
         Toggle(isOn: $tabIntercept) {
@@ -322,42 +362,8 @@ struct SettingsForm: View {
           if tabPermissions.isWindowVisible { tabPermissions.refresh() }
         }
       }
-    case .typing:
-      Section {
-        Toggle(isOn: $boBan) {
-          Text("ㄅ半模式")
-          Text("注音逐字選字，輸入聲調後按數字鍵立即送出，空白鍵翻頁")
-        }
-        .disabled(!hasZhuyin)
-        Toggle(isOn: $omitTones) {
-          Text("省略聲調").foregroundStyle(sentenceLabel)
-          Text("ㄕㄉㄜ 直接成「是的」")
-        }
-        .disabled(!chineseSentence)
-        Toggle(isOn: $abbreviated) {
-          Text("簡拼").foregroundStyle(sentenceLabel)
-          Text("ㄨㄇ 成「我們」")
-        }
-        .disabled(!chineseSentence)
-        Toggle(isOn: $fuzzySounds) {
-          Text("近似音")
-          Text("ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出")
-        }
-        Toggle(isOn: $emojiList) {
-          Text("表情符號表")
-          if emojiKeyCode == Int(kVK_ANSI_Grave) &&
-             (NSEvent.ModifierFlags(rawValue: UInt(emojiModifiers)).intersection(hotkeyModifierMask) == .shift) {
-            Text("按 ~ 開啟；關閉時直接打出～")
-          } else {
-            Text("按 \(formatHotkey(keyCode: emojiKeyCode, modifiers: emojiModifiers)) 開啟；~ 直接打出～")
-          }
-        }
-        HotkeyRecorderRow(id: "emoji", title: "表情符號表鍵", keyCode: $emojiKeyCode, modifiers: $emojiModifiers,
-                          allowLoneModifier: false, activeRecorder: $recordingTarget)
-          .disabled(!emojiList)
-      }
     case .voice:
-      Section {
+      Section("錄音") {
         Toggle(isOn: $dictation) {
           Text("語音輸入（Beta）")
           Text("按住語音輸入鍵說話，放開後輸入；連按兩下則持續錄音")
@@ -365,6 +371,9 @@ struct SettingsForm: View {
         HotkeyRecorderRow(id: "dictation", title: "語音輸入鍵", detail: "開啟語音輸入時只用來錄音，App 收不到",
                           keyCode: $dictationKeyCode, modifiers: $dictationModifiers,
                           allowLoneModifier: true, activeRecorder: $recordingTarget)
+          .disabled(!dictation)
+      }
+      Section("辨識模型") {
         Picker(selection: $speechModel) {
           Text("台灣黑熊").tag(0)
           Text("Qwen3-ASR").tag(1)
@@ -378,14 +387,7 @@ struct SettingsForm: View {
         SpeechModelRow(updater: qwen, title: "Qwen3-ASR 0.6B", detail: "約 1 GB", removeTitle: "移除 Qwen3-ASR？")
       }
     case .window:
-      Section {
-        Picker(selection: $candidatePosition) {
-          Text("游標後（Windows）").tag(0)
-          Text("游標前（macOS）").tag(1)
-        } label: {
-          Text("位置")
-          Text("開啟候選時選游標後或游標前的詞")
-        }
+      Section("顯示與排列") {
         Toggle(isOn: $typingCandidates) {
           Text("輸入時顯示候選字").foregroundStyle(sentenceLabel)
           Text("關閉後可按 ↓ 選字，整句預覽仍依下方設定顯示")
@@ -407,6 +409,8 @@ struct SettingsForm: View {
           Text("自動隨候選字長短排列；固定時每格等寬")
         }
         .disabled(vertical != 0)
+      }
+      Section("顏色與效果") {
         Picker("大小", selection: Binding(get: { candidateSize > 0 }, set: { candidateSize = $0 ? 100 : 0 })) {
           Text("自動").tag(false)
           Text("自訂").tag(true)
@@ -450,7 +454,15 @@ struct SettingsForm: View {
         }
       }
     case .choose:
-      Section {
+      Section("選字行為") {
+        Picker(selection: $candidatePosition) {
+          Text("游標後（Windows）").tag(0)
+          Text("游標前（macOS）").tag(1)
+        } label: {
+          Text("選字起點")
+          Text("開啟選字時，先選游標前或游標後的詞")
+        }
+        .disabled(!sentenceInput)
         Toggle(isOn: $nextDoubtful) {
           Text("選完跳到下一個可疑處")
           Text("選字後移到下一個可能選錯的字")
@@ -461,6 +473,8 @@ struct SettingsForm: View {
           Text("送出後列出常接的詞，⇧ 加數字選取")
         }
         .disabled(!chineseSentence)
+      }
+      Section("操作方式") {
         Toggle(isOn: $keypadPicks) {
           Text("數字鍵盤選字")
           Text("打字時用數字鍵盤選候選列的字")
@@ -470,6 +484,8 @@ struct SettingsForm: View {
           Text("滾輪捲動候選列")
           Text("在候選視窗上捲動時逐列移動")
         }
+      }
+      Section("組字與送出") {
         Picker(selection: $spaceAction) {
           Text("選字").tag(0)
           Text("輸入空白").tag(1)
@@ -490,7 +506,7 @@ struct SettingsForm: View {
         .disabled(!sentenceInput)
       }
     case .words:
-      Section {
+      Section("個人化學習") {
         LabeledContent {
           HStack {
             Button("清除紀錄") {
@@ -505,7 +521,7 @@ struct SettingsForm: View {
           Text("選過的字之後排在前面")
         }
       }
-      Section {
+      Section("中文詞庫") {
         LabeledContent {
           Button("編輯…") { PKEditUserPhrases() }
         } label: {
@@ -518,7 +534,9 @@ struct SettingsForm: View {
           Text("排除詞")
           Text("選字時按 ⌦ 也會加入")
         }
-        if japanese != 0 {
+      }
+      if japanese != 0 {
+        Section("日文詞庫") {
           LabeledContent {
             Button("編輯…") { PKEditJapanesePhrases() }
           } label: {
@@ -532,6 +550,8 @@ struct SettingsForm: View {
             Text("選字時按 ⌦ 也會加入")
           }
         }
+      }
+      Section("資料位置") {
         LabeledContent {
           Button("顯示") { PKShowDataFolder() }
         } label: {
@@ -540,7 +560,7 @@ struct SettingsForm: View {
         }
       }
     case .about:
-      Section {
+      Section("版本與更新") {
         LabeledContent("版本", value: currentVersion)
         LabeledContent("更新") {
           switch update {
@@ -559,6 +579,8 @@ struct SettingsForm: View {
         }
         Toggle("自動檢查更新", isOn: $checkForUpdates)
         LabeledContent("選字模型") { ModelsState(updater: models) }
+      }
+      Section("專案資訊") {
         LabeledContent("歡迎視窗") {
           Button("開啟") { WelcomeWindow.show(models: models) }
         }

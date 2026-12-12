@@ -839,7 +839,11 @@ int main(int argc, char** argv) {
   Type(controller, "rup ");
   for (const std::string& cell : client.panel.rows[0]) assert(cell == ToSimplified(*env.simplified, cell));
   EscapeAll(controller, client);
+  // A script shortcut handled by the front end must not also count as a Shift tap.
+  controller.handleShift(true);
   controller.toggleSimplified();
+  controller.handleShift(false);
+  assert(!controller.englishMode());
   assert(settings.flag(Setting::kTraditional) && client.indicator == "ㄅ半繁");
   client.committed.clear();
   env.dictation.phase = DictationState::kTranscribing;  // as after Controller::transcribeDictation

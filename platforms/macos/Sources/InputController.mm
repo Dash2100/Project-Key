@@ -1265,7 +1265,11 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
     }
     case kVK_Shift:
     case kVK_RightShift:
-      _controller->handleShift(event.modifierFlags & NSEventModifierFlagShift);
+      if (event.modifierFlags & (NSEventModifierFlagControl | NSEventModifierFlagCommand | NSEventModifierFlagOption)) {
+        _controller->handleOtherModifier();
+      } else {
+        _controller->handleShift(event.modifierFlags & NSEventModifierFlagShift);
+      }
       break;
     default:
       _controller->handleOtherModifier();
