@@ -153,8 +153,8 @@ std::vector<std::pair<std::string, std::string>> Reading::Splits(Romanization ro
   return found;
 }
 
-std::vector<std::pair<std::string, std::string>> Reading::InitialSplits(Romanization romanization, const std::string& symbols) {
-  std::vector<std::pair<std::string, std::string>> found;
+std::vector<Reading::InitialSplit> Reading::InitialSplits(Romanization romanization, const std::string& symbols) {
+  std::vector<InitialSplit> found;
   if (romanization == Romanization::kNone || romanization == Romanization::kGwoyeu || romanization >= Romanization::kMicrosoft) {
     return found;
   }
@@ -171,7 +171,7 @@ std::vector<std::pair<std::string, std::string>> Reading::InitialSplits(Romaniza
       std::string second;
       for (const BopomofoSyllable& initial : initials) second += (second.empty() ? "" : std::string(1, kOr)) + initial.composedString();
       for (const std::string& a : first->second) {
-        if (std::find(found.begin(), found.end(), std::make_pair(a, second)) == found.end()) found.emplace_back(a, second);
+        found.push_back({a, second, letters, cut});
       }
     }
   }

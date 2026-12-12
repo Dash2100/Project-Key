@@ -1993,6 +1993,25 @@ int main(int argc, char** argv) {
   assert(controller.handleKey(Special(ProjectKey::Key::kLeft)) && client.panel.spelling == "ni‸ hao");
   EscapeAll(controller, client);
   settings.remove(Setting::kInputWindow);
+  // #27: promote 辦公室 so the test does not depend on its score relative to 幫手.
+  std::ofstream(env.userPhrasesPath) << "辦公室 ㄅㄢˋ-ㄍㄨㄥ-ㄕˋ\n";
+  settings.set(Setting::kInputWindow, 1);
+  Type(controller, "bangs");
+  assert(Joined(client.panel.segments) == "辦公室" && client.panel.spelling == "ban g s");
+  assert(controller.handleKey(Special(ProjectKey::Key::kDown)));
+  assert(controller.candidates().front() == "辦公室" && client.panel.spelling == "ban g s");
+  assert(controller.handleKey(Special(ProjectKey::Key::kRight)));
+  assert(controller.candidates().size() > 1 && controller.candidates()[1] == "幫手" && client.panel.spelling == "bang s");
+  assert(controller.handleKey(Special(ProjectKey::Key::kLeft)) && client.panel.spelling == "ban g s");
+  EscapeAll(controller, client);
+  settings.remove(Setting::kInputWindow);
+  Type(controller, "bangs");
+  assert(client.marked == "ban g s" && client.caret == 7);
+  assert(controller.handleKey(Special(ProjectKey::Key::kBackspace)) && client.marked == "bang");
+  Type(controller, "shou");
+  assert(client.marked == "bang shou" && Joined(client.panel.segments) == "幫手");
+  EscapeAll(controller, client);
+  std::filesystem::remove(env.userPhrasesPath);
   // Without 簡拼 too, a whole syllable goes into the sentence as it is spelled, so the cursor moves
   // and Down opens the candidates without a tone; letters that are no syllable yet stand for those
   // they begin, so the sentence keeps a word for them.

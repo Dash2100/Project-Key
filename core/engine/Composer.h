@@ -241,7 +241,8 @@ class Composer {
   // The whole reading of `word` that `reading` stands for when typed without a tone or as a spelling of
   // several syllables, the likeliest of them, as the user's word files need; empty for none. Any other
   // reading is already whole.
-  std::string ownReading(const std::string& reading, const std::string& word) const;
+  // If supplied, space the typed letters at the same initial split used to match the word.
+  std::string ownReading(const std::string& reading, const std::string& word, std::vector<std::string>* spelling = nullptr) const;
 
   // The segment starting at `start`, or, inside a segment, its part from
   // `start` on (with empty text), so a later syllable of a phrase can be chosen.

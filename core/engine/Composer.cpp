@@ -312,8 +312,8 @@ class TonelessModel : public LanguageModel {
     // 簡拼: a syllable typed whole without a tone, with more of the word after it, also stands for a shorter one
     // and the next one's initial (bangs: ban g s for 辦公室, as well as bang s for 幫手), below it as typed.
     size_t asTyped = unigrams.size();
-    for (const std::string& split : initialSplits(reading)) {
-      for (const auto& [key, unigram] : matches(split)) {
+    for (const auto& split : initialSplits(reading)) {
+      for (const auto& [key, unigram] : matches(split.reading)) {
         if (!values.insert(unigram.value()).second) continue;
         unigrams.emplace_back(unigram.value(), unigram.score() - kInitialSplitPenalty, unigram.rawValue());
         if (IsMacro(unigram)) macroReadings_.push_back(reading);
@@ -394,17 +394,24 @@ class TonelessModel : public LanguageModel {
 
   // `reading` with one of its syllables but the last split as Reading::InitialSplits splits it (ㄅㄤ*-ㄙ* as
   // ㄅㄢ*-ㄍ*-ㄙ*): only a whole syllable typed without a tone, which the letters after it ended; 簡拼 only.
-  std::vector<std::string> initialSplits(const std::string& reading) const {
-    std::vector<std::string> splits;
+  struct Split {
+    std::string reading;
+    size_t index;
+    std::string letters;
+    size_t cut;
+  };
+  std::vector<Split> initialSplits(const std::string& reading) const {
+    std::vector<Split> splits;
     if (!abbreviated_) return splits;
-    for (size_t start = 0;;) {
+    for (size_t start = 0, index = 0;; index++) {
       size_t end = reading.find(kSeparator, start);
       if (end == std::string::npos) break;
       std::string syllable = reading.substr(start, end - start);
       if (syllable.size() > 1 && syllable.back() == Composer::kAnyTone && syllable[0] != '_' && syllable.find(Reading::kOr) == std::string::npos) {
         syllable.pop_back();
-        for (const auto& [first, initials] : Reading::InitialSplits(romanization_, syllable)) {
-          splits.push_back(reading.substr(0, start) + first + Composer::kAnyTone + kSeparator + initials + Reading::kInitialSuffix + reading.substr(end));
+        for (const auto& [first, initials, letters, cut] : Reading::InitialSplits(romanization_, syllable)) {
+          auto key = reading.substr(0, start) + first + Composer::kAnyTone + kSeparator + initials + Reading::kInitialSuffix + reading.substr(end);
+          splits.push_back({std::move(key), index, letters, cut});
         }
       }
       start = end + 1;
@@ -2726,15 +2733,19 @@ std::optional<std::pair<std::string, std::string>> Composer::wordIn(size_t from,
   return std::make_pair(word, reading);
 }
 
-std::string Composer::ownReading(const std::string& reading, const std::string& word) const {
+std::string Composer::ownReading(const std::string& reading, const std::string& word, std::vector<std::string>* spelling) const {
   if (reading.find(kAnyTone) == std::string::npos && reading.find(Reading::kOr) == std::string::npos) return reading;
   auto& dictionary = static_cast<TonelessModel&>(*dictionary_);
   for (const auto& [toned, unigram] : dictionary.matches(reading)) {
     if (unigram.value() == word) return toned;  // the likeliest, as matches() comes best first
   }
-  for (const std::string& split : dictionary.initialSplits(reading)) {  // 辦公室 for ㄅㄤ*-ㄙ/ㄕ*, a syllable more
-    for (const auto& [toned, unigram] : dictionary.matches(split)) {
-      if (unigram.value() == word) return toned;
+  for (const auto& split : dictionary.initialSplits(reading)) {
+    if (spelling && (split.index >= spelling->size() || (*spelling)[split.index] != split.letters)) continue;
+    for (const auto& [toned, unigram] : dictionary.matches(split.reading)) {
+      if (unigram.value() != word) continue;
+      // Keep the grid and cursor intact. Only the displayed spelling gains a space (bang → ban g).
+      if (spelling) (*spelling)[split.index].insert(split.cut, 1, ' ');
+      return toned;
     }
   }
   return "";

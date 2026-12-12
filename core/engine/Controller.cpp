@@ -2768,6 +2768,11 @@ void Controller::spell(Composition& composition) const {
     bool asLetters = letters.size() == segment.length &&
                      std::none_of(letters.begin(), letters.end(), [](const std::string& l) { return l.empty(); });
     if (asLetters) {
+      if (segment.length > 1) {
+        bool selected = choosing_ && activeStart_ == segment.start && static_cast<size_t>(selection_) < candidates_.size();
+        const auto& word = selected ? candidates_[selection_] : segment.text;
+        if (Utf16Length(word) > segment.length) composer_->ownReading(segment.reading, word, &letters);
+      }
       for (size_t i = 0; i < segment.length; i++) {
         size_t at = segment.start + i;
         if (at > 0 && spelled[at - 1]) text += u' ';
