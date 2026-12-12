@@ -6,6 +6,7 @@
 #import <InputMethodKit/InputMethodKit.h>
 
 #import "../Sources/CandidatePanel.h"
+#import "../Sources/Hotkey.h"
 #import "../Sources/SettingsWindow.h"
 
 #include <cassert>
@@ -497,6 +498,66 @@ int main() {
     // Bare test executables have no bundle identifier: Tab intercept service stays inactive.
     PKStartTabInterceptService();
     assert(!PKTabEventTapActive());
+
+    // Hotkey matching helpers: lone modifiers (distinguishing left/right), function keys, and combos.
+    {
+      ProjectKey::HotkeyBinding rightOpt{kVK_RightOption, 0};
+      assert(ProjectKey::MatchesDictationDown(rightOpt, kVK_RightOption, NSEventModifierFlagOption | 0x40, true));
+      assert(!ProjectKey::MatchesDictationDown(rightOpt, kVK_Option, NSEventModifierFlagOption | 0x20, true));
+      assert(!ProjectKey::MatchesDictationDown(rightOpt, kVK_RightOption, NSEventModifierFlagOption | NSEventModifierFlagShift | 0x40, true));
+      assert(ProjectKey::MatchesDictationUp(rightOpt, kVK_RightOption, 0, true));
+      assert(!ProjectKey::MatchesDictationUp(rightOpt, kVK_RightOption, NSEventModifierFlagOption | 0x40, true));
+
+      ProjectKey::HotkeyBinding f5{kVK_F5, 0};
+      assert(ProjectKey::MatchesDictationDown(f5, kVK_F5, 0, false));
+      assert(!ProjectKey::MatchesDictationDown(f5, kVK_F5, 0, true));
+      assert(ProjectKey::MatchesDictationUp(f5, kVK_F5, 0, false));
+
+      ProjectKey::HotkeyBinding combo{kVK_ANSI_D, NSEventModifierFlagControl | NSEventModifierFlagOption};
+      assert(ProjectKey::MatchesDictationDown(combo, kVK_ANSI_D, NSEventModifierFlagControl | NSEventModifierFlagOption, false));
+      assert(!ProjectKey::MatchesDictationDown(combo, kVK_ANSI_D, NSEventModifierFlagControl, false));
+      assert(ProjectKey::MatchesDictationUp(combo, kVK_ANSI_D, NSEventModifierFlagControl | NSEventModifierFlagOption, false));
+      assert(ProjectKey::MatchesDictationUp(combo, kVK_Control, NSEventModifierFlagOption, true));
+      assert(!ProjectKey::MatchesDictationUp(combo, kVK_Shift, NSEventModifierFlagControl | NSEventModifierFlagOption | NSEventModifierFlagShift, true));
+
+      assert(ProjectKey::IsDefaultEmojiHotkey({kVK_ANSI_Grave, NSEventModifierFlagShift}));
+      assert(!ProjectKey::IsDefaultEmojiHotkey({kVK_ANSI_E, NSEventModifierFlagControl}));
+      assert(!ProjectKey::MatchesShortcut({kVK_RightOption, 0}, kVK_RightOption, NSEventModifierFlagOption));
+    }
+
+    // Custom SimplifiedKey: old Ctrl+Shift+F passes through; custom Ctrl+Opt+S toggles 繁/簡.
+    [NSUserDefaults.standardUserDefaults setBool:YES forKey:PKSimplifiedKey];
+    [NSUserDefaults.standardUserDefaults setBool:YES forKey:PKSimplifiedToggleKey];
+    [NSUserDefaults.standardUserDefaults setInteger:kVK_ANSI_S forKey:PKSimplifiedKeyCodeKey];
+    [NSUserDefaults.standardUserDefaults setInteger:(NSEventModifierFlagControl | NSEventModifierFlagOption)
+                                             forKey:PKSimplifiedModifiersKey];
+    assert(![controller handleEvent:Key(@"f", kVK_ANSI_F, NSEventModifierFlagControl | NSEventModifierFlagShift) client:client]);
+    assert([controller handleEvent:Key(@"s", kVK_ANSI_S, NSEventModifierFlagControl | NSEventModifierFlagOption) client:client]);
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:PKSimplifiedKey];
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:PKSimplifiedToggleKey];
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:PKSimplifiedKeyCodeKey];
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:PKSimplifiedModifiersKey];
+
+    // Custom EmojiKey: ~ types ～ into the composition, while custom Ctrl+E sets KeyEvent::emojiList.
+    [NSUserDefaults.standardUserDefaults setBool:YES forKey:PKEmojiListKey];
+    [NSUserDefaults.standardUserDefaults setInteger:kVK_ANSI_E forKey:PKEmojiKeyCodeKey];
+    [NSUserDefaults.standardUserDefaults setInteger:NSEventModifierFlagControl forKey:PKEmojiModifiersKey];
+    [client.committed setString:@""];
+    assert([controller handleEvent:Key(@"~", kVK_ANSI_Grave, NSEventModifierFlagShift) client:client]);
+    assert([client.marked isEqualToString:@"～"]);
+    assert(!PKCandidatePanel.shared.visible);
+    assert([controller handleEvent:Key(@"\r", kVK_Return) client:client]);
+    assert([client.committed isEqualToString:@"～"]);
+    assert(ProjectKey::MatchesShortcut(
+        {static_cast<uint16_t>([NSUserDefaults.standardUserDefaults integerForKey:PKEmojiKeyCodeKey]),
+         static_cast<NSEventModifierFlags>([NSUserDefaults.standardUserDefaults integerForKey:PKEmojiModifiersKey])},
+        kVK_ANSI_E, NSEventModifierFlagControl));
+    assert(!ProjectKey::IsDefaultEmojiHotkey(
+        {static_cast<uint16_t>([NSUserDefaults.standardUserDefaults integerForKey:PKEmojiKeyCodeKey]),
+         static_cast<NSEventModifierFlags>([NSUserDefaults.standardUserDefaults integerForKey:PKEmojiModifiersKey])}));
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:PKEmojiListKey];
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:PKEmojiKeyCodeKey];
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:PKEmojiModifiersKey];
 
     [NSUserDefaults.standardUserDefaults removeObjectForKey:@"CandidatePosition"];
     [NSUserDefaults.standardUserDefaults removeObjectForKey:@"Abbreviated"];

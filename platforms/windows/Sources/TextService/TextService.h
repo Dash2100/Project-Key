@@ -145,6 +145,9 @@ class TextService : public ITfTextInputProcessorEx,
   bool inHook_ = false;
   bool dictationEnabled_ = false;
   DictationBinding dictationBinding_{};
+  bool emojiListEnabled_ = false;
+  DictationBinding simplifiedBinding_{kDefaultSimplifiedVk, kDefaultSimplifiedMods};
+  DictationBinding emojiBinding_{kDefaultEmojiVk, kDefaultEmojiMods};
   ULONGLONG dictationConfigAt_ = 0;
   UINT dictationHeldVk_ = 0;
   bool dictationHeld_ = false;   // the server took the dictation key's press

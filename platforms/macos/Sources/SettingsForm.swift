@@ -1,5 +1,6 @@
 // The settings content: a grouped form for each page, as in System Settings.
 import AppKit
+import Carbon.HIToolbox
 import CryptoKit
 import SwiftUI
 
@@ -8,6 +9,8 @@ struct SettingsForm: View {
   @AppStorage(PKAbbreviatedKey) private var abbreviated = false
   @AppStorage(PKFuzzySoundsKey) private var fuzzySounds = false
   @AppStorage(PKEmojiListKey) private var emojiList = false
+  @AppStorage(PKEmojiKeyCodeKey) private var emojiKeyCode = Int(kVK_ANSI_Grave)
+  @AppStorage(PKEmojiModifiersKey) private var emojiModifiers = Int(NSEvent.ModifierFlags.shift.rawValue)
   @AppStorage(PKAssociatedPhrasesKey) private var associatedPhrases = false
   @AppStorage(PKKeypadPicksKey) private var keypadPicks = true
   @AppStorage(PKWheelScrollKey) private var wheelScroll = true
@@ -24,9 +27,13 @@ struct SettingsForm: View {
   @AppStorage(PKZhuyinToEnglishKey) private var zhuyinToEnglish = true
   @AppStorage(PKTabInterceptKey) private var tabIntercept = false
   @AppStorage(PKDictationKey) private var dictation = false
+  @AppStorage(PKDictationKeyCodeKey) private var dictationKeyCode = Int(kVK_RightOption)
+  @AppStorage(PKDictationModifiersKey) private var dictationModifiers = 0
   @AppStorage(PKSpeechModelKey) private var speechModel = 0
   @AppStorage(PKSimplifiedKey) private var simplified = false
   @AppStorage(PKSimplifiedToggleKey) private var simplifiedToggle = false
+  @AppStorage(PKSimplifiedKeyCodeKey) private var simplifiedKeyCode = Int(kVK_ANSI_F)
+  @AppStorage(PKSimplifiedModifiersKey) private var simplifiedModifiers = Int(NSEvent.ModifierFlags.control.union(.shift).rawValue)
   @AppStorage(PKCheckForUpdatesKey) private var checkForUpdates = true
   @AppStorage(PKAppearanceKey) private var appearance = 3
   @AppStorage(PKProofPreviewKey) private var proofPreview = 1
@@ -43,6 +50,7 @@ struct SettingsForm: View {
   @State private var cleared = false
   @State private var restoring = false
   @State private var removeFailed = false
+  @State private var recordingTarget: String?
   @State private var update = UpdateState.checking
   @StateObject private var tabPermissions = TabPermissionState()
   @ObservedObject var models: ModelsUpdater
@@ -178,9 +186,12 @@ struct SettingsForm: View {
         inputMethodRows($simplifiedKeyboardLayout, label: simplifiedLabel, sameAsTraditional: true)
           .disabled(!simplified)
         Toggle(isOn: $simplifiedToggle) {
-          Text("⌃⇧F 切換繁簡").foregroundStyle(simplifiedLabel)
+          Text("快捷鍵切換繁簡").foregroundStyle(simplifiedLabel)
         }
         .disabled(!simplified)
+        HotkeyRecorderRow(id: "simplified", title: "繁簡切換鍵", keyCode: $simplifiedKeyCode, modifiers: $simplifiedModifiers,
+                          allowLoneModifier: false, activeRecorder: $recordingTarget, labelColor: simplifiedLabel)
+          .disabled(!simplified)
       }
     case .mode:
       Section("英文模式") {
@@ -298,15 +309,26 @@ struct SettingsForm: View {
         }
         Toggle(isOn: $emojiList) {
           Text("表情符號表")
-          Text("按 ~ 開啟；關閉時直接打出～")
+          if emojiKeyCode == Int(kVK_ANSI_Grave) &&
+             (NSEvent.ModifierFlags(rawValue: UInt(emojiModifiers)).intersection(hotkeyModifierMask) == .shift) {
+            Text("按 ~ 開啟；關閉時直接打出～")
+          } else {
+            Text("按 \(formatHotkey(keyCode: emojiKeyCode, modifiers: emojiModifiers)) 開啟；~ 直接打出～")
+          }
         }
+        HotkeyRecorderRow(id: "emoji", title: "表情符號表鍵", keyCode: $emojiKeyCode, modifiers: $emojiModifiers,
+                          allowLoneModifier: false, activeRecorder: $recordingTarget)
+          .disabled(!emojiList)
       }
     case .voice:
       Section {
         Toggle(isOn: $dictation) {
           Text("語音輸入（Beta）")
-          Text("按住右 ⌥ 說話，放開後輸入；連按兩下則持續錄音")
+          Text("按住語音輸入鍵說話，放開後輸入；連按兩下則持續錄音")
         }
+        HotkeyRecorderRow(id: "dictation", title: "語音輸入鍵", detail: "開啟語音輸入時只用來錄音，App 收不到",
+                          keyCode: $dictationKeyCode, modifiers: $dictationModifiers,
+                          allowLoneModifier: true, activeRecorder: $recordingTarget)
         Picker(selection: $speechModel) {
           Text("台灣黑熊").tag(0)
           Text("Qwen3-ASR").tag(1)
@@ -1256,7 +1278,266 @@ struct SpeechModelRow: View {
       Button("移除", role: .destructive) { Task { removeFailed = !(await updater.remove()) } }
       Button("取消", role: .cancel) {}
     } message: {
-      Text("選用它時，按住右 ⌥ 不再錄音輸入。")
+      Text("選用它時，按住語音輸入鍵不再錄音輸入。")
+    }
+  }
+}
+
+private let hotkeyModifierMask: NSEvent.ModifierFlags = [.control, .option, .shift, .command]
+
+private struct ModifierDescriptor {
+  let keyCode: Int
+  let genericFlag: NSEvent.ModifierFlags
+  let deviceMask: UInt
+  let pairDeviceMask: UInt
+  let label: String
+}
+
+private let modifierDescriptors: [ModifierDescriptor] = [
+  ModifierDescriptor(keyCode: Int(kVK_Control), genericFlag: .control, deviceMask: 0x0001, pairDeviceMask: 0x2001, label: "左 ⌃"),
+  ModifierDescriptor(keyCode: Int(kVK_RightControl), genericFlag: .control, deviceMask: 0x2000, pairDeviceMask: 0x2001, label: "右 ⌃"),
+  ModifierDescriptor(keyCode: Int(kVK_Shift), genericFlag: .shift, deviceMask: 0x0002, pairDeviceMask: 0x0006, label: "左 ⇧"),
+  ModifierDescriptor(keyCode: Int(kVK_RightShift), genericFlag: .shift, deviceMask: 0x0004, pairDeviceMask: 0x0006, label: "右 ⇧"),
+  ModifierDescriptor(keyCode: Int(kVK_Command), genericFlag: .command, deviceMask: 0x0008, pairDeviceMask: 0x0018, label: "左 ⌘"),
+  ModifierDescriptor(keyCode: Int(kVK_RightCommand), genericFlag: .command, deviceMask: 0x0010, pairDeviceMask: 0x0018, label: "右 ⌘"),
+  ModifierDescriptor(keyCode: Int(kVK_Option), genericFlag: .option, deviceMask: 0x0020, pairDeviceMask: 0x0060, label: "左 ⌥"),
+  ModifierDescriptor(keyCode: Int(kVK_RightOption), genericFlag: .option, deviceMask: 0x0040, pairDeviceMask: 0x0060, label: "右 ⌥"),
+]
+
+private func findModifier(_ keyCode: Int) -> ModifierDescriptor? {
+  modifierDescriptors.first { $0.keyCode == keyCode }
+}
+
+private func isModifierPressed(keyCode: Int, flags: NSEvent.ModifierFlags) -> Bool {
+  guard let descriptor = findModifier(keyCode) else { return false }
+  if (flags.rawValue & descriptor.pairDeviceMask) != 0 {
+    return (flags.rawValue & descriptor.deviceMask) != 0
+  }
+  return flags.contains(descriptor.genericFlag)
+}
+
+private func formatModifiersPrefix(_ flags: NSEvent.ModifierFlags) -> String {
+  var result = ""
+  if flags.contains(.control) { result += "⌃" }
+  if flags.contains(.option) { result += "⌥" }
+  if flags.contains(.shift) { result += "⇧" }
+  if flags.contains(.command) { result += "⌘" }
+  return result
+}
+
+private func formatKeyName(_ keyCode: Int, shiftHeld: Bool = false) -> String {
+  if let modifier = findModifier(keyCode) { return modifier.label }
+  switch keyCode {
+  case Int(kVK_ANSI_Grave): return shiftHeld ? "~" : "`"
+  case Int(kVK_ANSI_Minus): return shiftHeld ? "_" : "-"
+  case Int(kVK_ANSI_Equal): return shiftHeld ? "+" : "="
+  case Int(kVK_ANSI_LeftBracket): return shiftHeld ? "{" : "["
+  case Int(kVK_ANSI_RightBracket): return shiftHeld ? "}" : "]"
+  case Int(kVK_ANSI_Backslash): return shiftHeld ? "|" : "\\"
+  case Int(kVK_ANSI_Semicolon): return shiftHeld ? ":" : ";"
+  case Int(kVK_ANSI_Quote): return shiftHeld ? "\"" : "'"
+  case Int(kVK_ANSI_Comma): return shiftHeld ? "<" : ","
+  case Int(kVK_ANSI_Period): return shiftHeld ? ">" : "."
+  case Int(kVK_ANSI_Slash): return shiftHeld ? "?" : "/"
+  case Int(kVK_Space): return "Space"
+  case Int(kVK_Tab): return "⇥"
+  case Int(kVK_Return): return "↩"
+  case Int(kVK_Delete): return "⌫"
+  case Int(kVK_ForwardDelete): return "⌦"
+  case Int(kVK_Escape): return "⎋"
+  case Int(kVK_Home): return "Home"
+  case Int(kVK_End): return "End"
+  case Int(kVK_PageUp): return "Page Up"
+  case Int(kVK_PageDown): return "Page Down"
+  case Int(kVK_Help): return "Help"
+  case Int(kVK_LeftArrow): return "←"
+  case Int(kVK_RightArrow): return "→"
+  case Int(kVK_UpArrow): return "↑"
+  case Int(kVK_DownArrow): return "↓"
+  case Int(kVK_F1): return "F1"
+  case Int(kVK_F2): return "F2"
+  case Int(kVK_F3): return "F3"
+  case Int(kVK_F4): return "F4"
+  case Int(kVK_F5): return "F5"
+  case Int(kVK_F6): return "F6"
+  case Int(kVK_F7): return "F7"
+  case Int(kVK_F8): return "F8"
+  case Int(kVK_F9): return "F9"
+  case Int(kVK_F10): return "F10"
+  case Int(kVK_F11): return "F11"
+  case Int(kVK_F12): return "F12"
+  case Int(kVK_F13): return "F13"
+  case Int(kVK_F14): return "F14"
+  case Int(kVK_F15): return "F15"
+  case Int(kVK_F16): return "F16"
+  case Int(kVK_F17): return "F17"
+  case Int(kVK_F18): return "F18"
+  case Int(kVK_F19): return "F19"
+  case Int(kVK_F20): return "F20"
+  default:
+    return ansiKeyLabel(keyCode) ?? "Key \(keyCode)"
+  }
+}
+
+private let ansiKeyLabels: [Int: String] = [
+  Int(kVK_ANSI_A): "A", Int(kVK_ANSI_B): "B", Int(kVK_ANSI_C): "C", Int(kVK_ANSI_D): "D",
+  Int(kVK_ANSI_E): "E", Int(kVK_ANSI_F): "F", Int(kVK_ANSI_G): "G", Int(kVK_ANSI_H): "H",
+  Int(kVK_ANSI_I): "I", Int(kVK_ANSI_J): "J", Int(kVK_ANSI_K): "K", Int(kVK_ANSI_L): "L",
+  Int(kVK_ANSI_M): "M", Int(kVK_ANSI_N): "N", Int(kVK_ANSI_O): "O", Int(kVK_ANSI_P): "P",
+  Int(kVK_ANSI_Q): "Q", Int(kVK_ANSI_R): "R", Int(kVK_ANSI_S): "S", Int(kVK_ANSI_T): "T",
+  Int(kVK_ANSI_U): "U", Int(kVK_ANSI_V): "V", Int(kVK_ANSI_W): "W", Int(kVK_ANSI_X): "X",
+  Int(kVK_ANSI_Y): "Y", Int(kVK_ANSI_Z): "Z",
+  Int(kVK_ANSI_0): "0", Int(kVK_ANSI_1): "1", Int(kVK_ANSI_2): "2", Int(kVK_ANSI_3): "3",
+  Int(kVK_ANSI_4): "4", Int(kVK_ANSI_5): "5", Int(kVK_ANSI_6): "6", Int(kVK_ANSI_7): "7",
+  Int(kVK_ANSI_8): "8", Int(kVK_ANSI_9): "9",
+  Int(kVK_ANSI_Keypad0): "Num 0", Int(kVK_ANSI_Keypad1): "Num 1", Int(kVK_ANSI_Keypad2): "Num 2",
+  Int(kVK_ANSI_Keypad3): "Num 3", Int(kVK_ANSI_Keypad4): "Num 4", Int(kVK_ANSI_Keypad5): "Num 5",
+  Int(kVK_ANSI_Keypad6): "Num 6", Int(kVK_ANSI_Keypad7): "Num 7", Int(kVK_ANSI_Keypad8): "Num 8",
+  Int(kVK_ANSI_Keypad9): "Num 9", Int(kVK_ANSI_KeypadMultiply): "Num *", Int(kVK_ANSI_KeypadPlus): "Num +",
+  Int(kVK_ANSI_KeypadMinus): "Num -", Int(kVK_ANSI_KeypadDecimal): "Num .", Int(kVK_ANSI_KeypadDivide): "Num /",
+  Int(kVK_ANSI_KeypadEquals): "Num =", Int(kVK_ANSI_KeypadEnter): "Num ↩", Int(kVK_ANSI_KeypadClear): "Clear",
+]
+
+private func ansiKeyLabel(_ keyCode: Int) -> String? {
+  ansiKeyLabels[keyCode]
+}
+
+private let shiftSymbolKeyCodes: Set<Int> = [
+  Int(kVK_ANSI_Grave), Int(kVK_ANSI_Minus), Int(kVK_ANSI_Equal),
+  Int(kVK_ANSI_LeftBracket), Int(kVK_ANSI_RightBracket), Int(kVK_ANSI_Backslash),
+  Int(kVK_ANSI_Semicolon), Int(kVK_ANSI_Quote), Int(kVK_ANSI_Comma),
+  Int(kVK_ANSI_Period), Int(kVK_ANSI_Slash),
+]
+
+private let nonTypingFunctionKeyCodes: Set<Int> = [
+  Int(kVK_F1), Int(kVK_F2), Int(kVK_F3), Int(kVK_F4), Int(kVK_F5), Int(kVK_F6),
+  Int(kVK_F7), Int(kVK_F8), Int(kVK_F9), Int(kVK_F10), Int(kVK_F11), Int(kVK_F12),
+  Int(kVK_F13), Int(kVK_F14), Int(kVK_F15), Int(kVK_F16), Int(kVK_F17), Int(kVK_F18),
+  Int(kVK_F19), Int(kVK_F20), Int(kVK_ForwardDelete), Int(kVK_Home), Int(kVK_End),
+  Int(kVK_PageUp), Int(kVK_PageDown), Int(kVK_Help),
+]
+
+private func formatHotkey(keyCode: Int, modifiers: Int) -> String {
+  let flags = NSEvent.ModifierFlags(rawValue: UInt(modifiers)).intersection(hotkeyModifierMask)
+  if flags == .shift && shiftSymbolKeyCodes.contains(keyCode) {
+    return formatKeyName(keyCode, shiftHeld: true)
+  }
+  if flags.isEmpty { return formatKeyName(keyCode) }
+  return formatModifiersPrefix(flags) + formatKeyName(keyCode)
+}
+
+private func isAcceptableHotkey(keyCode: Int, modifiers: NSEvent.ModifierFlags, allowLoneModifier: Bool) -> Bool {
+  if findModifier(keyCode) != nil || keyCode == Int(kVK_CapsLock) { return false }
+  let relevant = modifiers.intersection(hotkeyModifierMask)
+  if !relevant.intersection([.control, .option, .command]).isEmpty { return true }
+  if nonTypingFunctionKeyCodes.contains(keyCode) { return true }
+  if !allowLoneModifier && relevant == .shift && shiftSymbolKeyCodes.contains(keyCode) { return true }
+  return false
+}
+
+private struct HotkeyRecorderRow: View {
+  let id: String
+  let title: String
+  var detail: String? = nil
+  @Binding var keyCode: Int
+  @Binding var modifiers: Int
+  let allowLoneModifier: Bool
+  @Binding var activeRecorder: String?
+  var labelColor: Color = .primary
+
+  @State private var monitor: Any?
+  @State private var promptText = "請按壓組合鍵"
+  @State private var heldModifierKeyCodes: Set<Int> = []
+  @State private var pendingLoneModifier: Int?
+
+  private var isRecording: Bool { activeRecorder == id }
+
+  var body: some View {
+    LabeledContent {
+      Button {
+        if isRecording { stopRecording() } else { startRecording() }
+      } label: {
+        Text(isRecording ? promptText : formatHotkey(keyCode: keyCode, modifiers: modifiers))
+          .frame(minWidth: 120)
+      }
+      .tint(isRecording ? .accentColor : nil)
+    } label: {
+      Text(title).foregroundStyle(labelColor)
+      if let detail { Text(detail) }
+    }
+    .onChange(of: activeRecorder) { current in
+      if current != id { removeMonitor() }
+    }
+    .onDisappear {
+      if isRecording { activeRecorder = nil }
+      removeMonitor()
+    }
+  }
+
+  private func startRecording() {
+    activeRecorder = id
+    heldModifierKeyCodes.removeAll()
+    pendingLoneModifier = nil
+    promptText = "請按壓組合鍵"
+    removeMonitor()
+    monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { event in
+      handleRecordedEvent(event)
+      return nil
+    }
+  }
+
+  private func stopRecording() {
+    if activeRecorder == id { activeRecorder = nil }
+    removeMonitor()
+  }
+
+  private func removeMonitor() {
+    if let monitor {
+      NSEvent.removeMonitor(monitor)
+      self.monitor = nil
+    }
+    heldModifierKeyCodes.removeAll()
+    pendingLoneModifier = nil
+  }
+
+  private func handleRecordedEvent(_ event: NSEvent) {
+    let code = Int(event.keyCode)
+    let mods = event.modifierFlags.intersection(hotkeyModifierMask)
+    if event.type == .flagsChanged {
+      guard findModifier(code) != nil else { return }
+      if isModifierPressed(keyCode: code, flags: event.modifierFlags) {
+        heldModifierKeyCodes.insert(code)
+        if allowLoneModifier && heldModifierKeyCodes.count == 1, let desc = findModifier(code) {
+          pendingLoneModifier = code
+          promptText = desc.label + "…"
+        } else {
+          pendingLoneModifier = nil
+          promptText = mods.isEmpty ? "請按壓組合鍵" : formatModifiersPrefix(mods) + "…"
+        }
+      } else {
+        heldModifierKeyCodes.remove(code)
+        if allowLoneModifier && pendingLoneModifier == code && heldModifierKeyCodes.isEmpty {
+          keyCode = code
+          modifiers = 0
+          stopRecording()
+        } else {
+          pendingLoneModifier = nil
+          promptText = mods.isEmpty ? "請按壓組合鍵" : formatModifiersPrefix(mods) + "…"
+        }
+      }
+      return
+    }
+    pendingLoneModifier = nil
+    if code == Int(kVK_Escape) && mods.isEmpty {
+      stopRecording()
+      return
+    }
+    if isAcceptableHotkey(keyCode: code, modifiers: mods, allowLoneModifier: allowLoneModifier) {
+      keyCode = code
+      modifiers = Int(mods.rawValue)
+      stopRecording()
+    } else {
+      promptText = allowLoneModifier ? "請改用功能鍵、修飾鍵或組合鍵" : "請改用功能鍵或組合鍵"
     }
   }
 }

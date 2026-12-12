@@ -1,6 +1,7 @@
 #import "SettingsWindow.h"
 
 #import <ApplicationServices/ApplicationServices.h>
+#import <Carbon/Carbon.h>
 
 #import "ProjectKey-Swift.h"
 
@@ -10,6 +11,8 @@ NSString *const PKAbbreviatedKey = @"Abbreviated";
 NSString *const PKOmitTonesKey = @"OmitTones";
 NSString *const PKFuzzySoundsKey = @"FuzzySounds";
 NSString *const PKEmojiListKey = @"EmojiList";
+NSString *const PKEmojiKeyCodeKey = @"EmojiKeyCode";
+NSString *const PKEmojiModifiersKey = @"EmojiModifiers";
 NSString *const PKAssociatedPhrasesKey = @"AssociatedPhrases";
 NSString *const PKRememberChoicesKey = @"RememberChoices";
 NSString *const PKEnglishModeKey = @"EnglishMode";
@@ -23,8 +26,12 @@ NSString *const PKZhuyinToEnglishKey = @"ZhuyinToEnglish";
 NSString *const PKTabInterceptKey = @"TabIntercept";
 NSString *const PKSimplifiedKey = @"Simplified";
 NSString *const PKSimplifiedToggleKey = @"SimplifiedToggle";
+NSString *const PKSimplifiedKeyCodeKey = @"SimplifiedKeyCode";
+NSString *const PKSimplifiedModifiersKey = @"SimplifiedModifiers";
 NSString *const PKSimplifiedKeyboardLayoutKey = @"SimplifiedKeyboardLayout";
 NSString *const PKDictationKey = @"Dictation";
+NSString *const PKDictationKeyCodeKey = @"DictationKeyCode";
+NSString *const PKDictationModifiersKey = @"DictationModifiers";
 NSString *const PKSpeechModelKey = @"SpeechModel";
 NSString *const PKCheckForUpdatesKey = @"CheckForUpdates";
 NSString *const PKCandidatePositionKey = @"CandidatePosition";
@@ -193,6 +200,8 @@ void PKRevealInputMethodInFinder(void) {
     PKOmitTonesKey : @NO,
     PKFuzzySoundsKey : @NO,
     PKEmojiListKey : @NO,
+    PKEmojiKeyCodeKey : @(kVK_ANSI_Grave),
+    PKEmojiModifiersKey : @(NSEventModifierFlagShift),
     PKAssociatedPhrasesKey : @NO,
     PKRememberChoicesKey : @YES,
     PKEnglishModeKey : @YES,
@@ -206,7 +215,11 @@ void PKRevealInputMethodInFinder(void) {
     PKTabInterceptKey : @NO,
     PKSimplifiedKey : @NO,
     PKSimplifiedToggleKey : @NO,
+    PKSimplifiedKeyCodeKey : @(kVK_ANSI_F),
+    PKSimplifiedModifiersKey : @(NSEventModifierFlagControl | NSEventModifierFlagShift),
     PKDictationKey : @NO,
+    PKDictationKeyCodeKey : @(kVK_RightOption),
+    PKDictationModifiersKey : @0,
     PKSpeechModelKey : @0,
     PKCheckForUpdatesKey : @YES,
     PKAppearanceKey : @3,  // 自動

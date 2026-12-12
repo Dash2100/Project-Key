@@ -386,6 +386,10 @@ KeyEvent TextService::keyEvent(WPARAM vk, LPARAM lParam) const {
   event.win = IsDown(VK_LWIN) || IsDown(VK_RWIN);
   event.capsLock = (GetKeyState(VK_CAPITAL) & 1) != 0;
   event.isP = vk == 'P';
+  if (emojiListEnabled_ && !IsDefaultEmojiHotkey(emojiBinding_) &&
+      MatchesShortcut(emojiBinding_, ResolveEventVk(vk, lParam), CurrentModifierKeys())) {
+    event.emojiList = true;
+  }
   event.numpad = vk >= VK_NUMPAD0 && vk <= VK_DIVIDE;
   if (vk >= '1' && vk <= '9') event.digitKey = static_cast<char>(vk);  // the digit row's, AZERTY's too
   switch (vk) {
@@ -467,8 +471,8 @@ void TextService::keyDown(ITfContext* context, WPARAM wParam, LPARAM lParam, BOO
   if (wParam == kDummyMenuCancelVk || !context || keyboardDisabled(context)) return;
   bool repeat = (lParam & (1 << 30)) != 0;
   UINT vk = ResolveEventVk(wParam, lParam);
+  if (!repeat) refreshDictationConfig();
   if (!keyHook_ && !IsSettingsRecording()) {
-    if (!repeat) refreshDictationConfig();
     if (dictationEnabled_) {
       if (repeat && dictationHeld_ && MatchesDictationUp(dictationHeldVk_, vk)) {
         *eaten = TRUE;
@@ -491,6 +495,19 @@ void TextService::keyDown(ITfContext* context, WPARAM wParam, LPARAM lParam, BOO
       }
     }
   }
+  if (!repeat && MatchesShortcut(simplifiedBinding_, vk, CurrentModifierKeys())) {
+    std::optional<Protocol::Reply> reply = engine_.send({Protocol::Request::kToggleSimplified, {}, true});
+    if (reply && reply->handled) {
+      *eaten = TRUE;
+      if (testing) {
+        pending_ = std::move(reply);  // applied in OnKeyDown, as for any key
+        pendingKey_ = wParam;
+      } else {
+        apply(context, *reply);
+      }
+      return;
+    }
+  }
   switch (wParam) {
     case VK_SHIFT:
       if (!repeat) request(context, {Protocol::Request::kShift, {}, true});
@@ -506,22 +523,6 @@ void TextService::keyDown(ITfContext* context, WPARAM wParam, LPARAM lParam, BOO
         capsLockPressed_ = false;
       }
       return;
-    case 'F':
-      // Ctrl+Shift+F switches 簡體中文 while its shortcut is on (the server decides); else it is the app's.
-      if (IsDown(VK_CONTROL) && IsDown(VK_SHIFT) && !IsDown(VK_MENU) && !repeat) {
-        std::optional<Protocol::Reply> reply = engine_.send({Protocol::Request::kToggleSimplified, {}, true});
-        if (reply && reply->handled) {
-          *eaten = TRUE;
-          if (testing) {
-            pending_ = std::move(reply);  // applied in OnKeyDown, as for any key
-            pendingKey_ = wParam;
-          } else {
-            apply(context, *reply);
-          }
-          return;
-        }
-      }
-      break;
     case VK_MENU:
     case VK_CONTROL:
     case VK_LWIN:
@@ -576,29 +577,48 @@ void TextService::keyUp(ITfContext* context, WPARAM wParam, LPARAM lParam, BOOL*
 thread_local TextService* TextService::dictatingService_ = nullptr;
 thread_local TextService* TextService::activeService_ = nullptr;
 
+static bool ReadRegistryBool(HKEY key, const wchar_t* name, bool fallback = false) {
+  DWORD value = 0, size = sizeof(value), type = 0;
+  if (RegQueryValueExW(key, name, nullptr, &type, reinterpret_cast<LPBYTE>(&value), &size) == ERROR_SUCCESS &&
+      type == REG_DWORD) {
+    return value != 0;
+  }
+  return fallback;
+}
+
+static DictationBinding ReadRegistryBinding(HKEY key, const wchar_t* vkName, const wchar_t* modsName,
+                                              DictationBinding defaults) {
+  DictationBinding binding = defaults;
+  DWORD value = 0, size = sizeof(value), type = 0;
+  if (RegQueryValueExW(key, vkName, nullptr, &type, reinterpret_cast<LPBYTE>(&value), &size) == ERROR_SUCCESS &&
+      type == REG_DWORD && value != 0) {
+    binding.vk = value;
+  }
+  size = sizeof(value);
+  if (RegQueryValueExW(key, modsName, nullptr, &type, reinterpret_cast<LPBYTE>(&value), &size) == ERROR_SUCCESS &&
+      type == REG_DWORD) {
+    binding.modifiers = value & kModMask;
+  }
+  return binding;
+}
+
 void TextService::refreshDictationConfig(bool force) {
   ULONGLONG now = GetTickCount64();
   if (!force && dictationConfigAt_ && now - dictationConfigAt_ < 250) return;
   dictationConfigAt_ = now;
   dictationEnabled_ = false;
   dictationBinding_ = {};
+  emojiListEnabled_ = false;
+  simplifiedBinding_ = {kDefaultSimplifiedVk, kDefaultSimplifiedMods};
+  emojiBinding_ = {kDefaultEmojiVk, kDefaultEmojiMods};
   HKEY key = nullptr;
   if (RegOpenKeyExW(HKEY_CURRENT_USER, kSettingsKey, 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS) return;
-  DWORD value = 0, size = sizeof(value), type = 0;
-  if (RegQueryValueExW(key, L"Dictation", nullptr, &type, reinterpret_cast<LPBYTE>(&value), &size) == ERROR_SUCCESS &&
-      type == REG_DWORD) {
-    dictationEnabled_ = value != 0;
-  }
-  size = sizeof(value);
-  if (RegQueryValueExW(key, kDictationKeyValue, nullptr, &type, reinterpret_cast<LPBYTE>(&value), &size) == ERROR_SUCCESS &&
-      type == REG_DWORD && value != 0) {
-    dictationBinding_.vk = value;
-  }
-  size = sizeof(value);
-  if (RegQueryValueExW(key, kDictationModifiersValue, nullptr, &type, reinterpret_cast<LPBYTE>(&value), &size) == ERROR_SUCCESS &&
-      type == REG_DWORD) {
-    dictationBinding_.modifiers = value & kModMask;
-  }
+  dictationEnabled_ = ReadRegistryBool(key, L"Dictation");
+  emojiListEnabled_ = ReadRegistryBool(key, L"EmojiList");
+  dictationBinding_ = ReadRegistryBinding(key, kDictationKeyValue, kDictationModifiersValue, {});
+  simplifiedBinding_ =
+      ReadRegistryBinding(key, kSimplifiedKeyValue, kSimplifiedModifiersValue, {kDefaultSimplifiedVk, kDefaultSimplifiedMods});
+  emojiBinding_ = ReadRegistryBinding(key, kEmojiKeyValue, kEmojiModifiersValue, {kDefaultEmojiVk, kDefaultEmojiMods});
   RegCloseKey(key);
 }
 

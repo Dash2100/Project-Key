@@ -12,10 +12,18 @@ constexpr uint32_t kModShift = 1u << 2;
 constexpr uint32_t kModMask = kModControl | kModAlt | kModShift;
 
 constexpr uint32_t kDefaultDictationVk = 0xA5;  // VK_RMENU
+constexpr uint32_t kDefaultSimplifiedVk = 'F';
+constexpr uint32_t kDefaultSimplifiedMods = kModControl | kModShift;
+constexpr uint32_t kDefaultEmojiVk = 0xC0;  // VK_OEM_3 (~)
+constexpr uint32_t kDefaultEmojiMods = kModShift;
 constexpr uint32_t kDummyMenuCancelVk = 0xFF;   // cancels lone-Alt menu activation after eating Alt+<key>
 
 constexpr const wchar_t* kDictationKeyValue = L"DictationKey";
 constexpr const wchar_t* kDictationModifiersValue = L"DictationModifiers";
+constexpr const wchar_t* kSimplifiedKeyValue = L"SimplifiedKey";
+constexpr const wchar_t* kSimplifiedModifiersValue = L"SimplifiedModifiers";
+constexpr const wchar_t* kEmojiKeyValue = L"EmojiKey";
+constexpr const wchar_t* kEmojiModifiersValue = L"EmojiModifiers";
 constexpr const wchar_t* kRecordingKeyProp = L"ProjectKeyRecordingKey";
 
 struct DictationBinding {
@@ -52,6 +60,21 @@ inline uint32_t ResolveVirtualKey(uint32_t vk, uint32_t scanCode, bool extended,
   }
 }
 
+inline uint32_t CurrentModMask(const ModifierKeys& mods) {
+  return ((mods.lctrl || mods.rctrl) ? kModControl : 0u) |
+         ((mods.lalt || mods.ralt) ? kModAlt : 0u) |
+         ((mods.lshift || mods.rshift) ? kModShift : 0u);
+}
+
+inline bool IsDefaultEmojiHotkey(DictationBinding binding) {
+  return binding.vk == kDefaultEmojiVk && (binding.modifiers & kModMask) == kDefaultEmojiMods;
+}
+
+inline bool MatchesShortcut(DictationBinding binding, uint32_t resolvedVk, const ModifierKeys& mods) {
+  if (binding.vk == 0 || mods.win || IsModifierVk(binding.vk) || resolvedVk != binding.vk) return false;
+  return CurrentModMask(mods) == (binding.modifiers & kModMask);
+}
+
 inline bool MatchesDictationDown(DictationBinding binding, uint32_t resolvedVk, const ModifierKeys& mods) {
   if (binding.vk == 0 || mods.win) return false;
   uint32_t wantMods = binding.modifiers & kModMask;
@@ -80,10 +103,7 @@ inline bool MatchesDictationDown(DictationBinding binding, uint32_t resolvedVk, 
     }
   }
   if (IsModifierVk(binding.vk) || resolvedVk != binding.vk) return false;
-  uint32_t current = ((mods.lctrl || mods.rctrl) ? kModControl : 0u) |
-                     ((mods.lalt || mods.ralt) ? kModAlt : 0u) |
-                     ((mods.lshift || mods.rshift) ? kModShift : 0u);
-  return current == wantMods;
+  return CurrentModMask(mods) == wantMods;
 }
 
 inline bool MatchesDictationUp(uint32_t heldVk, uint32_t resolvedVk) {

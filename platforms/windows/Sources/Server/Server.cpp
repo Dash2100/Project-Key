@@ -26,6 +26,7 @@
 #include <utility>
 #include <vector>
 
+#include "Common/DictationKey.h"
 #include "Common/Layout.h"
 #include "Common/Protocol.h"
 #include "Common/Win.h"
@@ -46,13 +47,25 @@ namespace {
 // Settings as DWORD values under HKCU\Software\ProjectKey, named as on macOS.
 class RegistrySettings : public Settings {
  public:
-  std::optional<int> stored(Setting setting) const override {
+  static std::optional<DWORD> readDword(const wchar_t* name) {
     DWORD value = 0, size = sizeof(value);
-    if (RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, Widen(Name(setting)).c_str(), RRF_RT_REG_DWORD, nullptr, &value, &size) !=
-        ERROR_SUCCESS) {
+    if (RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, name, RRF_RT_REG_DWORD, nullptr, &value, &size) != ERROR_SUCCESS) {
       return std::nullopt;
     }
-    return static_cast<int>(value);
+    return value;
+  }
+
+  std::optional<int> stored(Setting setting) const override {
+    std::optional<DWORD> raw = readDword(Widen(Name(setting)).c_str());
+    if (!raw) return std::nullopt;
+    int value = static_cast<int>(*raw);
+    if (setting == Setting::kEmojiList && value != 0) {
+      DictationBinding emoji{kDefaultEmojiVk, kDefaultEmojiMods};
+      if (std::optional<DWORD> vk = readDword(kEmojiKeyValue); vk && *vk != 0) emoji.vk = *vk;
+      if (std::optional<DWORD> mods = readDword(kEmojiModifiersValue)) emoji.modifiers = *mods & kModMask;
+      if (!IsDefaultEmojiHotkey(emoji)) return 0;  // custom EmojiKey: ~ types ～ as normal punctuation
+    }
+    return value;
   }
   void set(Setting setting, int value) override {
     DWORD v = static_cast<DWORD>(value);

@@ -135,6 +135,10 @@ int main() {
   Protocol::Message readScrolls;
   assert(Protocol::ReadMessage(Protocol::WriteMessage(scrolls), readScrolls) && readScrolls.place.scrolls);
   bytes.pop_back();
+  Protocol::Message withoutEmoji;
+  assert(Protocol::ReadMessage(bytes, withoutEmoji) && withoutEmoji.refines && !withoutEmoji.place.scrolls &&
+         !withoutEmoji.key.emojiList);
+  bytes.pop_back();
   Protocol::Message withoutScrolls;
   assert(Protocol::ReadMessage(bytes, withoutScrolls) && withoutScrolls.refines && !withoutScrolls.place.scrolls);
   // One from before deferred reranking (1 byte less again) gets its keys reranked as they are typed; the lengths below are its.
@@ -262,6 +266,20 @@ int main() {
   assert(MatchesDictationUp('V', 'V'));
   assert(!MatchesDictationUp('V', 0xA4));
   assert(!MatchesDictationUp(0, 'V'));
+
+  // Shortcut matching (SimplifiedKey / EmojiKey) and emojiList serialization.
+  assert(IsDefaultEmojiHotkey({kDefaultEmojiVk, kDefaultEmojiMods}));
+  assert(!IsDefaultEmojiHotkey({'E', kModControl}));
+  assert(MatchesShortcut({kDefaultSimplifiedVk, kDefaultSimplifiedMods}, 'F', ctrlShift));
+  assert(!MatchesShortcut({kDefaultSimplifiedVk, kDefaultSimplifiedMods}, 'F', none));
+  assert(!MatchesShortcut({0xA5, 0}, 0xA5, none));  // lone modifier rejected for shortcuts
+
+  Protocol::Message emojiMsg;
+  emojiMsg.type = Protocol::Request::kKeyDown;
+  emojiMsg.key.emojiList = true;
+  Protocol::Message emojiDecoded;
+  assert(Protocol::ReadMessage(Protocol::WriteMessage(emojiMsg), emojiDecoded));
+  assert(emojiDecoded.key.emojiList);
 
   std::printf("ProtocolTest passed\n");
   return 0;

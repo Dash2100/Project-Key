@@ -12,7 +12,9 @@ FOUNDATION_EXPORT NSString *const PKChoosingProofKey;    // the row under the ca
 FOUNDATION_EXPORT NSString *const PKAbbreviatedKey;      // 簡拼: a lone symbol stands for a syllable
 FOUNDATION_EXPORT NSString *const PKOmitTonesKey;        // a key in the place a whole syllable ends in starts the next
 FOUNDATION_EXPORT NSString *const PKFuzzySoundsKey;       // 近似音: the words of a near sound are offered too
-FOUNDATION_EXPORT NSString *const PKEmojiListKey;         // 表情符號表: ~ opens the emoji; off, it types ～
+FOUNDATION_EXPORT NSString *const PKEmojiListKey;         // 表情符號表: opens the emoji with EmojiKey (default ~); off, ~ types ～
+FOUNDATION_EXPORT NSString *const PKEmojiKeyCodeKey;      // 表情符號表鍵: keyCode (default kVK_ANSI_Grave)
+FOUNDATION_EXPORT NSString *const PKEmojiModifiersKey;    // 表情符號表鍵: NSEventModifierFlags (default Shift)
 FOUNDATION_EXPORT NSString *const PKAssociatedPhrasesKey;  // 聯想詞: after a commit, the phrases that follow it are offered
 FOUNDATION_EXPORT NSString *const PKRememberChoicesKey;  // the user override model
 FOUNDATION_EXPORT NSString *const PKEnglishModeKey;      // 英文模式: 英 can be switched to, by the two keys below
@@ -36,9 +38,13 @@ FOUNDATION_EXPORT NSString *const PKRowWidthKey;           // the row shown fold
 FOUNDATION_EXPORT NSString *const PKVerticalKey;           // 候選字排列: 0 橫式, 1 直式, a candidate per line
 FOUNDATION_EXPORT NSString *const PKKeyboardLayoutKey;    // 0 大千, 1 倚天, 2 許氏, 3 倚天 26 鍵, 4 IBM, 5 to 23 the romanizations
 FOUNDATION_EXPORT NSString *const PKSimplifiedKey;         // 簡體中文: Simplified goes to the app, and 繁/簡 can be switched
-FOUNDATION_EXPORT NSString *const PKSimplifiedToggleKey;   // ⌃⇧F switches 繁/簡
+FOUNDATION_EXPORT NSString *const PKSimplifiedToggleKey;   // 快捷鍵切換繁簡
+FOUNDATION_EXPORT NSString *const PKSimplifiedKeyCodeKey;  // 繁簡切換鍵: keyCode (default kVK_ANSI_F)
+FOUNDATION_EXPORT NSString *const PKSimplifiedModifiersKey;  // 繁簡切換鍵: NSEventModifierFlags (default Control | Shift)
 FOUNDATION_EXPORT NSString *const PKSimplifiedKeyboardLayoutKey;  // 簡體中文's, as PKKeyboardLayoutKey's; -1 for the same
-FOUNDATION_EXPORT NSString *const PKDictationKey;          // 語音輸入: holding the right ⌥ records, and what was said is typed
+FOUNDATION_EXPORT NSString *const PKDictationKey;          // 語音輸入: holding DictationKey (default right ⌥) records, and what was said is typed
+FOUNDATION_EXPORT NSString *const PKDictationKeyCodeKey;   // 語音輸入鍵: keyCode (default kVK_RightOption)
+FOUNDATION_EXPORT NSString *const PKDictationModifiersKey; // 語音輸入鍵: NSEventModifierFlags (default 0)
 FOUNDATION_EXPORT NSString *const PKSpeechModelKey;        // 語音模型: 0 台灣黑熊 BlackBear-ASR, 1 Qwen3-ASR (Setting::kSpeechModel)
 FOUNDATION_EXPORT NSString *const PKCheckForUpdatesKey;    // the input method asks GitHub for a newer release daily, offered in its menu
 

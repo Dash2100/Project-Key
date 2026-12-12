@@ -48,6 +48,19 @@ public sealed partial class MainWindow : Window {
     Bind(Abbreviated, "Abbreviated", false);
     Bind(FuzzySounds, "FuzzySounds", false);
     Bind(EmojiList, "EmojiList", false);
+    void UpdateEmojiUi() {
+      EmojiKeyCard.IsEnabled = EmojiList.IsOn;
+      int emojiVk = Read("EmojiKey", DefaultEmojiVk);
+      if (emojiVk == 0) emojiVk = DefaultEmojiVk;
+      int emojiMods = Read("EmojiModifiers", DefaultEmojiMods) & (ModControl | ModAlt | ModShift);
+      EmojiListCard.Description = (emojiVk == DefaultEmojiVk && emojiMods == DefaultEmojiMods)
+          ? "按 ~ 開啟；關閉時直接打出～"
+          : $"按 {FormatHotkey(emojiVk, emojiMods)} 開啟；~ 直接打出～";
+    }
+    EmojiList.Toggled += (_, _) => UpdateEmojiUi();
+    BindHotkey(EmojiKeyButton, "EmojiKey", "EmojiModifiers", DefaultEmojiVk, DefaultEmojiMods,
+               allowLoneModifier: false, onChanged: UpdateEmojiUi);
+    UpdateEmojiUi();
     Bind(AssociatedPhrases, "AssociatedPhrases", false);
     Bind(KeypadPicks, "KeypadPicks");
     Bind(SpaceAction, "SpaceAction", 0);
@@ -70,9 +83,12 @@ public sealed partial class MainWindow : Window {
     Bind(SimplifiedToggle, "SimplifiedToggle", false);
     // 簡體中文's layout and switching 繁/簡 are offered only while 簡體中文 is on.
     void EnableSimplified() =>
-        SimplifiedInputMethodCard.IsEnabled = SimplifiedKeyboardLayoutCard.IsEnabled = SimplifiedToggleCard.IsEnabled = Simplified.IsOn;
+        SimplifiedInputMethodCard.IsEnabled = SimplifiedKeyboardLayoutCard.IsEnabled =
+            SimplifiedToggleCard.IsEnabled = SimplifiedKeyCard.IsEnabled = Simplified.IsOn;
     Simplified.Toggled += (_, _) => EnableSimplified();
     EnableSimplified();
+    BindHotkey(SimplifiedKeyButton, "SimplifiedKey", "SimplifiedModifiers", DefaultSimplifiedVk, DefaultSimplifiedMods,
+               allowLoneModifier: false);
     Bind(CheckForUpdates, "CheckForUpdates");
     // 自動, 淺色, 深色, Acrylic, Mica, Mica Alt: 淺色 and 自動 came after the others, which keep their values.
     Bind(Appearance, "Appearance", 5, [5, 4, 0, 1, 2, 3]);
@@ -96,7 +112,8 @@ public sealed partial class MainWindow : Window {
     Dictation.Toggled += (_, _) => {
       if (!restoring) SendToServer(11);  // Protocol.h: Request::kReloadModels syncs dictation on/off
     };
-    BindDictationKey();
+    BindHotkey(DictationKeyButton, "DictationKey", "DictationModifiers", DefaultDictationVk, 0,
+               allowLoneModifier: true);
     Bind(SpeechModelChoice, "SpeechModel", 0);
     SpeechModelChoice.SelectionChanged += (_, _) => SendToServer(11);  // Protocol.h: Request::kReloadModels loads the one chosen
     CheckForReleases(AddOnReleases(BlackBearSpeech, BlackBearModel));
@@ -112,9 +129,7 @@ public sealed partial class MainWindow : Window {
   }
 
   private void StopKeyRecording() {
-#if ADVANCED_MODEL
     stopRecording?.Invoke();
-#endif
   }
 
   private StackPanel[] AllPages => [MethodPage, ModePage, TypingPage, VoicePage, WindowPage, ChoosePage, WordsPage, AboutPage];
@@ -180,16 +195,21 @@ public sealed partial class MainWindow : Window {
   private const int ModAlt = 2;
   private const int ModShift = 4;
   private const int DefaultDictationVk = 0xA5;
+  private const int DefaultSimplifiedVk = 'F';
+  private const int DefaultSimplifiedMods = ModControl | ModAlt * 0 + ModShift;
+  private const int DefaultEmojiVk = 0xC0;
+  private const int DefaultEmojiMods = ModShift;
   private const string RecordingKeyProp = "ProjectKeyRecordingKey";
   private delegate IntPtr HookProc(int code, IntPtr wParam, IntPtr lParam);
   private HookProc? keyHookProc;
   private IntPtr keyHook;
   private Action? stopRecording;
 
-  private void BindDictationKey() {
-    int savedVk = Read("DictationKey", DefaultDictationVk);
-    if (savedVk == 0) savedVk = DefaultDictationVk;
-    int savedMods = Read("DictationModifiers", 0) & (ModControl | ModAlt | ModShift);
+  private void BindHotkey(ToggleButton button, string keyValue, string modsValue, int defaultVk, int defaultMods,
+                          bool allowLoneModifier, Action? onChanged = null) {
+    int savedVk = Read(keyValue, defaultVk);
+    if (savedVk == 0) savedVk = defaultVk;
+    int savedMods = Read(modsValue, defaultMods) & (ModControl | ModAlt | ModShift);
     bool recording = false;
     bool updatingButton = false;
     IntPtr recordedHwnd = IntPtr.Zero;
@@ -198,8 +218,8 @@ public sealed partial class MainWindow : Window {
 
     void SetButton(bool isChecked, string text) {
       updatingButton = true;
-      DictationKeyButton.IsChecked = isChecked;
-      DictationKeyButton.Content = text;
+      button.IsChecked = isChecked;
+      button.Content = text;
       updatingButton = false;
     }
 
@@ -213,6 +233,7 @@ public sealed partial class MainWindow : Window {
         RemovePropW(recordedHwnd, RecordingKeyProp);
         recordedHwnd = IntPtr.Zero;
       }
+      if (ReferenceEquals(stopRecording, (Action)StopRecording)) stopRecording = null;
       recording = false;
       heldModVks.Clear();
       pendingModifierVk = 0;
@@ -226,11 +247,14 @@ public sealed partial class MainWindow : Window {
 
     void FinishCapture(int vk, int mods) {
       Unhook();
-      Write("DictationKey", vk);
-      Write("DictationModifiers", mods);
+      Write(keyValue, vk);
+      Write(modsValue, mods);
       savedVk = vk;
       savedMods = mods;
-      DispatcherQueue.TryEnqueue(() => SetButton(false, FormatHotkey(savedVk, savedMods)));
+      DispatcherQueue.TryEnqueue(() => {
+        SetButton(false, FormatHotkey(savedVk, savedMods));
+        onChanged?.Invoke();
+      });
     }
 
     void CancelCapture() {
@@ -255,14 +279,14 @@ public sealed partial class MainWindow : Window {
         if (repeat) return (IntPtr)1;
         if (vk is >= 0xA0 and <= 0xA5) {
           heldModVks.Add(vk);
-          if (heldModVks.Count == 1) {
+          if (allowLoneModifier && heldModVks.Count == 1) {
             pendingModifierVk = vk;
             string preview = FormatKeyName(vk) + "…";
-            DispatcherQueue.TryEnqueue(() => { if (recording) DictationKeyButton.Content = preview; });
+            DispatcherQueue.TryEnqueue(() => { if (recording) button.Content = preview; });
           } else {
             pendingModifierVk = 0;
             string preview = FormatModifiersPrefix(ModifiersFrom(heldModVks)) + "…";
-            DispatcherQueue.TryEnqueue(() => { if (recording) DictationKeyButton.Content = preview; });
+            DispatcherQueue.TryEnqueue(() => { if (recording) button.Content = preview; });
           }
           return (IntPtr)1;
         }
@@ -272,37 +296,39 @@ public sealed partial class MainWindow : Window {
           CancelCapture();
           return (IntPtr)1;
         }
-        if (IsAcceptableHotkey(vk, mods)) {
+        if (IsAcceptableHotkey(vk, mods, allowLoneModifier)) {
           FinishCapture(vk, mods);
         } else {
-          DispatcherQueue.TryEnqueue(() => { if (recording) DictationKeyButton.Content = "請改用功能鍵、修飾鍵或組合鍵"; });
+          string msg = allowLoneModifier ? "請改用功能鍵、修飾鍵或組合鍵" : "請改用功能鍵或組合鍵";
+          DispatcherQueue.TryEnqueue(() => { if (recording) button.Content = msg; });
         }
         return (IntPtr)1;
       }
 
       if (vk is >= 0xA0 and <= 0xA5) {
         heldModVks.Remove(vk);
-        if (pendingModifierVk == vk && heldModVks.Count == 0) {
+        if (allowLoneModifier && pendingModifierVk == vk && heldModVks.Count == 0) {
           FinishCapture(vk, 0);
         } else {
           string preview = heldModVks.Count > 0 ? FormatModifiersPrefix(ModifiersFrom(heldModVks)) + "…" : "請按壓組合鍵";
-          DispatcherQueue.TryEnqueue(() => { if (recording) DictationKeyButton.Content = preview; });
+          DispatcherQueue.TryEnqueue(() => { if (recording) button.Content = preview; });
         }
         return (IntPtr)1;
       }
       return (IntPtr)1;
     }
 
-    stopRecording = StopRecording;
     SetButton(false, FormatHotkey(savedVk, savedMods));
 
-    DictationKeyButton.Checked += (_, _) => {
+    button.Checked += (_, _) => {
       if (updatingButton) return;
+      stopRecording?.Invoke();
       recordedHwnd = Microsoft.UI.Win32Interop.GetWindowFromWindowId(AppWindow.Id);
       if (recordedHwnd != IntPtr.Zero) SetPropW(recordedHwnd, RecordingKeyProp, (IntPtr)1);
       heldModVks.Clear();
       pendingModifierVk = 0;
       recording = true;
+      stopRecording = StopRecording;
       keyHookProc = OnRecordHook;
       keyHook = SetWindowsHookExW(2, keyHookProc, IntPtr.Zero, GetCurrentThreadId());  // WH_KEYBOARD = 2
       if (keyHook == IntPtr.Zero) {
@@ -310,19 +336,20 @@ public sealed partial class MainWindow : Window {
         SetButton(false, FormatHotkey(savedVk, savedMods));
         return;
       }
-      DictationKeyButton.Content = "請按壓組合鍵";
+      button.Content = "請按壓組合鍵";
     };
 
-    DictationKeyButton.Unchecked += (_, _) => {
+    button.Unchecked += (_, _) => {
       if (updatingButton) return;
       StopRecording();
     };
 
     showDefaults.Add(() => {
       StopRecording();
-      savedVk = DefaultDictationVk;
-      savedMods = 0;
+      savedVk = defaultVk;
+      savedMods = defaultMods;
       SetButton(false, FormatHotkey(savedVk, savedMods));
+      onChanged?.Invoke();
     });
   }
 
@@ -349,11 +376,12 @@ public sealed partial class MainWindow : Window {
     return mods;
   }
 
-  private static bool IsAcceptableHotkey(int vk, int mods) {
+  private static bool IsAcceptableHotkey(int vk, int mods, bool allowLoneModifier) {
     if (vk is 0x00 or 0x2C or 0xE7 or 0xFF) return false;
     if (vk is >= 0x10 and <= 0x12 or 0x5B or 0x5C or (>= 0xA0 and <= 0xA5)) return false;
     if (mods == ModAlt && vk is 0x73 or 0x09 or 0x1B) return false;  // Alt+F4, Alt+Tab, Alt+Esc
     if ((mods & (ModControl | ModAlt)) != 0) return true;
+    if (!allowLoneModifier && mods == ModShift && vk is (>= 0xBA and <= 0xC0) or (>= 0xDB and <= 0xDF) or 0xE2) return true;
     return vk is (>= 0x70 and <= 0x87) or 0x5D or 0x2D or 0x2E or 0x24 or 0x23 or 0x21 or 0x22 or 0x91 or 0x13 or 0x90 or 0x14
         or (>= 0xA6 and <= 0xB7);
   }
@@ -367,7 +395,8 @@ public sealed partial class MainWindow : Window {
   }
 
   private static string FormatHotkey(int vk, int mods) =>
-      mods == 0 ? FormatKeyName(vk) : FormatModifiersPrefix(mods) + FormatKeyName(vk);
+      (vk == 0xC0 && mods == ModShift) ? "~" :
+      (mods == 0 ? FormatKeyName(vk) : FormatModifiersPrefix(mods) + FormatKeyName(vk));
 
   private static string FormatKeyName(int vk) {
     switch (vk) {

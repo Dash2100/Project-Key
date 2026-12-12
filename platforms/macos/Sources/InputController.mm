@@ -12,8 +12,10 @@
 #include <exception>
 #include <functional>
 #include <memory>
+#include <optional>
 
 #import "CandidatePanel.h"
+#import "Hotkey.h"
 #import "SettingsWindow.h"
 #ifdef PROJECTKEY_ADVANCED_MODEL
 #include "Microphone.h"
@@ -87,12 +89,40 @@ PKPanelContent *Content(const ProjectKey::PanelContent &panel) {
 }
 
 // Settings in NSUserDefaults, under the names Settings::Name gives.
+ProjectKey::HotkeyBinding ReadHotkeyBinding(NSString *keyCodeKey, NSString *modifiersKey, uint16_t defaultKeyCode,
+                                            NSEventModifierFlags defaultModifiers) {
+  NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+  NSNumber *code = [defaults objectForKey:keyCodeKey];
+  NSNumber *mods = [defaults objectForKey:modifiersKey];
+  return {
+      code ? static_cast<uint16_t>(code.unsignedShortValue) : defaultKeyCode,
+      mods ? static_cast<NSEventModifierFlags>(mods.unsignedIntegerValue) : defaultModifiers,
+  };
+}
+
+ProjectKey::HotkeyBinding DictationHotkey() {
+  return ReadHotkeyBinding(PKDictationKeyCodeKey, PKDictationModifiersKey, kVK_RightOption, 0);
+}
+
+ProjectKey::HotkeyBinding SimplifiedHotkey() {
+  return ReadHotkeyBinding(PKSimplifiedKeyCodeKey, PKSimplifiedModifiersKey, kVK_ANSI_F,
+                           NSEventModifierFlagControl | NSEventModifierFlagShift);
+}
+
+ProjectKey::HotkeyBinding EmojiHotkey() {
+  return ReadHotkeyBinding(PKEmojiKeyCodeKey, PKEmojiModifiersKey, kVK_ANSI_Grave, NSEventModifierFlagShift);
+}
+
 class DefaultsSettings : public ProjectKey::Settings {
  public:
   std::optional<int> stored(ProjectKey::Setting setting) const override {
     NSString *name = @(Name(setting));
     if (![NSUserDefaults.standardUserDefaults objectForKey:name]) return std::nullopt;
-    return static_cast<int>([NSUserDefaults.standardUserDefaults integerForKey:name]);
+    int value = static_cast<int>([NSUserDefaults.standardUserDefaults integerForKey:name]);
+    if (setting == ProjectKey::Setting::kEmojiList && value != 0 && !ProjectKey::IsDefaultEmojiHotkey(EmojiHotkey())) {
+      return 0;  // custom EmojiKey: ~ types ～ as normal punctuation
+    }
+    return value;
   }
   void set(ProjectKey::Setting setting, int value) override {
     [NSUserDefaults.standardUserDefaults setInteger:value forKey:@(Name(setting))];
@@ -109,10 +139,13 @@ NSURL *DownloadedSpeech(NSString *folder) {
   return [PKSupportDirectory() URLByAppendingPathComponent:folder isDirectory:YES];
 }
 
-// The device-dependent flag of the right ⌥ alone (NX_DEVICERALTKEYMASK), which the left ⌥ leaves off.
-constexpr NSEventModifierFlags kRightOptionDown = 0x40;
+#ifdef PROJECTKEY_ADVANCED_MODEL
+constexpr bool kDictates = true;
+#else
+constexpr bool kDictates = false;
+#endif
 
-// Dictation (Setting::kDictation): the microphone records on the main thread while the right ⌥ is
+// Dictation (Setting::kDictation): the microphone records on the main thread while DictationKey is
 // held, and the speech model (core/engine/SpeechModel.h) transcribes on a serial queue of its own,
 // handing what was said back on the main thread. Built without llama.cpp, there is never a model,
 // and the right ⌥ stays an ordinary modifier.
@@ -885,6 +918,13 @@ ProjectKey::KeyEvent KeyEventFrom(NSEvent *event) {
     if (event.keyCode == kDigitKeys[i]) key.digitKey = static_cast<char>('1' + i);
   }
   key.isP = event.keyCode == kVK_ANSI_P;
+  if ([NSUserDefaults.standardUserDefaults boolForKey:PKEmojiListKey]) {
+    ProjectKey::HotkeyBinding emoji = EmojiHotkey();
+    if (!ProjectKey::IsDefaultEmojiHotkey(emoji) &&
+        ProjectKey::MatchesShortcut(emoji, event.keyCode, event.modifierFlags)) {
+      key.emojiList = true;
+    }
+  }
   key.numpad = flags & NSEventModifierFlagNumericPad;  // arrows carry it too; handleComposing handles them before characters
   return key;
 }
@@ -978,6 +1018,7 @@ ProjectKey::Composer::Profile ProfileForBundle(NSString *bundleId) {
   std::unique_ptr<ClientAdapter> _client;
   std::unique_ptr<ProjectKey::Controller> _controller;
   BOOL _hasServer;  // super's lifecycle methods dereference _private, which only initWithServer: initializes
+  std::optional<ProjectKey::HotkeyBinding> _heldDictationBinding;
 }
 
 - (instancetype)initWithServer:(IMKServer *)server delegate:(id)delegate client:(id)client {
@@ -1004,7 +1045,7 @@ ProjectKey::Composer::Profile ProfileForBundle(NSString *bundleId) {
 }
 
 - (NSUInteger)recognizedEvents:(id)sender {
-  return NSEventMaskKeyDown | NSEventMaskFlagsChanged;
+  return NSEventMaskKeyDown | NSEventMaskKeyUp | NSEventMaskFlagsChanged;
 }
 
 - (NSString *)syncContextPolicy:(id)client {
@@ -1184,6 +1225,24 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
 }
 
 - (void)handleFlagsChanged:(NSEvent *)event {
+  if (_heldDictationBinding &&
+      ProjectKey::MatchesDictationUp(*_heldDictationBinding, event.keyCode, event.modifierFlags, true)) {
+    _heldDictationBinding.reset();
+    if (Dictation::Shared().loaded()) _controller->dictationKey(false);
+    return;
+  }
+  if (kDictates && SharedEnvironment().settings->flag(ProjectKey::Setting::kDictation)) {
+    ProjectKey::HotkeyBinding binding = DictationHotkey();
+    if (ProjectKey::MatchesDictationDown(binding, event.keyCode, event.modifierFlags, true)) {
+      if (Dictation::Shared().loaded()) {
+        _heldDictationBinding = binding;
+        _controller->dictationKey(true);
+      } else {
+        _controller->dictationUnavailable(Dictation::Shared().loading());
+      }
+      return;
+    }
+  }
   switch (event.keyCode) {
     case kVK_CapsLock: {
       // Each press changes the lock (on when pressed, off when released), and
@@ -1203,22 +1262,6 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
     case kVK_RightShift:
       _controller->handleShift(event.modifierFlags & NSEventModifierFlagShift);
       break;
-    case kVK_RightOption: {
-#ifdef PROJECTKEY_ADVANCED_MODEL
-      bool dictates = SharedEnvironment().settings->flag(ProjectKey::Setting::kDictation);
-#else
-      bool dictates = false;  // there is never a model: the right ⌥ stays an ordinary modifier
-#endif
-      bool down = (event.modifierFlags & kRightOptionDown) != 0;
-      if (!dictates) {
-        _controller->handleOtherModifier();
-      } else if (Dictation::Shared().loaded()) {
-        _controller->dictationKey(down);
-      } else if (down) {
-        _controller->dictationUnavailable(Dictation::Shared().loading());
-      }
-      break;
-    }
     default:
       _controller->handleOtherModifier();
       break;
@@ -1266,13 +1309,35 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
                           [self handleFlagsChanged:event];
                           return NO;
                         }
+                        if (event.type == NSEventTypeKeyUp) {
+                          if (self->_heldDictationBinding &&
+                              ProjectKey::MatchesDictationUp(*self->_heldDictationBinding, event.keyCode, event.modifierFlags, false)) {
+                            self->_heldDictationBinding.reset();
+                            if (Dictation::Shared().loaded()) self->_controller->dictationKey(false);
+                            return YES;
+                          }
+                          return NO;
+                        }
                         if (event.type != NSEventTypeKeyDown) return NO;
-                        NSEventModifierFlags held =
-                            event.modifierFlags &
-                            (NSEventModifierFlagControl | NSEventModifierFlagOption | NSEventModifierFlagShift | NSEventModifierFlagCommand);
-                        if (event.keyCode == kVK_ANSI_F && held == (NSEventModifierFlagControl | NSEventModifierFlagShift) &&
-                            SharedEnvironment().settings->flag(ProjectKey::Setting::kSimplified) &&
-                            SharedEnvironment().settings->flag(ProjectKey::Setting::kSimplifiedToggle)) {
+                        if (kDictates && SharedEnvironment().settings->flag(ProjectKey::Setting::kDictation)) {
+                          if (self->_heldDictationBinding &&
+                              ProjectKey::MatchesDictationDown(*self->_heldDictationBinding, event.keyCode, event.modifierFlags, false)) {
+                            return YES;
+                          }
+                          ProjectKey::HotkeyBinding dictation = DictationHotkey();
+                          if (ProjectKey::MatchesDictationDown(dictation, event.keyCode, event.modifierFlags, false)) {
+                            if (Dictation::Shared().loaded()) {
+                              self->_heldDictationBinding = dictation;
+                              self->_controller->dictationKey(true);
+                            } else {
+                              self->_controller->dictationUnavailable(Dictation::Shared().loading());
+                            }
+                            return YES;
+                          }
+                        }
+                        if (SharedEnvironment().settings->flag(ProjectKey::Setting::kSimplified) &&
+                            SharedEnvironment().settings->flag(ProjectKey::Setting::kSimplifiedToggle) &&
+                            ProjectKey::MatchesShortcut(SimplifiedHotkey(), event.keyCode, event.modifierFlags)) {
                           self->_controller->toggleSimplified();
                           return YES;
                         }
