@@ -457,14 +457,13 @@ inline const std::vector<Group>& Groups() {
            {Row::kShortcut, "SimplifiedKey", "繁簡切換鍵", nullptr, {}, {}, "Simplified"},
            {Row::kHeading, "", "日文"},
            {Row::kChoice, "Japanese", "日文輸入（Beta）", "多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 Tab 轉換。沒開單按 Shift 時，Caps Lock 依序切換中、英、日", {"關閉", "羅馬字", "注音", "かな"}, {"關閉", "羅馬字（shi：し）", "注音（ㄒㄧ：し）", "JIS かな（d：し）"}},
-       }},
-      {"中英與全形", "preferences-desktop-locale-symbolic",
-       {
            {Row::kHeading, "", "英文模式"},
            {Row::kToggle, "EnglishMode", "啟用", "關閉時只打中文（Beta）"},
            {Row::kToggle, "CapsLockToggle", "Caps Lock 切換中英", "在英文和上次的中文或日文間切換，開啟時大寫用 Shift", {}, {}, "EnglishMode"},
            {Row::kToggle, "ShiftToggle", "單按 Shift 切換中英", "打字後按一下回到上一個模式，連按輪流切換", {}, {}, "EnglishMode"},
-           {Row::kHeading, "", ""},
+       }},
+      {"中英與全形", "preferences-desktop-locale-symbolic",
+       {
            {Row::kToggle, "FullWidthToggle", "Shift+Space 切換全形", "全形時英數與符號打成全形"},
            {Row::kToggle, "ModePerApp", "各 App 分開記住中英與全形", "切回 App 時恢復它上次的狀態"},
            {Row::kHeading, "", "Tab 轉換"},

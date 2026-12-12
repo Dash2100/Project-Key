@@ -212,7 +212,6 @@ struct SettingsForm: View {
           Text("多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 ⇥ 轉換。沒開單按 ⇧ 時，⇪ 依序切換中、英、日")
         }
       }
-    case .mode:
       Section("英文模式") {
         Toggle(isOn: $englishMode) {
           Text("啟用")
@@ -229,6 +228,7 @@ struct SettingsForm: View {
         }
         .disabled(!englishMode)
       }
+    case .mode:
       Section {
         Toggle(isOn: $fullWidthToggle) {
           Text("⇧ Space 切換全形")
