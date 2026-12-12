@@ -672,6 +672,7 @@ class Controller {
   // How many of words, from the first, fit one grid row.
   size_t firstRowSize(const std::vector<std::string>& words) const;
   std::optional<size_t> doubtfulAfter(size_t start, bool backwards) const;
+  bool keepPinnedRow(const Segment& segment) const;
   // The segment's candidates as the grid lists them, with its Zhuyin at *readingIndex (-1 for none).
   std::vector<std::string> choicesFor(const Segment& segment, int* readingIndex) const;
   // Choosing the word before the cursor (Setting::kCandidatePosition 1), whose shorter
@@ -681,7 +682,7 @@ class Controller {
   std::optional<Segment> activeSegment() const;
   // words packed into grid rows: where each row starts, and the column each word starts at.
   void pack(const std::vector<std::string>& words, std::vector<int>* rowStarts, std::vector<int>* columns) const;
-  void startChoosingAt(size_t start, bool render = true);
+  void startChoosingAt(size_t start, bool render = true, const std::string& promoted = {});
   // moveOn: then to the next doubtful segment, as Setting::kNextDoubtful says.
   void pick(int index, bool moveOn = true);
   void pickFromTypingRow(int index);  // typing goes on

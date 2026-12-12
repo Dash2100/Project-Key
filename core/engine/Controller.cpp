@@ -1904,6 +1904,17 @@ bool Controller::choosesFromEnd() const {
   return env_.settings->get(Setting::kCandidatePosition) == 1;
 }
 
+bool Controller::keepPinnedRow(const Segment& segment) const {
+  if (env_.candidatesAlwaysOpen || !pinnedRow_ || pinnedRow_->start != segment.start ||
+      pinnedRow_->length != segment.length || pinnedRow_->columns != columns() || pinnedRow_->reading != segment.reading) {
+    return false;
+  }
+  // A manual pick moves the highlight. A new prediction must instead lead the row.
+  const auto& words = pinnedRow_->words;
+  if (!segment.chosen) return !words.empty() && words.front() == segment.text;
+  return std::find(words.begin(), words.end(), segment.text) != words.end();
+}
+
 std::vector<std::string> Controller::choicesFor(const Segment& segment, int* readingIndex) const {
   std::vector<std::string> candidates = composer_->candidates(segment, choosesFromEnd());
   if (env_.candidatesAlwaysOpen) {
@@ -1919,6 +1930,11 @@ std::vector<std::string> Controller::choicesFor(const Segment& segment, int* rea
       return word.size() <= shown.size() && std::equal(word.begin(), word.end(), shown.end() - word.size());
     });
     if (showing != candidates.end()) std::rotate(candidates.begin(), showing, showing + 1);
+  } else if (!segment.chosen && !segment.text.empty() && !segment.reading.starts_with('_')) {
+    // The sentence prediction can differ from the dictionary's first word. Promote it
+    // before packing rows so typing, number keys and the expanded list agree.
+    auto predicted = std::find(candidates.begin(), candidates.end(), segment.text);
+    if (predicted != candidates.end()) std::rotate(candidates.begin(), predicted, predicted + 1);
   }
   // The syllables' Zhuyin itself, as the system keyboards offer it: last in the first row when
   // every column holds one candidate each (iOS) and it fits that column, otherwise right after
@@ -1968,7 +1984,7 @@ std::optional<Segment> Controller::activeSegment() const {
                  segment->start, length, false};
 }
 
-void Controller::startChoosingAt(size_t start, bool render) {
+void Controller::startChoosingAt(size_t start, bool render, const std::string& promoted) {
   symbolReading_.clear();
   excludeConfirm_ = false;
   notice_.clear();
@@ -1982,11 +1998,11 @@ void Controller::startChoosingAt(size_t start, bool render) {
   if (choosesFromEnd() && whole && start < cursor && cursor < whole->start + whole->length) activeEnd_ = cursor;
   std::optional<Segment> segment = activeSegment();
   if (!segment) return;
+  // After an explicit +, the new user phrase takes priority over the automatic prediction.
+  if (!promoted.empty()) segment->text = promoted;
   std::vector<std::string> candidates = choicesFor(*segment, &readingIndex_);
   if (candidates.empty()) return;
-  if (!env_.candidatesAlwaysOpen && pinnedRow_ && pinnedRow_->start == segment->start &&
-      pinnedRow_->length == segment->length && pinnedRow_->columns == columns() &&
-      pinnedRow_->reading == segment->reading) {
+  if (keepPinnedRow(*segment)) {
     std::string readingWord = readingIndex_ >= 0 ? candidates[readingIndex_] : "";
     std::vector<std::string> ordered;
     ordered.reserve(candidates.size());
@@ -2139,12 +2155,8 @@ void Controller::promoteSelected() {
   bool wasExpanded = expanded_;
   choosing_ = false;
   pinnedRow_.reset();
-  startChoosingAt(activeStart_);
-  if (choosing_) {  // the selection follows the word, which now comes first
-    auto first = std::find(candidates_.begin(), candidates_.end(), word);
-    if (first != candidates_.end()) selection_ = static_cast<int>(first - candidates_.begin());
-    expanded_ = wasExpanded;
-  }
+  startChoosingAt(activeStart_, /*render=*/false, word);
+  if (choosing_) expanded_ = wasExpanded;
   notice_ = "已加入自訂詞「" + word + "」，按 " + env_.backspaceKeycap + " 還原";
   undoLine_ = line;
   undoPath_ = phrasesPath();
@@ -2925,10 +2937,7 @@ void Controller::refresh() {
   if (typing && !boBan() && (env_.candidatesAlwaysOpen || env_.settings->flag(Setting::kTypingCandidates))) {
     std::optional<Segment> segment = composer_->segmentFrom(*typing);
     if (segment && segment->reading[0] != '_') {  // punctuation keeps the proof row alone
-      bool keepPinned = !env_.candidatesAlwaysOpen && pinnedRow_ && pinnedRow_->start == segment->start &&
-                        pinnedRow_->length == segment->length && pinnedRow_->columns == columns() &&
-                        pinnedRow_->reading == segment->reading &&
-                        std::find(pinnedRow_->words.begin(), pinnedRow_->words.end(), segment->text) != pinnedRow_->words.end();
+      bool keepPinned = keepPinnedRow(*segment);
       if (keepPinned) {
         guesses = pinnedRow_->words;
         guessPage = pinnedRow_->page;

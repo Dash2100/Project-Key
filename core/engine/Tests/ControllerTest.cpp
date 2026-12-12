@@ -1494,6 +1494,48 @@ int main(int argc, char** argv) {
   controller.handleKey(Special(ProjectKey::Key::kLeft));
   assert(!client.panelVisible || client.panel.rows.empty());
   EscapeAll(controller, client);
+  // A learned word can outrank the user dictionary's first choice in the composition.
+  {
+    MemorySettings prefs;
+    Environment local;
+    local.settings = &prefs;
+    local.lm = std::make_shared<Lexicon>();
+    local.lm->loadLanguageModel(argv[1]);
+    local.userModel = ProjectKey::NewUserModel();
+    local.userPhrasesPath = (std::filesystem::temp_directory_path() / "ControllerTest-ranking.txt").string();
+    std::ofstream(local.userPhrasesPath) << "倒 ㄉㄠˇ\n";
+    FakeClient field;
+    Controller input(local, field);
+    Type(input, "2l3");
+    assert(field.marked == "倒");
+    auto original = field.panel.rows[0];
+    assert(input.handleKey(Special(ProjectKey::Key::kDown)));
+    auto it = std::find(input.candidates().begin(), input.candidates().end(), "島");
+    assert(it != input.candidates().end());
+    input.choose(static_cast<int>(it - input.candidates().begin()));
+    assert(field.marked == "島" && field.panel.rows[0] == original);
+    EscapeAll(input, field);
+    Type(input, "2l3");
+    auto predicted = std::find(original.begin(), original.end(), "島");
+    assert(predicted != original.end());
+    std::rotate(original.begin(), predicted, predicted + 1);
+    assert(field.marked == "島" && field.panel.rows[0] == original && field.panel.selection == 0);
+    assert(input.handleKey(Special(ProjectKey::Key::kDown)));
+    assert(field.panel.rows[0] == original && field.panel.selection == 0);
+    assert(input.handleKey(Special(ProjectKey::Key::kRight)));
+    assert(field.panel.rows[0] == original && field.panel.selection == 1);
+    assert(input.handleKey(Press("2")) && field.marked == "倒");
+    EscapeAll(input, field);
+    // The same prediction leads both the typing row and the numbered grid in a sentence.
+    std::ofstream(local.userPhrasesPath) << "島式 ㄉㄠˇ-ㄕˋ\n";
+    prefs.set(Setting::kCandidatePosition, 1);
+    Type(input, "vu84au04s84ek7el3t/62l3g4");
+    assert(HasSuffix(field.marked, "島式") && field.panel.rows[0][0] == "島式" && field.panel.selection == 0);
+    assert(input.handleKey(Special(ProjectKey::Key::kDown)));
+    assert(input.candidates().size() >= 2 && input.candidates()[0] == "島式" && input.candidates()[1] == "倒是");
+    assert(input.handleKey(Press("1")) && HasSuffix(field.marked, "島式"));
+    std::filesystem::remove(local.userPhrasesPath);
+  }
   // When set, the keypad's 1-6 pick from the row shown while typing, and typing goes on;
   // on the main row they are Zhuyin keys (2 is ㄉ), and when not picking, the keypad types
   // digits and operators directly instead of Zhuyin or punctuation.
@@ -1875,8 +1917,12 @@ int main(int argc, char** argv) {
   EscapeAll(controller, client);
   std::ofstream(env.userPhrasesPath) << handWord + " ㄨㄛˇ";
   Type(controller, "ji3");
-  assert(controller.handleKey(Special(ProjectKey::Key::kDown)) && controller.candidates()[0] == handWord);
-  for (size_t i = 0; i < controller.candidates().size(); i++) controller.handleKey(Special(ProjectKey::Key::kLeft));
+  assert(controller.handleKey(Special(ProjectKey::Key::kDown)) && controller.candidates()[0] == client.marked);
+  // A previously learned prediction can lead even when the file lists another word.
+  auto hand = std::find(controller.candidates().begin(), controller.candidates().end(), handWord);
+  assert(hand != controller.candidates().end());
+  auto steps = hand - controller.candidates().begin();
+  while (steps-- > 0) assert(controller.handleKey(Special(ProjectKey::Key::kRight)));
   assert(controller.handleKey(Press("+")));  // beeps: the line is there
   assert(ReadFileText(env.userPhrasesPath) == handWord + " ㄨㄛˇ");
   EscapeAll(controller, client);
