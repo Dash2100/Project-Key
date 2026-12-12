@@ -2,6 +2,7 @@
 // user does: type a sentence, fix a doubtful word, commit.
 // Usage: ControllerTest <path to data.txt>, with associated-phrases-v2.txt beside it
 #undef NDEBUG
+#include "TestDirectory.h"
 #include <algorithm>
 #include <cassert>
 #include <climits>
@@ -20,7 +21,15 @@
 #include <stdlib.h>
 #endif
 
+#ifdef __linux__
+#include <csignal>
+#include <sys/resource.h>
+#include "UserChoices.h"
+#endif
+
 #include "Controller.h"
+#include "LearningStore.h"
+#include "PhraseFile.h"
 #include "InputMenu.h"
 #include "Models.h"
 #include "PanelMetrics.h"
@@ -160,6 +169,53 @@ int Span(const std::string& candidate) {
 }  // namespace
 
 int main(int argc, char** argv) {
+  {
+    using namespace std::chrono;
+    auto choices = std::make_shared<UserChoices>();
+    std::string path = (TestRoot() / "throttle.txt").string();
+    steady_clock::time_point saved;
+    bool dirty = true;
+    auto start = steady_clock::time_point{} + seconds(1);
+    SaveLearning(choices, path, dirty, saved, false, start);
+    assert(!dirty);
+    dirty = true;
+    SaveLearning(choices, path, dirty, saved, false, start + seconds(4));
+    assert(dirty);
+    SaveLearning(choices, path, dirty, saved, false, start + seconds(5));
+    assert(!dirty);
+    dirty = true;
+    SaveLearning(choices, path, dirty, saved, true, start + seconds(6));
+    assert(!dirty);
+    dirty = true;
+    SaveLearning(choices, TestRoot().string(), dirty, saved, true, start + seconds(7));
+    assert(dirty);
+    assert(AppendLine(path, "longword\n"));
+    assert(!RemoveLastLine(path, "word\n"));
+    assert(RemoveLastLine(path, "longword\n"));
+  }
+#ifdef __linux__
+  // Force the buffered write to fail on close without filling a real disk.
+  {
+    auto directory = (TestRoot() / "choices").string();
+    std::filesystem::create_directory(directory);
+    std::string path = std::string(directory) + "/choices.txt";
+    std::ofstream(path) << "original";
+    UserChoices choices;
+    choices.observe("", "", "test", "測試");
+    assert(!choices.empty());
+    struct rlimit limit;
+    assert(getrlimit(RLIMIT_FSIZE, &limit) == 0);
+    auto handler = std::signal(SIGXFSZ, SIG_IGN);
+    struct rlimit tiny{1, limit.rlim_max};
+    assert(setrlimit(RLIMIT_FSIZE, &tiny) == 0);
+    assert(!choices.save(path));
+    assert(setrlimit(RLIMIT_FSIZE, &limit) == 0);
+    std::signal(SIGXFSZ, handler);
+    assert(ReadFileText(path) == "original");
+    assert(choices.save(path));
+    std::filesystem::remove_all(directory);
+  }
+#endif
 #ifdef _WIN32
   // Without this a failed assert aborts silently, leaving CI nothing to show.
   _set_error_mode(_OUT_TO_STDERR);
@@ -878,7 +934,7 @@ int main(int argc, char** argv) {
   assert(CleanDictation("嗯。") == "嗯。");  // an answer
   assert(CleanDictation("").empty());
   {
-    std::filesystem::path phrases = std::filesystem::temp_directory_path() / "projectkey-dictation-phrases.txt";
+    std::filesystem::path phrases = TestRoot() / "projectkey-dictation-phrases.txt";
     std::ofstream(phrases) << "# 註解\n小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ\n\n大鍵\tㄉㄚˋ-ㄐㄧㄢˋ\n";
     Environment words;
     words.userPhrasesPath = phrases.string();
@@ -1178,8 +1234,7 @@ int main(int argc, char** argv) {
     // 日's own words, in a file of their own beside the user's Mandarin ones: Shift+Left over a word
     // and Return adds it as shown, and it comes first from then on.
     {
-      const char* tmp = std::getenv("TMPDIR");
-      std::filesystem::path dir = std::filesystem::path(tmp ? tmp : "/tmp") / "ControllerTest-japanese";
+      std::filesystem::path dir = TestRoot() / "ControllerTest-japanese";
       std::error_code mapped;  // Windows keeps the loaded user words open; the next run removes them
       std::filesystem::remove_all(dir, mapped);
       std::filesystem::create_directories(dir);
@@ -1573,7 +1628,7 @@ int main(int argc, char** argv) {
     local.lm = std::make_shared<Lexicon>();
     local.lm->loadLanguageModel(argv[1]);
     local.userModel = ProjectKey::NewUserModel();
-    local.userPhrasesPath = (std::filesystem::temp_directory_path() / "ControllerTest-ranking.txt").string();
+    local.userPhrasesPath = (TestRoot() / "ControllerTest-ranking.txt").string();
     std::ofstream(local.userPhrasesPath) << "倒 ㄉㄠˇ\n";
     FakeClient field;
     Controller input(local, field);
@@ -1751,7 +1806,7 @@ int main(int argc, char** argv) {
   // older releases go, a download in progress stays, and a release without data.txt is refused.
   {
     namespace fs = std::filesystem;
-    fs::path root = fs::temp_directory_path() / "ControllerTest-models";
+    fs::path root = TestRoot() / "ControllerTest-models";
     fs::remove_all(root);
     auto release = [&](const fs::path& dir, const char* version, bool data) {
       fs::create_directories(dir);
@@ -1795,9 +1850,7 @@ int main(int argc, char** argv) {
 
   // The user's own words win, with tones or without, from the next composition after the file
   // is written; removing the file takes them out again.
-  const char* tmp = std::getenv("TMPDIR");
-  if (!tmp) tmp = std::getenv("TEMP");
-  env.userPhrasesPath = std::string(tmp ? tmp : "/tmp") + "/ControllerTest-phrases.txt";
+  env.userPhrasesPath = TestRoot().string() + "/ControllerTest-phrases.txt";
   std::filesystem::remove(env.userPhrasesPath);
   Type(controller, "vul3ru04");
   assert(client.marked != "鍵小");
@@ -2622,7 +2675,7 @@ int main(int argc, char** argv) {
   // When an app cannot report textBeforeCaret() (e.g. a terminal or Wayland app without
   // surrounding text), the controller supplies recently committed Han text until reset or navigation.
   {
-    std::string path = (std::filesystem::temp_directory_path() / "ControllerTest-recent-bigram.bin").string();
+    std::string path = (TestRoot() / "ControllerTest-recent-bigram.bin").string();
     {
       struct BlindClient : FakeClient {
         std::string textBeforeCaret() override { return ""; }

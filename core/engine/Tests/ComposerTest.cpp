@@ -1,5 +1,6 @@
 // Usage: ComposerTest <path to data.txt>
 #undef NDEBUG  // the checks are asserts; Release builds (CMake on Linux) would drop them
+#include "TestDirectory.h"
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -38,9 +39,7 @@ void type(Composer& composer, const std::string& keys) {
 
 // A scratch file path; also builds on Windows, which has TEMP instead of TMPDIR.
 std::string tempPath(const char* name) {
-  const char* dir = std::getenv("TMPDIR");
-  if (!dir) dir = std::getenv("TEMP");
-  return std::string(dir ? dir : "/tmp") + "/" + name;
+  return (TestRoot() / name).string();
 }
 
 const Segment* find(const Composer& composer, const std::string& reading) {

@@ -4,6 +4,7 @@
 // MixedWords, Privacy Gate & DiagLog, Context-Aware iOS KeyOdds, and WASM C-ABI Bridge.
 // Usage: UpgradesTest <data.txt> <mixed-words.txt>
 #undef NDEBUG
+#include "TestDirectory.h"
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -55,9 +56,7 @@ void TypeKeys(Composer& composer, const std::string& keys) {
 }
 
 std::string TempPath(const char* name) {
-  const char* dir = std::getenv("TMPDIR");
-  if (!dir) dir = std::getenv("TEMP");
-  return std::string(dir ? dir : "/tmp") + "/" + name;
+  return (TestRoot() / name).string();
 }
 
 class MemorySettings : public Settings {

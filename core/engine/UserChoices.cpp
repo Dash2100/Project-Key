@@ -9,6 +9,7 @@
 #include <unordered_set>
 
 #include "CharModel.h"
+#include "PrivateFile.h"
 #include "Utf8.h"
 
 namespace ProjectKey {
@@ -127,21 +128,7 @@ bool UserChoices::load(const std::string& path) {
 }
 
 bool UserChoices::save(const std::string& path) const {
-  if (path.empty()) return false;
-  std::error_code error;
-  std::filesystem::path target = Path(path);
-  std::filesystem::path parent = target.parent_path();
-  if (!parent.empty()) {
-    std::filesystem::create_directories(parent, error);
-#ifndef _WIN32
-    std::filesystem::permissions(parent, std::filesystem::perms::owner_all, error);
-#endif
-  }
-  std::filesystem::path tmp = target;
-  tmp += ".tmp";
-  {
-    std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-    if (!out) return false;
+  return SavePrivateFile(path, [&](std::ostream& out) {
     std::vector<const Entry*> ordered;
     ordered.reserve(entries_.size());
     for (const auto& [k, entry] : entries_) ordered.push_back(&entry);
@@ -153,13 +140,7 @@ bool UserChoices::save(const std::string& path) const {
       out << entry->contextKey << '\t' << entry->reading << '\t' << entry->word << '\t' << entry->weight << '\t'
           << entry->day << '\n';
     }
-    if (!out.good()) return false;
-  }
-#ifndef _WIN32
-  std::filesystem::permissions(tmp, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write, error);
-#endif
-  std::filesystem::rename(tmp, target, error);
-  return !error;
+  });
 }
 
 void UserChoices::upsert(const std::string& contextKey, const std::string& reading, const std::string& word,

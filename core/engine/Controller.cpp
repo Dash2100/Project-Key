@@ -8,7 +8,9 @@
 #include <sstream>
 #include <unordered_set>
 
+#include "LearningStore.h"
 #include "Models.h"
+#include "PhraseFile.h"
 #include "PanelMetrics.h"
 #include "Utf8.h"
 
@@ -301,23 +303,6 @@ Controller::Controller(Environment& environment, Client& client, bool personal)
   makeComposer();
 }
 
-// Settings take effect on the next composition.
-// The whole file (at most PersonalModel::kMaxTriples lines) is written, so not after every commit.
-// A server killed within kPersonalSaveSeconds of the last commit loses what it learned since.
-static void SavePersonal(Environment& env, bool force) {
-  constexpr std::chrono::seconds kPersonalSaveSeconds{5};
-  if (!env.personalDirty || env.personalPath.empty()) return;
-  auto now = std::chrono::steady_clock::now();
-  if (!force && now - env.personalSaved < kPersonalSaveSeconds) return;
-  env.personalSaved = now;
-  if (env.personal->save(env.personalPath)) env.personalDirty = false;  // else it tries again later
-}
-
-static void SaveUserChoices(Environment& env) {
-  if (!env.userChoicesDirty || !env.userChoices || env.userChoicesPath.empty()) return;
-  if (env.userChoices->save(env.userChoicesPath)) env.userChoicesDirty = false;
-}
-
 void Controller::setPersonalEnabled(bool enabled) {
   if (personal_ == enabled) return;
   personal_ = enabled;
@@ -397,7 +382,7 @@ void ClearChoices(Environment& env) {
   if (env.userChoices) {
     env.userChoices->clear();
     env.userChoicesDirty = true;
-    SaveUserChoices(env);
+    SaveUserChoices(env, /*force=*/true);
   }
   if (!env.personal) return;
   env.personal->clear();
@@ -660,7 +645,7 @@ void Controller::deactivate() {
   clearTransientState();
   recentText_.clear();
   SavePersonal(env_, /*force=*/true);
-  SaveUserChoices(env_);
+  SaveUserChoices(env_, /*force=*/true);
 }
 
 void Controller::reset() {
@@ -1646,31 +1631,6 @@ int Controller::indexInRow(int row, int column) const {
 }
 
 namespace {
-
-std::string ReadWholeFile(const std::string& path) {
-  std::ifstream in(Path(path), std::ios::binary);
-  return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-}
-
-// Whether the file's text has `line` (which ends in a newline) as one of its lines, the last one
-// even without its newline, as a file saved by hand may end.
-bool HasLine(const std::string& text, const std::string& line) {
-  std::string lines = "\n" + text + (text.ends_with('\n') ? "" : "\n");
-  return lines.find('\n' + line) != std::string::npos;
-}
-
-// Adds `line` at the end of the file, which is made, with its folder, when missing. A last line
-// without its newline gets one first, or the two would run together.
-bool AppendLine(const std::string& path, const std::string& line) {
-  std::error_code error;
-  std::filesystem::create_directories(Path(path).parent_path(), error);
-  std::string text = ReadWholeFile(path);
-  std::ofstream out(Path(path), std::ios::binary | std::ios::app);
-  if (!text.empty() && !text.ends_with('\n')) out << '\n';
-  out << line;
-  return out.flush().good();
-}
-
 // After a write of ours the files are read again even if their times did not move, as a clock
 // that ticks coarsely (Windows') leaves them the same for a write that follows at once.
 void ReloadAfterEdit(Environment& env) {
@@ -2106,7 +2066,7 @@ void Controller::forgetSelectedLearned() {
     return;
   }
   env_.userChoicesDirty = true;
-  SaveUserChoices(env_);
+  SaveUserChoices(env_, /*force=*/true);
   notice_ = "已忘記學習紀錄「" + word + "」";
   refresh();
 }
@@ -2198,17 +2158,7 @@ void Controller::promoteSelected() {
 }
 
 void Controller::undoLastLine(const std::string& path, const std::string& line) {
-  std::filesystem::path file = Path(path);
-  std::string text = ReadWholeFile(path);
-  // Only the line that was added, still the last: the file may have been edited since.
-  if (text.size() < line.size() || text.compare(text.size() - line.size(), line.size(), line) != 0) {
-    client_.beep();
-    return;
-  }
-  // Cut off in place: rewriting the file would leave it empty if the write stopped half way.
-  std::error_code error;
-  std::filesystem::resize_file(file, text.size() - line.size(), error);
-  if (error) {
+  if (!RemoveLastLine(path, line)) {
     client_.beep();
     return;
   }
@@ -2324,7 +2274,7 @@ void Controller::pick(int index, bool moveOn) {
     composer_->choose(*segment, candidates_[index], choosesFromEnd());
     if (env_.userChoices && env_.userChoices->version() != beforeVer) {
       env_.userChoicesDirty = true;
-      SaveUserChoices(env_);
+      SaveUserChoices(env_, /*force=*/false);
     }
   }
   if (boBan() && symbolReading_.empty()) {

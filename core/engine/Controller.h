@@ -220,6 +220,7 @@ struct Environment {
   std::shared_ptr<UserChoices> userChoices;
   std::string userChoicesPath;
   bool userChoicesDirty = false;
+  std::chrono::steady_clock::time_point userChoicesSaved;
   // Taiwan mixed English+Chinese words and official brand/technical casing.
   std::shared_ptr<MixedWords> mixedWords;
   // The user's own words (Lexicon::loadUserPhrases), edited by the user in any text editor and
