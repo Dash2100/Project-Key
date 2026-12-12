@@ -8,6 +8,9 @@
 #include <algorithm>
 #include <cctype>
 #include <iterator>
+#include <memory>
+#include <sys/file.h>
+#include <fcntl.h>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -232,37 +235,74 @@ inline NewerModels FindNewerAddOn(const std::vector<ModelsRelease>& releases, co
   return FindNewer(releases, addOn.prefix, std::vector<std::string>(addOn.files.begin(), addOn.files.end()), AddOnVersion(addOn));
 }
 
-// Removes every one of it downloaded; false when one could not be removed.
+// The lock lives beside the folder so removing an add-on cannot remove its lock.
+// Closing the file releases it, including when a settings window exits mid-download.
+using ModelsLock = std::unique_ptr<FILE, int (*)(FILE*)>;
+
+inline ModelsLock LockModels(const std::filesystem::path& folder) {
+  ModelsLock lock(nullptr, std::fclose);
+  if (folder.empty()) return lock;
+  std::error_code error;
+  std::filesystem::create_directories(folder.parent_path(), error);
+  if (error) return lock;
+  lock.reset(std::fopen((folder.string() + ".lock").c_str(), "ae"));
+  if (lock && flock(fileno(lock.get()), LOCK_EX | LOCK_NB) != 0) lock.reset();
+  return lock;
+}
+
 inline bool RemoveAddOn(const AddOn& addOn) {
+  auto lock = LockModels(addOn.downloaded());
+  if (!lock) return false;
   std::error_code error;
   std::filesystem::remove_all(addOn.downloaded(), error);
   return !error;
 }
 
-// An empty <folder>/<date>.partial to download into, after removing any download cut short
-// before; empty on failure.
-inline std::filesystem::path StartModels(const std::string& date, const std::filesystem::path& folder = DownloadedModels()) {
-  std::error_code error;
-  for (const auto& entry : std::filesystem::directory_iterator(folder, error)) {
-    if (entry.path().extension() == ".partial") std::filesystem::remove_all(entry.path(), error);
+struct ModelsStage {
+  std::filesystem::path path;
+  ModelsLock lock{nullptr, std::fclose};
+
+  void abandon() const {
+    std::error_code error;
+    if (lock) std::filesystem::remove_all(path, error);
   }
-  std::filesystem::path partial = folder / (date + ".partial");
-  return std::filesystem::create_directories(partial, error) ? partial : std::filesystem::path();
-}
 
-// Completes the download: models-version.txt last, then the folder named after it (Models.h).
-inline bool FinishModels(const std::string& date, const std::filesystem::path& folder = DownloadedModels()) {
-  std::filesystem::path partial = folder / (date + ".partial"), done = folder / date;
-  if (!(std::ofstream(partial / "models-version.txt") << date << "\n")) return false;
-  std::error_code error;
-  std::filesystem::remove_all(done, error);
-  std::filesystem::rename(partial, done, error);
-  return !error;
-}
+  bool finish() const {
+    if (!lock) return false;
+    auto done = path;
+    done.replace_extension();
+    std::ofstream marker(path / "models-version.txt");
+    marker << done.filename().string() << '\n';
+    marker.close();
+    if (!marker) return false;
+    std::error_code error;
+    std::filesystem::rename(path, done, error);
+    if (!error) return true;
+    // Repair an incomplete same-date install without first deleting the old copy.
+    if (error != std::errc::directory_not_empty && error != std::errc::file_exists) return false;
+    if (renameat2(AT_FDCWD, path.c_str(), AT_FDCWD, done.c_str(), RENAME_EXCHANGE)) return false;
+    abandon();
+    return true;
+  }
+};
 
-inline void AbandonModels(const std::string& date, const std::filesystem::path& folder = DownloadedModels()) {
+inline ModelsStage StartModels(const std::string& date, const std::filesystem::path& folder) {
+  auto lock = LockModels(folder);
+  if (!lock || !SafeDate(date)) return {};
   std::error_code error;
-  std::filesystem::remove_all(folder / (date + ".partial"), error);
+  std::filesystem::create_directories(folder, error);
+  if (error) return {};
+  std::filesystem::directory_iterator entry(folder, error), end;
+  for (; !error && entry != end; entry.increment(error)) {
+    const auto& path = entry->path();
+    if (path.extension() == ".partial" && SafeDate(path.stem().string())) {
+      std::filesystem::remove_all(path, error);
+      if (error) return {};
+    }
+  }
+  auto partial = folder / (date + ".partial");
+  if (error || !std::filesystem::create_directory(partial, error)) return {};
+  return {partial, std::move(lock)};
 }
 
 // Homebrew's prefix when this program runs from its fcitx5-projectkey keg, which updates with

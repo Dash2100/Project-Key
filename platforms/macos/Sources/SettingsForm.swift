@@ -1,5 +1,6 @@
 // The settings content: a grouped form for each page, as in System Settings.
 import AppKit
+import Darwin
 import Carbon.HIToolbox
 import CryptoKit
 import SwiftUI
@@ -1329,7 +1330,17 @@ final class ModelsUpdater: ObservableObject {
 
   // Removes every advanced or speech model downloaded and has the input method drop it, then offers the
   // newest again; false when one could not be removed.
+  private func lockDownloads() -> Int32 {
+    do {
+      try FileManager.default.createDirectory(at: downloads.deletingLastPathComponent(), withIntermediateDirectories: true)
+    } catch { return -1 }
+    return Darwin.open(downloads.appendingPathExtension("lock").path, O_CREAT | O_RDWR | O_CLOEXEC | O_EXLOCK | O_NONBLOCK, 0o600)
+  }
+
   func remove() async -> Bool {
+    let lock = lockDownloads()
+    guard lock >= 0 else { return false }
+    defer { Darwin.close(lock) }
     let fileManager = FileManager.default
     let removed = (try? fileManager.removeItem(at: downloads)) != nil || !fileManager.fileExists(atPath: downloads.path)
     models.reloadAdvanced()
@@ -1343,6 +1354,9 @@ final class ModelsUpdater: ObservableObject {
     state = .downloading(0)
     Task {
       let fileManager = FileManager.default
+      let lock = lockDownloads()
+      guard lock >= 0 else { state = .failed; return }
+      defer { Darwin.close(lock) }
       let partial = downloads.appendingPathComponent(release.date + ".partial", isDirectory: true)
       do {
         for left in (try? fileManager.contentsOfDirectory(at: downloads, includingPropertiesForKeys: nil)) ?? []
@@ -1367,8 +1381,14 @@ final class ModelsUpdater: ObservableObject {
         // Written last: a folder with it is complete (core/engine/Models.h).
         try Data((release.date + "\n").utf8).write(to: partial.appendingPathComponent("models-version.txt"))
         let target = downloads.appendingPathComponent(release.date, isDirectory: true)
-        try? fileManager.removeItem(at: target)
-        try fileManager.moveItem(at: partial, to: target)
+        if fileManager.fileExists(atPath: target.path) {
+          guard renamex_np(partial.path, target.path, UInt32(RENAME_SWAP)) == 0 else {
+            throw CocoaError(.fileWriteUnknown)
+          }
+          try? fileManager.removeItem(at: partial)  // now holds the previous model
+        } else {
+          try fileManager.moveItem(at: partial, to: target)
+        }
         if kind != .models {
           models.reloadAdvanced()  // it loads in the background; a file it cannot load leaves the walk's choices
           state = .current

@@ -245,21 +245,20 @@ void ModelsFailure(QNetworkAccessManager& network, QLabel* label, const AddOn* a
 // A models or, on an add-on's row (Rows.h), add-on download in progress, one file after another;
 // it lives as long as the label. done runs when it is complete.
 struct ModelsDownload : QObject {
-  ModelsDownload(QNetworkAccessManager& network, QLabel* label, NewerModels models, std::filesystem::path partial, const AddOn* addOn,
+  ModelsDownload(QNetworkAccessManager& network, QLabel* label, NewerModels models, ModelsStage stage, const AddOn* addOn,
                  std::function<void()> finished)
-      : QObject(label), network(network), label(label), models(std::move(models)), partial(std::move(partial)), addOn(addOn),
+      : QObject(label), network(network), label(label), models(std::move(models)), stage(std::move(stage)), addOn(addOn),
         finished(std::move(finished)) {}
-  std::filesystem::path folder() const { return addOn ? addOn->downloaded() : DownloadedModels(); }
 
   void fail() {
-    AbandonModels(models.date, folder());
+    stage.abandon();
     ModelsFailure(network, label, addOn, finished, false);
     deleteLater();
   }
 
   void next() {
     if (index == models.files.size()) {
-      if (!FinishModels(models.date, folder())) return fail();
+      if (!stage.finish()) return fail();
       QDBusInterface(kFcitx, "/projectkey", "org.projectkey.Engine").call("ReloadModels");
       label->setText(QString::fromStdString(addOn ? InstalledAddOnText(*addOn) : InstalledModelsText()));
       if (finished) finished();
@@ -267,7 +266,7 @@ struct ModelsDownload : QObject {
       return;
     }
     ModelsFile file = models.files[index];
-    auto* out = new QFile(QString::fromStdString((partial / file.name).string()), this);
+    auto* out = new QFile(QString::fromStdString((stage.path / file.name).string()), this);
     if (!out->open(QIODevice::WriteOnly)) return fail();
     auto hash = std::make_shared<QCryptographicHash>(QCryptographicHash::Sha256);
     QNetworkRequest request{QUrl(QString::fromStdString(file.url))};
@@ -276,7 +275,10 @@ struct ModelsDownload : QObject {
     QNetworkReply* reply = network.get(request);
     auto save = [reply, out, hash] {
       QByteArray data = reply->readAll();
-      out->write(data);
+      if (out->write(data) != data.size()) {
+        reply->abort();
+        return;
+      }
       hash->addData(data);
     };
     QObject::connect(reply, &QNetworkReply::readyRead, this, save);
@@ -286,7 +288,7 @@ struct ModelsDownload : QObject {
     QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, out, hash, save, file] {
       reply->deleteLater();
       save();
-      bool written = out->error() == QFileDevice::NoError;
+      bool written = out->error() == QFileDevice::NoError && out->flush() && out->size() == file.size;
       out->close();
       if (reply->error() != QNetworkReply::NoError || !written || "sha256:" + hash->result().toHex().toStdString() != file.digest) {
         return fail();
@@ -300,7 +302,7 @@ struct ModelsDownload : QObject {
   QNetworkAccessManager& network;
   QLabel* label;
   NewerModels models;
-  std::filesystem::path partial;
+  ModelsStage stage;
   const AddOn* addOn;  // null for the 選字模型
   std::function<void()> finished;
   size_t index = 0;
@@ -311,13 +313,18 @@ struct ModelsDownload : QObject {
 // downloads it, or with automatic downloads it at once; finished runs once it is downloaded.
 void CheckForModels(QNetworkAccessManager& network, QLabel* label, const AddOn* addOn = nullptr, std::function<void()> finished = nullptr,
                     bool automatic = false) {
-  QNetworkRequest request{QUrl(kAllReleases)};
-  request.setHeader(QNetworkRequest::UserAgentHeader, "ProjectKey");
-  QNetworkReply* reply = network.get(request);
+  auto* reply = network.findChild<QNetworkReply*>("projectkey-releases");
+  if (!reply || reply->isFinished()) {
+    QNetworkRequest request{QUrl(kAllReleases)};
+    request.setHeader(QNetworkRequest::UserAgentHeader, "ProjectKey");
+    reply = network.get(request);
+    reply->setObjectName("projectkey-releases");
+    QObject::connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
+  }
   QObject::connect(reply, &QNetworkReply::finished, label, [&network, reply, label, addOn, finished, automatic] {
-    reply->deleteLater();
+    // Leave the response available to the other rows sharing this request.
     std::vector<ModelsRelease> releases;
-    for (const QJsonValue& value : QJsonDocument::fromJson(reply->readAll()).array()) {
+    for (const QJsonValue& value : QJsonDocument::fromJson(reply->peek(reply->bytesAvailable())).array()) {
       QJsonObject release = value.toObject();
       ModelsRelease parsed{release.value("tag_name").toString().toStdString(), release.value("draft").toBool(), {}};
       for (const QJsonValue& asset : release.value("assets").toArray()) {
@@ -336,10 +343,10 @@ void CheckForModels(QNetworkAccessManager& network, QLabel* label, const AddOn* 
       return;
     }
     auto start = [&network, label, newer, addOn, finished] {
-      std::filesystem::path partial = StartModels(newer.date, addOn ? addOn->downloaded() : DownloadedModels());
-      if (partial.empty()) return ModelsFailure(network, label, addOn, finished, false);
+      auto stage = StartModels(newer.date, addOn ? addOn->downloaded() : DownloadedModels());
+      if (!stage.lock) return ModelsFailure(network, label, addOn, finished, false);
       label->setText("下載中 0%");
-      (new ModelsDownload(network, label, newer, partial, addOn, finished))->next();
+      (new ModelsDownload(network, label, newer, std::move(stage), addOn, finished))->next();
     };
     if (automatic) return start();
     label->setText(QString("<a href=\"#\">%1 %2（%3 MB）</a>").arg(QString::fromStdString(DownloadAction(addOn)), QString::fromStdString(newer.date)).arg(newer.bytes() / 1000000));

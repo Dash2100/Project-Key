@@ -360,7 +360,7 @@ struct ModelsDownload {
   GtkLabel* label;
   SoupSession* session;
   NewerModels models;
-  std::filesystem::path partial;
+  ModelsStage stage;
   size_t index = 0;
   long long done = 0;
   std::ofstream out;
@@ -370,7 +370,7 @@ struct ModelsDownload {
 };
 
 void EndModelsDownload(ModelsDownload* download, bool done) {
-  if (!done) AbandonModels(download->models.date, FolderOf(download->label));
+  if (!done) download->stage.abandon();
   if (done) gtk_label_set_text(download->label, InstalledText(download->label).c_str());
   else ModelsFailure(download->label, false);
   // An add-on row's 移除, now that there is one to remove.
@@ -420,7 +420,7 @@ void ReadModelsFile(ModelsDownload* download) {
 
 void NextModelsFile(ModelsDownload* download) {
   if (download->index == download->models.files.size()) {
-    bool done = FinishModels(download->models.date, FolderOf(download->label));
+    bool done = download->stage.finish();
     if (done) {
       g_dbus_connection_call(Bus(), kFcitx, "/projectkey", "org.projectkey.Engine", "ReloadModels", nullptr, nullptr,
                              G_DBUS_CALL_FLAGS_NONE, -1, nullptr, nullptr, nullptr);
@@ -428,7 +428,7 @@ void NextModelsFile(ModelsDownload* download) {
     return EndModelsDownload(download, done);
   }
   const ModelsFile& file = download->models.files[download->index];
-  download->out.open(download->partial / file.name, std::ios::binary);
+  download->out.open(download->stage.path / file.name, std::ios::binary);
   SoupMessage* message = soup_message_new("GET", file.url.c_str());
   if (!download->out || !message) {
     if (message) g_object_unref(message);
@@ -456,14 +456,14 @@ void NextModelsFile(ModelsDownload* download) {
 void StartModelsDownload(GtkLabel* label) {
   auto* newer = static_cast<NewerModels*>(g_object_get_data(G_OBJECT(label), "models"));
   if (!newer) return;  // already started
-  std::filesystem::path partial = StartModels(newer->date, FolderOf(label));
-  if (partial.empty()) {
+  auto stage = StartModels(newer->date, FolderOf(label));
+  if (!stage.lock) {
     g_object_set_data(G_OBJECT(label), "models", nullptr);
     return ModelsFailure(label, false);
   }
   gtk_label_set_text(label, "下載中 0%");  // no link left to follow again
   g_object_ref(label);
-  NextModelsFile(new ModelsDownload{label, soup_session_new_with_options("user-agent", "ProjectKey", nullptr), *newer, partial});
+  NextModelsFile(new ModelsDownload{label, soup_session_new_with_options("user-agent", "ProjectKey", nullptr), *newer, std::move(stage)});
   g_object_set_data(G_OBJECT(label), "models", nullptr);
 }
 
@@ -471,13 +471,16 @@ void StartModelsDownload(GtkLabel* label) {
 void CheckForModels(GtkLabel* label) {
   g_object_set_data(G_OBJECT(label), "checking", GINT_TO_POINTER(1));
   g_object_set_data(G_OBJECT(label), "models", nullptr);
+  static std::vector<GtkLabel*> pending;
+  g_object_ref(label);
+  pending.push_back(label);
+  if (pending.size() > 1) return;
   SoupSession* session = soup_session_new_with_options("user-agent", "ProjectKey", nullptr);
   SoupMessage* message = soup_message_new("GET", kAllReleases);
-  g_object_ref(label);
+
   soup_session_send_and_read_async(
       session, message, G_PRIORITY_DEFAULT, nullptr,
-      +[](GObject* source, GAsyncResult* result, gpointer data) {
-        auto* label = GTK_LABEL(data);
+      +[](GObject* source, GAsyncResult* result, gpointer) {
         SoupSession* session = SOUP_SESSION(source);
         GBytes* body = soup_session_send_and_read_finish(session, result, nullptr);
         SoupMessage* message = soup_session_get_async_result_message(session, result);
@@ -492,7 +495,7 @@ void CheckForModels(GtkLabel* label) {
             JsonObject* release = json_array_get_object_element(array, i);
             if (!release || !json_object_has_member(release, "tag_name") || !json_object_has_member(release, "assets")) continue;
             ModelsRelease parsed{json_object_get_string_member_with_default(release, "tag_name", ""),
-                                 json_object_get_boolean_member_with_default(release, "draft", false), {}};
+                                 json_object_get_boolean_member_with_default(release, "draft", false) != FALSE, {}};
             JsonArray* assets = json_object_get_array_member(release, "assets");
             for (guint j = 0; assets && j < json_array_get_length(assets); j++) {
               JsonObject* file = json_array_get_object_element(assets, j);
@@ -506,26 +509,28 @@ void CheckForModels(GtkLabel* label) {
           }
           g_object_unref(parser);
         }
-        g_object_set_data(G_OBJECT(label), "checking", nullptr);
-        NewerModels newer = AddOnOf(label) ? FindNewerAddOn(releases, *AddOnOf(label)) : FindNewerModels(releases);
-        if (!newer.date.empty()) {
-          char* markup = g_markup_printf_escaped("<a href=\"#\">%s %s（%lld MB）</a>", DownloadAction(AddOnOf(label)).c_str(), newer.date.c_str(), newer.bytes() / 1000000);
-          gtk_label_set_markup(label, markup);
-          g_free(markup);
-          g_object_set_data_full(G_OBJECT(label), "models", new NewerModels(std::move(newer)),
-                                 +[](gpointer data) { delete static_cast<NewerModels*>(data); });
-          if (!AddOnOf(label)) g_signal_connect(label, "activate-link", G_CALLBACK(Later<StartModelsDownload>), nullptr);
-          // The welcome window's 選字模型 row downloads it without asking.
-          if (g_object_get_data(G_OBJECT(label), "automatic")) StartModelsDownload(label);
-        } else if (const auto* addOn = AddOnOf(label)) {
-          if (AddOnVersion(*addOn).empty()) ModelsFailure(label, true);
-          else gtk_label_set_text(label, InstalledAddOnText(*addOn).c_str());
-        }
         if (body) g_bytes_unref(body);
-        g_object_unref(label);
+        for (auto* label : std::exchange(pending, {})) {
+          g_object_set_data(G_OBJECT(label), "checking", nullptr);
+          NewerModels newer = AddOnOf(label) ? FindNewerAddOn(releases, *AddOnOf(label)) : FindNewerModels(releases);
+          if (!newer.date.empty()) {
+            char* markup = g_markup_printf_escaped("<a href=\"#\">%s %s（%lld MB）</a>", DownloadAction(AddOnOf(label)).c_str(), newer.date.c_str(), newer.bytes() / 1000000);
+            gtk_label_set_markup(label, markup);
+            g_free(markup);
+            g_object_set_data_full(G_OBJECT(label), "models", new NewerModels(std::move(newer)),
+                                   +[](gpointer data) { delete static_cast<NewerModels*>(data); });
+            if (!AddOnOf(label)) g_signal_connect(label, "activate-link", G_CALLBACK(Later<StartModelsDownload>), nullptr);
+            // The welcome window's 選字模型 row downloads it without asking.
+            if (g_object_get_data(G_OBJECT(label), "automatic")) StartModelsDownload(label);
+          } else if (const auto* addOn = AddOnOf(label)) {
+            if (AddOnVersion(*addOn).empty()) ModelsFailure(label, true);
+            else gtk_label_set_text(label, InstalledAddOnText(*addOn).c_str());
+          }
+          g_object_unref(label);
+        }
         g_object_unref(session);
       },
-      label);
+      nullptr);
   g_object_unref(message);
 }
 

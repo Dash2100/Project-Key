@@ -599,6 +599,7 @@ public sealed partial class MainWindow : Window {
     try {
       // The server keeps the model's file open. Without its version file a folder is no longer one to
       // load (core/engine/Models.h), so the server lets go of it on Request::kReloadModels, and then it can go.
+      using var lease = LockModels(addOn.Folder);
       foreach (string dir in Directory.Exists(addOn.Folder) ? Directory.GetDirectories(addOn.Folder) : []) {
         File.Delete(Path.Combine(dir, "models-version.txt"));
       }
@@ -674,29 +675,47 @@ public sealed partial class MainWindow : Window {
     }
   }
 
+  private static FileStream LockModels(string root) {
+    Directory.CreateDirectory(Path.GetDirectoryName(root)!);
+    return new FileStream(root + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+  }
+
   private static async void DownloadRelease(Releases releasesOf, string date, List<ModelsFile> files) {
     var status = new TextBlock { Text = "下載中 0%" };
     releasesOf.Card.Content = status;
     long total = Math.Max(1, files.Sum(file => file.Size));  // a file without a size must not divide by zero
     var progress = new Progress<long>(done => status.Text = $"下載中 {done * 100 / total}%");
     string partial = Path.Combine(releasesOf.Folder, date + ".partial");
+    FileStream? lease = null;
     try {
+      lease = LockModels(releasesOf.Folder);
       Directory.CreateDirectory(releasesOf.Folder);
+      string folder = Path.Combine(releasesOf.Folder, date);
+      string previous = folder + ".previous";
+      if (Directory.Exists(previous)) {
+        if (!Directory.Exists(folder)) Directory.Move(previous, folder);
+        else Directory.Delete(previous, true);
+      }
       foreach (string left in Directory.GetDirectories(releasesOf.Folder, "*.partial")) Directory.Delete(left, true);  // cut short before
       // Off the UI thread: a continuation there for every read slows the download to a crawl.
       await Task.Run(() => Download(files, partial, progress));
       // Written last: a folder with it is complete.
       File.WriteAllText(Path.Combine(partial, "models-version.txt"), date + "\n");
-      string folder = Path.Combine(releasesOf.Folder, date);
-      if (Directory.Exists(folder)) Directory.Delete(folder, true);
-      Directory.Move(partial, folder);
+      if (Directory.Exists(folder)) Directory.Move(folder, previous);
+      try {
+        Directory.Move(partial, folder);
+      } catch {
+        if (Directory.Exists(previous)) Directory.Move(previous, folder);
+        throw;
+      }
+      if (Directory.Exists(previous)) Directory.Delete(previous, true);
       SendToServer(11);  // Protocol.h: Request::kReloadModels
       releasesOf.Card.Content = releasesOf.Around(releasesOf.Installed());
     } catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException
                                     or UnauthorizedAccessException or InvalidDataException) {
-      try { Directory.Delete(partial, true); } catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
+      try { if (lease != null) Directory.Delete(partial, true); } catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
       ShowRetry(releasesOf, false);
-    }
+    } finally { lease?.Dispose(); }
   }
 
   // Each file into partial, checked against GitHub's SHA-256, reporting the bytes so far at each whole percent.
