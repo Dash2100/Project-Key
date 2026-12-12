@@ -583,9 +583,10 @@ void ShowTheme(ThemeRow* theme) {
   }
   std::snprintf(color, sizeof color, "#%06x", theme->custom & 0xffffff);
   css += swatch + (picked ? std::string("8 { background: ") + color + "; outline-color: " + color + "; }"
-                          : "8 { background: none; box-shadow: inset 0 0 0 1.5px alpha(currentColor, 0.5); outline-color: alpha(currentColor, 0.5); }");
+                          : "8 { background: linear-gradient(currentColor, currentColor) center / 8px 1.5px no-repeat, "
+                            "linear-gradient(currentColor, currentColor) center / 1.5px 8px no-repeat; "
+                            "box-shadow: inset 0 0 0 1.5px alpha(currentColor, 0.5); outline-color: alpha(currentColor, 0.5); }");
   gtk_css_provider_load_from_string(theme->css, css.c_str());
-  gtk_button_set_label(GTK_BUTTON(theme->swatches.back()), picked ? "" : "+");
   for (size_t i = 0; i < theme->order.size(); i++) {
     bool chosen = theme->order[i] == theme->choice;
     (chosen ? gtk_widget_add_css_class : gtk_widget_remove_css_class)(theme->swatches[i], "pk-chosen");

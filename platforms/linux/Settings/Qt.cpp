@@ -28,6 +28,7 @@
 #include <QLabel>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
+#include <QPainter>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScreen>
@@ -505,12 +506,20 @@ class ThemeColorField : public QWidget {
         button->setText(QString());
         button->setStyleSheet(filled("#e8ecee", "#8a8a8e"));
       } else if (swatch == kCustomTheme && !picked) {
-        button->setText("+");
+        QPixmap plus(10, 10);
+        plus.fill(Qt::transparent);
+        QPainter painter(&plus);
+        painter.setPen(QPen(button->palette().mid(), 2, Qt::SolidLine, Qt::FlatCap));
+        painter.drawLine(1, 5, 9, 5);
+        painter.drawLine(5, 1, 5, 9);
+        painter.end();
+        button->setIconSize(plus.size());
+        button->setIcon(QIcon(plus));
         button->setStyleSheet("QToolButton { border: 1px solid palette(mid); border-radius: 11px; color: palette(mid); }"
                               "QToolButton:checked { border-width: 2px; }");
       } else {
         QString color = rgb(swatch == kCustomTheme ? custom_ : ThemeOf(swatch).accent);
-        button->setText(QString());
+        button->setIcon(QIcon());
         button->setStyleSheet(filled(color, color));
       }
       button->setChecked(swatch == choice_);
