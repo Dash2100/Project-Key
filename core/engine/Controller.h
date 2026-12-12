@@ -338,12 +338,13 @@ inline Romanization RomanizationOf(int keyboardLayout) {
   return keyboardLayout >= 5 && keyboardLayout <= 4 + kRomanizations ? static_cast<Romanization>(keyboardLayout - 4) : Romanization::kNone;
 }
 
-// The badge's text: the language, the width and, with 簡體中文 on, the script: ㄅ半, Ａ全簡, ㄅ半繁, or
+// The badge's text: the language, optional width and, with 簡體中文 on, the script: ㄅ半, Ａ全簡, ㄅ半繁, or
 // 拼半 with a romanization. Ａ is full-width so both letters are as wide.
 inline std::string ModeLabel(const Environment& env) {
   const char* chinese = RomanizationOf(KeyboardLayoutInUse(env)) == Romanization::kNone ? "ㄅ" : "拼";
   bool japanese = JapaneseModeActive(env);
-  std::string label = std::string(EnglishModeActive(env) ? "Ａ" : japanese ? "あ" : chinese) + (env.fullWidth ? "全" : "半");
+  std::string label = EnglishModeActive(env) ? "Ａ" : japanese ? "あ" : chinese;
+  if (env.fullWidth || env.settings->flag(Setting::kFullWidthToggle)) label += env.fullWidth ? "全" : "半";
   if (env.settings->flag(Setting::kSimplified) && !japanese) label += WritesSimplified(env) ? "簡" : "繁";
   return label;
 }
@@ -351,19 +352,23 @@ inline std::string ModeLabel(const Environment& env) {
 // What the badge draws for a ModeLabel: 繁, 簡 or A over a fill of its left half (半形) or all of it (全形).
 struct ModeGlyph {
   std::string glyph;
-  bool fullWidth = false;
+  float fill = 0;  // plain glyph, half fill or full fill
 };
 
 // None for anything ModeLabel does not give, such as dictation and status messages.
 inline std::optional<ModeGlyph> ModeGlyphOf(const std::string& label) {
   // Every character ModeLabel uses is 3 bytes in UTF-8.
-  if (label.size() != 6 && label.size() != 9) return std::nullopt;
-  std::string mode = label.substr(0, 3), width = label.substr(3, 3), script = label.substr(6);
-  if (mode == "あ" && script.empty()) return ModeGlyph{"あ", width == "全"};
+  if (label.size() != 3 && label.size() != 6 && label.size() != 9) return std::nullopt;
+  std::string mode = label.substr(0, 3), suffix = label.substr(3);
+  float fill = 0;
+  if (suffix.starts_with("全") || suffix.starts_with("半")) {
+    fill = suffix.starts_with("全") ? 1.0f : 0.5f;
+    suffix.erase(0, 3);
+  }
+  if (mode == "あ" && suffix.empty()) return ModeGlyph{"あ", fill};
   if (mode != "Ａ" && mode != "ㄅ" && mode != "拼") return std::nullopt;
-  if (width != "半" && width != "全") return std::nullopt;
-  if (!script.empty() && script != "簡" && script != "繁") return std::nullopt;
-  return ModeGlyph{mode == "Ａ" ? "A" : script == "簡" ? "簡" : "繁", width == "全"};
+  if (!suffix.empty() && suffix != "簡" && suffix != "繁") return std::nullopt;
+  return ModeGlyph{mode == "Ａ" ? "A" : suffix == "簡" ? "簡" : "繁", fill};
 }
 
 // Forgets what the user chose and typed, in memory and in the saved file.

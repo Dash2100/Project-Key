@@ -748,6 +748,7 @@ void Controller::showMode() {
     env_.modeApp = app_;
   }
   syncEnglishMode();
+  if (!env_.settings->flag(Setting::kFullWidthToggle)) env_.fullWidth = false;
   env_.shiftWalk.reset();  // a new field: the next tap goes back to the mode last typed in
   if (!ChineseOn(*env_.settings)) loadJapanese(/*pairs=*/true);  // 日 alone: what is typed from the start
   if (env_.settings->flag(Setting::kShowModeOnFocus)) client_.showIndicator(ModeLabel(env_));

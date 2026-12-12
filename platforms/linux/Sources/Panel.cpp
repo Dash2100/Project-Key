@@ -1183,7 +1183,7 @@ void Panel::paintBadge() {
     PangoFontDescription* font = Font(kTextFont, mode->glyph == "A" ? 18 : 17.5f, PANGO_WEIGHT_BOLD);
     Line glyph(layout(mode->glyph, font));
     pango_font_description_free(font);  // the layout keeps a copy
-    float x = (width - glyph.width) / 2, split = mode->fullWidth ? width : width / 2;
+    float x = (width - glyph.width) / 2, split = width * mode->fill;
     // 切換提示色: its own choice, the theme's, or the text color.
     int choice = settings_.get(Setting::kBadgeColor);
     uint32_t system = accentColor_.value_or(kNoColor);

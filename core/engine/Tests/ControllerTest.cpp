@@ -389,6 +389,12 @@ int main(int argc, char** argv) {
     prefs.set(Setting::kModePerApp, 0);
     chat.showMode();
     assert(modes.appModes.empty() && !modes.appTraditional && ModeLabel(modes) == "ㄅ全");
+    prefs.set(Setting::kModePerApp, 1);
+    notes.showMode();
+    chat.showMode();
+    prefs.set(Setting::kFullWidthToggle, 0);
+    notes.showMode();
+    assert(!modes.fullWidth && ModeLabel(modes) == "ㄅ");
   }
   // First symbols: ㄨㄇ shows 我ㄇ. Tab would make the keys English (ja), which the proof
   // row shows instead; the row still marks the guess 我們.
@@ -1363,8 +1369,8 @@ int main(int argc, char** argv) {
   assert(controller.englishMode() && client.indicator == "Ａ半");
   settings.set(Setting::kEnglishMode, 0);
   assert(!controller.englishMode() && ProjectKey::ModeLabel(env) == "ㄅ半");
-  assert(ProjectKey::ModeGlyphOf("ㄅ半")->glyph == "繁" && !ProjectKey::ModeGlyphOf("ㄅ半")->fullWidth);
-  assert(ProjectKey::ModeGlyphOf("Ａ全簡")->glyph == "A" && ProjectKey::ModeGlyphOf("Ａ全簡")->fullWidth);
+  assert(ProjectKey::ModeGlyphOf("ㄅ半")->glyph == "繁" && ProjectKey::ModeGlyphOf("ㄅ半")->fill == 0.5f);
+  assert(ProjectKey::ModeGlyphOf("Ａ全簡")->glyph == "A" && ProjectKey::ModeGlyphOf("Ａ全簡")->fill == 1.0f);
   assert(ProjectKey::ModeGlyphOf("拼半簡")->glyph == "簡");
   assert(!ProjectKey::ModeGlyphOf("無法使用麥克風") && !ProjectKey::ModeGlyphOf("錄音中"));
   controller.showMode();
@@ -1840,6 +1846,13 @@ int main(int argc, char** argv) {
   assert(!controller.handleKey(Special(ProjectKey::Key::kSpace)));
   settings.set(Setting::kFullWidthToggle, 0);  // turned off, it is the plain space again
   assert(!controller.handleKey(shiftSpace) && client.indicator == "ㄅ半");
+  TapShift(controller);
+  assert(client.indicator == "Ａ" && ModeGlyphOf(client.indicator)->fill == 0);
+  TapShift(controller);
+  assert(client.indicator == "ㄅ" && ModeGlyphOf(client.indicator)->fill == 0);
+  assert(ModeGlyphOf("拼簡")->glyph == "簡" && ModeGlyphOf("拼簡")->fill == 0);
+  assert(ModeGlyphOf("ㄅ繁")->glyph == "繁" && ModeGlyphOf("あ")->fill == 0);
+  assert(!ModeGlyphOf("あ簡") && !ModeGlyphOf("ㄅ全半"));
   settings.remove(Setting::kFullWidthToggle);
 
   // 空白鍵 (#20): with a composition, Space opens the candidates (0), commits and types a space (1),

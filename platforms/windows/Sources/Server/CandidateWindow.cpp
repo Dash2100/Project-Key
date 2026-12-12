@@ -918,28 +918,8 @@ bool Animates() {
   return !SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animates, 0) || animates;
 }
 
-struct ModeBadgeGlyph {
-  wchar_t glyph;
-  bool fullWidth;
-};
-
-// Matches Controller's ModeLabel ("ㄅ半", "ㄅ全", "ㄅ半簡", "ㄅ半繁", "拼半", "Ａ半", ...),
-// leaving dictation and status messages (e.g. "無法使用麥克風") to plain text.
-std::optional<ModeBadgeGlyph> ParseModeLabel(const std::wstring& label) {
-  if (label.size() != 2 && label.size() != 3) return std::nullopt;
-  wchar_t mode = label[0], width = label[1];
-  if (width != L'半' && width != L'全') return std::nullopt;
-  if (mode == L'あ' && label.size() == 2) return ModeBadgeGlyph{L'あ', width == L'全'};
-  if (mode != L'Ａ' && mode != L'ㄅ' && mode != L'拼') return std::nullopt;
-  bool simplified = false;
-  if (label.size() == 3) {
-    if (label[2] == L'簡') {
-      simplified = true;
-    } else if (label[2] != L'繁') {
-      return std::nullopt;
-    }
-  }
-  return ModeBadgeGlyph{mode == L'Ａ' ? L'A' : simplified ? L'簡' : L'繁', width == L'全'};
+std::optional<ModeGlyph> ParseModeLabel(const std::wstring& label) {
+  return ModeGlyphOf(Narrow(label));
 }
 
 // Windows-only 切換提示色 (HKCU\Software\ProjectKey\BadgeColor):
@@ -1065,7 +1045,7 @@ void ModeBadge::drawContent(ID2D1RenderTarget* target, float width, ID2D1Brush* 
 // Draws 繁, 簡 or A as a true complement of the theme color and window surface:
 // on the filled side (left half for 半形, whole badge for 全形) the glyph is knocked out so the
 // Acrylic/Mica/solid backdrop shows through; on the unfilled side the glyph is drawn in the theme color.
-void ModeBadge::drawMode(ID2D1RenderTarget* target, float width, wchar_t glyph, bool fullWidth, ID2D1Geometry* clip) const {
+void ModeBadge::drawMode(ID2D1RenderTarget* target, float width, wchar_t glyph, float fill, ID2D1Geometry* clip) const {
   D2D1_SIZE_U pxSize = target->GetPixelSize();
   int pxW = static_cast<int>(pxSize.width), pxH = static_cast<int>(pxSize.height);
   if (pxW <= 0 || pxH <= 0) return;
@@ -1107,12 +1087,12 @@ void ModeBadge::drawMode(ID2D1RenderTarget* target, float width, wchar_t glyph, 
   uint8_t tr = static_cast<uint8_t>((themeRgb >> 16) & 0xff);
   uint8_t tg = static_cast<uint8_t>((themeRgb >> 8) & 0xff);
   uint8_t tb = static_cast<uint8_t>(themeRgb & 0xff);
-  int split = pxW / 2;
+  int split = static_cast<int>(pxW * fill);
   auto* px = static_cast<uint32_t*>(bits);
   for (int y = 0; y < pxH; y++) {
     for (int x = 0; x < pxW; x++) {
       uint8_t fg = static_cast<uint8_t>(px[y * pxW + x] >> 24);
-      bool inFill = fullWidth || x < split;
+      bool inFill = x < split;
       uint8_t a = inFill ? static_cast<uint8_t>(255 - fg) : fg;
       uint8_t r = static_cast<uint8_t>((tr * a + 127) / 255);
       uint8_t g = static_cast<uint8_t>((tg * a + 127) / 255);
@@ -1185,8 +1165,8 @@ void ModeBadge::paint() {
   target_->BeginDraw();
   target_->Clear(Fill(material_, light_));
   float width = client.right / scale_;
-  if (std::optional<ModeBadgeGlyph> mode = !dictating_ ? ParseModeLabel(label_) : std::nullopt) {
-    drawMode(target_.Get(), width, mode->glyph, mode->fullWidth, nullptr);
+  if (std::optional<ModeGlyph> mode = !dictating_ ? ParseModeLabel(label_) : std::nullopt) {
+    drawMode(target_.Get(), width, Widen(mode->glyph).front(), mode->fill, nullptr);
   } else {
     auto text = Brush(target_.Get(), Color(PaletteOf(light_).text));
     drawContent(target_.Get(), width, text.Get());
@@ -1290,10 +1270,10 @@ void ModeBadge::render() {
   const Palette& colors = PaletteOf(light_);
   auto fill = Brush(target.Get(), Color(colors.background));
   target->FillRoundedRectangle(shape, fill.Get());
-  if (std::optional<ModeBadgeGlyph> mode = !dictating_ ? ParseModeLabel(label_) : std::nullopt) {
+  if (std::optional<ModeGlyph> mode = !dictating_ ? ParseModeLabel(label_) : std::nullopt) {
     ComPtr<ID2D1RoundedRectangleGeometry> clip;
     factory_->CreateRoundedRectangleGeometry(shape, &clip);
-    drawMode(target.Get(), width, mode->glyph, mode->fullWidth, clip.Get());
+    drawMode(target.Get(), width, Widen(mode->glyph).front(), mode->fill, clip.Get());
   } else {
     auto text = Brush(target.Get(), Color(colors.text));
     drawContent(target.Get(), width, text.Get());

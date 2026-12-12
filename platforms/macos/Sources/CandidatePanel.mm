@@ -1014,7 +1014,7 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
 // the left half (半形) or all of it (全形), so the backdrop shows through, and in the theme color past the fill.
 @interface PKModeGlyphView : NSView
 @property(nonatomic, copy) NSString *glyph;
-@property(nonatomic) BOOL fullWidth;
+@property(nonatomic) CGFloat fillFraction;
 @property(nonatomic) NSColor *color;
 @end
 
@@ -1035,7 +1035,7 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
   CGAffineTransform center = CGAffineTransformMakeTranslation(NSMidX(bounds) - CGRectGetMidX(box), NSMidY(bounds) - CGRectGetMidY(box));
   CGPathRef glyph = CGPathCreateCopyByTransformingPath(outline, &center);
   CGPathRelease(outline);
-  CGFloat split = self.fullWidth ? NSWidth(bounds) : NSWidth(bounds) / 2;
+  CGFloat split = NSWidth(bounds) * self.fillFraction;
   CGContextRef context = NSGraphicsContext.currentContext.CGContext;
   [[NSBezierPath bezierPathWithRoundedRect:bounds xRadius:kPillRadius yRadius:kPillRadius] addClip];
   CGContextSetFillColorWithColor(context, self.color.CGColor);
@@ -1142,7 +1142,7 @@ static NSRect Beside(NSRect badge, NSRect rect) {
     NSInteger choice = [NSUserDefaults.standardUserDefaults integerForKey:PKBadgeColorKey];
     Colors::Theme theme = choice == Colors::kFollowTheme ? CurrentTheme() : ThemeFrom(PKBadgeColorKey, PKCustomBadgeColorKey);
     _mode.glyph = @(mode->glyph.c_str());
-    _mode.fullWidth = mode->fullWidth;
+    _mode.fillFraction = mode->fill;
     _mode.color = choice == Colors::kMonochrome ? _label.textColor : Hex(UsesLight() ? theme.lightAccentSoft : theme.accentSoft);
     _mode.frame = NSMakeRect(0, 0, kSide, kSide);
     _mode.needsDisplay = YES;
