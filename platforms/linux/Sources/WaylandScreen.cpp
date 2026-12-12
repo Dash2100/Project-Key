@@ -592,6 +592,12 @@ void WaylandWindow::unmap() {
   mapped = false;
   waiting_ = false;
   if (!surface_) return;
+  // Blur is surface state. Clear it with the buffer and restore it on the next paint,
+  // even if the popup reopens at exactly the same size and position.
+  if (effect_ && blurRegion_[0]) {
+    ext_background_effect_surface_v1_set_blur_region(effect_, nullptr);
+    blurRegion_ = {};
+  }
   wl_surface_attach(surface_, nullptr, 0, 0);
   wl_surface_commit(surface_);
   flush();
