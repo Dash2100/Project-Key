@@ -740,6 +740,54 @@ void Restore(AdwAlertDialog*, const char* response, gpointer data) {
   }, old);
 }
 
+// Some icon themes alias both keyboard icons to the same Command glyph.
+// Draw the keyboard and shortcut key in the row's foreground, as Qt does.
+GtkWidget* SidebarIcon(const char* name) {
+  bool keyboard = std::strcmp(name, "input-keyboard-symbolic") == 0;
+  if (!keyboard && std::strcmp(name, "preferences-desktop-keyboard-shortcuts-symbolic") != 0) {
+    return gtk_image_new_from_icon_name(name);
+  }
+  GtkWidget* icon = gtk_drawing_area_new();
+  gtk_widget_set_size_request(icon, 16, 16);
+  gtk_widget_set_valign(icon, GTK_ALIGN_CENTER);
+  gtk_drawing_area_set_draw_func(
+      GTK_DRAWING_AREA(icon),
+      +[](GtkDrawingArea* area, cairo_t* cr, int width, int height, gpointer data) {
+        GdkRGBA color;
+        gtk_widget_get_color(GTK_WIDGET(area), &color);
+        gdk_cairo_set_source_rgba(cr, &color);
+        cairo_translate(cr, (width - 16) / 2., (height - 16) / 2.);
+        cairo_set_line_width(cr, 1.35);
+        cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+        if (GPOINTER_TO_INT(data)) {
+          cairo_arc(cr, 13, 5, 2, -G_PI_2, 0);
+          cairo_arc(cr, 13, 11, 2, 0, G_PI_2);
+          cairo_arc(cr, 3, 11, 2, G_PI_2, G_PI);
+          cairo_arc(cr, 3, 5, 2, G_PI, 3 * G_PI_2);
+          cairo_close_path(cr);
+          for (int x : {4, 7, 10, 12}) {
+            for (int y : {6, 8}) {
+              cairo_move_to(cr, x, y);
+              cairo_line_to(cr, x, y);
+            }
+          }
+          cairo_move_to(cr, 5, 11);
+          cairo_line_to(cr, 11, 11);
+        } else {
+          cairo_arc(cr, 4.5, 7.5, 3.5, 0, 2 * G_PI);
+          cairo_move_to(cr, 8, 7);
+          cairo_line_to(cr, 15, 7);
+          cairo_move_to(cr, 14, 7);
+          cairo_line_to(cr, 14, 10);
+          cairo_move_to(cr, 11, 7);
+          cairo_line_to(cr, 11, 9);
+        }
+        cairo_stroke(cr);
+      },
+      GINT_TO_POINTER(keyboard), nullptr);
+  return icon;
+}
+
 void Activate(GtkApplication* app) {
   const std::map<std::string, std::string> config = ReadConfig();
   const bool available = !config.empty();
@@ -996,7 +1044,7 @@ void Activate(GtkApplication* app) {
   gtk_widget_add_css_class(list, "navigation-sidebar");
   for (const Listed& item : listed) {
     GtkWidget* box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
-    gtk_box_append(GTK_BOX(box), gtk_image_new_from_icon_name(item.icon));
+    gtk_box_append(GTK_BOX(box), SidebarIcon(item.icon));
     gtk_box_append(GTK_BOX(box), gtk_label_new(item.title));
     GtkWidget* row = gtk_list_box_row_new();
     gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), box);

@@ -1335,6 +1335,7 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
                           }
                           ProjectKey::HotkeyBinding dictation = DictationHotkey();
                           if (ProjectKey::MatchesDictationDown(dictation, event.keyCode, event.modifierFlags, false)) {
+                            if (event.isARepeat) return YES;  // also while the model is unavailable
                             if (Dictation::Shared().loaded()) {
                               self->_heldDictationBinding = dictation;
                               self->_controller->dictationKey(true);

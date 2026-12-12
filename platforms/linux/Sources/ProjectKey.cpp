@@ -59,6 +59,7 @@
 #include "SpeechModel.h"
 #endif
 #include "Controller.h"
+#include "DictationShortcut.h"
 #include "InputMenu.h"
 #include "Update.h"
 #include "Panel.h"
@@ -986,14 +987,10 @@ class Engine : public fcitx::InputMethodEngineV2 {
           if ((sym != FcitxKey_Shift_L && sym != FcitxKey_Shift_R) || instance_->inputMethodEngine(event.inputContext()) != this) {
             return;
           }
-          bool voice = kDictates && settings_.flag(Setting::kDictation) && isDictationKey(event);
-          if (!voice && !SwitchesMode(settings_, Setting::kShiftToggle)) return;
+
           Session* session = event.inputContext()->propertyFor(&factory_);
           Active active(session);
-          if (voice) {
-            handleDictationKey(session->controller, event);
-            return;
-          }
+          if (handleDictationKey(session->controller, event) || !SwitchesMode(settings_, Setting::kShiftToggle)) return;
           const auto mods = event.rawKey().states();
           if (mods.test(fcitx::KeyState::Ctrl) || mods.test(fcitx::KeyState::Alt) || mods.test(fcitx::KeyState::Super))
             session->controller.handleOtherModifier();
@@ -1050,10 +1047,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
       return;
     }
     // While dictation is on, its key is Project Key's, pressed and released.
-    if (kDictates && settings_.flag(Setting::kDictation) && isDictationKey(event)) {
-      handleDictationKey(controller, event);
-      return;
-    }
+    if (handleDictationKey(controller, event)) return;
     switch (sym) {
       case FcitxKey_Shift_L:
       case FcitxKey_Shift_R:
@@ -1147,6 +1141,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
   // committing too would type it twice. Any other reset (switching input
   // methods) commits it.
   void reset(const fcitx::InputMethodEntry&, fcitx::InputContextEvent& event) override {
+    dictationShortcut_.reset();
     Session* session = event.inputContext()->propertyFor(&factory_);
     if (event.type() == fcitx::EventType::InputContextFocusOut || event.type() == fcitx::EventType::InputContextReset) {
       session->controller.reset();
@@ -1197,27 +1192,19 @@ class Engine : public fcitx::InputMethodEngineV2 {
   void reloadConfig() override { fcitx::readAsIni(config_, kConfigPath); }
 
  private:
-  void handleDictationKey(Controller& controller, fcitx::KeyEvent& event) {
-    if (dictation_.loaded()) {
-      controller.dictationKey(!event.isRelease());
-    } else if (!event.isRelease()) {
-      controller.dictationUnavailable(dictation_.loading());
+  bool handleDictationKey(Controller& controller, fcitx::KeyEvent& event) {
+    if (!kDictates || !settings_.flag(Setting::kDictation)) return false;
+    using Action = DictationShortcut::Action;
+    auto action = dictationShortcut_.update(*config_.dictationKey, event.rawKey(), event.key(), event.isRelease());
+    if (action == Action::Pass) return false;
+    if (action == Action::Press) {
+      if (dictation_.loaded()) controller.dictationKey(true);
+      else controller.dictationUnavailable(dictation_.loading());
+    } else if (action == Action::Release && dictation_.loaded()) {
+      controller.dictationKey(false);
     }
     event.filterAndAccept();
-  }
-
-  // The dictation key pressed or released: a lone key whatever is held with it; a combination
-  // (Ctrl+Space) pressed as itself, and then its key, repeating or released, whatever is let go first.
-  // The settings save a letter as typed (Control+d); the event's key is normalized (Control+D), and its
-  // raw letter is either case as Shift goes.
-  bool isDictationKey(const fcitx::KeyEvent& event) {
-    const fcitx::Key key = config_.dictationKey->normalize();
-    auto upper = [](fcitx::KeySym sym) { return sym >= FcitxKey_a && sym <= FcitxKey_z ? static_cast<fcitx::KeySym>(sym - FcitxKey_a + FcitxKey_A) : sym; };
-    if (upper(event.rawKey().sym()) != upper(key.sym())) return false;
-    if (!key.states()) return true;
-    bool held = dictationComboHeld_;
-    dictationComboHeld_ = !event.isRelease() && (held || event.key().check(key));
-    return event.isRelease() ? held : dictationComboHeld_;
+    return true;
   }
 
   // The input method menu (InputMenu.h), then 檢查 Project Key 安裝, Linux's own; each item's action is
@@ -1397,7 +1384,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
   std::string newerRelease_;  // the version the menu offers to update to, once found
   std::unique_ptr<fcitx::EventSourceTime> updateTimer_;
   Dictation dictation_{instance_->eventLoop()};
-  bool dictationComboHeld_ = false;  // isDictationKey's
+  DictationShortcut dictationShortcut_;
   Session::Dictate dictate_ = [this](DictationStep step, fcitx::InputContext& ic) { return dictate(step, ic); };
   fcitx::TrackableObjectReference<fcitx::InputContext> dictating_;  // where the recording started
   std::optional<std::string> unfocusedDictation_;  // said while no field of Project Key's had the focus

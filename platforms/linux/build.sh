@@ -42,6 +42,7 @@ for test in ComposerTest ControllerTest; do
   "$BUILD/$test" "$MCB/Source/Data/data.txt"
 done
 "$BUILD/RowsTest"
+"$BUILD/DictationShortcutTest"
 "$BUILD/PoolStressTest" 5
 sh ./test-profile.sh
 ADDON_CXXLIB=$(cxxlib $BUILD/projectkey.so)
