@@ -204,10 +204,28 @@ inline std::string AddOnVersion(const AddOn& addOn) {
   return dir.empty() ? "" : ProjectKey::ModelsVersion(dir);
 }
 
-// Its row while nothing newer is offered.
+inline bool HasPartialDownload(const AddOn& addOn) {
+  std::error_code error;
+  for (const auto& entry : std::filesystem::directory_iterator(addOn.downloaded(), error)) {
+    const auto& path = entry.path();
+    if (path.extension() == ".partial" && SafeDate(path.stem().string()) && entry.is_directory(error)) return true;
+  }
+  return false;
+}
+
 inline std::string InstalledAddOnText(const AddOn& addOn) {
   std::string version = AddOnVersion(addOn);
-  return version.empty() ? "未安裝" : version;
+  if (!version.empty()) return "已下載 " + version;
+  return HasPartialDownload(addOn) ? "下載未完成" : "未下載";
+}
+
+// Checking again only refreshes the offer. Starting a fresh download replaces partial files.
+inline std::string AddOnRetry(const AddOn& addOn) {
+  return InstalledAddOnText(addOn) + "\n檢查失敗，<a href=\"#\">重試</a>";
+}
+
+inline std::string DownloadAction(const AddOn* addOn) {
+  return addOn && HasPartialDownload(*addOn) ? "重新下載" : "下載";
 }
 
 inline NewerModels FindNewerAddOn(const std::vector<ModelsRelease>& releases, const AddOn& addOn) {

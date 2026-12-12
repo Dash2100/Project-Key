@@ -8,6 +8,29 @@
 using namespace ProjectKey::SettingsRows;
 
 int main() {
+  // Use a private data directory. Checking or retrying must leave partial files intact.
+  char temp[] = "/tmp/projectkey-rows-XXXXXX";
+  assert(mkdtemp(temp) && setenv("XDG_DATA_HOME", temp, 1) == 0);
+  const auto& speech = SpeechAddOn("blackbear");
+  const auto folder = speech.downloaded();
+  assert(InstalledAddOnText(speech) == "未下載");
+  assert(DownloadAction(&speech) == "下載");
+  std::filesystem::create_directories(folder / "invalid.partial");
+  assert(!HasPartialDownload(speech));
+  auto partial = StartModels("2026-12-11", folder);
+  assert(!partial.empty());
+  for (auto name : speech.files) std::ofstream(partial / name) << "test";
+  assert(InstalledAddOnText(speech) == "下載未完成");
+  assert(DownloadAction(&speech) == "重新下載");
+  assert(AddOnRetry(speech).find("重試") != std::string::npos);
+  assert(std::filesystem::exists(partial / "speech.gguf"));
+  assert(FinishModels("2026-12-11", folder));
+  assert(InstalledAddOnText(speech) == "已下載 2026-12-11");
+  std::filesystem::create_directories(folder / "2026-12-12.partial");
+  assert(InstalledAddOnText(speech) == "已下載 2026-12-11");
+  assert(InstalledAddOnText(SpeechAddOn("speech")) == "未下載");
+  std::filesystem::remove_all(temp);
+
   std::map<std::string, std::string> config = {
       {"TraditionalChinese", "True"}, {"Japanese", "關閉"}, {"KeyboardLayout", "大千"}, {"SimplifiedKeyboardLayout", "與繁體相同"}};
   std::map<std::string, const Row*> rows;

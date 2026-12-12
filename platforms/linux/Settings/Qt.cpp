@@ -228,6 +228,20 @@ void CheckForUpdate(QNetworkAccessManager& network, QLabel* label) {
   });
 }
 
+void CheckForModels(QNetworkAccessManager& network, QLabel* label, const AddOn* addOn, std::function<void()> finished, bool automatic);
+
+void ModelsFailure(QNetworkAccessManager& network, QLabel* label, const AddOn* addOn, std::function<void()> finished, bool checking) {
+  if (!addOn) return label->setText("無法下載");
+  auto message = checking ? QString::fromStdString(AddOnRetry(*addOn)) : QString("下載失敗，<a href=\"#\">重試</a>");
+  label->setText(message.replace("\n", "<br>"));
+  QObject::connect(label, &QLabel::linkActivated, label, [&network, label, addOn, finished] {
+    auto callback = finished;
+    QObject::disconnect(label, &QLabel::linkActivated, nullptr, nullptr);
+    label->setText("檢查中…");
+    CheckForModels(network, label, addOn, callback, false);
+  });
+}
+
 // A models or, on an add-on's row (Rows.h), add-on download in progress, one file after another;
 // it lives as long as the label. done runs when it is complete.
 struct ModelsDownload : QObject {
@@ -239,7 +253,7 @@ struct ModelsDownload : QObject {
 
   void fail() {
     AbandonModels(models.date, folder());
-    label->setText("無法下載");
+    ModelsFailure(network, label, addOn, finished, false);
     deleteLater();
   }
 
@@ -316,15 +330,19 @@ void CheckForModels(QNetworkAccessManager& network, QLabel* label, const AddOn* 
       releases.push_back(std::move(parsed));
     }
     NewerModels newer = addOn ? FindNewerAddOn(releases, *addOn) : FindNewerModels(releases);
-    if (newer.date.empty()) return;  // the 更新 row already says when GitHub cannot be reached
+    if (newer.date.empty()) {
+      if (addOn && AddOnVersion(*addOn).empty()) ModelsFailure(network, label, addOn, finished, true);
+      else if (addOn) label->setText(QString::fromStdString(InstalledAddOnText(*addOn)));
+      return;
+    }
     auto start = [&network, label, newer, addOn, finished] {
       std::filesystem::path partial = StartModels(newer.date, addOn ? addOn->downloaded() : DownloadedModels());
-      if (partial.empty()) return label->setText("無法下載");
+      if (partial.empty()) return ModelsFailure(network, label, addOn, finished, false);
       label->setText("下載中 0%");
       (new ModelsDownload(network, label, newer, partial, addOn, finished))->next();
     };
     if (automatic) return start();
-    label->setText(QString("<a href=\"#\">下載 %1（%2 MB）</a>").arg(QString::fromStdString(newer.date)).arg(newer.bytes() / 1000000));
+    label->setText(QString("<a href=\"#\">%1 %2（%3 MB）</a>").arg(QString::fromStdString(DownloadAction(addOn)), QString::fromStdString(newer.date)).arg(newer.bytes() / 1000000));
     QObject::connect(label, &QLabel::linkActivated, label, [label, start] {
       QObject::disconnect(label, &QLabel::linkActivated, nullptr, nullptr);
       start();

@@ -1215,7 +1215,7 @@ final class ModelsUpdater: ObservableObject {
     let browser_download_url: URL
   }
   enum State {
-    case current, available(Release), downloading(Double), failed
+    case current, available(Release), downloading(Double), checkFailed, failed
   }
 
   // speech: in its folder, SpeechFolder's (core/engine/Controller.h), from <folder>-YYYY-MM-DD releases.
@@ -1276,15 +1276,23 @@ final class ModelsUpdater: ObservableObject {
     return kind != .models && !version.isEmpty
   }
 
+  var incomplete: Bool {
+    guard kind != .models, let entries = try? FileManager.default.contentsOfDirectory(atPath: downloads.path) else { return false }
+    return entries.contains { $0.range(of: #"^\d{4}-\d{2}-\d{2}\.partial$"#, options: .regularExpression) != nil }
+  }
+
   // What the row says while nothing newer is offered.
   var installed: String {
-    if kind != .models { return version.isEmpty ? "未安裝" : version }
+    if kind != .models {
+      if !version.isEmpty { return "已下載 " + version }
+      return incomplete ? "下載未完成" : "未下載"
+    }
     return models.loaded ? (models.version.isEmpty ? "已安裝" : models.version) : "未安裝"
   }
 
   func check() async {
     switch state {
-    case .current, .failed: break
+    case .current, .failed, .checkFailed: break
     case .available, .downloading: return
     }
     struct GitHubRelease: Decodable {
@@ -1296,7 +1304,8 @@ final class ModelsUpdater: ObservableObject {
     guard let (data, response) = try? await URLSession.shared.data(from: api),
           (response as? HTTPURLResponse)?.statusCode == 200,
           let releases = try? JSONDecoder().decode([GitHubRelease].self, from: data) else {
-      return  // the 更新 row already says when GitHub cannot be reached
+      if kind != .models && version.isEmpty { state = .checkFailed }
+      return
     }
     // The metadata is fetched: the date and file names become paths, so they must stay inside the folder.
     func isSafe(_ file: File) -> Bool {
@@ -1307,7 +1316,10 @@ final class ModelsUpdater: ObservableObject {
           && String(release.tag_name.dropFirst(prefix.count)).range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil
           && required.allSatisfy { name in release.assets.contains { $0.name == name && $0.digest != nil && isSafe($0) } }
     }
-    guard let newest = complete.max(by: { $0.tag_name < $1.tag_name }) else { return }
+    guard let newest = complete.max(by: { $0.tag_name < $1.tag_name }) else {
+      if kind != .models && version.isEmpty { state = .checkFailed }
+      return
+    }
     let date = String(newest.tag_name.dropFirst(prefix.count))
     state = date > version ? .available(Release(date: date, files: newest.assets.filter(isSafe))) : .current
   }
@@ -1380,9 +1392,16 @@ struct ModelsState: View {
   var body: some View {
     switch updater.state {
     case .current: Text(current ?? updater.installed)
-    case .available(let release): Button("下載 \(release.date)（\(release.megabytes) MB）") { updater.download(release) }
+    case .available(let release):
+      Button("\(updater.incomplete ? "重新下載" : "下載") \(release.date)（\(release.megabytes) MB）") { updater.download(release) }
     case .downloading(let fraction): Text("下載中 \(Int(fraction * 100))%")
-    case .failed: Text("無法下載")
+    case .checkFailed:
+      Text(updater.installed)
+      Text("檢查失敗")
+      Button("重試") { Task { await updater.check() } }
+    case .failed:
+      Text("下載失敗")
+      Button("重試") { Task { await updater.check() } }
     }
   }
 }

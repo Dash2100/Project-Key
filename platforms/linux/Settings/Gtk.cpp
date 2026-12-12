@@ -341,6 +341,20 @@ const AddOn* AddOnOf(GtkLabel* label) { return static_cast<const AddOn*>(g_objec
 std::filesystem::path FolderOf(GtkLabel* label) { return AddOnOf(label) ? AddOnOf(label)->downloaded() : DownloadedModels(); }
 std::string InstalledText(GtkLabel* label) { return AddOnOf(label) ? InstalledAddOnText(*AddOnOf(label)) : InstalledModelsText(); }
 
+void CheckForModels(GtkLabel* label);
+
+void RetryModels(GtkLabel* label) {
+  if (!AddOnOf(label) || g_object_get_data(G_OBJECT(label), "checking")) return;
+  gtk_label_set_text(label, "檢查中…");
+  CheckForModels(label);
+}
+
+void ModelsFailure(GtkLabel* label, bool checking) {
+  if (!AddOnOf(label)) return gtk_label_set_text(label, "無法下載");
+  std::string message = checking ? AddOnRetry(*AddOnOf(label)) : "下載失敗，<a href=\"#\">重試</a>";
+  gtk_label_set_markup(label, message.c_str());
+}
+
 // A models or add-on download in progress, one file after another.
 struct ModelsDownload {
   GtkLabel* label;
@@ -357,7 +371,8 @@ struct ModelsDownload {
 
 void EndModelsDownload(ModelsDownload* download, bool done) {
   if (!done) AbandonModels(download->models.date, FolderOf(download->label));
-  gtk_label_set_text(download->label, done ? InstalledText(download->label).c_str() : "無法下載");
+  if (done) gtk_label_set_text(download->label, InstalledText(download->label).c_str());
+  else ModelsFailure(download->label, false);
   // An add-on row's 移除, now that there is one to remove.
   // The window may have been closed meanwhile, which frees the button but not the label this holds.
   if (auto* remove = static_cast<GtkWidget*>(g_object_get_data(G_OBJECT(download->label), "remove"));
@@ -442,7 +457,10 @@ void StartModelsDownload(GtkLabel* label) {
   auto* newer = static_cast<NewerModels*>(g_object_get_data(G_OBJECT(label), "models"));
   if (!newer) return;  // already started
   std::filesystem::path partial = StartModels(newer->date, FolderOf(label));
-  if (partial.empty()) return gtk_label_set_text(label, "無法下載");
+  if (partial.empty()) {
+    g_object_set_data(G_OBJECT(label), "models", nullptr);
+    return ModelsFailure(label, false);
+  }
   gtk_label_set_text(label, "下載中 0%");  // no link left to follow again
   g_object_ref(label);
   NextModelsFile(new ModelsDownload{label, soup_session_new_with_options("user-agent", "ProjectKey", nullptr), *newer, partial});
@@ -451,6 +469,8 @@ void StartModelsDownload(GtkLabel* label) {
 
 // Offers the newest models release, or an add-on's on its row (Rows.h), as a link that downloads it.
 void CheckForModels(GtkLabel* label) {
+  g_object_set_data(G_OBJECT(label), "checking", GINT_TO_POINTER(1));
+  g_object_set_data(G_OBJECT(label), "models", nullptr);
   SoupSession* session = soup_session_new_with_options("user-agent", "ProjectKey", nullptr);
   SoupMessage* message = soup_message_new("GET", kAllReleases);
   g_object_ref(label);
@@ -486,17 +506,20 @@ void CheckForModels(GtkLabel* label) {
           }
           g_object_unref(parser);
         }
-        // Without a newer release, or without GitHub (the 更新 row says so), the row stays as it is.
+        g_object_set_data(G_OBJECT(label), "checking", nullptr);
         NewerModels newer = AddOnOf(label) ? FindNewerAddOn(releases, *AddOnOf(label)) : FindNewerModels(releases);
         if (!newer.date.empty()) {
-          char* markup = g_markup_printf_escaped("<a href=\"#\">下載 %s（%lld MB）</a>", newer.date.c_str(), newer.bytes() / 1000000);
+          char* markup = g_markup_printf_escaped("<a href=\"#\">%s %s（%lld MB）</a>", DownloadAction(AddOnOf(label)).c_str(), newer.date.c_str(), newer.bytes() / 1000000);
           gtk_label_set_markup(label, markup);
           g_free(markup);
           g_object_set_data_full(G_OBJECT(label), "models", new NewerModels(std::move(newer)),
                                  +[](gpointer data) { delete static_cast<NewerModels*>(data); });
-          g_signal_connect(label, "activate-link", G_CALLBACK(Later<StartModelsDownload>), nullptr);
+          if (!AddOnOf(label)) g_signal_connect(label, "activate-link", G_CALLBACK(Later<StartModelsDownload>), nullptr);
           // The welcome window's 選字模型 row downloads it without asking.
           if (g_object_get_data(G_OBJECT(label), "automatic")) StartModelsDownload(label);
+        } else if (const auto* addOn = AddOnOf(label)) {
+          if (AddOnVersion(*addOn).empty()) ModelsFailure(label, true);
+          else gtk_label_set_text(label, InstalledAddOnText(*addOn).c_str());
         }
         if (body) g_bytes_unref(body);
         g_object_unref(label);
@@ -525,6 +548,10 @@ GtkWidget* AddOnRow(const AddOn& addOn) {
   GtkWidget* row = InfoRow(addOn.title, &value, InstalledAddOnText(addOn).c_str());
   gtk_label_set_selectable(GTK_LABEL(value), false);  // it may become a link
   g_object_set_data(G_OBJECT(value), "addon", const_cast<AddOn*>(&addOn));
+  g_signal_connect(value, "activate-link", G_CALLBACK((+[](GtkLabel* label, const char* uri, gpointer data) -> gboolean {
+                     return g_object_get_data(G_OBJECT(label), "models") ? Later<StartModelsDownload>(label, uri, data)
+                                                                         : Later<RetryModels>(label, uri, data);
+                   })), nullptr);
   GtkWidget* remove = gtk_button_new_with_label("移除");
   gtk_widget_set_valign(remove, GTK_ALIGN_CENTER);
   gtk_widget_set_visible(remove, !AddOnVersion(addOn).empty());

@@ -545,6 +545,19 @@ public sealed partial class MainWindow : Window {
     return newest;
   }
 
+  private static bool HasPartialDownload(string folder) {
+    try {
+      return Directory.Exists(folder) && Directory.EnumerateDirectories(folder, "*.partial").Any(dir =>
+          System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(dir), @"^\d{4}-\d{2}-\d{2}\.partial$"));
+    } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+  }
+
+  private static string AddOnStatus(AddOn addOn) {
+    string version = AddOnVersion(addOn);
+    if (version != "") return "已下載 " + version;
+    return HasPartialDownload(addOn.Folder) ? "下載未完成" : "未下載";
+  }
+
   private record ModelsFile(string Name, long Size, string Digest, string Url);
 
   // A card offering downloads from GitHub releases named <prefix>YYYY-MM-DD with all the required files:
@@ -560,7 +573,7 @@ public sealed partial class MainWindow : Window {
   // Its version or the newer one offered, and 移除 once one is downloaded.
   internal static Releases AddOnReleases(CommunityToolkit.WinUI.Controls.SettingsCard card, AddOn addOn) =>
       new(card, addOn.Prefix, addOn.Files, addOn.Folder, () => AddOnVersion(addOn),
-          () => new TextBlock { Text = AddOnVersion(addOn) is "" ? "未安裝" : AddOnVersion(addOn) }, shown => WithRemove(card, addOn, shown));
+          () => new TextBlock { Text = AddOnStatus(addOn) }, shown => WithRemove(card, addOn, shown));
 
   private static UIElement WithRemove(CommunityToolkit.WinUI.Controls.SettingsCard card, AddOn addOn, UIElement shown) {
     if (AddOnVersion(addOn) == "") return shown;
@@ -605,6 +618,16 @@ public sealed partial class MainWindow : Window {
     CheckForReleases(AddOnReleases(card, addOn));
   }
 
+  private static void ShowRetry(Releases release, bool checking) {
+    if (checking && (release.Prefix == "models-" || release.InUse() != "")) return;
+    var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+    if (checking) panel.Children.Add(release.Installed());
+    var retry = new Button { Content = checking ? "檢查失敗，重試" : "下載失敗，重試" };
+    retry.Click += (_, _) => CheckForReleases(release);
+    panel.Children.Add(retry);
+    release.Card.Content = release.Around(panel);
+  }
+
   // The newest such release, offered when newer than the one in use, or with download downloaded at
   // once. GitHub gives each file's SHA-256.
   internal static async void CheckForReleases(Releases releasesOf, bool download = false) {
@@ -635,17 +658,19 @@ public sealed partial class MainWindow : Window {
         }
       }
       string date = newestTag.Length > 0 ? newestTag[releasesOf.Prefix.Length..] : "";
+      if (date == "") { ShowRetry(releasesOf, true); return; }
       if (string.CompareOrdinal(date, releasesOf.InUse()) <= 0) return;
       if (download) {
         DownloadRelease(releasesOf, date, newestFiles);
         return;
       }
-      var button = new Button { Content = $"下載 {date}（{newestFiles.Sum(file => file.Size) / 1_000_000} MB）" };
+      string action = HasPartialDownload(releasesOf.Folder) ? "重新下載" : "下載";
+      var button = new Button { Content = $"{action} {date}（{newestFiles.Sum(file => file.Size) / 1_000_000} MB）" };
       button.Click += (_, _) => DownloadRelease(releasesOf, date, newestFiles);
       releasesOf.Card.Content = releasesOf.Around(button);
     } catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException
                                     or KeyNotFoundException or InvalidOperationException) {
-      // The 更新 row already says when GitHub cannot be reached.
+      ShowRetry(releasesOf, true);
     }
   }
 
@@ -670,7 +695,7 @@ public sealed partial class MainWindow : Window {
     } catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException
                                     or UnauthorizedAccessException or InvalidDataException) {
       try { Directory.Delete(partial, true); } catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
-      releasesOf.Card.Content = new TextBlock { Text = "無法下載" };
+      ShowRetry(releasesOf, false);
     }
   }
 
