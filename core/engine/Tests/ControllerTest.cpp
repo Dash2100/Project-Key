@@ -660,6 +660,18 @@ int main(int argc, char** argv) {
     assert(controller.englishMode() && client.indicator == "Ａ半");
     chat.showMode();
     assert(!chat.englishMode() && chatClient.indicator == "ㄅ全");
+    // #31: suppress only the focus badge, not app mode restoration or explicit switches.
+    settings.set(Setting::kShowModeOnFocus, 0);
+    client.indicator.clear();
+    controller.showMode();
+    controller.showMode();  // another field in the same app
+    assert(controller.englishMode() && client.indicator.empty());
+    TapShift(controller);
+    assert(!controller.englishMode() && client.indicator == "ㄅ半");
+    chatClient.indicator.clear();
+    chat.showMode();
+    assert(chatClient.indicator.empty() && ProjectKey::ModeLabel(env) == "ㄅ全");
+    settings.remove(Setting::kShowModeOnFocus);
     // Turned off, the mode the last app left is every app's.
     settings.remove(Setting::kModePerApp);
     controller.showMode();

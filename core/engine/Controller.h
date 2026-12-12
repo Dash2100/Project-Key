@@ -132,6 +132,7 @@ enum class Setting {
   kCustomThemeColor,    // the user's own 主題色, 0xRRGGBB
   kEnglishMode,         // 英文: include English in language switching
   kModePerApp,          // each app keeps its own 中/英 and full-width (Controller::showMode); off, one mode for all
+  kShowModeOnFocus,     // display the current input mode when a field takes focus
   kInputWindow,         // 獨立輸入視窗: the sentence shows only in the panel's proof row, and the app a placeholder (Controller::refresh)
   kBadgeColor,          // 切換提示色, Metrics::Colors::BadgeColor; 9, the default, follows kThemeColor
   kCustomBadgeColor,    // the user's own 切換提示色, 0xRRGGBB
@@ -496,7 +497,7 @@ class Controller {
   Composer::Profile profile() const { return profile_; }
   // The app this controller's fields are in (bundle ID, program name), for Setting::kModePerApp.
   void setApp(std::string app) { app_ = std::move(app); }
-  // A field took focus: the badge shows the current mode without switching it; with Setting::kModePerApp,
+  // A field took focus: the optional badge shows the current mode without switching it; with Setting::kModePerApp,
   // that is the mode this app left, or 中 and half-width in an app not typed in before.
   void showMode();
   // The app ended the composition itself: forget it without committing.

@@ -97,6 +97,7 @@ public sealed partial class MainWindow : Window {
     Bind(ShiftToggle, "ShiftToggle");
     Bind(FullWidthToggle, "FullWidthToggle");
     Bind(ModePerApp, "ModePerApp", false);
+    Bind(ShowModeOnFocus, "ShowModeOnFocus", true);
     Bind(Japanese, "Japanese", 0);
     Bind(EnglishToZhuyin, "EnglishToZhuyin");
     Bind(ZhuyinToEnglish, "ZhuyinToEnglish");

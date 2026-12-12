@@ -278,6 +278,7 @@ const char* Settings::Name(Setting setting) {
     case Setting::kCustomThemeColor: return "CustomThemeColor";
     case Setting::kEnglishMode: return "EnglishMode";
     case Setting::kModePerApp: return "ModePerApp";
+    case Setting::kShowModeOnFocus: return "ShowModeOnFocus";
     case Setting::kInputWindow: return "InputWindow";
     case Setting::kBadgeColor: return "BadgeColor";
     case Setting::kCustomBadgeColor: return "CustomBadgeColor";
@@ -735,7 +736,7 @@ void Controller::showMode() {
   syncEnglishMode();
   env_.shiftWalk.reset();  // a new field: the next tap goes back to the mode last typed in
   if (!ChineseOn(*env_.settings)) loadJapanese(/*pairs=*/true);  // 日 alone: what is typed from the start
-  client_.showIndicator(ModeLabel(env_));
+  if (env_.settings->flag(Setting::kShowModeOnFocus)) client_.showIndicator(ModeLabel(env_));
 }
 
 bool Controller::loadJapanese(bool pairs) {

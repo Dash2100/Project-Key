@@ -194,6 +194,7 @@ FCITX_CONFIGURATION(
     fcitx::Option<bool> shiftToggle{this, "ShiftToggle", "單按 Shift 切換語言", DefaultFlag(Setting::kShiftToggle)};
     fcitx::Option<bool> fullWidthToggle{this, "FullWidthToggle", "Shift+Space 切換全形", DefaultFlag(Setting::kFullWidthToggle)};
     fcitx::Option<bool> modePerApp{this, "ModePerApp", "記住各 App 的輸入狀態", DefaultFlag(Setting::kModePerApp)};
+    fcitx::Option<bool> showModeOnFocus{this, "ShowModeOnFocus", "聚焦時顯示輸入模式", DefaultFlag(Setting::kShowModeOnFocus)};
     fcitx::OptionWithAnnotation<Japanese, JapaneseI18NAnnotation> japanese{
         this, "Japanese", "日文輸入（Beta）", static_cast<Japanese>(Settings::DefaultValue(Setting::kJapanese))};
     fcitx::Option<bool> typingCandidates{this, "TypingCandidates", "輸入時顯示候選字", DefaultFlag(Setting::kTypingCandidates)};
@@ -248,6 +249,7 @@ class ConfigSettings : public Settings {
       case Setting::kShiftToggle: return *config_.shiftToggle;
       case Setting::kFullWidthToggle: return *config_.fullWidthToggle;
       case Setting::kModePerApp: return *config_.modePerApp;
+      case Setting::kShowModeOnFocus: return *config_.showModeOnFocus;
       case Setting::kJapanese: return static_cast<int>(*config_.japanese);
       case Setting::kTypingCandidates: return *config_.typingCandidates;
       case Setting::kInputWindow: return *config_.inputWindow;

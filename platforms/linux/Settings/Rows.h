@@ -524,6 +524,7 @@ inline const std::vector<Group>& Groups() {
            {Row::kToggle, "EnglishMode", "啟用", "關閉後，切換語言時會略過英文"},
            {Row::kHeading, "", "應用程式"},
            {Row::kToggle, "ModePerApp", "記住各 App 的輸入狀態", "切回 App 時恢復英文及全半形狀態"},
+           {Row::kToggle, "ShowModeOnFocus", "聚焦時顯示輸入模式", "切換視窗或點入輸入框時，顯示目前的輸入模式"},
        }},
       {"快捷鍵", "preferences-desktop-keyboard-shortcuts-symbolic",
        {

@@ -44,6 +44,7 @@ struct SettingsForm: View {
   @AppStorage(PKShiftToggleKey) private var shiftToggle = true
   @AppStorage(PKFullWidthToggleKey) private var fullWidthToggle = true
   @AppStorage(PKModePerAppKey) private var modePerApp = false
+  @AppStorage(PKShowModeOnFocusKey) private var showModeOnFocus = true
   @AppStorage(PKCapsLockToggleKey) private var capsLockToggle = false
   @AppStorage(PKJapaneseKey) private var japanese = 0
   @AppStorage(PKEnglishToZhuyinKey) private var englishToZhuyin = true
@@ -252,6 +253,10 @@ struct SettingsForm: View {
           Text("切回 App 時恢復英文及全半形狀態")
         }
         .disabled(!englishMode && !fullWidthToggle)
+        Toggle(isOn: $showModeOnFocus) {
+          Text("聚焦時顯示輸入模式")
+          Text("切換視窗或點入輸入框時，顯示目前的輸入模式")
+        }
       }
     case .mode:
       Section("切換語言") {
