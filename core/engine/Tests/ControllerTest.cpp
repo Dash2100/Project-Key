@@ -285,6 +285,43 @@ int main(int argc, char** argv) {
   settings.remove(Setting::kProofPreview);
   settings.remove(Setting::kTypingCandidates);
 
+  // ㄅ半 waits for a tone, then numbered choices commit immediately, even with automatic previews off.
+  {
+    MemorySettings settings;
+    Environment isolated;
+    isolated.lm = env.lm;
+    isolated.settings = &settings;
+    isolated.userModel = ProjectKey::NewUserModel();
+    isolated.columnsSpannedBy = Span;
+    FakeClient client;
+    Controller controller(isolated, client);
+    settings.set(Setting::kBoBan, 1);
+    settings.set(Setting::kTypingCandidates, 0);
+    Type(controller, "su");
+    assert(client.marked == "ㄋㄧ" && !client.panelVisible);
+    Type(controller, "3");
+    assert(client.panelVisible && client.panel.selectedRow == 0 && client.panel.rows[0].size() > 1);
+    std::string beforeBoBan = client.committed;
+    std::string pickedBoBan = client.panel.rows[0][1];
+    Type(controller, "2");
+    assert(client.committed == beforeBoBan + pickedBoBan && client.marked.empty() && !client.panelVisible);
+    Type(controller, "wu0 ");
+    assert(client.panelVisible && client.panel.selectedRow == 0);
+    auto firstPage = client.panel.rows[0];
+    Type(controller, " ");
+    assert(client.panel.rows[0] != firstPage);
+    pickedBoBan += client.panel.rows[0][0];
+    Type(controller, "1");
+    assert(client.committed == beforeBoBan + pickedBoBan && client.marked.empty());
+    Type(controller, "su3");
+    assert(controller.handleKey(Special(ProjectKey::Key::kEscape)));
+    assert(client.marked.empty() && !client.panelVisible && client.committed == beforeBoBan + pickedBoBan);
+    settings.set(Setting::kTypingCandidates, 1);
+    Type(controller, "su3");
+    assert(client.panelVisible && client.panel.selectedRow == 0);
+    assert(controller.handleKey(Special(ProjectKey::Key::kReturn)));
+    assert(client.marked.empty() && !client.panelVisible);
+  }
   // First symbols: ㄨㄇ shows 我ㄇ. Tab would make the keys English (ja), which the proof
   // row shows instead; the row still marks the guess 我們.
   Type(controller, "ja");

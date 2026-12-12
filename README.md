@@ -119,6 +119,7 @@ curl -fsSL https://github.com/KoukeNeko/Project-Key/releases/latest/download/ins
 
 | 狀態 | 按鍵 | 動作 |
 |---|---|---|
+| ㄅ半模式（桌面版「打字」開啟） | 聲調鍵或一聲 `Space` | 注音逐字選字，空白鍵翻頁，數字鍵或 Enter 選字後立即送出 |
 | 組字中 | `Space` | 注音：結束一聲音節，無未完成注音時開啟候選；拼音：送出整句 |
 | | `↓` | 開啟候選 |
 | | 句尾 `→` | 開啟候選並移到第 2 個 |

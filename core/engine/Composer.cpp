@@ -938,7 +938,7 @@ struct KeepMemo {
   bool was_;
 };
 
-Composer::KeyResult Composer::typeReadingKey(char key) {
+Composer::KeyResult Composer::typeReadingKey(char key, bool singleSyllable) {
   KeepMemo keep(keepMemo_);
   if (!reading_.isValidKey(key)) return KeyResult::kInvalid;
   if (reading_.romanized() && key == '1') return completeWithFirstTone();
@@ -955,6 +955,7 @@ Composer::KeyResult Composer::typeReadingKey(char key) {
   bool shown = readingShown_;
   // A romanization's letter that cannot go on spelling always begins the next syllable (nihao for 你好).
   if ((readingShown_ || !abbreviated_ || reading_.romanized()) && !reading_.isEmpty() && startsSyllable(key)) {
+    if (singleSyllable) return KeyResult::kInvalid;
     if (moveInitialForward(key)) {
       shown = true;
     } else {

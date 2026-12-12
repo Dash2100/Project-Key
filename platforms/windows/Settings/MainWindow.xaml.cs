@@ -44,6 +44,7 @@ public sealed partial class MainWindow : Window {
     }
 
     Bind(NextDoubtful, "NextDoubtful");
+    Bind(BoBan, "BoBan", false);
     Bind(OmitTones, "OmitTones", false);
     Bind(Abbreviated, "Abbreviated", false);
     Bind(FuzzySounds, "FuzzySounds", false);

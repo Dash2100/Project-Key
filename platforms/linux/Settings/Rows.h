@@ -472,6 +472,7 @@ inline const std::vector<Group>& Groups() {
        }},
       {"打字", "document-edit-symbolic",
        {
+           {Row::kToggle, "BoBan", "ㄅ半模式", "注音逐字選字，輸入聲調後按數字鍵立即送出，空白鍵翻頁"},
            {Row::kToggle, "OmitTones", "省略聲調", "ㄕㄉㄜ 直接成「是的」"},
            {Row::kToggle, "Abbreviated", "簡拼", "ㄨㄇ 成「我們」"},
            {Row::kToggle, "FuzzySounds", "近似音", "ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出"},

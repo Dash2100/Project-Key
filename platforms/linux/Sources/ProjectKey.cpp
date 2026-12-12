@@ -168,6 +168,7 @@ FCITX_CONFIGURATION(
     fcitx::Option<fcitx::Color> customBadgeColor{this, "CustomBadgeColor", "自訂切換提示色", RgbColor(Settings::DefaultValue(Setting::kCustomBadgeColor))};
     fcitx::Option<bool> nextDoubtful{this, "NextDoubtful", "選完跳到下一個可疑處", DefaultFlag(Setting::kNextDoubtful)};
     fcitx::Option<bool> wheelScroll{this, "WheelScroll", "滾輪捲動候選列", DefaultFlag(Setting::kWheelScroll)};
+    fcitx::Option<bool> boBan{this, "BoBan", "ㄅ半模式", DefaultFlag(Setting::kBoBan)};
     fcitx::Option<bool> omitTones{this, "OmitTones", "省略聲調", DefaultFlag(Setting::kOmitTones)};
     fcitx::Option<bool> abbreviated{this, "Abbreviated", "簡拼", DefaultFlag(Setting::kAbbreviated)};
     fcitx::Option<bool> fuzzySounds{this, "FuzzySounds", "近似音", DefaultFlag(Setting::kFuzzySounds)};
@@ -233,6 +234,7 @@ class ConfigSettings : public Settings {
       case Setting::kProofPreviewLastOn: return LastOn(*config_.proofPreviewLastOn);
       case Setting::kChoosingProofLastOn: return LastOn(*config_.choosingProofLastOn);
       case Setting::kAbbreviated: return *config_.abbreviated;
+      case Setting::kBoBan: return *config_.boBan;
       case Setting::kOmitTones: return *config_.omitTones;
       case Setting::kFuzzySounds: return *config_.fuzzySounds;
       // The engine opens the list on ~ itself; another key is KeyEvent::emojiList.

@@ -202,6 +202,7 @@ int Settings::DefaultValue(Setting setting) {
 #endif
     case Setting::kCapsLockToggle:
     case Setting::kAbbreviated:
+    case Setting::kBoBan:
     case Setting::kOmitTones:
     case Setting::kFuzzySounds:
     case Setting::kCandidatePosition:
@@ -287,6 +288,7 @@ const char* Settings::Name(Setting setting) {
     case Setting::kReturnAction: return "ReturnAction";
     case Setting::kEmojiList: return "EmojiList";
     case Setting::kWheelScroll: return "WheelScroll";
+    case Setting::kBoBan: return "BoBan";
     case Setting::kTypingCandidates: return "TypingCandidates";
     case Setting::kTraditionalChinese: return "TraditionalChinese";
   }
@@ -1402,8 +1404,9 @@ bool Controller::handleComposing(const KeyEvent& event) {
         return true;
       }
       if (composer_->hasPendingReading()) {
-        if (composer_->completeWithFirstTone() == Composer::KeyResult::kInvalid) client_.beep();
         typed_ = true;
+        if (composer_->completeWithFirstTone() == Composer::KeyResult::kInvalid) client_.beep();
+        else if (boBan()) startChoosingAt(0, /*render=*/false);
         refresh();
         return true;
       }
@@ -1563,7 +1566,9 @@ bool Controller::handleComposing(const KeyEvent& event) {
         if (before.empty() && !client_.knowsTextBeforeCaret()) before = recentText_;
         composer_->setTextBefore(before);
       }
-      if (composer_->typeReadingKey(key) == Composer::KeyResult::kInvalid) client_.beep();
+      bool single = boBan();
+      if (composer_->typeReadingKey(key, single) == Composer::KeyResult::kInvalid) client_.beep();
+      else if (single && !composer_->hasPendingReading()) startChoosingAt(0, /*render=*/false);
       refresh();
       return true;
     }
@@ -1576,7 +1581,7 @@ bool Controller::handleComposing(const KeyEvent& event) {
     if (composer_->insertPunctuation(key)) {
       // A romanization's punctuation sends the sentence with it, as pinyin input methods do: the
       // composition shows letters, so punctuation kept in it would open the window for itself.
-      if (romanized()) {
+      if (romanized() || boBan()) {
         commit();
       } else {
         refresh();
@@ -1712,6 +1717,7 @@ bool Controller::handleChoosing(const KeyEvent& event) {
       } else if (row > 0) {
         selection_ = rowStarts_[row - 1];
       } else {
+        if (boBan() && symbolReading_.empty()) return true;
         dropSymbolList();
         choosing_ = false;  // past the first row, Up returns to the sentence
       }
@@ -1746,6 +1752,11 @@ bool Controller::handleChoosing(const KeyEvent& event) {
       return true;
     }
     case Key::kEscape:
+      if (boBan() && !expanded_ && symbolReading_.empty()) {
+        composer_->clear();
+        choosing_ = false;
+        break;
+      }
       if (expanded_ && symbolReading_.empty()) {
         expanded_ = false;
       } else if (symbolReading_.rfind("_emoji_list_", 0) == 0) {  // back to the groups, on the one it was
@@ -1771,7 +1782,7 @@ bool Controller::handleChoosing(const KeyEvent& event) {
         return true;
       }
       choosing_ = false;
-      if (!symbolReading_.empty()) composer_->backspace();
+      if (boBan() || !symbolReading_.empty()) composer_->backspace();
       break;
     case Key::kForwardDelete:
       excludeSelected();
@@ -1792,6 +1803,9 @@ bool Controller::handleChoosing(const KeyEvent& event) {
         composer_->backspace();
         symbolReading_.clear();
         if (!event.numpad && symbols && c && openSymbolList("_punctuation_list_" + std::string(1, c))) return true;
+      } else if (boBan()) {
+        client_.beep();
+        return true;
       }
       // Any other typing leaves the choice as it is and keeps composing.
       choosing_ = false;
@@ -2260,6 +2274,10 @@ void Controller::pick(int index, bool moveOn) {
       env_.userChoicesDirty = true;
       SaveUserChoices(env_);
     }
+  }
+  if (boBan() && symbolReading_.empty()) {
+    commit();
+    return;
   }
   std::optional<size_t> next;
   if (moveOn && env_.settings->flag(Setting::kNextDoubtful)) next = doubtfulAfter(activeStart_, false);
@@ -2893,7 +2911,7 @@ void Controller::refresh() {
   std::vector<std::string> guesses;
   int guessAt = -1;
   std::string guessPage;
-  if (typing && (env_.candidatesAlwaysOpen || env_.settings->flag(Setting::kTypingCandidates))) {
+  if (typing && !boBan() && (env_.candidatesAlwaysOpen || env_.settings->flag(Setting::kTypingCandidates))) {
     std::optional<Segment> segment = composer_->segmentFrom(*typing);
     if (segment && segment->reading[0] != '_') {  // punctuation keeps the proof row alone
       bool keepPinned = !env_.candidatesAlwaysOpen && pinnedRow_ && pinnedRow_->start == segment->start &&

@@ -122,6 +122,9 @@
           </tk:SettingsCard>
         </StackPanel>
         <StackPanel x:Name="TypingPage" Spacing="4" Visibility="Collapsed">
+          <tk:SettingsCard Header="ㄅ半模式" Description="注音逐字選字，輸入聲調後按數字鍵立即送出，空白鍵翻頁">
+            <ToggleSwitch x:Name="BoBan" OffContent="關閉" OnContent="開啟" />
+          </tk:SettingsCard>
           <tk:SettingsCard Header="省略聲調" Description="ㄕㄉㄜ 直接成「是的」">
             <ToggleSwitch x:Name="OmitTones" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>

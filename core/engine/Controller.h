@@ -150,6 +150,7 @@ enum class Setting {
   kWheelScroll,         // 滾輪捲動候選列: the wheel over the candidate window moves a row at a time (scrollCandidates);
                         // off on Windows, which does not offer it yet
   kTypingCandidates,    // show a row of candidates before the user explicitly starts choosing
+  kBoBan,               // ㄅ半: choose and commit one Zhuyin syllable at a time
   kTraditionalChinese,  // 繁體中文: typed in 中; with 簡體中文 and 日文, at least one is on (TraditionalOn)
 };
 
@@ -572,6 +573,7 @@ class Controller {
   std::unique_ptr<Composer> makeMandarin() const;
   std::unique_ptr<Composer> mandarin_;
   // The composer spells syllables in a romanization: Space commits, Return sends the letters.
+  bool boBan() const { return !japanese_ && !romanized() && env_.settings->flag(Setting::kBoBan); }
   bool romanized() const { return !japanese_ && RomanizationOf(keyboardLayout_) != Romanization::kNone; }
   // 日: what a key adds to the spelling of a kana: a romaji letter (- for ー, ' after n), or the Zhuyin
   // symbol the layout has on the key; empty for a key that is neither.

@@ -5,6 +5,7 @@ import CryptoKit
 import SwiftUI
 
 struct SettingsForm: View {
+  @AppStorage(PKBoBanKey) private var boBan = false
   @AppStorage(PKOmitTonesKey) private var omitTones = false
   @AppStorage(PKAbbreviatedKey) private var abbreviated = false
   @AppStorage(PKFuzzySoundsKey) private var fuzzySounds = false
@@ -307,6 +308,10 @@ struct SettingsForm: View {
       }
     case .typing:
       Section {
+        Toggle(isOn: $boBan) {
+          Text("ㄅ半模式")
+          Text("注音逐字選字，輸入聲調後按數字鍵立即送出，空白鍵翻頁")
+        }
         Toggle(isOn: $omitTones) {
           Text("省略聲調")
           Text("ㄕㄉㄜ 直接成「是的」")

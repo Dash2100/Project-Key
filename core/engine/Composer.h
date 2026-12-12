@@ -139,7 +139,7 @@ class Composer {
   // Adds a key of the layout; a tone key completes the syllable. Without a tone, a whole
   // syllable, or a lone symbol, is in the text as its word right away, and it ends
   // where a key starts the next one.
-  KeyResult typeReadingKey(char key);
+  KeyResult typeReadingKey(char key, bool singleSyllable = false);
   // Completes the pending syllable with tone 1 (the space bar).
   KeyResult completeWithFirstTone();
   // Inserts a punctuation reading such as "<" for "，". False if unknown.
