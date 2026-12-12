@@ -340,6 +340,7 @@ struct Reply {
   bool englishMode = false;
   int appearance = 0;  // Setting::kAppearance
   int columns = kGridColumns;  // PanelContent::columns of every panel here; sent after the operations, so a text service without it still reads the reply
+  bool widthOffered = true;  // older servers always offered the menu item
   bool fullWidth = false;      // sent last, likewise
   bool simplified = false;     // what goes to the app is Simplified (WritesSimplified), after the excluding flag; absent from older servers
   std::string update;          // a newer release for the language bar's menu (Setting::kCheckForUpdates), empty for none; likewise
@@ -393,6 +394,7 @@ inline std::string WriteReply(const Reply& reply, uint32_t version = kVersion) {
   w.boolean(reply.capsLockSwitch);
   w.boolean(reply.refine);
   w.boolean(reply.japanese);
+  w.boolean(reply.widthOffered);
   return w.bytes();
 }
 
@@ -439,6 +441,7 @@ inline bool ReadReply(const std::string& bytes, Reply& reply) {
   if (r.more()) reply.capsLockSwitch = r.boolean();
   if (r.more()) reply.refine = r.boolean();
   if (r.more()) reply.japanese = r.boolean();
+  if (r.more()) reply.widthOffered = r.boolean();
   for (Operation& o : reply.operations) o.panel.columns = reply.columns;
   return r.ok();
 }

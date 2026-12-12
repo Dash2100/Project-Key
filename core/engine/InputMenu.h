@@ -20,11 +20,12 @@ struct MenuItem {
 
 // simplifiedOffered: 簡體中文 is on in the settings, which offers the switch; release: a newer one to
 // update to, or empty.
-inline std::vector<MenuItem> InputMenu(bool simplifiedOffered, bool simplified, bool fullWidth, const std::string& release) {
+inline std::vector<MenuItem> InputMenu(bool simplifiedOffered, bool simplified, bool fullWidth, const std::string& release,
+                                       bool widthOffered) {
   std::vector<MenuItem> items;
   if (simplifiedOffered) items.push_back({MenuCommand::kSimplified, "簡體中文", true, simplified});
-  items.push_back({MenuCommand::kFullWidth, "全形", true, fullWidth});
-  items.push_back({MenuCommand::kSeparator, ""});
+  if (widthOffered) items.push_back({MenuCommand::kFullWidth, "全形", true, fullWidth});
+  if (!items.empty()) items.push_back({MenuCommand::kSeparator, ""});
   if (!release.empty()) items.push_back({MenuCommand::kUpdate, "更新到 " + release});
   items.push_back({MenuCommand::kSettings, "設定…"});
   items.push_back({MenuCommand::kEditPhrases, "編輯自訂詞…"});

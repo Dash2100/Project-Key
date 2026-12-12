@@ -32,6 +32,7 @@ int main() {
   reply.capsLockSwitch = true;
   reply.refine = true;
   reply.japanese = true;
+  reply.widthOffered = false;
   Protocol::Operation compose;
   compose.op = Protocol::Op::kSetComposition;
   compose.composition.text = "我們好";
@@ -52,7 +53,10 @@ int main() {
   assert(read.operations[3].op == Protocol::Op::kShowHint && read.operations[3].panel.replacedText == "我ㄇ");
   assert(read.operations[4].op == Protocol::Op::kHideHint && read.simplified && read.update == "0.10.1" &&
          !read.simplifiedOffered && read.romanized && read.themeColor == 8 && read.customThemeColor == 0xd4a017 &&
-         read.capsLockSwitch && read.refine && read.japanese);
+         read.capsLockSwitch && read.refine && read.japanese && !read.widthOffered);
+  bytes.pop_back();
+  Protocol::Reply withoutWidthFlag;
+  assert(Protocol::ReadReply(bytes, withoutWidthFlag) && withoutWidthFlag.japanese && withoutWidthFlag.widthOffered);
   // A server from before 日 mode (1 byte less) is never in it.
   bytes.pop_back();
   Protocol::Reply withoutJapanese;
@@ -99,7 +103,7 @@ int main() {
   // A text service of version 4 reads operations without lengths, and refuses any other version; one of
   // version 5 on refuses a server that draws nothing for it, from before 5.
   std::string old = Protocol::WriteReply(reply, 4);
-  assert(old.size() + 4 * reply.operations.size() == bytes.size() + 2 && old[0] == 4);
+  assert(old.size() + 4 * reply.operations.size() == bytes.size() + 3 && old[0] == 4);
   assert(!Protocol::ReadReply(old, read));
   // A newer server: its version, and an operation this one does not know, skipped by its length.
   Protocol::Reply newer = reply;

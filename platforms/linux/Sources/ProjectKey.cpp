@@ -1213,7 +1213,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
     fcitx::StatusArea& menu = ic->statusArea();
     menu.clearGroup(fcitx::StatusGroup::InputMethod);
     std::string release = settings_.flag(Setting::kCheckForUpdates) ? newerRelease_ : "";
-    for (const MenuItem& item : InputMenu(SwitchesScript(settings_), WritesSimplified(environment_), environment_.fullWidth, release)) {
+    for (const MenuItem& item : InputMenu(SwitchesScript(settings_), WritesSimplified(environment_), environment_.fullWidth, release, settings_.flag(Setting::kFullWidthToggle))) {
       auto [at, made] = menuActions_.try_emplace(item.command);
       fcitx::SimpleAction& action = at->second;
       if (made) {

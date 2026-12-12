@@ -191,7 +191,7 @@ STDMETHODIMP LangBarButton::OnClick(TfLBIClick click, POINT point, const RECT*) 
     return S_OK;
   }
   HMENU menu = CreatePopupMenu();
-  for (const MenuItem& item : InputMenu(simplifiedOffered_, simplified_, fullWidth_, release_)) {
+  for (const MenuItem& item : InputMenu(simplifiedOffered_, simplified_, fullWidth_, release_, widthOffered_)) {
     if (item.command == MenuCommand::kSeparator) {
       AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     } else {
@@ -206,7 +206,7 @@ STDMETHODIMP LangBarButton::OnClick(TfLBIClick click, POINT point, const RECT*) 
 }
 
 STDMETHODIMP LangBarButton::InitMenu(ITfMenu* menu) {
-  for (const MenuItem& item : InputMenu(simplifiedOffered_, simplified_, fullWidth_, release_)) {
+  for (const MenuItem& item : InputMenu(simplifiedOffered_, simplified_, fullWidth_, release_, widthOffered_)) {
     if (item.command == MenuCommand::kSeparator) {
       menu->AddMenuItem(0, TF_LBMENUF_SEPARATOR, nullptr, nullptr, nullptr, 0, nullptr);
       continue;
@@ -271,12 +271,13 @@ STDMETHODIMP LangBarButton::UnadviseSink(DWORD cookie) {
   return S_OK;
 }
 
-void LangBarButton::update(bool englishMode, bool japanese, bool fullWidth, bool simplified, bool simplifiedOffered, const std::string& release) {
+void LangBarButton::update(bool englishMode, bool japanese, bool fullWidth, bool simplified, bool simplifiedOffered, bool widthOffered, const std::string& release) {
   englishMode_ = englishMode;
   japanese_ = japanese;
   fullWidth_ = fullWidth;
   simplified_ = simplified;
   simplifiedOffered_ = simplifiedOffered;
+  widthOffered_ = widthOffered;
   release_ = release;
   if (sink_) sink_->OnUpdate(TF_LBI_ICON | TF_LBI_TEXT | TF_LBI_TOOLTIP);
 }

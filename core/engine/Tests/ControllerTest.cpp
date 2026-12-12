@@ -248,8 +248,9 @@ int main(int argc, char** argv) {
     for (const MenuItem& item : items) joined += (item.checked ? "✓" : "") + item.title + "|";
     return joined;
   };
-  assert(titles(InputMenu(false, false, false, "")) == "全形||設定…|編輯自訂詞…|編輯排除詞…|");
-  assert(titles(InputMenu(true, true, true, "1.2.3")) == "✓簡體中文|✓全形||更新到 1.2.3|設定…|編輯自訂詞…|編輯排除詞…|");
+  assert(InputMenu(false, false, false, "", false).front().command == MenuCommand::kSettings);
+  assert(titles(InputMenu(false, false, false, "", true)) == "全形||設定…|編輯自訂詞…|編輯排除詞…|");
+  assert(titles(InputMenu(true, true, true, "1.2.3", true)) == "✓簡體中文|✓全形||更新到 1.2.3|設定…|編輯自訂詞…|編輯排除詞…|");
 
   // 語音模型 台灣黑熊 without it downloaded becomes the Qwen3-ASR downloaded, as an install from before 台灣黑熊 has.
   {
@@ -1906,6 +1907,8 @@ int main(int argc, char** argv) {
   assert(ModeGlyphOf("拼簡")->glyph == "簡" && ModeGlyphOf("拼簡")->fill == 0);
   assert(ModeGlyphOf("ㄅ繁")->glyph == "繁" && ModeGlyphOf("あ")->fill == 0);
   assert(!ModeGlyphOf("あ簡") && !ModeGlyphOf("ㄅ全半"));
+  controller.toggleFullWidth();
+  assert(!env.fullWidth);
   settings.remove(Setting::kFullWidthToggle);
 
   // 空白鍵 (#20): with a composition, Space opens the candidates (0), commits and types a space (1),

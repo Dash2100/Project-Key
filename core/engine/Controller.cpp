@@ -953,6 +953,10 @@ void Controller::flushDictation() {
 }
 
 void Controller::toggleFullWidth() {
+  if (!env_.settings->flag(Setting::kFullWidthToggle)) {
+    env_.fullWidth = false;
+    return;
+  }
   commit();
   forgetEnglishRun();
   syncEnglishMode();

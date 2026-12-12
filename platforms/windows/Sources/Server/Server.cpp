@@ -580,6 +580,7 @@ void Serve(HANDLE pipe) {
       }
       if (!gSettings.flag(Setting::kEnglishMode)) gEnvironment.englishMode = false;
       recorder.reply.englishMode = EnglishModeActive(gEnvironment);
+      recorder.reply.widthOffered = gSettings.flag(Setting::kFullWidthToggle);
       recorder.reply.fullWidth = gEnvironment.fullWidth;
       recorder.reply.simplified = WritesSimplified(gEnvironment);
       recorder.reply.simplifiedOffered = SwitchesScript(gSettings);

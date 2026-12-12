@@ -236,6 +236,7 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr* threadMgr, TfClientId clientI
     capsLockSwitch_ = reply->capsLockSwitch;
     fullWidth_ = reply->fullWidth;
     simplified_ = reply->simplified;
+    widthOffered_ = reply->widthOffered;
     simplifiedOffered_ = reply->simplifiedOffered;
     update_ = reply->update;
     UseTheme(*reply);
@@ -827,6 +828,7 @@ void TextService::requestForFocus(const Protocol::Message& message) {
     capsLockSwitch_ = reply->capsLockSwitch;
     fullWidth_ = reply->fullWidth;
     simplified_ = reply->simplified;
+    widthOffered_ = reply->widthOffered;
     simplifiedOffered_ = reply->simplifiedOffered;
     update_ = reply->update;
     updateLangBar();
@@ -856,11 +858,12 @@ HRESULT TextService::editSession(ITfContext* context, DWORD flags, std::function
 
 void TextService::apply(ITfContext* context, const Protocol::Reply& reply) {
   if (reply.englishMode != englishMode_ || reply.japanese != japanese_ || reply.fullWidth != fullWidth_ || reply.simplified != simplified_ ||
-      reply.simplifiedOffered != simplifiedOffered_ || reply.update != update_) {
+      reply.widthOffered != widthOffered_ || reply.simplifiedOffered != simplifiedOffered_ || reply.update != update_) {
     englishMode_ = reply.englishMode;
     japanese_ = reply.japanese;
     fullWidth_ = reply.fullWidth;
     simplified_ = reply.simplified;
+    widthOffered_ = reply.widthOffered;
     simplifiedOffered_ = reply.simplifiedOffered;
     update_ = reply.update;
     updateLangBar();
@@ -1266,7 +1269,7 @@ void TextService::showSettings() {
 }
 
 void TextService::updateLangBar() {
-  if (langBar_) langBar_->update(englishMode_, japanese_, fullWidth_, simplified_, simplifiedOffered_, update_);
+  if (langBar_) langBar_->update(englishMode_, japanese_, fullWidth_, simplified_, simplifiedOffered_, widthOffered_, update_);
 }
 
 // With Caps Lock the 中/英 switch, its light shows 英, as the lock it sets on each press would only

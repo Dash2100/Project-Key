@@ -1161,7 +1161,8 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
   const ProjectKey::Settings &settings = *SharedEnvironment().settings;
   std::string release = gNewerRelease && settings.flag(ProjectKey::Setting::kCheckForUpdates) ? gNewerRelease.UTF8String : "";
   for (const ProjectKey::MenuItem &item : ProjectKey::InputMenu(ProjectKey::SwitchesScript(settings),
-                                                                ProjectKey::WritesSimplified(SharedEnvironment()), SharedEnvironment().fullWidth, release)) {
+                                                                ProjectKey::WritesSimplified(SharedEnvironment()), SharedEnvironment().fullWidth, release,
+                                                                settings.flag(ProjectKey::Setting::kFullWidthToggle))) {
     if (item.command == ProjectKey::MenuCommand::kSeparator) {
       [menu addItem:NSMenuItem.separatorItem];
       continue;
