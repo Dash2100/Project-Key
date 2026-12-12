@@ -2000,11 +2000,12 @@ void Controller::startChoosingAt(size_t start, bool render, const std::string& p
     std::string readingWord = readingIndex_ >= 0 ? candidates[readingIndex_] : "";
     std::vector<std::string> ordered;
     ordered.reserve(candidates.size());
+    std::unordered_set<std::string> remaining(candidates.begin(), candidates.end());
     for (const std::string& word : pinnedRow_->words) {
-      if (std::find(candidates.begin(), candidates.end(), word) != candidates.end()) ordered.push_back(word);
+      if (remaining.erase(word)) ordered.push_back(word);
     }
     for (const std::string& word : candidates) {
-      if (std::find(ordered.begin(), ordered.end(), word) == ordered.end()) ordered.push_back(word);
+      if (remaining.erase(word)) ordered.push_back(word);
     }
     candidates = std::move(ordered);
     if (!readingWord.empty()) {
