@@ -963,6 +963,32 @@ int main(int argc, char** argv) {
       for (const Segment& segment : c.segments()) all += (all.empty() ? "" : "|") + segment.reading;
       return all;
     };
+    // #35: a complete spelling with an empty final only varies in tone, even with 簡拼.
+    auto lastCandidates = [&](Romanization scheme, const char* keys, bool abbreviated) {
+      Composer c = pinyin(scheme, abbreviated);
+      type(c, keys);
+      assert(!c.segments().empty());
+      return c.candidates(c.segments().back(), /*fromEnd=*/true);
+    };
+    for (const char* keys : {"tianri", "houxuanzi", "zhi", "chi", "shi", "ri", "zi", "ci", "si"}) {
+      auto full = lastCandidates(Romanization::kHanyu, keys, false);
+      assert(!full.empty() && lastCandidates(Romanization::kHanyu, keys, true) == full);
+    }
+    assert(lastCandidates(Romanization::kWadeGiles, "jih", true) == lastCandidates(Romanization::kWadeGiles, "jih", false));
+    for (auto [keys, word] : {std::pair{"r", "人"}, std::pair{"z", "在"}, std::pair{"zh", "中"}}) {
+      auto words = lastCandidates(Romanization::kHanyu, keys, true);
+      assert(std::find(words.begin(), words.end(), word) != words.end());
+    }
+    {
+      Composer editing = pinyin(Romanization::kHanyu);
+      type(editing, "r");
+      auto initials = editing.candidates(editing.segments().back());
+      type(editing, "i");
+      auto complete = editing.candidates(editing.segments().back());
+      assert(std::find(complete.begin(), complete.end(), "日") != complete.end());
+      assert(std::find(complete.begin(), complete.end(), "人") == complete.end());
+      assert(editing.backspace() && editing.candidates(editing.segments().back()) == initials);
+    }
     Composer hanyu = pinyin(Romanization::kHanyu);
     type(hanyu, "wo3men5");
     assert(hanyu.text() == "我們" && !hanyu.hasPendingReading());

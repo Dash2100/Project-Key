@@ -184,7 +184,8 @@ std::string Reading::Spell(Romanization romanization, const std::string& syllabl
   const Spellings& spellings = SpellingsOf(romanization);
   std::string symbols = syllable;
   bool anyTone = !symbols.empty() && symbols.back() == '*';
-  if (anyTone) symbols.pop_back();
+  bool initialOnly = symbols.ends_with(kInitialSuffix);
+  if (anyTone) symbols.resize(symbols.size() - (initialOnly ? 2 : 1));
   std::string tone = TakeTone(symbols);
   std::vector<std::string> alternatives;
   std::istringstream parts(symbols);
@@ -193,6 +194,10 @@ std::string Reading::Spell(Romanization romanization, const std::string& syllabl
   if (romanization == Romanization::kGwoyeu && !anyTone) {  // its spelling carries the tone
     auto spelled = spellings.toned.find(alternatives[0] + tone);
     return spelled == spellings.toned.end() ? "" : spelled->second;
+  }
+  if (initialOnly) {
+    auto initial = spellings.initialSpelled.find(alternatives[0]);
+    return initial == spellings.initialSpelled.end() ? "" : initial->second;
   }
   std::string letters;
   if (auto spelled = spellings.spelledBy.find(alternatives[0]); spelled != spellings.spelledBy.end()) {

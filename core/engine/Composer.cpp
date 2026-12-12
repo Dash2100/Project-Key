@@ -235,7 +235,7 @@ std::vector<std::string> Alternatives(const std::string& reading) {
     // The tone (or kAnyTone) follows the last alternative and is all of theirs.
     size_t tail = syllable.size();
     if (tail > 0 && syllable[tail - 1] == Composer::kAnyTone) {
-      tail--;
+      tail -= syllable.ends_with(Reading::kInitialSuffix) ? 2 : 1;
     } else if (tail >= 2 && static_cast<unsigned char>(syllable[tail - 2]) == 0xcb) {
       tail -= 2;  // ˊ ˇ ˋ ˙ (U+02C7 to U+02D9) are two bytes, 0xcb first
     }
@@ -256,8 +256,8 @@ std::vector<std::string> Alternatives(const std::string& reading) {
 }
 
 // The dictionary, reading a syllable that ends in Composer::kAnyTone as any of its tones,
-// and, when abbreviated, a lone symbol that ends in it as any syllable it begins. A romanization
-// spells a lone vowel or medial as a whole syllable (wu, e), which stands for no other.
+// and a lone Zhuyin symbol as a prefix when abbreviated. Romanized initials carry a second
+// wildcard so that r (ㄖ**) and the complete ri (ㄖ*) have distinct grid and cache keys.
 class TonelessModel : public LanguageModel {
  public:
   TonelessModel(std::shared_ptr<Lexicon> lm, bool abbreviated, bool fuzzy, Romanization romanization)
@@ -404,7 +404,7 @@ class TonelessModel : public LanguageModel {
       if (syllable.size() > 1 && syllable.back() == Composer::kAnyTone && syllable[0] != '_' && syllable.find(Reading::kOr) == std::string::npos) {
         syllable.pop_back();
         for (const auto& [first, initials] : Reading::InitialSplits(romanization_, syllable)) {
-          splits.push_back(reading.substr(0, start) + first + Composer::kAnyTone + kSeparator + initials + Composer::kAnyTone + reading.substr(end));
+          splits.push_back(reading.substr(0, start) + first + Composer::kAnyTone + kSeparator + initials + Reading::kInitialSuffix + reading.substr(end));
         }
       }
       start = end + 1;
@@ -440,10 +440,14 @@ class TonelessModel : public LanguageModel {
     static Typed Of(const std::string& syllable, bool abbreviated, bool romanized) {
       if (syllable.empty() || syllable.back() != Composer::kAnyTone) return {syllable};
       std::string symbols = syllable.substr(0, syllable.size() - 1);
+      if (romanized) {
+        bool prefix = syllable.ends_with(Reading::kInitialSuffix);
+        if (prefix) symbols.pop_back();
+        return {symbols, true, abbreviated && prefix};
+      }
       BopomofoSyllable parsed = BopomofoSyllable::FromComposedString(symbols);
       int parts = !!parsed.consonantComponent() + !!parsed.middleVowelComponent() + !!parsed.vowelComponent();
-      bool initial = parts == 1 && (!romanized || parsed.consonantComponent());
-      return {symbols, true, abbreviated && initial};
+      return {symbols, true, abbreviated && parts == 1};
     }
 
     bool matches(std::string_view syllable) const {
@@ -1125,11 +1129,15 @@ void Composer::showReading(bool ending) {
   bool early = abbreviated_ || openWord_ || ending || reading_.romanized();
   if ((reading_.hasToneMarker() && !reading_.spelled()) || !early) return;
   std::string reading;
-  if (!reading_.syllable().isEmpty()) reading = reading_.symbols() + (reading_.spelled() ? "" : std::string(1, kAnyTone));
+  bool partial = reading_.romanized() && !reading_.isWhole();
+  if (!reading_.syllable().isEmpty()) {
+    reading = reading_.symbols();
+    if (!reading_.spelled()) reading += partial && abbreviated_ ? Reading::kInitialSuffix : "*";
+  }
   // Letters that spell no syllable yet (tia), or an initial alone that abbreviated does not stand for,
   // stand for the syllables they begin, as Rime completes them: the word and the candidates stay
   // rather than going back to letters until the next key.
-  if (reading_.romanized() && !reading_.isWhole() && !(abbreviated_ && !reading.empty() && dictionary_->hasUnigrams(reading))) {
+  if (partial && !(abbreviated_ && !reading.empty() && dictionary_->hasUnigrams(reading))) {
     std::string completions = Reading::Completions(reading_.romanization(), reading_.composedString());
     reading = completions.empty() ? "" : completions + kAnyTone;
   }

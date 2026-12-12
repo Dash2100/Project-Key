@@ -42,6 +42,9 @@ class Reading : public Formosa::Mandarin::BopomofoReadingBuffer {
   // Between the syllables a spelling stands for in a grid reading (郵政式 king: ㄐㄧㄥ/ㄑㄧㄥ);
   // the tone or Composer::kAnyTone after the last is all of theirs.
   static constexpr char kOr = '/';
+  // A romanized initial matches any final and tone (r = ㄖ**). A complete spelling
+  // without a tone only matches other tones (ri = ㄖ*).
+  static constexpr char kInitialSuffix[] = "**";
 
   explicit Reading(const Formosa::Mandarin::BopomofoKeyboardLayout* layout, Romanization romanization = Romanization::kNone);
 
