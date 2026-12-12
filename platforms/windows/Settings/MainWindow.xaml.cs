@@ -256,9 +256,9 @@ public sealed partial class MainWindow : Window {
 
   // The speech models Setting::kSpeechModel chooses between, in SpeechFolder's folders (core/engine/Controller.h).
   internal static readonly AddOn BlackBearModel =
-      new(UserFolder("blackbear"), "blackbear-", ["speech.gguf", "speech-encoder.gguf"], "移除台灣黑熊？", "選用它時，按住語音輸入鍵不再錄音輸入。");
+      new(UserFolder("blackbear"), "blackbear-", ["speech.gguf", "speech-encoder.gguf"], "移除台灣黑熊？", "將刪除此模型的所有版本與未完成的下載。重新下載後即可再次使用。");
   internal static readonly AddOn QwenModel =
-      new(UserFolder("speech"), "speech-", ["speech.gguf", "speech-encoder.gguf"], "移除 Qwen3-ASR？", "選用它時，按住語音輸入鍵不再錄音輸入。");
+      new(UserFolder("speech"), "speech-", ["speech.gguf", "speech-encoder.gguf"], "移除 Qwen3-ASR？", "將刪除此模型的所有版本與未完成的下載。重新下載後即可再次使用。");
 
 #if ADVANCED_MODEL
   private const int ModControl = 1;
@@ -593,7 +593,7 @@ public sealed partial class MainWindow : Window {
           () => new TextBlock { Text = AddOnStatus(addOn) }, shown => WithRemove(card, addOn, shown));
 
   private static UIElement WithRemove(CommunityToolkit.WinUI.Controls.SettingsCard card, AddOn addOn, UIElement shown) {
-    if (AddOnVersion(addOn) == "") return shown;
+    if (AddOnVersion(addOn) == "" && !HasPartialDownload(addOn.Folder)) return shown;
     var remove = new Button { Content = "移除" };
     remove.Click += (_, _) => RemoveAddOn(card, addOn);
     var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
@@ -630,7 +630,7 @@ public sealed partial class MainWindow : Window {
         }
       }
     } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
-      card.Content = new TextBlock { Text = "無法移除" };
+      card.Content = WithRemove(card, addOn, new TextBlock { Text = "無法移除" });
       return;
     }
     CheckForReleases(AddOnReleases(card, addOn));

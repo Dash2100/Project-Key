@@ -1282,7 +1282,7 @@ final class ModelsUpdater: ObservableObject {
   var supported: Bool { kind == .models || models.advancedSupported }
   var removable: Bool {
     if case .downloading(_) = state { return false }
-    return kind != .models && !version.isEmpty
+    return kind != .models && (!version.isEmpty || incomplete)
   }
 
   var incomplete: Bool {
@@ -1455,7 +1455,7 @@ struct SpeechModelRow: View {
       Button("移除", role: .destructive) { Task { removeFailed = !(await updater.remove()) } }
       Button("取消", role: .cancel) {}
     } message: {
-      Text("選用它時，按住語音輸入鍵不再錄音輸入。")
+      Text("將刪除此模型的所有版本與未完成的下載。重新下載後即可再次使用。")
     }
   }
 }

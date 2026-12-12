@@ -373,11 +373,11 @@ void EndModelsDownload(ModelsDownload* download, bool done) {
   if (!done) download->stage.abandon();
   if (done) gtk_label_set_text(download->label, InstalledText(download->label).c_str());
   else ModelsFailure(download->label, false);
-  // An add-on row's 移除, now that there is one to remove.
+  // A failed retry may have removed the last partial download.
   // The window may have been closed meanwhile, which frees the button but not the label this holds.
   if (auto* remove = static_cast<GtkWidget*>(g_object_get_data(G_OBJECT(download->label), "remove"));
-      remove && done && gtk_widget_get_parent(GTK_WIDGET(download->label))) {
-    gtk_widget_set_visible(remove, true);
+      remove && gtk_widget_get_parent(GTK_WIDGET(download->label))) {
+    gtk_widget_set_visible(remove, CanRemoveAddOn(*AddOnOf(download->label)));
   }
   if (download->in) g_object_unref(download->in);
   if (download->hash) g_checksum_free(download->hash);
@@ -461,6 +461,7 @@ void StartModelsDownload(GtkLabel* label) {
     g_object_set_data(G_OBJECT(label), "models", nullptr);
     return ModelsFailure(label, false);
   }
+  if (auto* remove = static_cast<GtkWidget*>(g_object_get_data(G_OBJECT(label), "remove"))) gtk_widget_set_visible(remove, false);
   gtk_label_set_text(label, "下載中 0%");  // no link left to follow again
   g_object_ref(label);
   NextModelsFile(new ModelsDownload{label, soup_session_new_with_options("user-agent", "ProjectKey", nullptr), *newer, std::move(stage)});
@@ -559,7 +560,7 @@ GtkWidget* AddOnRow(const AddOn& addOn) {
                    })), nullptr);
   GtkWidget* remove = gtk_button_new_with_label("移除");
   gtk_widget_set_valign(remove, GTK_ALIGN_CENTER);
-  gtk_widget_set_visible(remove, !AddOnVersion(addOn).empty());
+  gtk_widget_set_visible(remove, CanRemoveAddOn(addOn));
   g_object_set_data(G_OBJECT(value), "remove", remove);
   g_object_set_data(G_OBJECT(remove), "label", value);
   g_signal_connect(remove, "clicked", G_CALLBACK((+[](GtkButton* button, gpointer) {

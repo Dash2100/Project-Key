@@ -228,14 +228,14 @@ void CheckForUpdate(QNetworkAccessManager& network, QLabel* label) {
   });
 }
 
-void CheckForModels(QNetworkAccessManager& network, QLabel* label, const AddOn* addOn, std::function<void()> finished, bool automatic);
+void CheckForModels(QNetworkAccessManager& network, QLabel* label, const AddOn* addOn, std::function<void(bool)> showRemove, bool automatic);
 
-void ModelsFailure(QNetworkAccessManager& network, QLabel* label, const AddOn* addOn, std::function<void()> finished, bool checking) {
+void ModelsFailure(QNetworkAccessManager& network, QLabel* label, const AddOn* addOn, std::function<void(bool)> showRemove, bool checking) {
   if (!addOn) return label->setText("無法下載");
   auto message = checking ? QString::fromStdString(AddOnRetry(*addOn)) : QString("下載失敗，<a href=\"#\">重試</a>");
   label->setText(message.replace("\n", "<br>"));
-  QObject::connect(label, &QLabel::linkActivated, label, [&network, label, addOn, finished] {
-    auto callback = finished;
+  QObject::connect(label, &QLabel::linkActivated, label, [&network, label, addOn, showRemove] {
+    auto callback = showRemove;
     QObject::disconnect(label, &QLabel::linkActivated, nullptr, nullptr);
     label->setText("檢查中…");
     CheckForModels(network, label, addOn, callback, false);
@@ -243,16 +243,17 @@ void ModelsFailure(QNetworkAccessManager& network, QLabel* label, const AddOn* a
 }
 
 // A models or, on an add-on's row (Rows.h), add-on download in progress, one file after another;
-// it lives as long as the label. done runs when it is complete.
+// it lives as long as the label. the row controls removal.
 struct ModelsDownload : QObject {
   ModelsDownload(QNetworkAccessManager& network, QLabel* label, NewerModels models, ModelsStage stage, const AddOn* addOn,
-                 std::function<void()> finished)
+                 std::function<void(bool)> showRemove)
       : QObject(label), network(network), label(label), models(std::move(models)), stage(std::move(stage)), addOn(addOn),
-        finished(std::move(finished)) {}
+        showRemove(std::move(showRemove)) {}
 
   void fail() {
     stage.abandon();
-    ModelsFailure(network, label, addOn, finished, false);
+    if (showRemove && addOn) showRemove(CanRemoveAddOn(*addOn));
+    ModelsFailure(network, label, addOn, showRemove, false);
     deleteLater();
   }
 
@@ -261,7 +262,7 @@ struct ModelsDownload : QObject {
       if (!stage.finish()) return fail();
       QDBusInterface(kFcitx, "/projectkey", "org.projectkey.Engine").call("ReloadModels");
       label->setText(QString::fromStdString(addOn ? InstalledAddOnText(*addOn) : InstalledModelsText()));
-      if (finished) finished();
+      if (showRemove) showRemove(true);
       deleteLater();
       return;
     }
@@ -304,14 +305,14 @@ struct ModelsDownload : QObject {
   NewerModels models;
   ModelsStage stage;
   const AddOn* addOn;  // null for the 選字模型
-  std::function<void()> finished;
+  std::function<void(bool)> showRemove;
   size_t index = 0;
   long long done = 0;
 };
 
 // Offers the newest models release, or with addOn that add-on's (Rows.h), as a link that
-// downloads it, or with automatic downloads it at once; finished runs once it is downloaded.
-void CheckForModels(QNetworkAccessManager& network, QLabel* label, const AddOn* addOn = nullptr, std::function<void()> finished = nullptr,
+// downloads it, or with automatic downloads it at once; hide removal while writing.
+void CheckForModels(QNetworkAccessManager& network, QLabel* label, const AddOn* addOn = nullptr, std::function<void(bool)> showRemove = nullptr,
                     bool automatic = false) {
   auto* reply = network.findChild<QNetworkReply*>("projectkey-releases");
   if (!reply || reply->isFinished()) {
@@ -321,7 +322,7 @@ void CheckForModels(QNetworkAccessManager& network, QLabel* label, const AddOn* 
     reply->setObjectName("projectkey-releases");
     QObject::connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
   }
-  QObject::connect(reply, &QNetworkReply::finished, label, [&network, reply, label, addOn, finished, automatic] {
+  QObject::connect(reply, &QNetworkReply::finished, label, [&network, reply, label, addOn, showRemove, automatic] {
     // Leave the response available to the other rows sharing this request.
     std::vector<ModelsRelease> releases;
     for (const QJsonValue& value : QJsonDocument::fromJson(reply->peek(reply->bytesAvailable())).array()) {
@@ -338,15 +339,16 @@ void CheckForModels(QNetworkAccessManager& network, QLabel* label, const AddOn* 
     }
     NewerModels newer = addOn ? FindNewerAddOn(releases, *addOn) : FindNewerModels(releases);
     if (newer.date.empty()) {
-      if (addOn && AddOnVersion(*addOn).empty()) ModelsFailure(network, label, addOn, finished, true);
+      if (addOn && AddOnVersion(*addOn).empty()) ModelsFailure(network, label, addOn, showRemove, true);
       else if (addOn) label->setText(QString::fromStdString(InstalledAddOnText(*addOn)));
       return;
     }
-    auto start = [&network, label, newer, addOn, finished] {
+    auto start = [&network, label, newer, addOn, showRemove] {
       auto stage = StartModels(newer.date, addOn ? addOn->downloaded() : DownloadedModels());
-      if (!stage.lock) return ModelsFailure(network, label, addOn, finished, false);
+      if (!stage.lock) return ModelsFailure(network, label, addOn, showRemove, false);
+      if (showRemove) showRemove(false);
       label->setText("下載中 0%");
-      (new ModelsDownload(network, label, newer, std::move(stage), addOn, finished))->next();
+      (new ModelsDownload(network, label, newer, std::move(stage), addOn, showRemove))->next();
     };
     if (automatic) return start();
     label->setText(QString("<a href=\"#\">%1 %2（%3 MB）</a>").arg(QString::fromStdString(DownloadAction(addOn)), QString::fromStdString(newer.date)).arg(newer.bytes() / 1000000));
@@ -365,13 +367,13 @@ QWidget* AddOnRow(QNetworkAccessManager& network, const AddOn& addOn) {
   advancedLayout->setContentsMargins(0, 0, 0, 0);
   auto* advancedText = new QLabel(QString::fromStdString(InstalledAddOnText(addOn)));
   auto* remove = new QPushButton("移除");
-  remove->setVisible(!AddOnVersion(addOn).empty());
+  remove->setVisible(CanRemoveAddOn(addOn));
   advancedLayout->addWidget(advancedText);
   advancedLayout->addWidget(remove);
   advancedLayout->addStretch();
   auto offerAdvanced = [&network, &addOn, advancedText, remove] {
     QObject::disconnect(advancedText, &QLabel::linkActivated, nullptr, nullptr);  // an offer from before a removal
-    CheckForModels(network, advancedText, &addOn, [remove] { remove->setVisible(true); });
+    CheckForModels(network, advancedText, &addOn, [remove](bool visible) { remove->setVisible(visible); });
   };
   offerAdvanced();
   QObject::connect(remove, &QPushButton::clicked, [&addOn, remove, advancedText, offerAdvanced] {

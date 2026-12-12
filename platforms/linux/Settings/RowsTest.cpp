@@ -17,6 +17,7 @@ int main() {
   assert(DownloadAction(&speech) == "下載");
   std::filesystem::create_directories(folder / "invalid.partial");
   assert(!HasPartialDownload(speech));
+  assert(!CanRemoveAddOn(speech));
   auto partial = StartModels("2026-12-11", folder);
   assert(partial.lock);
   assert(std::filesystem::exists(folder / "invalid.partial"));
@@ -45,6 +46,19 @@ int main() {
   std::filesystem::create_directories(folder / "2026-12-12.partial");
   assert(InstalledAddOnText(speech) == "已下載 2026-12-11");
   assert(InstalledAddOnText(SpeechAddOn("speech")) == "未下載");
+  const auto& qwen = SpeechAddOn("speech");
+  assert(CanRemoveAddOn(speech) && !CanRemoveAddOn(qwen));
+  auto interrupted = StartModels("2026-12-11", qwen.downloaded());
+  assert(interrupted.lock);
+  std::ofstream(interrupted.path / "speech.gguf") << "partial";
+  interrupted = {};  // window closed mid-download
+  assert(CanRemoveAddOn(qwen));
+  assert(RemoveAddOn(qwen));
+  assert(!CanRemoveAddOn(qwen) && !std::filesystem::exists(qwen.downloaded()));
+  assert(InstalledAddOnText(speech) == "已下載 2026-12-11");
+  assert(RemoveAddOn(speech));
+  assert(!CanRemoveAddOn(speech) && !std::filesystem::exists(folder));
+  assert(DownloadAction(&speech) == "下載");
   std::filesystem::remove_all(temp);
 
   std::map<std::string, std::string> config = {

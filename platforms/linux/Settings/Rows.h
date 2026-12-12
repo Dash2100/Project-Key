@@ -86,8 +86,8 @@ struct AddOn {
 // The speech models Setting::kSpeechModel chooses between, in its order, in SpeechFolder's folders
 // (core/engine/Controller.h).
 inline const AddOn kSpeechModels[] = {
-    {"台灣黑熊 BlackBear-ASR", "blackbear", "blackbear-", {"speech.gguf", "speech-encoder.gguf"}, "移除台灣黑熊？", "選用它時，按住語音輸入鍵不再錄音輸入。"},
-    {"Qwen3-ASR 0.6B", "speech", "speech-", {"speech.gguf", "speech-encoder.gguf"}, "移除 Qwen3-ASR？", "選用它時，按住語音輸入鍵不再錄音輸入。"},
+    {"台灣黑熊 BlackBear-ASR", "blackbear", "blackbear-", {"speech.gguf", "speech-encoder.gguf"}, "移除台灣黑熊？", "將刪除此模型的所有版本與未完成的下載。重新下載後即可再次使用。"},
+    {"Qwen3-ASR 0.6B", "speech", "speech-", {"speech.gguf", "speech-encoder.gguf"}, "移除 Qwen3-ASR？", "將刪除此模型的所有版本與未完成的下載。重新下載後即可再次使用。"},
 };
 
 // A kSpeechModel row's, by its key: the folder.
@@ -214,6 +214,10 @@ inline bool HasPartialDownload(const AddOn& addOn) {
     if (path.extension() == ".partial" && SafeDate(path.stem().string()) && entry.is_directory(error)) return true;
   }
   return false;
+}
+
+inline bool CanRemoveAddOn(const AddOn& addOn) {
+  return !AddOnVersion(addOn).empty() || HasPartialDownload(addOn);
 }
 
 inline std::string InstalledAddOnText(const AddOn& addOn) {
