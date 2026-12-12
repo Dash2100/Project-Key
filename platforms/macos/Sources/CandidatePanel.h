@@ -1,5 +1,5 @@
 // The Direction A candidate window: an optional whole-sentence proof row
-// above a grid of numbered candidates. Metrics and colors follow
+// below a grid of numbered candidates. Metrics and colors follow
 // docs/design/candidate-window/a-full (round 02).
 #import <Cocoa/Cocoa.h>
 
@@ -51,7 +51,7 @@ extern const NSInteger PKMaxGridColumns;
 + (NSInteger)columnsSpannedBy:(NSString *)candidate;
 // lineRect is the anchor line in screen coordinates (composition start, or caret/active segment when wrapped).
 - (void)show:(PKPanelContent *)content below:(NSRect)lineRect;
-// 直式: the proof row's own window, shown with rows (nil for none) in this one beyond it from the text.
+// The proof window sits beyond the candidates, or next to the input line when rows is nil.
 + (instancetype)proof;
 - (void)show:(nullable PKPanelContent *)rows proof:(PKPanelContent *)proof below:(NSRect)lineRect;
 // The Tab hint's own window, and placing it beside `panel` on the side away from the text.

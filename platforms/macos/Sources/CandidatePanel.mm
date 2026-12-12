@@ -169,7 +169,7 @@ NSColor *PKThemePresetColor(NSInteger choice) {
 
 @interface PKCandidateView : NSView
 @property(nonatomic, strong) PKPanelContent *content;
-@property(nonatomic) BOOL proofBelow;  // window above the text: proof row last, next to the text
+@property(nonatomic) BOOL proofBelow;  // draw the proof after the candidates
 @property(nonatomic) BOOL glass;  // on Liquid Glass: no fill, system label colors
 @property(nonatomic) BOOL light;  // the light fill and colors (淺色)
 @property(nonatomic) Colors::Theme theme;  // 主題色
@@ -429,8 +429,7 @@ static CGFloat ProofRowHeight(PKPanelContent *content) {
     [shape stroke];
   }
 
-  // The proof row hugs the edge next to the text (the bottom above it), so it stays put while
-  // the window resizes; when it comes, goes or changes sides, it fades between its places.
+  // Fade the proof in and out while the candidates stay at the top.
   BOOL moves = self.proofMoves;
   if (moves && _oldContent.showsProof) [self drawProofOf:_oldContent below:_oldProofBelow alpha:1 - _progress];
   if (self.content.showsProof) [self drawProofOf:self.content below:self.proofBelow alpha:moves ? _progress : 1];
@@ -446,7 +445,7 @@ static CGFloat ProofRowHeight(PKPanelContent *content) {
   }
 }
 
-// A proof row, with the line between it and the rows, at the edge next to the text.
+// A proof row, with the line between it and the rows, at the requested edge.
 - (void)drawProofOf:(PKPanelContent *)content below:(BOOL)below alpha:(CGFloat)alpha {
   CGFloat height = ProofRowHeight(content);
   CGFloat top = below ? NSHeight(self.bounds) - height : 0;
@@ -652,6 +651,7 @@ static CGFloat ProofRowHeight(PKPanelContent *content) {
   PKCandidateView *_view;
   NSRect _anchorRect;  // the text line rect this panel was anchored to
   NSRect _target;  // where the last show put the window, before any resize animation ends
+  BOOL _aboveText;  // independent of the order of rows inside the window
   BOOL _hiding;     // fading out; a show before it ends fades back in
   NSUInteger _fades;  // counts fades, so a fade-out that ends after a show does not order the window out
   NSTimer *_morphTimer;  // moves and resizes the window to _target, with the view's progress
@@ -765,8 +765,7 @@ static CGFloat ProofRowHeight(PKPanelContent *content) {
   _view.content = content;
   NSSize size = [_view fittingSize];
   NSRect next = panel->_target;
-  // The candidate window is above the text when its proof row is below.
-  CGFloat y = panel->_view.proofBelow ? NSMaxY(next) + kHintGap : NSMinY(next) - kHintGap - size.height;
+  CGFloat y = panel->_aboveText ? NSMaxY(next) + kHintGap : NSMinY(next) - kHintGap - size.height;
   _target = NSMakeRect(NSMinX(next), y, size.width, size.height);
   [_panel setFrame:_target display:NO];
   [_panel invalidateShadow];
@@ -804,6 +803,25 @@ static NSRect VisibleFrame(NSRect lineRect) {
   return screen.visibleFrame;
 }
 
+// Reserve space for a full page and the optional proof even on a short last page.
+// Only placement uses the reserve. The visible window still fits its contents.
+static CGFloat PlacementHeight(PKPanelContent *content, CGFloat actual) {
+  CGFloat scale = ScaleFor(content);
+  CGFloat cell = kCellTop + kCellLine + kCellBottom;
+  CGFloat rows = kRowTop + cell + kRowBottom;
+  if (content.vertical) rows += (MAX(1, content.columns) - 1) * (cell + kCellGap) + kPageLine;
+  CGFloat proof = ProofRowHeight(content);
+  CGFloat reserve = ceil(rows * scale) + kProofWindowGap + ceil(proof * scale);
+  return MAX(actual, reserve);
+}
+
+static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
+  CGFloat below = NSMinY(line) - kGapToText;
+  CGFloat upper = NSMaxY(line) + kGapToText;
+  CGFloat room = below - NSMinY(visible);
+  return room < height && NSMaxY(visible) - upper > room;
+}
+
 - (void)show:(PKPanelContent *)rows proof:(PKPanelContent *)proof below:(NSRect)lineRect {
   PKCandidatePanel *window = PKCandidatePanel.proof;
   [window useCurrentAppearanceFor:proof];
@@ -811,15 +829,15 @@ static NSRect VisibleFrame(NSRect lineRect) {
   NSSize size = [window->_view fittingSize];
   NSRect visible = VisibleFrame(lineRect);
   if (rows) {
-    [self show:rows below:lineRect after:size.height + kProofWindowGap];
+    [self show:rows below:lineRect reserving:size.height + kProofWindowGap];
   } else {
     [self hide];
   }
-  // On the text's side of the column, which decides whether both go above the text.
-  BOOL above = rows ? _view.proofBelow : NSMinY(lineRect) - kGapToText - size.height < NSMinY(visible);
+  BOOL above = rows ? _aboveText : PlaceAbove(lineRect, visible, PlacementHeight(proof, size.height));
   CGFloat y = above ? NSMaxY(lineRect) + kGapToText : NSMinY(lineRect) - kGapToText - size.height;
+  if (rows) y = above ? NSMaxY(_target) + kProofWindowGap : NSMinY(_target) - kProofWindowGap - size.height;
   CGFloat x = MAX(NSMinX(visible), MIN(NSMinX(lineRect) - kAnchorInset, NSMaxX(visible) - size.width));
-  window->_view.proofBelow = above;
+  window->_aboveText = above;
   window->_anchorRect = lineRect;
   window->_target = NSMakeRect(x, y, size.width, size.height);
   [PKModeIndicator.shared avoid:window->_target];
@@ -830,15 +848,13 @@ static NSRect VisibleFrame(NSRect lineRect) {
 }
 
 - (void)show:(PKPanelContent *)content below:(NSRect)lineRect {
-  [self show:content below:lineRect after:0];
+  [self show:content below:lineRect reserving:0];
 }
 
-// `after` further from the text than kGapToText: room for 直式's proof window between them.
-- (void)show:(PKPanelContent *)content below:(NSRect)lineRect after:(CGFloat)after {
+// Include the separate proof window when checking available space.
+- (void)show:(PKPanelContent *)content below:(NSRect)lineRect reserving:(CGFloat)extra {
   [self useCurrentAppearanceFor:content];
-  // One window changing shape: it moves and resizes to the new content, across the text when it
-  // changes sides, while the highlight slides, the rows move with it and the proof row fades
-  // between its places.
+  // Animate changes in size and selection independently.
   BOOL animate = self.isVisible && !_hiding && !ReducesMotion();
   NSRect from = _panel.frame;
   PKPanelContent *old = _view.content;
@@ -847,9 +863,10 @@ static NSRect VisibleFrame(NSRect lineRect) {
   _view.content = content;
   NSSize size = [_view fittingSize];
   NSRect visible = VisibleFrame(lineRect);
-  NSRect frame = NSMakeRect(NSMinX(lineRect) - kAnchorInset, NSMinY(lineRect) - kGapToText - after - size.height, size.width, size.height);
-  _view.proofBelow = NSMinY(frame) < NSMinY(visible);
-  if (_view.proofBelow) frame.origin.y = NSMaxY(lineRect) + kGapToText + after;
+  _aboveText = PlaceAbove(lineRect, visible, PlacementHeight(content, size.height + extra));
+  CGFloat top = _aboveText ? NSMaxY(lineRect) + kGapToText + size.height : NSMinY(lineRect) - kGapToText;
+  NSRect frame = NSMakeRect(NSMinX(lineRect) - kAnchorInset, top - size.height, size.width, size.height);
+  _view.proofBelow = YES;
   frame.origin.x = MAX(NSMinX(visible), MIN(NSMinX(frame), NSMaxX(visible) - size.width));
   _anchorRect = lineRect;
   _target = frame;

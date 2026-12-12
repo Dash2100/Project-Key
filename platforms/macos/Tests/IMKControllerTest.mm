@@ -11,6 +11,7 @@
 
 #include <cassert>
 #include <cstdio>
+#include <initializer_list>
 
 @interface PKInputController : IMKInputController
 - (BOOL)willInterceptTabWithShift:(BOOL)shift;
@@ -137,9 +138,63 @@ void Type(PKInputController *controller, FakeClient *client, NSString *keys) {
 
 }  // namespace
 
+// Inspect the animation destination so the test is independent of Reduce Motion.
+static void CheckCandidateAnchor() {
+  NSRect screen = NSScreen.mainScreen.visibleFrame;
+  NSRect line = NSMakeRect(NSMidX(screen), NSMinY(screen) + 75, 1, 18);
+  PKCandidatePanel *panel = PKCandidatePanel.shared;
+  auto target = [&] { return [[panel valueForKey:@"target"] rectValue]; };
+  PKPanelContent *page = [PKPanelContent new];
+  page.columns = 6;
+  page.vertical = YES;
+  page.rows = @[@[@"一", @"二", @"三", @"四", @"五", @"六"]];
+  page.pageLabel = @"1/2";
+  [panel show:page below:line];
+  CGFloat full = NSMinY(target());
+  assert(full > NSMaxY(line));
+  PKPanelContent *shortPage = [PKPanelContent new];
+  shortPage.columns = 6;
+  shortPage.vertical = YES;
+  shortPage.rows = @[@[@"七"]];
+  [panel show:shortPage below:line];
+  assert(NSMinY(target()) == full);
+  PKPanelContent *proof = [PKPanelContent new];
+  proof.showsProof = YES;
+  proof.segments = @[@"七"];
+  proof.pendingReading = @"";
+  proof.vertical = YES;
+  proof.columns = 6;
+  [panel show:shortPage proof:proof below:line];
+  assert(NSMinY(target()) == full);
+  [PKCandidatePanel.proof hide];
+
+  for (CGFloat y : {NSMinY(screen) + 10, NSMidY(screen)}) {
+    line.origin.y = y;
+    PKPanelContent *row = [PKPanelContent new];
+    row.rows = shortPage.rows;
+    [panel show:row below:line];
+    NSRect before = target();
+    proof.vertical = NO;
+    [panel show:row proof:proof below:line];
+    NSRect candidates = target();
+    assert(NSEqualRects(before, candidates));
+    NSRect island = [[PKCandidatePanel.proof valueForKey:@"target"] rectValue];
+    if (y < NSMidY(screen)) {
+      assert(NSMinY(candidates) == NSMaxY(line) + 8);
+      assert(NSMinY(island) > NSMaxY(candidates));
+    } else {
+      assert(NSMaxY(candidates) == NSMinY(line) - 8);
+      assert(NSMaxY(island) < NSMinY(candidates));
+    }
+    [PKCandidatePanel.proof hide];
+  }
+  [panel hide];
+}
+
 int main() {
   @autoreleasepool {
     [NSApplication sharedApplication];
+    CheckCandidateAnchor();
     [NSUserDefaults.standardUserDefaults removeObjectForKey:@"ProofPreview"];
     // These steps choose after the cursor; macOS defaults to before it.
     [NSUserDefaults.standardUserDefaults setInteger:0 forKey:@"CandidatePosition"];
@@ -195,11 +250,11 @@ int main() {
     Type(controller, client, @"rup wu0 ");
     [NSUserDefaults.standardUserDefaults setInteger:0 forKey:@"ProofPreview"];  // always show the proof row
     assert([controller handleEvent:Key(@"", kVK_LeftArrow) client:client]);
-    assert(PKCandidatePanel.shared.content.caret == 1);
+    assert(PKCandidatePanel.proof.content.caret == 1);
     Type(controller, client, @"c");
-    assert(PKCandidatePanel.shared.content.caret == 2 && PKCandidatePanel.shared.content.pendingReading.length == 0);
+    assert(PKCandidatePanel.proof.content.caret == 2 && PKCandidatePanel.proof.content.pendingReading.length == 0);
     Type(controller, client, @"l3");
-    assert(PKCandidatePanel.shared.content.caret == 2);
+    assert(PKCandidatePanel.proof.content.caret == 2);
     assert([client.marked isEqualToString:@"今好天"]);
     assert([controller handleEvent:Key(@"", kVK_ForwardDelete) client:client]);
     assert([client.marked isEqualToString:@"今好"]);
@@ -279,12 +334,12 @@ int main() {
       // No preview for plain English; with a tone key in it, the preview shows the result and ⇥.
       if ([key isEqualToString:@"o"]) assert(!PKCandidatePanel.shared.visible);
     }
-    PKPanelContent *hint = PKCandidatePanel.shared.content;
-    assert(PKCandidatePanel.shared.visible && [hint.keyHint isEqualToString:@"⇥"]);
+    PKPanelContent *hint = PKCandidatePanel.proof.content;
+    assert(PKCandidatePanel.proof.visible && [hint.keyHint isEqualToString:@"⇥"]);
     assert([[hint.segments componentsJoinedByString:@""] isEqualToString:@"我好"] && [hint.replacedText isEqualToString:@"ji3cl3"]);
     assert([controller handleEvent:Key(@"\t", kVK_Tab) client:client]);
     assert([client.committed hasSuffix:@"hello "] && [client.marked isEqualToString:@"我好"]);
-    assert(!PKCandidatePanel.shared.visible || PKCandidatePanel.shared.content.replacedText == nil);
+    assert(!PKCandidatePanel.proof.visible || PKCandidatePanel.proof.content.replacedText == nil);
     assert([controller handleEvent:Key(@"r") client:client]);  // back in 中
     while (client.marked.length) [controller handleEvent:Key(@"\x1b", kVK_Escape) client:client];
 
@@ -319,12 +374,12 @@ int main() {
     // Turned off in settings: no preview.
     [NSUserDefaults.standardUserDefaults setBool:NO forKey:@"ZhuyinToEnglish"];
     Type(controller, client, @"hello");
-    assert(!PKCandidatePanel.hint.visible && (!PKCandidatePanel.shared.visible || PKCandidatePanel.shared.content.replacedText == nil));
+    assert(!PKCandidatePanel.hint.visible && (!PKCandidatePanel.proof.visible || PKCandidatePanel.proof.content.replacedText == nil));
     while (client.marked.length) [controller handleEvent:Key(@"\x1b", kVK_Escape) client:client];
     [NSUserDefaults.standardUserDefaults removeObjectForKey:@"ZhuyinToEnglish"];
     // Real Zhuyin is left alone, even when it spells something: "su " is ㄋㄧ as well as "su".
     Type(controller, client, @"su ");
-    assert(!PKCandidatePanel.shared.visible || PKCandidatePanel.shared.content.replacedText == nil);
+    assert(!PKCandidatePanel.proof.visible || PKCandidatePanel.proof.content.replacedText == nil);
     while (client.marked.length) [controller handleEvent:Key(@"\x1b", kVK_Escape) client:client];
 
     // System-level intercepted Tab (CGEventTap path): consumes Tab during 中→英 and 英→中,
@@ -479,12 +534,12 @@ int main() {
     assert([controller handleEvent:Key(@"\x1b", kVK_Escape) client:client]);  // close candidates
     assert([controller handleEvent:Key(@"", kVK_Home) client:client]);
     assert([controller handleEvent:Key(@"", kVK_RightArrow) client:client]);  // caret back on line 1
-    assert(NSEqualRects(PKCandidatePanel.shared.anchorRect, NSMakeRect(700, 600, 0, 20)));
+    assert(NSEqualRects(PKCandidatePanel.proof.anchorRect, NSMakeRect(700, 600, 0, 20)));
     client.lineRectForIndex = ^NSRect(NSUInteger index) {
       return index == 0 ? NSMakeRect(700, 600, 0, 20) : NSMakeRect(0, 0, 0, 20);
     };
     assert([controller handleEvent:Key(@"", kVK_End) client:client]);
-    assert(NSEqualRects(PKCandidatePanel.shared.anchorRect, NSMakeRect(700, 600, 0, 20)));
+    assert(NSEqualRects(PKCandidatePanel.proof.anchorRect, NSMakeRect(700, 600, 0, 20)));
     while (client.marked.length) assert([controller handleEvent:Key(@"\x1b", kVK_Escape) client:client]);
     client.lineRectForIndex = nil;
     [NSUserDefaults.standardUserDefaults removeObjectForKey:@"ProofPreview"];

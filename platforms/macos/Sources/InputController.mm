@@ -785,14 +785,14 @@ class ClientAdapter : public ProjectKey::Client {
     };
     CGFloat textSize;
     NSRect line = lineRect(&textSize);
-    if (!panel.vertical || !panel.showsProof) {
+    if (!panel.showsProof) {
       PKPanelContent *content = Content(panel);
       content.textSize = textSize;
       [PKCandidatePanel.proof hide];
       [PKCandidatePanel.shared show:content below:line];
       return;
     }
-    // 直式: the proof row in a window of its own, the column beyond it.
+    // Keep the proof window sized to its text in both candidate layouts.
     ProjectKey::PanelContent sentence = panel, column = panel;
     sentence.rows.clear();
     sentence.pageLabel.clear();
@@ -809,8 +809,8 @@ class ClientAdapter : public ProjectKey::Client {
 
   void showHint(const ProjectKey::PanelContent &hint) override {
     PKPanelContent *content = Content(hint);
-    // Beside the window furthest from the text: 直式's proof window when it shows no column.
-    PKCandidatePanel *far = PKCandidatePanel.shared.visible || !PKCandidatePanel.proof.visible ? PKCandidatePanel.shared : PKCandidatePanel.proof;
+    // Beside the window furthest from the text: the proof window whenever visible.
+    PKCandidatePanel *far = PKCandidatePanel.proof.visible ? PKCandidatePanel.proof : PKCandidatePanel.shared;
     content.textSize = far.content.textSize;
     [PKCandidatePanel.hint show:content beside:far];
   }
