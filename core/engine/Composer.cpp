@@ -419,8 +419,14 @@ class TonelessModel : public LanguageModel {
     return splits;
   }
 
-  // Drops the cached words of the readings with a macro (InputMacro.h) among them, so a new
-  // composition gets the date and time anew rather than those of the first lookup.
+  void clearLookups() {
+    fuzzyCache_.clear();
+    cache_.clear();
+    matchCache_.clear();
+    macroReadings_.clear();
+  }
+
+  // The grid can also become empty through Backspace. Refresh time-dependent macros then.
   void forgetMacros() {
     for (const std::string& reading : macroReadings_) {
       fuzzyCache_.erase(reading);
@@ -538,12 +544,37 @@ void Lexicon::ensureReadingPriors() const {
   readingPenalties_.clear();
   if (!file_.data() || file_.length() == 0) return;
 
-  std::unordered_map<uint32_t, std::unordered_map<std::string, double>> singleScores;
-  std::unordered_map<uint32_t, std::unordered_map<std::string, double>> multiMass;
+  // Most Han characters have only one reading. Keep its single-character score
+  // and accumulated phrase mass together, without two hash tables per character.
+  struct Prior {
+    std::string reading;
+    double single = -std::numeric_limits<double>::infinity();
+    double mass = 0;
+  };
+  std::unordered_map<uint32_t, std::vector<Prior>> scores;
+  auto prior = [&](uint32_t cp, std::string_view reading) -> Prior& {
+    auto& entries = scores[cp];
+    for (auto& entry : entries) {
+      if (entry.reading == reading) return entry;
+    }
+    return entries.emplace_back(std::string(reading));
+  };
 
   std::string_view content(file_.data(), file_.length());
   size_t pos = 0;
+#ifdef __linux__
+  size_t released = 0;
+#endif
   while (pos < content.size()) {
+#ifdef __linux__
+    // No views into earlier lines escape the loop. Drop complete MiB chunks
+    // instead of keeping the entire dictionary resident until the scan ends.
+    constexpr size_t chunk = 1 << 20;
+    if (pos - released >= chunk) {
+      pages_.release(released, chunk);
+      released += chunk;
+    }
+#endif
     size_t eol = content.find('\n', pos);
     std::string_view line = content.substr(pos, eol == std::string_view::npos ? std::string_view::npos : eol - pos);
     pos = eol == std::string_view::npos ? content.size() : eol + 1;
@@ -564,10 +595,8 @@ void Lexicon::ensureReadingPriors() const {
       size_t idx = 0;
       uint32_t cp = NextCodePoint(std::string(word), idx);
       if (idx == word.size() && CharModel::IsHan(cp)) {
-        auto& byReading = singleScores[cp];
-        std::string rKey(reading);
-        auto it = byReading.find(rKey);
-        if (it == byReading.end() || score > it->second) byReading[rKey] = score;
+        auto& entry = prior(cp, reading);
+        entry.single = std::max(entry.single, score);
       }
     } else {
       std::vector<uint32_t> cps = CharModel::CodePoints(std::string(word));
@@ -581,7 +610,7 @@ void Lexicon::ensureReadingPriors() const {
       if (syls.size() == cps.size() && syls.size() >= 2) {
         double mass = std::pow(10.0, score);
         for (size_t i = 0; i < cps.size(); i++) {
-          if (CharModel::IsHan(cps[i])) multiMass[cps[i]][std::string(syls[i])] += mass;
+          if (CharModel::IsHan(cps[i])) prior(cps[i], syls[i]).mass += mass;
         }
       }
     }
@@ -589,22 +618,17 @@ void Lexicon::ensureReadingPriors() const {
 
   // Raw penalty per (reading, char) plus per-syllable maximum for zero-normalization.
   std::unordered_map<std::string, std::vector<std::pair<std::string, double>>> bySyllable;
-  for (const auto& [cp, readings] : singleScores) {
+  for (const auto& [cp, readings] : scores) {
     if (readings.size() <= 1) continue;
+    size_t singles = 0;
     double bestSingle = -std::numeric_limits<double>::infinity();
-    for (const auto& [r, s] : readings) bestSingle = std::max(bestSingle, s);
-
-    double bestMass = 0.0;
-    std::string bestMassReading;
-    auto massIt = multiMass.find(cp);
-    if (massIt != multiMass.end()) {
-      for (const auto& [r, m] : massIt->second) {
-        if (m > bestMass) {
-          bestMass = m;
-          bestMassReading = r;
-        }
-      }
+    double bestMass = 0;
+    for (const auto& entry : readings) {
+      if (std::isfinite(entry.single)) ++singles;
+      bestSingle = std::max(bestSingle, entry.single);
+      bestMass = std::max(bestMass, entry.mass);
     }
+    if (singles <= 1) continue;
 
     // Encode single Han code point back to UTF-8 for key matching.
     std::string utf8;
@@ -616,15 +640,14 @@ void Lexicon::ensureReadingPriors() const {
               static_cast<char>(0x80 | ((cp >> 6) & 0x3F)), static_cast<char>(0x80 | (cp & 0x3F))};
     }
 
-    for (const auto& [r, s] : readings) {
+    for (const auto& [r, s, myMass] : readings) {
+      if (!std::isfinite(s)) continue;
       double penalty = 0.0;
       if (!IsSandhiExemptReading(r, utf8)) {
         double raw = s - bestSingle;
         if (raw <= kReadingDeadzone || s <= kReadingFloorScore) {
           penalty = raw;
-          if (bestMass > 0.0 && massIt != multiMass.end()) {
-            auto myMassIt = massIt->second.find(r);
-            double myMass = myMassIt != massIt->second.end() ? myMassIt->second : 0.0;
+          if (bestMass > 0.0) {
             double massRatio = myMass > 0.0 ? std::log10(myMass / bestMass) : -Composer::kReadingCap;
             if (s <= kReadingFloorScore) penalty = std::min(penalty, kReadingMassWeight * massRatio);
           }
@@ -1374,7 +1397,7 @@ void Composer::clear() {
   segments_.clear();
   segmentWords_.clear();
   sentenceAlternatives_.clear();
-  static_cast<TonelessModel&>(*dictionary_).forgetMacros();
+  static_cast<TonelessModel&>(*dictionary_).clearLookups();
   // A composition reads pages all over the models; the next one reads its own.
   if (bigram_) bigram_->releasePages();
   if (chars_) chars_->releasePages();
@@ -1382,7 +1405,12 @@ void Composer::clear() {
   if (auto* lexicon = dynamic_cast<Lexicon*>(lm_.get())) lexicon->releasePages();
   // Likewise its working memory, which every input context would otherwise keep: the sentence model's states
   // (10 MB), and on glibc what was freed, which stays in the process until asked back.
-  sentenceCache_.trim();
+  sentenceCache_ = {};
+  // Inactive input contexts can live for the lifetime of the application.
+  std::vector<CharCacheEntry>().swap(charCache_);
+  charCacheCount_ = 0;
+  std::vector<WalkMemo>().swap(memo_);
+  std::vector<std::string>().swap(memoReadings_);
 #ifdef __GLIBC__
   malloc_trim(0);
 #endif

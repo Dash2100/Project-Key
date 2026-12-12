@@ -60,16 +60,14 @@ class SentenceModel {
     unsigned call = 0;
     size_t computed = 0;  // nodes run, for measurements
     void clear() { nodes.clear(); }
-    // Between compositions: keeps the nodes the last call read, which the text before the next
-    // composition reads again, and frees the others and the working buffers.
-    void trim() {
-      std::erase_if(nodes, [this](const auto& entry) { return entry.second.used != call; });
-      scratch = {};
-    }
   };
-  // What is kept between calls: about 7 MB with the 512-wide, 8-layer model (26 KB a node). A call holds
-  // up to one sentence (context) and one run more.
+  // The 512-wide, 8-layer model takes about 26 KiB per node. A call can hold
+  // up to one sentence (context) and one run beyond the cached prefixes.
+#ifdef __linux__
+  static constexpr size_t kCacheSize = 128;  // about 3.5 MiB of cached prefixes
+#else
   static constexpr size_t kCacheSize = 256;
+#endif
 
   // log10 P(sentence, then its end) for each encoded sentence.
   std::vector<double> log10Probabilities(const std::vector<std::vector<uint32_t>>& sentences, Cache& cache) const;

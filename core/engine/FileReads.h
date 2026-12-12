@@ -8,8 +8,8 @@
 // one key land all over a table of 100 MB. A read copies the record out and maps nothing. Elsewhere, and when the
 // file cannot be opened or a read fails, the record is read in the mapping.
 //
-// A read is a system call, and the lookups of each key read the same groups of records again, so the last 1024
-// reads of up to 4 KB stay in a cache of 4 MB per thread (one per thread: lookups on different threads need no lock).
+// Each thread caches reads of up to 4 KiB to avoid repeated system calls without locking.
+// The cache holds 256 blocks on Linux and 1024 elsewhere.
 #pragma once
 
 #include <atomic>
@@ -137,7 +137,11 @@ class FileReads {
 
  private:
 #ifdef PROJECTKEY_FILE_READS
+#ifdef __linux__
+  static constexpr int kBlockBits = 8;  // 1 MiB per thread, shared by all model files
+#else
   static constexpr int kBlockBits = 10;
+#endif
   static constexpr size_t kBlocks = size_t{1} << kBlockBits, kBlockSize = 4096;
   struct Block {
     uint64_t file = 0;
