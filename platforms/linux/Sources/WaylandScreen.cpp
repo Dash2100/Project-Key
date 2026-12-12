@@ -237,6 +237,8 @@ class WaylandWindow final : public Window {
   cairo_t* beginPaint() override;
   void endPaint(cairo_t* cr) override;
   bool above() const override { return above_; }
+  // Align the caret-facing edge in the padded surface for painting and hit testing.
+  int surfaceY() const { return frame.y < 0 ? surfaceHeight_ + frame.y : frame.y; }
 
   // Drops the Wayland objects, as their connection closes or the window goes.
   void release();
@@ -244,7 +246,7 @@ class WaylandWindow final : public Window {
   wl_surface* surface() const { return surface_; }
   // A left click at (x, y) on the surface.
   void click(int x, int y) {
-    if (mapped && clicked) clicked(x - (frame.x - std::min(0, frame.x)), y - (frame.y - std::min(0, frame.y)));
+    if (mapped && clicked) clicked(x - (frame.x - std::min(0, frame.x)), y - surfaceY());
   }
   // The pointer at (x, y) on the surface; off it when leaving.
   void move(int x, int y, bool leaving = false) {
@@ -252,7 +254,7 @@ class WaylandWindow final : public Window {
     if (leaving) {
       moved(-1, -1);
     } else {
-      moved(x - (frame.x - std::min(0, frame.x)), y - (frame.y - std::min(0, frame.y)));
+      moved(x - (frame.x - std::min(0, frame.x)), y - surfaceY());
     }
   }
 
@@ -650,6 +652,7 @@ cairo_t* WaylandWindow::beginPaint() {
   int left = std::min(0, frame.x), top = std::min(0, frame.y);
   int width = std::max(1, std::max(0, frame.x + frame.width) - left);
   int height = std::max(1, std::max(0, frame.y + frame.height) - top);
+  height = std::max(height, minimumSurfaceHeight);
   surfaceWidth_ = width;
   if (height > 0 && height != surfaceHeight_) {
     recentHeights_[recentHeightNext_++ % recentHeights_.size()] = height;
@@ -666,7 +669,7 @@ cairo_t* WaylandWindow::beginPaint() {
   painting_ = &*free;
   cairo_surface_set_device_scale(painting_->surface, scale_, scale_);
   cairo_t* cr = cairo_create(painting_->surface);
-  cairo_translate(cr, frame.x - left, frame.y - top);
+  cairo_translate(cr, frame.x - left, surfaceY());
   return cr;
 }
 
@@ -679,8 +682,8 @@ void WaylandWindow::endPaint(cairo_t* cr) {
   } else if (globals_->compositorVersion >= 3) {
     wl_surface_set_buffer_scale(surface_, static_cast<int>(scale_));
   }
-  setBlurRegion(frame.x - std::min(0, frame.x), frame.y - std::min(0, frame.y));  // where beginPaint put the frame
-  setInputRegion(frame.x - std::min(0, frame.x), frame.y - std::min(0, frame.y));
+  setBlurRegion(frame.x - std::min(0, frame.x), surfaceY());  // where beginPaint put the frame
+  setInputRegion(frame.x - std::min(0, frame.x), surfaceY());
   wl_surface_attach(surface_, painting_->buffer, 0, 0);
   wl_surface_damage(surface_, 0, 0, INT32_MAX, INT32_MAX);
   wl_surface_commit(surface_);

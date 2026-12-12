@@ -33,7 +33,7 @@ struct Windows {
   ModeBadge badge;
   CandidateWindow candidates{badge};
   CandidateWindow hint{badge};  // the Tab hint, beside the candidates (Op::kShowHint)
-  CandidateWindow proof{badge};  // 直式's proof row, between the text and the candidates
+  CandidateWindow proof{badge};  // proof row beyond the candidates
   uint64_t shownFor = 0;        // the connection whose windows show
   HWND clicks = nullptr;        // its text service's window for clicks
   HWND owner = nullptr;
@@ -52,9 +52,9 @@ void Run(std::function<void()> work) {
   PostThreadMessageW(gThread, kWork, 0, 0);
 }
 
-// 直式 with candidates: the proof row in a window of its own next to the text, the column beyond it.
+// Keep the candidates closest to the text in either layout.
 void ShowPanel(Windows& w, const PanelContent& content, const RECT& anchor, HWND owner) {
-  if (!content.vertical || !content.showsProof || content.rows.empty()) {
+  if (!content.showsProof || content.rows.empty()) {
     w.proof.hide();
     w.candidates.show(content, anchor, owner, w.appearance);
     return;
@@ -115,7 +115,7 @@ void Show(Windows& w, uint64_t connection, const std::vector<Protocol::Operation
     }
     if (w.hint.visible() && w.hint.content()) {
       PanelContent content = *w.hint.content();
-      w.hint.showBeside(content, w.candidates, owner, w.appearance);
+      w.hint.showBeside(content, w.proof.visible() ? w.proof : w.candidates, owner, w.appearance);
     }
     RECT frame = w.candidates.frame();
     w.badge.follow(*anchor, w.candidates.visible() ? &frame : nullptr);
@@ -142,7 +142,7 @@ void Show(Windows& w, uint64_t connection, const std::vector<Protocol::Operation
   }
   // Placed from the candidate window, so after it.
   if (hint && hint->op == Protocol::Op::kShowHint && w.candidates.visible()) {
-    w.hint.showBeside(hint->panel, w.candidates, owner, w.appearance);
+    w.hint.showBeside(hint->panel, w.proof.visible() ? w.proof : w.candidates, owner, w.appearance);
   } else if (hint) {
     w.hint.hide();
   }

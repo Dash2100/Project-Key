@@ -379,7 +379,7 @@ D2D1_RECT_F CandidateWindow::shownSelectionRect() const {
                      mix(pillFrom_.bottom, pillTo_.bottom));
 }
 
-void CandidateWindow::show(const PanelContent& content, const RECT& anchor, HWND owner, int appearance, int after) {
+void CandidateWindow::show(const PanelContent& content, const RECT& anchor, HWND owner, int appearance, int extra) {
   if (!ensureWindow()) return;
   useAppearance(appearance);
   bool wasVisible = visible();
@@ -414,9 +414,9 @@ void CandidateWindow::show(const PanelContent& content, const RECT& anchor, HWND
   int gap = static_cast<int>(std::lround(kGapToText * scale_));
   RECT frame;
   frame.left = anchor.left - static_cast<int>(std::lround(kAnchorInset * scale_));
-  frame.top = anchor.bottom + gap + after;
-  proofBelow_ = frame.top + height > work.bottom;
-  if (proofBelow_) frame.top = anchor.top - gap - after - height;
+  int needed = PlacementHeight(content.vertical, content.columns, scale_, ProofRowHeight(content), height + extra);
+  proofBelow_ = PlaceAbove(anchor.top - gap - work.top, work.bottom - anchor.bottom - gap, needed);
+  frame.top = PanelY(proofBelow_, anchor.top, anchor.bottom, gap, height);
   frame.left = std::max(work.left, std::min(frame.left, work.right - width));
   frame.right = frame.left + width;
   frame.bottom = frame.top + height;
@@ -528,9 +528,9 @@ void CandidateWindow::showProof(const PanelContent& proof, CandidateWindow& colu
   column.show(rows, anchor, owner, appearance, height + static_cast<int>(std::lround(kProofWindowGap * scale_)));
   proofBelow_ = column.proofBelow_;  // on the column's side of the text
   RECT work = WorkArea(anchor);
-  int gap = static_cast<int>(std::lround(kGapToText * scale_));
+  int gap = static_cast<int>(std::lround(kProofWindowGap * scale_));
   placed_.left = std::max(work.left, std::min(anchor.left - static_cast<int>(std::lround(kAnchorInset * scale_)), work.right - width));
-  placed_.top = proofBelow_ ? anchor.top - gap - height : anchor.bottom + gap;
+  placed_.top = PanelY(proofBelow_, column.placed_.top, column.placed_.bottom, gap, height);
   placed_.right = placed_.left + width;
   placed_.bottom = placed_.top + height;
   badge_.avoid(placed_);

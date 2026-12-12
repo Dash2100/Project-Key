@@ -37,7 +37,7 @@ constexpr float kChevronInset = kChevronMiddle - kChevronHeight / 2;
 // The Tab hint's own window (Environment::hintWindow), this far from the candidate
 // window, on the side away from the text.
 constexpr float kHintGap = 6;
-// 直式 (PanelContent::vertical): the proof row in a window of its own next to the text, the column this far beyond it.
+// Gap from the candidates to the separate proof window.
 constexpr float kProofWindowGap = 6;
 // 中／英 badge.
 constexpr float kBadgeSide = 30, kBadgePadding = 11;
@@ -98,6 +98,24 @@ inline std::vector<CellBox> ColumnCells(const std::vector<float>& naturalWidths,
 // 直式's page label, with no grid to unfold and no chevron: on a line of its own under the column,
 // its right edge as far in as the cells' text (kCellSide).
 constexpr float kPageLine = 18;
+
+// Pick a side with a full page and proof, but anchor the actual page at the caret.
+inline int PlacementHeight(bool vertical, int columns, float scale, float proofHeight, int actual) {
+  float cell = kCellTop + kCellLine + kCellBottom;
+  float rows = kRowTop + cell + kRowBottom;
+  if (vertical) rows += (std::max(1, columns) - 1) * (cell + kCellGap) + kPageLine;
+  int reserve = static_cast<int>(std::ceil(rows * scale) + std::lround(kProofWindowGap * scale) + std::ceil(proofHeight * scale));
+  return std::max(actual, reserve);
+}
+
+inline bool PlaceAbove(int above, int below, int needed) {
+  return below < needed && above > below;
+}
+
+inline int PanelY(bool above, int lineTop, int lineBottom, int gap, int height) {
+  return above ? lineTop - gap - height : lineBottom + gap;
+}
+
 inline float PageLineWidth(float labelWidth) {
   return kCellSide + labelWidth + kCellSide;
 }

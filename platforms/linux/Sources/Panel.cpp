@@ -510,8 +510,8 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
   float oldRowTop = content_ ? shownRowTop() : 0;
   owner_ = &ic;
   anchor_ = anchor;
-  // 直式 with candidates: the proof row goes in a window of its own next to the text, the column beyond it.
-  bool split = content.vertical && content.showsProof && !content.rows.empty();
+  // Keep the candidates next to the caret and the proof beyond them.
+  bool split = content.showsProof && !content.rows.empty();
   content_ = content;
   if (split) content_->showsProof = false;
   // Measured once here, not on each pointer move: Pango lays out every candidate.
@@ -540,14 +540,14 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
   fcitx::Rect caret = screen_->caret(ic, anchor);
   int left = caret.left() - static_cast<int>(std::lround(kAnchorInset * scale_));
   int proofWindowHeight = split ? static_cast<int>(std::ceil(ProofRowHeight(content) * scale_)) : 0;
-  int proofRoom = split ? proofWindowHeight + static_cast<int>(std::lround(kProofWindowGap * scale_)) : 0;
-  int top = caret.bottom() + gap + proofRoom;
-  // A Tab hint goes under the window too, so it needs the room as well.
+  int proofGap = static_cast<int>(std::lround(kProofWindowGap * scale_));
+  int proofRoom = split ? proofWindowHeight + proofGap : 0;
   int hintRoom = hintContent_ ? hintHeight() + static_cast<int>(std::lround(kHintGap * scale_)) : 0;
-  // shortcut: on Wayland the compositor turns each popup by its own height, so the proof window
-  // could open across the text from the column; place both from one popup if that shows.
-  proofBelow_ = panel_->above() || top + height + hintRoom > screen_->height();
-  if (proofBelow_) top = caret.top() - gap - proofRoom - height;
+  int needed = PlacementHeight(content.vertical, content.columns, scale_, ProofRowHeight(content), height + proofRoom) + hintRoom;
+  proofBelow_ = panel_->above() || PlaceAbove(caret.top() - gap, screen_->height() - caret.bottom() - gap, needed);
+  int top = PanelY(proofBelow_, caret.top(), caret.bottom(), gap, height);
+  // Give the compositor the same extent for both popups, even on a short page.
+  panel_->minimumSurfaceHeight = needed + gap + caret.height();
   left = std::max(0, std::min(left, screen_->width() - width));
 
   Rect to = selectionRect();
@@ -562,7 +562,7 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
   if (animate && oldProofBelow != proofBelow_ && screen_->compositorPlaces()) {
     // On Wayland the compositor has already moved the popup across the caret; interpolating y
     // through 0 would drop the gap, shrink the surface, and bounce the compositor back.
-    frameFrom.y = proofBelow_ ? caret.top() - gap - proofRoom - frameFrom.height : caret.bottom() + gap + proofRoom;
+    frameFrom.y = PanelY(proofBelow_, caret.top(), caret.bottom(), gap, frameFrom.height);
     panel_->place(frameFrom);
   }
   bool moved = frameFrom.x != left || frameFrom.y != top || frameFrom.width != width || frameFrom.height != height;
@@ -586,7 +586,8 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
     proofContent_ = content;
     int proofWindowWidth = static_cast<int>(std::ceil(proofWidth(content) * scale_));
     int proofLeft = std::max(0, std::min(caret.left() - static_cast<int>(std::lround(kAnchorInset * scale_)), screen_->width() - proofWindowWidth));
-    proof_->place({proofLeft, proofBelow_ ? caret.top() - gap - proofWindowHeight : caret.bottom() + gap, proofWindowWidth, proofWindowHeight});
+    proof_->minimumSurfaceHeight = panel_->minimumSurfaceHeight;
+    proof_->place({proofLeft, PanelY(proofBelow_, top, top + height, proofGap, proofWindowHeight), proofWindowWidth, proofWindowHeight});
     proof_->setOpacity(fadeAlpha(panelFade_));
     proof_->map(ic);
   } else if (proofContent_) {
@@ -722,7 +723,7 @@ void Panel::showHint(fcitx::InputContext& ic, const PanelContent& hint) {
   bool hadHint = hintContent_.has_value();
   hintContent_ = hint;
   // Placed without room for a hint under it, the window may have to go above the text now.
-  if (!hadHint && !proofBelow_) show(ic, givenContent(), anchor_);
+  if (!hadHint) show(ic, givenContent(), anchor_);
   placeHint();
   hint_->setOpacity(fadeAlpha(hintFade_));
   hint_->map(ic);
@@ -755,11 +756,10 @@ int Panel::hintHeight() const {
 
 // Its left edge on the panel's, kept on screen, on the panel's side away from the
 // text: below it under the text, above it over the text (show() leaves the room).
-// shortcut: on Wayland the compositor turns each popup by its own height, so a hint the panel's
-// side cannot fit can open on the other; place both from one popup if that shows.
 void Panel::placeHint() {
   if (!hintContent_) return;
-  const Frame& next = resizing_ ? frameTo_ : panel_->frame;
+  const Frame& next = proofContent_ ? proof_->frame : (resizing_ ? frameTo_ : panel_->frame);
+  hint_->minimumSurfaceHeight = panel_->minimumSurfaceHeight;
   int width = static_cast<int>(std::ceil(proofWidth(*hintContent_) * scale_)), height = hintHeight();
   int gap = static_cast<int>(std::lround(kHintGap * scale_));
   int left = std::max(0, std::min(next.x, screen_->width() - width));

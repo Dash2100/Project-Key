@@ -2412,6 +2412,21 @@ int main(int argc, char** argv) {
     assert(ThemeOf(kCustomTheme, kNoColor, 0xff123456) == ThemeOf(kCustomTheme, kNoColor, 0x123456));
   }
 
+  // Short pages and optional proof use the same side and caret-facing edge.
+  for (bool vertical : {false, true}) {
+    int full = Metrics::PlacementHeight(vertical, 6, 1, 38, 0);
+    assert(full == (vertical ? 300 : 92));
+    assert(Metrics::PlacementHeight(vertical, 6, 1, 38, 48) == full);
+    assert(Metrics::PlacementHeight(vertical, 6, 1, 38, 400) == 400);
+    assert(Metrics::PlaceAbove(500, 75, full));
+    assert(!Metrics::PlaceAbove(500, full, full));
+    assert(!Metrics::PlaceAbove(20, 75, full));
+    for (int height : {48, full}) {
+      assert(Metrics::PanelY(true, 500, 520, 8, height) + height == 492);
+      assert(Metrics::PanelY(false, 500, 520, 8, height) == 528);
+    }
+  }
+
   // Panel tail metrics: reserve width for the current total page count's digits, and end the grid
   // flush with the last column (no trailing cell gap) so the page label sits tightly beside it.
   {

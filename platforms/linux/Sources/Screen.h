@@ -55,6 +55,7 @@ class Window {
   std::function<void(int notches)> scrolled;
   // Shown only once the app has told its caret, not at the corner of its window.
   bool needsCaret = false;
+  int minimumSurfaceHeight = 0;  // Wayland only: transparent room beyond the frame
   Frame frame;
   bool mapped = false;
   bool blurred = false;
