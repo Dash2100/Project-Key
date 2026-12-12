@@ -29,6 +29,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QPainter>
+#include <QStyledItemDelegate>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScreen>
@@ -686,6 +687,71 @@ int Welcome(QApplication& app, QDBusInterface& controller) {
   return app.exec();
 }
 
+// Symbolic names are not available on every Qt desktop. Draw at 2x for HiDPI.
+class SidebarDelegate : public QStyledItemDelegate {
+ public:
+  using QStyledItemDelegate::QStyledItemDelegate;
+
+ protected:
+  void initStyleOption(QStyleOptionViewItem* option, const QModelIndex& index) const override {
+    QStyledItemDelegate::initStyleOption(option, index);
+    auto name = index.data(Qt::UserRole + 1).toString();
+    if (name.isEmpty()) return;  // section gap
+    auto role = option->state & QStyle::State_Selected ? QPalette::HighlightedText : QPalette::Text;
+    option->icon = drawIcon(name, option->palette.color(role));
+    option->decorationSize = QSize(16, 16);
+    option->features |= QStyleOptionViewItem::HasDecoration;
+  }
+
+ private:
+  static QIcon drawIcon(const QString& name, const QColor& color) {
+    QPixmap pixmap(32, 32);
+    pixmap.setDevicePixelRatio(2);
+    pixmap.fill(Qt::transparent);
+    QPainter p(&pixmap);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(color, 1.35, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    if (name == "input-keyboard-symbolic") {
+      p.drawRoundedRect(QRectF(1, 3, 14, 10), 2, 2);
+      for (int x : {4, 7, 10, 12}) for (int y : {6, 8}) p.drawPoint(x, y);
+      p.drawLine(5, 11, 11, 11);
+    } else if (name == "preferences-desktop-keyboard-shortcuts-symbolic") {
+      p.drawEllipse(QRectF(1, 4, 7, 7));
+      p.drawLine(8, 7, 15, 7);
+      p.drawLine(14, 7, 14, 10);
+      p.drawLine(11, 7, 11, 9);
+    } else if (name == "document-edit-symbolic") {
+      p.drawPolygon(QPolygonF() << QPointF(2, 14) << QPointF(3, 10) << QPointF(12, 1)
+                                << QPointF(15, 4) << QPointF(6, 13));
+      p.drawLine(10, 3, 13, 6);
+    } else if (name == "audio-input-microphone-symbolic") {
+      p.drawRoundedRect(QRectF(6, 1, 4, 9), 2, 2);
+      p.drawArc(QRectF(3, 2, 10, 10), 0, -180 * 16);
+      p.drawLine(8, 12, 8, 15);
+    } else if (name == "view-grid-symbolic") {
+      for (int x : {1, 9}) for (int y : {1, 9}) p.drawRoundedRect(QRectF(x, y, 6, 6), 1, 1);
+    } else if (name == "view-list-ordered-symbolic") {
+      for (int y : {3, 8, 13}) {
+        p.drawPoint(2, y);
+        p.drawLine(6, y, 14, y);
+      }
+    } else if (name == "accessories-dictionary-symbolic") {
+      p.drawRoundedRect(QRectF(1, 2, 14, 12), 2, 2);
+      p.drawLine(8, 2, 8, 14);
+      p.drawLine(4, 5, 5, 5);
+      p.drawLine(11, 5, 12, 5);
+    } else {
+      p.drawEllipse(QRectF(1, 1, 14, 14));
+      p.drawPoint(8, 5);
+      p.drawLine(8, 8, 8, 11);
+    }
+    p.end();
+    QIcon icon(pixmap);
+    icon.addPixmap(pixmap, QIcon::Selected);
+    return icon;
+  }
+};
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -714,6 +780,9 @@ int main(int argc, char** argv) {
   auto* split = new QHBoxLayout;
   layout->addLayout(split);
   auto* sidebar = new QListWidget;
+  sidebar->setItemDelegate(new SidebarDelegate(sidebar));
+  // Keep the selection background in sync with the icon even on styles with custom highlights.
+  sidebar->setStyleSheet("QListWidget::item:selected { background: palette(highlight); color: palette(highlighted-text); border-radius: 6px; }");
   sidebar->setFixedWidth(180);
   sidebar->setIconSize(QSize(16, 16));
   split->addWidget(sidebar);
@@ -727,7 +796,8 @@ int main(int argc, char** argv) {
       gap->setFlags(Qt::NoItemFlags);
       gap->setSizeHint(QSize(0, 10));
     }
-    auto* item = new QListWidgetItem(QIcon::fromTheme(icon), title, sidebar);
+    auto* item = new QListWidgetItem(title, sidebar);
+    item->setData(Qt::UserRole + 1, QString::fromUtf8(icon));
     item->setData(Qt::UserRole, stack->count());
     auto* scroll = new QScrollArea;
     scroll->setFrameShape(QFrame::NoFrame);
@@ -1005,9 +1075,43 @@ int main(int argc, char** argv) {
   about->addRow("選字模型：", models);
   about->addRow(bold("專案資訊"));
   about->addRow("授權：", new QLabel("MIT"));
+  auto* repo = new QLabel(QString("<a href=\"%1\">KoukeNeko/Project-Key</a>").arg(kRepository));
+  repo->setOpenExternalLinks(true);
+  about->addRow("GitHub：", repo);
   auto* engine = new QLabel(QString("<a href=\"%1\">McBopomofo</a>").arg(kEngineUrl));
   engine->setOpenExternalLinks(true);
   about->addRow("引擎與詞庫：", engine);
+
+  auto people = Contributors();
+  if (!people.empty()) {
+    about->addRow(bold("貢獻者"));
+    auto* grid = new QGridLayout;
+    int index = 0;
+    for (const auto& person : people) {
+      auto* button = new QPushButton(QString::fromStdString(person.name));
+      button->setFlat(true);
+      button->setStyleSheet("text-align: left; padding: 6px;");
+      QPixmap photo(QString::fromStdString(person.avatar));
+      if (!photo.isNull()) {
+        QPixmap circle(photo.size());
+        circle.fill(Qt::transparent);
+        QPainter painter(&circle);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QBrush(photo));
+        painter.drawEllipse(circle.rect());
+        painter.end();
+        button->setIcon(QIcon(circle));
+        button->setIconSize(QSize(32, 32));
+      }
+      QObject::connect(button, &QPushButton::clicked, [url = QString::fromStdString(person.profile)] {
+        QDesktopServices::openUrl(QUrl(url));
+      });
+      grid->addWidget(button, index / 2, index % 2);
+      ++index;
+    }
+    about->addRow(grid);
+  }
 
   CheckForUpdate(network, update);
   CheckForModels(network, models);

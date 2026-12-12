@@ -58,6 +58,7 @@ rm -f %{buildroot}/usr/share/icons/hicolor/icon-theme.cache
 /usr/share/fcitx5/themes/projectkey
 /usr/share/gnome-shell/extensions/project-key@koukeneko.github.io
 /usr/share/icons/hicolor/scalable/apps/fcitx-projectkey*.svg
+/usr/share/fcitx5/projectkey/contributors
 /usr/share/fcitx5/projectkey/emoji.txt
 /usr/share/fcitx5/projectkey/EMOJI-NOTICE.txt
 /usr/share/fcitx5/projectkey/TSCharacters.txt
@@ -67,6 +68,7 @@ rm -f %{buildroot}/usr/share/icons/hicolor/icon-theme.cache
 /usr/share/fcitx5/projectkey
 # The emoji and OpenCC's table change with the program, not with the models and McBopomofo that
 # version this package.
+%exclude /usr/share/fcitx5/projectkey/contributors
 %exclude /usr/share/fcitx5/projectkey/emoji.txt
 %exclude /usr/share/fcitx5/projectkey/EMOJI-NOTICE.txt
 %exclude /usr/share/fcitx5/projectkey/TSCharacters.txt

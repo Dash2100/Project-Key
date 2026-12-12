@@ -4,6 +4,28 @@ import Carbon.HIToolbox
 import CryptoKit
 import SwiftUI
 
+private struct Contributor: Identifiable {
+  let id: String
+  let name: String
+  let profile: URL
+  let photo: NSImage
+
+  static let all: [Contributor] = {
+    guard let folder = Bundle.main.resourceURL?.appendingPathComponent("contributors"),
+          let list = try? String(contentsOf: folder.appendingPathComponent("people.tsv"), encoding: .utf8)
+    else { return [] }
+    return list.split(whereSeparator: { $0.isNewline }).compactMap { line in
+      let fields = line.split(separator: "\t")
+      guard fields.count == 2 else { return nil }
+      let file = folder.appendingPathComponent(String(fields[0]))
+      let login = file.deletingPathExtension().lastPathComponent
+      guard let profile = URL(string: "https://github.com/\(login)"),
+            let photo = NSImage(contentsOf: file) else { return nil }
+      return Contributor(id: login, name: String(fields[1]), profile: profile, photo: photo)
+    }
+  }()
+}
+
 struct SettingsForm: View {
   @AppStorage(PKBoBanKey) private var boBan = false
   @AppStorage(PKOmitTonesKey) private var omitTones = false
@@ -584,9 +606,27 @@ struct SettingsForm: View {
         LabeledContent("歡迎視窗") {
           Button("開啟") { WelcomeWindow.show(models: models) }
         }
+        LabeledContent("GitHub") {
+          Link("KoukeNeko/Project-Key", destination: URL(string: "https://github.com/KoukeNeko/Project-Key")!)
+        }
         LabeledContent("授權", value: "MIT")
         LabeledContent("引擎與詞庫") {
           Link("McBopomofo", destination: URL(string: "https://github.com/openvanilla/McBopomofo")!)
+        }
+      }
+      if !Contributor.all.isEmpty {
+        Section("貢獻者") {
+          LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+            ForEach(Contributor.all) { person in
+              Link(destination: person.profile) {
+                HStack(spacing: 10) {
+                  Image(nsImage: person.photo).resizable().scaledToFill()
+                    .frame(width: 32, height: 32).clipShape(Circle())
+                  Text(person.name)
+                }
+              }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+          }
         }
       }
       Section("重設") {

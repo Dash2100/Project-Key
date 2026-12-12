@@ -96,6 +96,7 @@ cp -R Resources/*.lproj "$APP/Contents/Resources/"
 cp "$MCB/LICENSE.txt" "$APP/Contents/Resources/McBopomofo-LICENSE.txt"
 cp ../../core/data/emoji.txt ../../core/data/EMOJI-NOTICE.txt "$APP/Contents/Resources/"  # the emoji, and the license of their annotations
 cp ../../core/data/TSCharacters.txt ../../core/data/OPENCC-LICENSE.txt "$APP/Contents/Resources/"  # OpenCC's table for 簡體中文, and its license
+cp -R ../../core/data/contributors "$APP/Contents/Resources/"
 cp ../../core/data/mixed-words.txt "$APP/Contents/Resources/"  # Taiwan mixed English+Chinese words & official casing
 # From tools/bigram-trainer: the dictionary with the words McBopomofo lacks, replacing
 # McBopomofo's, and the context ranking model; the app falls back to unigrams without it.
@@ -122,6 +123,7 @@ cp Resources/SettingsApp/Info.plist "$SETTINGS/Contents/"
 for key in CFBundleShortVersionString CFBundleVersion; do  # the input method's, which it updates with
   plutil -replace $key -string "$(plutil -extract $key raw Resources/Info.plist)" "$SETTINGS/Contents/Info.plist"
 done
+cp -R ../../core/data/contributors "$SETTINGS/Contents/Resources/"
 cp Resources/AppIcon.icns ../linux/fcitx-projectkey.svg "$SETTINGS/Contents/Resources/"
 # shellcheck disable=SC2086
 codesign --force $SIGN "$SETTINGS"

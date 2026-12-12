@@ -33,8 +33,33 @@ public sealed partial class MainWindow : Window {
   private const string Key = @"Software\ProjectKey";
   private const double Width = 700;  // macOS's: the pane's 190 and the page's 510
 
+  private void LoadContributors() {
+    string list = Path.Combine(AppContext.BaseDirectory, "contributors", "people.tsv");
+    if (!File.Exists(list)) return;
+    foreach (string line in File.ReadLines(list)) {
+      string[] fields = line.Split('\t');
+      if (fields.Length != 2) continue;
+      string login = Path.GetFileNameWithoutExtension(fields[0]);
+      var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+      content.Children.Add(new PersonPicture {
+        Width = 32, Height = 32, DisplayName = fields[1],
+        ProfilePicture = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri($"ms-appx:///contributors/{fields[0]}"))
+      });
+      content.Children.Add(new TextBlock { Text = fields[1], VerticalAlignment = VerticalAlignment.Center });
+      var link = new HyperlinkButton { Content = content, NavigateUri = new Uri($"https://github.com/{login}") };
+      AutomationProperties.SetName(link, fields[1]);
+      int index = ContributorGrid.Children.Count;
+      if (index % 2 == 0) ContributorGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+      Grid.SetRow(link, index / 2);
+      Grid.SetColumn(link, index % 2);
+      ContributorGrid.Children.Add(link);
+      ContributorSection.Visibility = Visibility.Visible;
+    }
+  }
+
   public MainWindow() {
     InitializeComponent();
+    LoadContributors();
     AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "ProjectKey.ico"));
     ExtendsContentIntoTitleBar = true;
     SetTitleBar(TitleBar);

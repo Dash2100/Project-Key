@@ -25,6 +25,26 @@ constexpr char kFcitx[] = "org.fcitx.Fcitx5";
 constexpr char kConfig[] = "fcitx://config/addon/projectkey";
 constexpr char kReleases[] = "https://api.github.com/repos/KoukeNeko/Project-Key/releases/latest";
 constexpr char kAllReleases[] = "https://api.github.com/repos/KoukeNeko/Project-Key/releases?per_page=30";
+constexpr char kRepository[] = "https://github.com/KoukeNeko/Project-Key";
+
+struct Contributor {
+  std::string name, profile, avatar;
+};
+
+inline std::vector<Contributor> Contributors() {
+  const std::filesystem::path dir = PROJECTKEY_DATA_DIR "/contributors";
+  std::ifstream file(dir / "people.tsv");
+  std::vector<Contributor> people;
+  std::string line;
+  while (std::getline(file, line)) {
+    auto tab = line.find('\t');
+    if (tab == std::string::npos) continue;
+    std::filesystem::path image = line.substr(0, tab);
+    people.push_back({line.substr(tab + 1), "https://github.com/" + image.stem().string(), (dir / image).string()});
+  }
+  return people;
+}
+
 constexpr char kEngineUrl[] = "https://github.com/openvanilla/McBopomofo";
 // install.sh, which also updates whatever it or a package installed. It asks for the sudo
 // password, so the settings window copies it for a terminal rather than running it.

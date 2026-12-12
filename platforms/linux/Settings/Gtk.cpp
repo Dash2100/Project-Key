@@ -910,6 +910,12 @@ void Activate(GtkApplication* app) {
   GtkWidget* credits = adw_preferences_group_new();
   adw_preferences_group_set_title(ADW_PREFERENCES_GROUP(credits), "專案資訊");
   adw_preferences_group_add(ADW_PREFERENCES_GROUP(credits), InfoRow("授權", &value, "MIT"));
+  GtkWidget* repo = adw_action_row_new();
+  adw_preferences_row_set_title(ADW_PREFERENCES_ROW(repo), "GitHub");
+  GtkWidget* project = gtk_link_button_new_with_label(kRepository, "KoukeNeko/Project-Key");
+  gtk_widget_set_valign(project, GTK_ALIGN_CENTER);
+  adw_action_row_add_suffix(ADW_ACTION_ROW(repo), project);
+  adw_preferences_group_add(ADW_PREFERENCES_GROUP(credits), repo);
   GtkWidget* engine = adw_action_row_new();
   adw_preferences_row_set_title(ADW_PREFERENCES_ROW(engine), "引擎與詞庫");
   GtkWidget* link = gtk_link_button_new_with_label(kEngineUrl, "McBopomofo");
@@ -919,6 +925,30 @@ void Activate(GtkApplication* app) {
   GtkWidget* page = adw_preferences_page_new();
   adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), ADW_PREFERENCES_GROUP(about));
   adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), ADW_PREFERENCES_GROUP(credits));
+  auto people = Contributors();
+  if (!people.empty()) {
+    auto* group = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
+    adw_preferences_group_set_title(group, "貢獻者");
+    auto* grid = GTK_GRID(gtk_grid_new());
+    gtk_grid_set_column_homogeneous(grid, true);
+    int index = 0;
+    for (const auto& person : people) {
+      auto* button = gtk_link_button_new(person.profile.c_str());
+      auto* box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+      auto* avatar = ADW_AVATAR(adw_avatar_new(32, person.name.c_str(), true));
+      if (auto* texture = gdk_texture_new_from_filename(person.avatar.c_str(), nullptr)) {
+        adw_avatar_set_custom_image(avatar, GDK_PAINTABLE(texture));
+        g_object_unref(texture);
+      }
+      gtk_box_append(GTK_BOX(box), GTK_WIDGET(avatar));
+      gtk_box_append(GTK_BOX(box), gtk_label_new(person.name.c_str()));
+      gtk_button_set_child(GTK_BUTTON(button), box);
+      gtk_grid_attach(grid, button, index % 2, index / 2, 1, 1);
+      ++index;
+    }
+    adw_preferences_group_add(group, GTK_WIDGET(grid));
+    adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), group);
+  }
   if (reset) adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), ADW_PREFERENCES_GROUP(reset));
   gtk_stack_add_named(GTK_STACK(stack), page, "關於");
   listed.push_back({"關於", resetSection ? resetSection->icon : "help-about-symbolic", true});

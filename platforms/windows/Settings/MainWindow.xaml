@@ -343,12 +343,25 @@
           </tk:SettingsCard>
           <tk:SettingsCard x:Name="Models" Header="選字模型" />
           <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="專案資訊" />
+          <tk:SettingsCard Header="GitHub">
+            <HyperlinkButton Content="KoukeNeko/Project-Key" NavigateUri="https://github.com/KoukeNeko/Project-Key" />
+          </tk:SettingsCard>
           <tk:SettingsCard Header="授權">
             <TextBlock Text="MIT" />
           </tk:SettingsCard>
           <tk:SettingsCard Header="引擎與詞庫">
             <HyperlinkButton Content="McBopomofo" NavigateUri="https://github.com/openvanilla/McBopomofo" />
           </tk:SettingsCard>
+
+          <StackPanel x:Name="ContributorSection" Visibility="Collapsed" Spacing="8">
+            <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="貢獻者" />
+            <Grid x:Name="ContributorGrid" ColumnSpacing="8" RowSpacing="8">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+              </Grid.ColumnDefinitions>
+            </Grid>
+          </StackPanel>
 
           <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="重設" />
           <tk:SettingsCard Header="恢復原廠設定">

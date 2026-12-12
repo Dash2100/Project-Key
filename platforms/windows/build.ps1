@@ -210,6 +210,7 @@ Invoke-Native $dotnet build "$PSScriptRoot\Settings\ProjectKeySettings.csproj" -
   "-p:Platform=$Arch" "-p:RuntimeIdentifier=win-$Arch" `
   "-p:AdvancedModel=$([bool]$Llama)"
 Copy-Item $Icon "$Out\Settings"
+Copy-Item "$PSScriptRoot\..\..\core\data\contributors" "$Out\Settings" -Recurse -Force
 
 # The dictionary, McBopomofo's license, and from tools/bigram-trainer if it was
 # trained, the dictionary with the words McBopomofo lacks (replacing McBopomofo's)
