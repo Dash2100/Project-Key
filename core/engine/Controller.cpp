@@ -287,6 +287,7 @@ const char* Settings::Name(Setting setting) {
     case Setting::kReturnAction: return "ReturnAction";
     case Setting::kEmojiList: return "EmojiList";
     case Setting::kWheelScroll: return "WheelScroll";
+    case Setting::kTypingCandidates: return "TypingCandidates";
     case Setting::kTraditionalChinese: return "TraditionalChinese";
   }
   return "";
@@ -2892,7 +2893,7 @@ void Controller::refresh() {
   std::vector<std::string> guesses;
   int guessAt = -1;
   std::string guessPage;
-  if (typing) {
+  if (typing && (env_.candidatesAlwaysOpen || env_.settings->flag(Setting::kTypingCandidates))) {
     std::optional<Segment> segment = composer_->segmentFrom(*typing);
     if (segment && segment->reading[0] != '_') {  // punctuation keeps the proof row alone
       bool keepPinned = !env_.candidatesAlwaysOpen && pinnedRow_ && pinnedRow_->start == segment->start &&
@@ -2945,7 +2946,7 @@ void Controller::refresh() {
     hint->replacedText = composition.text;
   }
   // Beside the panel, which goes on as without it; otherwise in the panel's proof row.
-  bool hintApart = hint && typing && env_.hintWindow;
+  bool hintApart = hint && !guesses.empty() && env_.hintWindow;
   if (!hintApart) client_.hideHint();
   if (hint && !hintApart) {
     showRow(*hint);

@@ -149,6 +149,7 @@ enum class Setting {
                         // key of its own for them turns this off and sets KeyEvent::emojiList
   kWheelScroll,         // 滾輪捲動候選列: the wheel over the candidate window moves a row at a time (scrollCandidates);
                         // off on Windows, which does not offer it yet
+  kTypingCandidates,    // show a row of candidates before the user explicitly starts choosing
   kTraditionalChinese,  // 繁體中文: typed in 中; with 簡體中文 and 日文, at least one is on (TraditionalOn)
 };
 

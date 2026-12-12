@@ -269,6 +269,22 @@ int main(int argc, char** argv) {
   assert(controller.handleKey(Special(ProjectKey::Key::kDown)));
   assert(client.panel.selectedRow == 0 && client.marked == "你好");
   EscapeAll(controller, client);
+  // Hiding automatic candidates keeps inline composition, explicit selection and proof independent.
+  settings.set(Setting::kTypingCandidates, 0);
+  Type(controller, "sucl");
+  assert(client.marked == "你ㄏㄠ" && !client.panelVisible);
+  assert(controller.handleKey(Special(ProjectKey::Key::kDown)));
+  assert(client.panelVisible && client.panel.selectedRow == 0 && !client.panel.rows.empty());
+  EscapeAll(controller, client);
+  settings.set(Setting::kProofPreview, 0);
+  Type(controller, "rup wu0 ");
+  assert(client.panelVisible && client.panel.showsProof && client.panel.rows.empty());
+  assert(controller.handleKey(Special(ProjectKey::Key::kSpace)));
+  assert(client.panel.selectedRow == 0 && !client.panel.rows.empty());
+  EscapeAll(controller, client);
+  settings.remove(Setting::kProofPreview);
+  settings.remove(Setting::kTypingCandidates);
+
   // First symbols: ㄨㄇ shows 我ㄇ. Tab would make the keys English (ja), which the proof
   // row shows instead; the row still marks the guess 我們.
   Type(controller, "ja");

@@ -44,6 +44,7 @@ struct SettingsForm: View {
   @AppStorage(PKNextDoubtfulKey) private var nextDoubtful = true
   @AppStorage(PKGridColumnsKey) private var gridColumns = 0
   @AppStorage(PKRowWidthKey) private var rowWidth = 0
+  @AppStorage(PKTypingCandidatesKey) private var typingCandidates = true
   @AppStorage(PKVerticalKey) private var vertical = 0
   @AppStorage(PKCandidateSizeKey) private var candidateSize = 0
   @AppStorage(PKKeyboardLayoutKey) private var keyboardLayout = 0
@@ -360,6 +361,10 @@ struct SettingsForm: View {
         } label: {
           Text("位置")
           Text("開啟候選時選游標後或游標前的詞")
+        }
+        Toggle(isOn: $typingCandidates) {
+          Text("輸入時顯示候選字")
+          Text("關閉後可按 ↓ 選字，整句預覽仍依下方設定顯示")
         }
         Picker("候選字排列", selection: $vertical) {
           Text("橫式").tag(0)
