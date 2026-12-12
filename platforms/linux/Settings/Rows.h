@@ -455,6 +455,8 @@ inline const std::vector<Group>& Groups() {
            {Row::kInputMethod, "SimplifiedKeyboardLayout", "輸入方式", nullptr, {}, {}, "Simplified", &simplifiedMethods},
            {Row::kToggle, "SimplifiedToggle", "快捷鍵切換繁簡", nullptr, {}, {}, "Simplified"},
            {Row::kShortcut, "SimplifiedKey", "繁簡切換鍵", nullptr, {}, {}, "Simplified"},
+           {Row::kHeading, "", "日文"},
+           {Row::kChoice, "Japanese", "日文輸入（Beta）", "多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 Tab 轉換。沒開單按 Shift 時，Caps Lock 依序切換中、英、日", {"關閉", "羅馬字", "注音", "かな"}, {"關閉", "羅馬字（shi：し）", "注音（ㄒㄧ：し）", "JIS かな（d：し）"}},
        }},
       {"中英與全形", "preferences-desktop-locale-symbolic",
        {
@@ -465,7 +467,6 @@ inline const std::vector<Group>& Groups() {
            {Row::kHeading, "", ""},
            {Row::kToggle, "FullWidthToggle", "Shift+Space 切換全形", "全形時英數與符號打成全形"},
            {Row::kToggle, "ModePerApp", "各 App 分開記住中英與全形", "切回 App 時恢復它上次的狀態"},
-           {Row::kChoice, "Japanese", "日文輸入（Beta）", "多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 Tab 轉換。沒開單按 Shift 時，Caps Lock 依序切換中、英、日", {"關閉", "羅馬字", "注音", "かな"}, {"關閉", "羅馬字（shi：し）", "注音（ㄒㄧ：し）", "JIS かな（d：し）"}},
            {Row::kHeading, "", "Tab 轉換"},
            {Row::kToggle, "EnglishToZhuyin", "英文轉注音", "英文模式打的 ji3 按 Tab 成「我」，開日文時 kitte 成「切手」", {}, {}, "EnglishMode"},
            {Row::kToggle, "ZhuyinToEnglish", "注音轉英文", "中文或日文（羅馬字）模式打的 hello 按 Tab 成英文"},

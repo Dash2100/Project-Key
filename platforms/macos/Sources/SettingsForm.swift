@@ -201,6 +201,17 @@ struct SettingsForm: View {
                           allowLoneModifier: false, activeRecorder: $recordingTarget, labelColor: scriptSwitchLabel)
           .disabled(!simplified || !traditional)
       }
+      Section("日文") {
+        Picker(selection: Binding(get: { japanese }, set: { if $0 != 0 || traditional || simplified { japanese = $0 } })) {
+          Text("關閉").tag(0)
+          Text("羅馬字（shi：し）").tag(1)
+          Text("注音（ㄒㄧ：し）").tag(2)
+          Text("JIS かな（d：し）").tag(3)
+        } label: {
+          Text("日文輸入（Beta）")
+          Text("多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 ⇥ 轉換。沒開單按 ⇧ 時，⇪ 依序切換中、英、日")
+        }
+      }
     case .mode:
       Section("英文模式") {
         Toggle(isOn: $englishMode) {
@@ -226,15 +237,6 @@ struct SettingsForm: View {
         Toggle(isOn: $modePerApp) {
           Text("各 App 分開記住中英與全形")
           Text("切回 App 時恢復它上次的狀態")
-        }
-        Picker(selection: Binding(get: { japanese }, set: { if $0 != 0 || traditional || simplified { japanese = $0 } })) {
-          Text("關閉").tag(0)
-          Text("羅馬字（shi：し）").tag(1)
-          Text("注音（ㄒㄧ：し）").tag(2)
-          Text("JIS かな（d：し）").tag(3)
-        } label: {
-          Text("日文輸入（Beta）")
-          Text("多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 ⇥ 轉換。沒開單按 ⇧ 時，⇪ 依序切換中、英、日")
         }
       }
       Section("⇥ 轉換") {
