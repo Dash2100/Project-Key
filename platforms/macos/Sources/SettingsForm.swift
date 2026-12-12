@@ -1336,15 +1336,15 @@ final class ModelsUpdater: ObservableObject {
   // After another speech model is chosen (PKSpeechModelKey): the input method loads that one.
   func reloadChosen() { models.reloadAdvanced() }
 
-  // Removes every advanced or speech model downloaded and has the input method drop it, then offers the
-  // newest again; false when one could not be removed.
   private func lockDownloads() -> Int32 {
     do {
       try FileManager.default.createDirectory(at: downloads.deletingLastPathComponent(), withIntermediateDirectories: true)
     } catch { return -1 }
-    return Darwin.open(downloads.appendingPathExtension("lock").path, O_CREAT | O_RDWR | O_CLOEXEC | O_EXLOCK | O_NONBLOCK, 0o600)
+    return Darwin.open(downloads.path + ".lock", O_CREAT | O_RDWR | O_CLOEXEC | O_EXLOCK | O_NONBLOCK, 0o600)
   }
 
+  // Removes every advanced or speech model downloaded and has the input method drop it, then offers the
+  // newest again; false when one could not be removed.
   func remove() async -> Bool {
     let lock = lockDownloads()
     guard lock >= 0 else { return false }
@@ -1368,7 +1368,7 @@ final class ModelsUpdater: ObservableObject {
       let partial = downloads.appendingPathComponent(release.date + ".partial", isDirectory: true)
       do {
         for left in (try? fileManager.contentsOfDirectory(at: downloads, includingPropertiesForKeys: nil)) ?? []
-        where left.pathExtension == "partial" {
+        where left.lastPathComponent.range(of: #"^\d{4}-\d{2}-\d{2}\.partial$"#, options: .regularExpression) != nil {
           try fileManager.removeItem(at: left)  // a download cut short
         }
         try fileManager.createDirectory(at: partial, withIntermediateDirectories: true)

@@ -560,10 +560,12 @@ public sealed partial class MainWindow : Window {
     return newest;
   }
 
+  private static bool IsModelPartial(string dir) =>
+      System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(dir), @"^\d{4}-\d{2}-\d{2}\.partial$");
+
   private static bool HasPartialDownload(string folder) {
     try {
-      return Directory.Exists(folder) && Directory.EnumerateDirectories(folder, "*.partial").Any(dir =>
-          System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(dir), @"^\d{4}-\d{2}-\d{2}\.partial$"));
+      return Directory.Exists(folder) && Directory.EnumerateDirectories(folder, "*.partial").Any(IsModelPartial);
     } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
   }
 
@@ -711,7 +713,9 @@ public sealed partial class MainWindow : Window {
         if (!Directory.Exists(folder)) Directory.Move(previous, folder);
         else Directory.Delete(previous, true);
       }
-      foreach (string left in Directory.GetDirectories(releasesOf.Folder, "*.partial")) Directory.Delete(left, true);  // cut short before
+      foreach (string left in Directory.GetDirectories(releasesOf.Folder, "*.partial")) {
+        if (IsModelPartial(left)) Directory.Delete(left, true);
+      }
       // Off the UI thread: a continuation there for every read slows the download to a crawl.
       await Task.Run(() => Download(files, partial, progress));
       // Written last: a folder with it is complete.
