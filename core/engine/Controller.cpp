@@ -1848,7 +1848,17 @@ size_t Controller::defaultSegment() const {
   return composer_->segments().back().start;
 }
 
+bool Controller::choosingPrefix() const {
+  return romanized() && !cursorMoved_ && composer_->cursor() == composer_->readingCount();
+}
+
 std::optional<size_t> Controller::openSegment() const {
+  if (choosingPrefix()) {
+    for (const auto& segment : composer_->segments()) {
+      if (!segment.chosen && !segment.reading.starts_with('_')) return segment.start;
+    }
+    return std::nullopt;
+  }
   if (composer_->shownReading().empty()) return std::nullopt;
   return segmentBeforeCursor();
 }
@@ -1901,7 +1911,7 @@ std::optional<size_t> Controller::doubtfulAfter(size_t start, bool backwards) co
 }
 
 bool Controller::choosesFromEnd() const {
-  return env_.settings->get(Setting::kCandidatePosition) == 1;
+  return !choosingPrefix() && env_.settings->get(Setting::kCandidatePosition) == 1;
 }
 
 bool Controller::keepPinnedRow(const Segment& segment) const {
@@ -2298,7 +2308,8 @@ void Controller::pick(int index, bool moveOn) {
     return;
   }
   std::optional<size_t> next;
-  if (moveOn && env_.settings->flag(Setting::kNextDoubtful)) next = doubtfulAfter(activeStart_, false);
+  if (moveOn && choosingPrefix()) next = openSegment();
+  else if (moveOn && env_.settings->flag(Setting::kNextDoubtful)) next = doubtfulAfter(activeStart_, false);
   if (next) {
     startChoosingAt(*next);
   } else {
@@ -2860,7 +2871,7 @@ void Controller::refresh() {
   // open, the word just typed takes its place, so the panel stays up from one syllable to the
   // next instead of fading out at each tone.
   std::optional<size_t> typing = choosing_ ? std::nullopt : openSegment();
-  if (!typing && !choosing_ && typed_) typing = segmentBeforeCursor();
+  if (!typing && !choosing_ && typed_ && !choosingPrefix()) typing = segmentBeforeCursor();
   for (const Segment& segment : composer_->segments()) {
     // The groups a key of their own opened are no text: the composition shows what is picked from them.
     std::u16string text = segment.reading == "_emoji_groups_alone" ? u"" : ToUtf16(segment.text);

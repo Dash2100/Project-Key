@@ -662,7 +662,9 @@ class Controller {
   int rowEnd(int row) const;
   int indexInRow(int row, int column) const;
   size_t defaultSegment() const;
-  // The segment holding the syllable still open without a tone, while its word shows.
+  // Pinyin advances through unconfirmed words until the user explicitly moves the cursor.
+  bool choosingPrefix() const;
+  // The target shared by the typing row and the keys that open it.
   std::optional<size_t> openSegment() const;
   std::optional<size_t> segmentBeforeCursor() const;
   // Grid columns per row, as Setting::kGridColumns says.

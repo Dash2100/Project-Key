@@ -1607,7 +1607,8 @@ void Composer::walk() {
           double penalty = std::max(lexicon.readingPenalty(reading, value), -kReadingCap);
           readingBonus = kReadingWeight * penalty;
         }
-        if (!picks.empty() && !node->isOverridden()) {
+        // Pinyin picks must keep their boundary so the next row starts after the confirmed word.
+        if (!reading_.romanized() && !picks.empty() && !node->isOverridden()) {
           InlineChars decodedWord;
           if (!trackChars || punctuation) decodedWord = DecodeCodePoints(value);
           const InlineChars& word = (trackChars && !punctuation) ? chars : decodedWord;

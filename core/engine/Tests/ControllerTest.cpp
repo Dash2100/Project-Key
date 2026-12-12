@@ -2013,6 +2013,41 @@ int main(int argc, char** argv) {
   controller.toggleFullWidth();
   controller.toggleFullWidth();
   assert(client.indicator == "拼半");  // the badge tells pinyin from Zhuyin
+  // #30: the tail can grow without moving the candidate row past unconfirmed Pinyin.
+  {
+    auto before = client.committed;
+    settings.set(Setting::kTypingCandidates, 1);
+    settings.set(Setting::kCandidatePosition, 1);
+    Type(controller, "zheshiceshi");
+    assert(client.panel.activeSegment == 0 && client.panel.rows.front().front() == "這是");
+    controller.clickCandidate(0, 0);
+    assert(client.marked == "這是ce shi" && client.panel.activeSegment == 1 && client.committed == before);
+    assert(controller.handleKey(Special(ProjectKey::Key::kSpace)));
+    assert(client.committed == before + "這是測試" && client.marked.empty());
+    client.committed = before;
+    settings.remove(Setting::kCandidatePosition);
+    Type(controller, "zheshic");
+    assert(client.panel.activeSegment == 0 && !client.panel.rows.empty());
+    Type(controller, "eshi");
+    assert(client.panel.activeSegment == 0);
+    assert(controller.handleKey(Special(ProjectKey::Key::kDown)));
+    const auto& words = controller.candidates();
+    auto zhe = std::find(words.begin(), words.end(), "這");
+    assert(zhe != words.end());
+    for (auto it = words.begin(); it != zhe; ++it) assert(controller.handleKey(Special(ProjectKey::Key::kRight)));
+    assert(controller.handleKey(Special(ProjectKey::Key::kReturn)));
+    assert(client.marked == "這shi ce shi" && client.committed == before);
+    assert(client.panel.activeSegment == 1);
+    assert(std::find(controller.candidates().begin(), controller.candidates().end(), "是") != controller.candidates().end());
+    assert(controller.handleKey(Special(ProjectKey::Key::kReturn)));
+    assert(client.marked == "這是ce shi" && client.committed == before);
+    assert(controller.handleKey(Special(ProjectKey::Key::kReturn)));
+    assert(client.marked == "這是測試" && client.committed == before);
+    assert(controller.handleKey(Special(ProjectKey::Key::kTab)));
+    assert(client.committed == before + "這是測試" && client.marked.empty());
+    client.committed = before;
+    settings.remove(Setting::kTypingCandidates);
+  }
   // The composition shows the syllables as their letters, spaced apart, and the proof row the sentence.
   Type(controller, "ni3hao3");
   assert(client.marked == "ni3 hao3" && client.panelVisible && Joined(client.panel.segments) == nihao);
@@ -2172,6 +2207,8 @@ int main(int argc, char** argv) {
   assert(client.committed == ni + "ü" && client.marked.empty());
   client.committed.clear();
   Type(controller, "ni3hao3");
+  // Explicitly moving to the end still allows choosing the last syllable first.
+  assert(controller.handleKey(Special(ProjectKey::Key::kEnd)));
   assert(controller.handleKey(Special(ProjectKey::Key::kDown)) && !controller.candidates().empty());
   assert(client.marked == "ni3 hao3" && client.activeLength > 0);  // chosen from, the letters stay
   // The word picked goes in as itself, the syllables before it still as letters.
