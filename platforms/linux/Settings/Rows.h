@@ -85,6 +85,10 @@ inline std::filesystem::path MadeUserFile(const std::string& name) {
   std::ofstream out(file);
   if (name == "phrases.txt") {
     out << "# 每行一個詞：詞、空白、注音或拼音\n# 音節以 - 連接，中間不留空白\n# 注音一聲不標；其他聲調寫在音節後，輕聲寫 ˙（ㄉㄜ˙）\n# 拼音依目前選用的方案；聲調寫成音節後的 1 到 5（輕聲寫 5），不寫則不限聲調\n# 例：小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ，或 小鍵 xiao3-jian4\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n";
+  } else if (name == "japanese-phrases.txt") {
+    out << "# 每行一個日文詞：詞、空白、平假名讀音\n# 讀音的假名以 - 連接，中間不留空白\n# 例：漢字 か-ん-じ\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n";
+  } else if (name == "japanese-exclude-phrases.txt") {
+    out << "# 每行一個不要出現的日文詞：詞、空白、讀音，格式同日文自訂詞\n# 選字時按 Delete 也會加到這裡\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n";
   } else {
     out << "# 每行一個不要出現的詞：詞、空白、注音或拼音，格式同自訂詞\n# 選字時按 Delete 也會加到這裡\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n";
   }
@@ -273,12 +277,12 @@ inline int WelcomeStep(bool added, bool inUse, bool tried) {
 constexpr char kRestoreTitle[] = "恢復原廠設定？";
 constexpr char kRestoreBody[] = "設定將改回預設值。「一併刪除資料」另刪除自訂詞、排除詞與選字紀錄，無法復原；下載的選字模型保留。";
 
-// 一併刪除資料's files: phrases.txt, exclude-phrases.txt and personal.txt. False when one could not be removed.
+// 一併刪除資料's files: the user's words, 日's too, and personal.txt. False when one could not be removed.
 inline bool RemoveUserData() {
   std::filesystem::path data = UserData();
   if (data.empty()) return true;
   bool removed = true;
-  for (const char* name : {"phrases.txt", "exclude-phrases.txt", "personal.txt"}) {
+  for (const char* name : {"phrases.txt", "exclude-phrases.txt", "japanese-phrases.txt", "japanese-exclude-phrases.txt", "personal.txt"}) {
     std::error_code error;
     std::filesystem::remove(data / name, error);  // false, without an error, when it is not there
     if (error) removed = false;
@@ -351,6 +355,16 @@ inline std::string KeyLabel(const std::string& key) {
     start = end + 1;
   }
   return label;
+}
+
+// 繁體中文, 簡體中文 and 日文 (Setting::kTraditionalChinese, kSimplified, kJapanese): whether setting key to value
+// turns off the last one on, which the windows refuse. text(key) reads a setting as the config has it.
+template <class Text>
+bool TurnsOffLastLanguage(const std::string& key, const std::string& value, Text text) {
+  static const std::string kKeys[] = {"TraditionalChinese", "Simplified", "Japanese"};
+  auto on = [](const std::string& v) { return v == "True" || v == "羅馬字" || v == "注音" || v == "かな"; };
+  if (std::find(std::begin(kKeys), std::end(kKeys), key) == std::end(kKeys) || on(value)) return false;
+  return std::none_of(std::begin(kKeys), std::end(kKeys), [&](const std::string& other) { return other != key && on(text(other)); });
 }
 
 // What a key pressed, or a modifier released, while a row records becomes, in the config's form;
@@ -434,9 +448,10 @@ inline const std::vector<Group>& Groups() {
       {"輸入方式", "input-keyboard-symbolic",
        {
            {Row::kHeading, "", "繁體中文"},
+           {Row::kToggle, "TraditionalChinese", "啟用"},
            {Row::kInputMethod, "KeyboardLayout", "輸入方式", nullptr, {}, {}, nullptr, &methods},
            {Row::kHeading, "", "簡體中文"},
-           {Row::kToggle, "Simplified", "啟用繁簡輸出切換", "開啟後預設輸出簡體，可用選單或快捷鍵切回繁體"},
+           {Row::kToggle, "Simplified", "啟用", "與繁體中文都開啟時預設輸出簡體，可用選單或快捷鍵切回繁體"},
            {Row::kInputMethod, "SimplifiedKeyboardLayout", "輸入方式", nullptr, {}, {}, "Simplified", &simplifiedMethods},
            {Row::kToggle, "SimplifiedToggle", "快捷鍵切換繁簡", nullptr, {}, {}, "Simplified"},
            {Row::kShortcut, "SimplifiedKey", "繁簡切換鍵", nullptr, {}, {}, "Simplified"},
@@ -450,7 +465,7 @@ inline const std::vector<Group>& Groups() {
            {Row::kHeading, "", ""},
            {Row::kToggle, "FullWidthToggle", "Shift+Space 切換全形", "全形時英數與符號打成全形"},
            {Row::kToggle, "ModePerApp", "各 App 分開記住中英與全形", "切回 App 時恢復它上次的狀態"},
-           {Row::kChoice, "Japanese", "日文輸入（Beta）", "多一個「あ」模式：打羅馬字或注音成假名與漢字，打錯中、日模式時按 Tab 轉換。沒開單按 Shift 時，Caps Lock 依序切換中、英、日", {"關閉", "羅馬字", "注音"}, {"關閉", "羅馬字（shi：し）", "注音（ㄒㄧ：し）"}},
+           {Row::kChoice, "Japanese", "日文輸入（Beta）", "多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 Tab 轉換。沒開單按 Shift 時，Caps Lock 依序切換中、英、日", {"關閉", "羅馬字", "注音", "かな"}, {"關閉", "羅馬字（shi：し）", "注音（ㄒㄧ：し）", "JIS かな（d：し）"}},
            {Row::kHeading, "", "Tab 轉換"},
            {Row::kToggle, "EnglishToZhuyin", "英文轉注音", "英文模式打的 ji3 按 Tab 成「我」，開日文時 kitte 成「切手」", {}, {}, "EnglishMode"},
            {Row::kToggle, "ZhuyinToEnglish", "注音轉英文", "中文或日文（羅馬字）模式打的 hello 按 Tab 成英文"},
@@ -507,6 +522,8 @@ inline const std::vector<Group>& Groups() {
            {Row::kHeading, "", ""},
            {Row::kEditPhrases, "phrases.txt", "自訂詞", "每行一個詞和注音或拼音，如 小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ"},
            {Row::kEditPhrases, "exclude-phrases.txt", "排除詞", "選字時按 Delete 也會加入"},
+           {Row::kEditPhrases, "japanese-phrases.txt", "日文自訂詞", "每行一個詞和讀音，如 漢字 か-ん-じ"},
+           {Row::kEditPhrases, "japanese-exclude-phrases.txt", "日文排除詞", "選字時按 Delete 也會加入"},
            {Row::kShowFolder, "", "資料夾", "自訂詞、排除詞與選字紀錄存放處"},
        }},
       // Shown under 關於, the page the window adds last; the icon is that page's.

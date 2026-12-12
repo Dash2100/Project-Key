@@ -108,8 +108,8 @@ FCITX_CONFIG_ENUM_NAME_WITH_I18N(CandidatePosition, N_("游標後"), N_("游標�
 enum class Appearance { Dark, Blur, Light, Auto };
 FCITX_CONFIG_ENUM_NAME_WITH_I18N(Appearance, N_("深色"), N_("模糊"), N_("淺色"), N_("自動"));
 // Setting::kJapanese's numbers: what 日 is typed in.
-enum class Japanese { Off, Romaji, Zhuyin };
-FCITX_CONFIG_ENUM_NAME_WITH_I18N(Japanese, N_("關閉"), N_("羅馬字"), N_("注音"));
+enum class Japanese { Off, Romaji, Zhuyin, Kana };
+FCITX_CONFIG_ENUM_NAME_WITH_I18N(Japanese, N_("關閉"), N_("羅馬字"), N_("注音"), N_("かな"));
 // Setting::kSpeechModel's numbers: what dictation listens with (SettingsRows::kSpeechModels).
 enum class SpeechModelChoice { BlackBear, Qwen3ASR };
 FCITX_CONFIG_ENUM_NAME_WITH_I18N(SpeechModelChoice, N_("台灣黑熊"), N_("Qwen3-ASR"));
@@ -198,6 +198,7 @@ FCITX_CONFIGURATION(
     fcitx::Option<bool> inputWindow{this, "InputWindow", "獨立輸入視窗", DefaultFlag(Setting::kInputWindow)};
     fcitx::Option<bool> englishToZhuyin{this, "EnglishToZhuyin", "Tab 英文轉注音", DefaultFlag(Setting::kEnglishToZhuyin)};
     fcitx::Option<bool> zhuyinToEnglish{this, "ZhuyinToEnglish", "Tab 注音轉英文", DefaultFlag(Setting::kZhuyinToEnglish)};
+    fcitx::Option<bool> traditionalChinese{this, "TraditionalChinese", "繁體中文", DefaultFlag(Setting::kTraditionalChinese)};
     fcitx::Option<bool> simplified{this, "Simplified", "簡體中文", DefaultFlag(Setting::kSimplified)};
     fcitx::OptionWithAnnotation<SimplifiedKeyboardLayout, SimplifiedKeyboardLayoutI18NAnnotation> simplifiedKeyboardLayout{
         this, "SimplifiedKeyboardLayout", "簡體中文的鍵盤排列",
@@ -258,6 +259,7 @@ class ConfigSettings : public Settings {
       case Setting::kKeyboardLayout: return static_cast<int>(*config_.keyboardLayout);
       case Setting::kDictation: return *config_.dictation;
       case Setting::kSpeechModel: return static_cast<int>(*config_.speechModel);
+      case Setting::kTraditionalChinese: return *config_.traditionalChinese;
       case Setting::kSimplified: return *config_.simplified;
       case Setting::kSimplifiedToggle: return *config_.simplifiedToggle;
       case Setting::kCheckForUpdates: return *config_.checkForUpdates;
@@ -1025,7 +1027,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
     Controller& controller = session->controller;
     fcitx::Key key = event.rawKey();
     fcitx::KeySym sym = key.sym();
-    if (!event.isRelease() && settings_.flag(Setting::kSimplified) && settings_.flag(Setting::kSimplifiedToggle) &&
+    if (!event.isRelease() && SwitchesScript(settings_) && settings_.flag(Setting::kSimplifiedToggle) &&
         event.key().check(config_.simplifiedKey->normalize())) {
       controller.toggleSimplified();
       syncMenu(event.inputContext());
@@ -1102,6 +1104,11 @@ class Engine : public fcitx::InputMethodEngineV2 {
       case FcitxKey_KP_Page_Down: k.key = Key::kPageDown; break;
       case FcitxKey_Delete:
       case FcitxKey_KP_Delete: k.key = Key::kForwardDelete; break;
+      case FcitxKey_F6: k.key = Key::kF6; break;
+      case FcitxKey_F7: k.key = Key::kF7; break;
+      case FcitxKey_F8: k.key = Key::kF8; break;
+      case FcitxKey_F9: k.key = Key::kF9; break;
+      case FcitxKey_F10: k.key = Key::kF10; break;
       default:
         k.characters = fcitx::Key::keySymToUTF8(sym);  // the layout has applied Shift and Caps Lock
         k.dead = sym >= FcitxKey_dead_grave && sym <= FcitxKey_dead_longsolidusoverlay;
@@ -1200,7 +1207,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
     fcitx::StatusArea& menu = ic->statusArea();
     menu.clearGroup(fcitx::StatusGroup::InputMethod);
     std::string release = settings_.flag(Setting::kCheckForUpdates) ? newerRelease_ : "";
-    for (const MenuItem& item : InputMenu(settings_.flag(Setting::kSimplified), WritesSimplified(settings_), environment_.fullWidth, release)) {
+    for (const MenuItem& item : InputMenu(SwitchesScript(settings_), WritesSimplified(settings_), environment_.fullWidth, release)) {
       auto [at, made] = menuActions_.try_emplace(item.command);
       fcitx::SimpleAction& action = at->second;
       if (made) {

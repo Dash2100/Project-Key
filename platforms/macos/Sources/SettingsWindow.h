@@ -37,6 +37,7 @@ FOUNDATION_EXPORT NSString *const PKInputWindowKey;        // the sentence shows
 FOUNDATION_EXPORT NSString *const PKRowWidthKey;           // the row shown folded: 0 packs its candidates, 1 keeps the grid's width
 FOUNDATION_EXPORT NSString *const PKVerticalKey;           // 候選字排列: 0 橫式, 1 直式, a candidate per line
 FOUNDATION_EXPORT NSString *const PKKeyboardLayoutKey;    // 0 大千, 1 倚天, 2 許氏, 3 倚天 26 鍵, 4 IBM, 5 to 23 the romanizations
+FOUNDATION_EXPORT NSString *const PKTraditionalChineseKey;  // 繁體中文: with 簡體中文 and 日文, at least one is on (TraditionalOn)
 FOUNDATION_EXPORT NSString *const PKSimplifiedKey;         // 簡體中文: Simplified goes to the app, and 繁/簡 can be switched
 FOUNDATION_EXPORT NSString *const PKSimplifiedToggleKey;   // 快捷鍵切換繁簡
 FOUNDATION_EXPORT NSString *const PKSimplifiedKeyCodeKey;  // 繁簡切換鍵: keyCode (default kVK_ANSI_F)
@@ -90,6 +91,9 @@ FOUNDATION_EXPORT id<PKModels> PKInputMethodModels(void);
 FOUNDATION_EXPORT void PKEditUserPhrases(void);
 // The same for the words that are never offered (exclude-phrases.txt), as the input menu's 編輯排除詞… does.
 FOUNDATION_EXPORT void PKEditExcludedPhrases(void);
+// 日's, with kana readings (japanese-phrases.txt, japanese-exclude-phrases.txt).
+FOUNDATION_EXPORT void PKEditJapanesePhrases(void);
+FOUNDATION_EXPORT void PKEditJapaneseExcludedPhrases(void);
 // Shows the folder of the user's files (phrases.txt, exclude-phrases.txt, personal.txt) in Finder.
 FOUNDATION_EXPORT void PKShowDataFolder(void);
 // 恢復原廠設定: every setting back to its default, the obsolete ones gone too; the input method

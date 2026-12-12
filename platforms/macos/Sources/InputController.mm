@@ -902,6 +902,11 @@ ProjectKey::KeyEvent KeyEventFrom(NSEvent *event) {
     case kVK_PageUp: key.key = Key::kPageUp; break;
     case kVK_PageDown: key.key = Key::kPageDown; break;
     case kVK_ForwardDelete: key.key = Key::kForwardDelete; break;
+    case kVK_F6: key.key = Key::kF6; break;
+    case kVK_F7: key.key = Key::kF7; break;
+    case kVK_F8: key.key = Key::kF8; break;
+    case kVK_F9: key.key = Key::kF9; break;
+    case kVK_F10: key.key = Key::kF10; break;
     default: break;
   }
   key.shift = flags & NSEventModifierFlagShift;
@@ -1155,7 +1160,7 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
   NSMenu *menu = [[NSMenu alloc] init];
   const ProjectKey::Settings &settings = *SharedEnvironment().settings;
   std::string release = gNewerRelease && settings.flag(ProjectKey::Setting::kCheckForUpdates) ? gNewerRelease.UTF8String : "";
-  for (const ProjectKey::MenuItem &item : ProjectKey::InputMenu(settings.flag(ProjectKey::Setting::kSimplified),
+  for (const ProjectKey::MenuItem &item : ProjectKey::InputMenu(ProjectKey::SwitchesScript(settings),
                                                                 ProjectKey::WritesSimplified(settings), SharedEnvironment().fullWidth, release)) {
     if (item.command == ProjectKey::MenuCommand::kSeparator) {
       [menu addItem:NSMenuItem.separatorItem];
@@ -1335,7 +1340,7 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
                             return YES;
                           }
                         }
-                        if (SharedEnvironment().settings->flag(ProjectKey::Setting::kSimplified) &&
+                        if (ProjectKey::SwitchesScript(*SharedEnvironment().settings) &&
                             SharedEnvironment().settings->flag(ProjectKey::Setting::kSimplifiedToggle) &&
                             ProjectKey::MatchesShortcut(SimplifiedHotkey(), event.keyCode, event.modifierFlags)) {
                           self->_controller->toggleSimplified();

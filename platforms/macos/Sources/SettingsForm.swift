@@ -30,6 +30,7 @@ struct SettingsForm: View {
   @AppStorage(PKDictationKeyCodeKey) private var dictationKeyCode = Int(kVK_RightOption)
   @AppStorage(PKDictationModifiersKey) private var dictationModifiers = 0
   @AppStorage(PKSpeechModelKey) private var speechModel = 0
+  @AppStorage(PKTraditionalChineseKey) private var traditional = true
   @AppStorage(PKSimplifiedKey) private var simplified = false
   @AppStorage(PKSimplifiedToggleKey) private var simplifiedToggle = false
   @AppStorage(PKSimplifiedKeyCodeKey) private var simplifiedKeyCode = Int(kVK_ANSI_F)
@@ -128,6 +129,10 @@ struct SettingsForm: View {
   }
 
   private var simplifiedLabel: Color { simplified ? .primary : Color(nsColor: .disabledControlTextColor) }
+  private var scriptSwitchLabel: Color { simplified && traditional ? .primary : Color(nsColor: .disabledControlTextColor) }
+  // 繁體中文, 簡體中文 and 日文: the last one on cannot be turned off.
+  private var onlyTraditional: Bool { traditional && !simplified && japanese == 0 }
+  private var onlySimplified: Bool { simplified && !traditional && japanese == 0 }
   private var englishLabel: Color { englishMode ? .primary : Color(nsColor: .disabledControlTextColor) }
 
   var body: some View {
@@ -175,23 +180,26 @@ struct SettingsForm: View {
     switch page {
     case .method:
       Section("繁體中文") {
+        Toggle("啟用", isOn: $traditional)
+          .disabled(onlyTraditional)
         inputMethodRows($keyboardLayout)
       }
       // A Form's label keeps its color when disabled; these grey like their controls.
       Section("簡體中文") {
         Toggle(isOn: $simplified) {
-          Text("啟用繁簡輸出切換")
-          Text("開啟後預設輸出簡體，可用選單或快捷鍵切回繁體")
+          Text("啟用")
+          Text("與繁體中文都開啟時預設輸出簡體，可用選單或快捷鍵切回繁體")
         }
+        .disabled(onlySimplified)
         inputMethodRows($simplifiedKeyboardLayout, label: simplifiedLabel, sameAsTraditional: true)
           .disabled(!simplified)
         Toggle(isOn: $simplifiedToggle) {
-          Text("快捷鍵切換繁簡").foregroundStyle(simplifiedLabel)
+          Text("快捷鍵切換繁簡").foregroundStyle(scriptSwitchLabel)
         }
-        .disabled(!simplified)
+        .disabled(!simplified || !traditional)
         HotkeyRecorderRow(id: "simplified", title: "繁簡切換鍵", keyCode: $simplifiedKeyCode, modifiers: $simplifiedModifiers,
-                          allowLoneModifier: false, activeRecorder: $recordingTarget, labelColor: simplifiedLabel)
-          .disabled(!simplified)
+                          allowLoneModifier: false, activeRecorder: $recordingTarget, labelColor: scriptSwitchLabel)
+          .disabled(!simplified || !traditional)
       }
     case .mode:
       Section("英文模式") {
@@ -219,13 +227,14 @@ struct SettingsForm: View {
           Text("各 App 分開記住中英與全形")
           Text("切回 App 時恢復它上次的狀態")
         }
-        Picker(selection: $japanese) {
+        Picker(selection: Binding(get: { japanese }, set: { if $0 != 0 || traditional || simplified { japanese = $0 } })) {
           Text("關閉").tag(0)
           Text("羅馬字（shi：し）").tag(1)
           Text("注音（ㄒㄧ：し）").tag(2)
+          Text("JIS かな（d：し）").tag(3)
         } label: {
           Text("日文輸入（Beta）")
-          Text("多一個「あ」模式：打羅馬字或注音成假名與漢字，打錯中、日模式時按 ⇥ 轉換。沒開單按 ⇧ 時，⇪ 依序切換中、英、日")
+          Text("多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 ⇥ 轉換。沒開單按 ⇧ 時，⇪ 依序切換中、英、日")
         }
       }
       Section("⇥ 轉換") {
@@ -468,6 +477,20 @@ struct SettingsForm: View {
         } label: {
           Text("排除詞")
           Text("選字時按 ⌦ 也會加入")
+        }
+        if japanese != 0 {
+          LabeledContent {
+            Button("編輯…") { PKEditJapanesePhrases() }
+          } label: {
+            Text("日文自訂詞")
+            Text("每行一個詞和讀音，如 漢字 か-ん-じ")
+          }
+          LabeledContent {
+            Button("編輯…") { PKEditJapaneseExcludedPhrases() }
+          } label: {
+            Text("日文排除詞")
+            Text("選字時按 ⌦ 也會加入")
+          }
         }
         LabeledContent {
           Button("顯示") { PKShowDataFolder() }

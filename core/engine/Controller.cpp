@@ -16,6 +16,18 @@ namespace ProjectKey {
 
 namespace {
 
+// Shift's punctuation in JIS かな, as the key romaji types it with: Shift+, is 、 as , is.
+char KanaPunctuationKey(char key) {
+  switch (key) {
+    case '<': return ',';
+    case '>': return '.';
+    case '?': return '/';
+    case '}': return '[';
+    case '|': return ']';
+    default: return key;
+  }
+}
+
 std::u16string ToUtf16(const std::string& s) {
   std::u16string out;
   for (size_t i = 0; i < s.size();) {
@@ -110,11 +122,18 @@ void TypeKeys(Composer& composer, const std::string& keys) {
 }
 
 // Each kana a reading of its own, which the lexicon's words then take the place of.
-void InsertKana(Composer& composer, const std::string& kana) {
+// `letters`, what was typed for them, go with the first, for F9 and F10.
+void InsertKana(Composer& composer, const std::string& kana, std::string letters = "") {
   for (size_t at = 0; at < kana.size();) {
     size_t start = at;
     NextCodePoint(kana, at);
-    composer.insertSymbols(kana.substr(start, at - start));
+    // What is no reading of the lexicon's (a ゛ with no kana before it, a letter that spells none) goes in as itself.
+    std::string one = kana.substr(start, at - start);
+    if (composer.insertSymbols(one, letters)) {
+      letters.clear();
+    } else {
+      composer.insertLiteral(one);
+    }
   }
 }
 
@@ -268,6 +287,7 @@ const char* Settings::Name(Setting setting) {
     case Setting::kReturnAction: return "ReturnAction";
     case Setting::kEmojiList: return "EmojiList";
     case Setting::kWheelScroll: return "WheelScroll";
+    case Setting::kTraditionalChinese: return "TraditionalChinese";
   }
   return "";
 }
@@ -321,6 +341,7 @@ void Controller::makeComposer() {
   bool rememberChoices = env_.settings->flag(Setting::kRememberChoices);
   bool openWord = env_.settings->get(Setting::kReturnAction) == 1;  // what Enter would send shows as it is typed
   int keyboardLayout = KeyboardLayoutInUse(*env_.settings);
+  if (!ChineseOn(*env_.settings)) loadJapanese(/*pairs=*/true);  // 日 alone: what is typed from the start
   int japanese = JapaneseModeActive(env_) ? env_.settings->get(Setting::kJapanese) : 0;
   if (!env_.settings->flag(Setting::kFullWidthToggle)) env_.fullWidth = false;  // turned off while it was on
   ReloadUserPhrases(env_);
@@ -341,9 +362,10 @@ void Controller::makeComposer() {
   keyboardLayout_ = keyboardLayout;
   models_ = env_.models;
   composerPersonal_ = personal_;
-  if (japanese_) {  // its lexicon's words by themselves: the other models are Mandarin's
+  if (japanese_) {  // its lexicon's words by themselves: the other models are Mandarin's, but for the user
+    // model, whose kana readings never meet Zhuyin's.
     // On the layout's keys, which trackZhuyin keeps for Tab to make 中 of.
-    composer_ = std::make_unique<Composer>(env_.japanese, env_.japaneseBigram, nullptr, Composer::kContextWeight, Composer::kTrigramWeight,
+    composer_ = std::make_unique<Composer>(env_.japanese, env_.japaneseBigram, rememberChoices && personal_ ? env_.userModel : nullptr, Composer::kContextWeight, Composer::kTrigramWeight,
                                            nullptr, Composer::kCharWeight, nullptr, true, false, false, KeyboardLayout(keyboardLayout));
     loadKana(japanese_);
     return;
@@ -428,9 +450,18 @@ std::string ExcludedPhrasesPath(const Environment& env) {
   return Utf8(Path(env.userPhrasesPath).parent_path() / "exclude-phrases.txt");
 }
 
+std::string JapanesePhrasesPath(const Environment& env) {
+  return Utf8(Path(env.userPhrasesPath).parent_path() / "japanese-phrases.txt");
+}
+
+std::string JapaneseExcludedPath(const Environment& env) {
+  return Utf8(Path(env.userPhrasesPath).parent_path() / "japanese-exclude-phrases.txt");
+}
+
 void ReloadUserPhrases(Environment& env) {
   if (env.userPhrasesPath.empty()) return;
-  auto stampOf = [](const std::string& utf8Path) -> decltype(env.userPhrasesStamp) {
+  using Stamp = decltype(env.userPhrasesStamp);
+  auto stampOf = [](const std::string& utf8Path) -> Stamp {
     std::error_code error;
     auto written = std::filesystem::last_write_time(Path(utf8Path), error);
     if (error) return std::nullopt;
@@ -438,16 +469,20 @@ void ReloadUserPhrases(Environment& env) {
     if (error) return std::nullopt;
     return std::pair(written, size);
   };
-  std::string excludedPath = ExcludedPhrasesPath(env);
-  auto stamp = stampOf(env.userPhrasesPath);
-  auto excludedStamp = stampOf(excludedPath);
   Romanization romanization = RomanizationOf(KeyboardLayoutInUse(*env.settings));
-  if (stamp == env.userPhrasesStamp && excludedStamp == env.excludedPhrasesStamp && romanization == env.userPhrasesRomanization) return;
-  env.userPhrasesStamp = stamp;
-  env.excludedPhrasesStamp = excludedStamp;
+  auto reload = [&](Lexicon& lexicon, const std::string& path, const std::string& excludedPath, Stamp& known, Stamp& excludedKnown) {
+    Stamp stamp = stampOf(path), excludedStamp = stampOf(excludedPath);
+    if (stamp == known && excludedStamp == excludedKnown && (lexicon.isJapanese() || romanization == env.userPhrasesRomanization)) return;
+    known = stamp;
+    excludedKnown = excludedStamp;
+    lexicon.loadUserPhrases(path, excludedPath, lexicon.isJapanese() ? Romanization::kNone : romanization);
+    env.userPhrasesVersion++;
+  };
+  reload(*env.lm, env.userPhrasesPath, ExcludedPhrasesPath(env), env.userPhrasesStamp, env.excludedPhrasesStamp);
   env.userPhrasesRomanization = romanization;
-  env.lm->loadUserPhrases(env.userPhrasesPath, excludedPath, romanization);
-  env.userPhrasesVersion++;
+  if (env.japanese) {
+    reload(*env.japanese, JapanesePhrasesPath(env), JapaneseExcludedPath(env), env.japanesePhrasesStamp, env.japaneseExcludedStamp);
+  }
 }
 
 std::vector<std::string> DictationWords(const Environment& env) {
@@ -605,6 +640,7 @@ void Controller::clearTransientState() {
   capital_ = 0;
   replacing_ = 0;
   selectAnchor_.reset();
+  kanaForm_.clear();
   symbolReading_.clear();
   excludeConfirm_ = false;
   notice_.clear();
@@ -694,6 +730,7 @@ void Controller::showMode() {
   }
   syncEnglishMode();
   env_.shiftWalk.reset();  // a new field: the next tap goes back to the mode last typed in
+  if (!ChineseOn(*env_.settings)) loadJapanese(/*pairs=*/true);  // 日 alone: what is typed from the start
   client_.showIndicator(ModeLabel(env_));
 }
 
@@ -710,6 +747,14 @@ bool Controller::loadJapanese(bool pairs) {
     if (bigram->load(Utf8(Path(env_.japanesePath).parent_path() / "japanese-bigram.bin"))) env_.japaneseBigram = bigram;
   }
   return env_.japanese != nullptr;
+}
+
+bool Controller::setJapaneseMode(bool japanese) {
+  commit();
+  if (japanese && !loadJapanese(/*pairs=*/true)) return false;
+  env_.japaneseMode = japanese;
+  makeComposer();
+  return true;
 }
 
 void Controller::setMode(InputMode mode) {
@@ -743,7 +788,7 @@ void Controller::handleCapsLock() {
   forgetEnglishRun();
   env_.shiftWalk.reset();
   InputMode now = CurrentMode(env_);
-  if (env_.settings->flag(Setting::kJapanese) && !SwitchesMode(*env_.settings, Setting::kShiftToggle)) {
+  if (env_.settings->flag(Setting::kJapanese) && ChineseOn(*env_.settings) && !SwitchesMode(*env_.settings, Setting::kShiftToggle)) {
     // Without the Shift switch it is the only way to 日: 中, 英, 日 in turn.
     setMode(now == InputMode::kChinese ? InputMode::kEnglish : now == InputMode::kEnglish ? InputMode::kJapanese : InputMode::kChinese);
   } else {
@@ -911,7 +956,7 @@ void Controller::toggleFullWidth() {
 }
 
 void Controller::toggleSimplified() {
-  if (!env_.settings->flag(Setting::kSimplified)) return;
+  if (!SwitchesScript(*env_.settings)) return;
   int own = env_.settings->get(Setting::kSimplifiedKeyboardLayout);
   bool layoutChanges = own >= 0 && own != env_.settings->get(Setting::kKeyboardLayout);
   if (layoutChanges) {
@@ -932,7 +977,8 @@ void Controller::toggleMode() {
   }
   commit();
   forgetEnglishRun();
-  std::vector<InputMode> modes = {InputMode::kChinese, InputMode::kEnglish};
+  std::vector<InputMode> modes = {InputMode::kEnglish};
+  if (ChineseOn(*env_.settings)) modes.insert(modes.begin(), InputMode::kChinese);
   if (env_.settings->flag(Setting::kJapanese)) modes.push_back(InputMode::kJapanese);
   auto at = [](const std::vector<InputMode>& list, InputMode mode) { return std::ranges::find(list, mode) - list.begin(); };
   InputMode now = CurrentMode(env_);
@@ -1055,6 +1101,7 @@ bool Controller::handleKeyEvent(const KeyEvent& original) {
   }
   if (plainTab && convertComposition()) return true;
   trackZhuyin(event);
+  if (handleKanaForm(event)) return true;
   bool handled = choosing_ ? handleChoosing(event) : handleComposing(event);
   if (!handled) recentText_.clear();
   return handled;
@@ -1524,6 +1571,7 @@ bool Controller::handleComposing(const KeyEvent& event) {
     }
     // Apple's Zhuyin keyboard prints 、 on the \ key; McBopomofo's table has it on ', where ' is no Zhuyin.
     if (key == '\\' && !event.shift && !composer_->isReadingKey('\'')) key = '\'';
+    if (japanese_ == 3) key = KanaPunctuationKey(key);
     if (composer_->insertPunctuation(key)) {
       // A romanization's punctuation sends the sentence with it, as pinyin input methods do: the
       // composition shows letters, so punctuation kept in it would open the window for itself.
@@ -1592,6 +1640,8 @@ bool AppendLine(const std::string& path, const std::string& line) {
 void ReloadAfterEdit(Environment& env) {
   env.userPhrasesStamp.reset();
   env.excludedPhrasesStamp.reset();
+  env.japanesePhrasesStamp.reset();
+  env.japaneseExcludedStamp.reset();
   ReloadUserPhrases(env);
 }
 }  // namespace
@@ -1600,11 +1650,11 @@ bool Controller::addSelectedWord() {
   size_t from = std::min(*selectAnchor_, composer_->cursor()), to = std::max(*selectAnchor_, composer_->cursor());
   selectAnchor_.reset();
   std::optional<std::pair<std::string, std::string>> word = composer_->wordIn(from, to);
-  std::string text = word ? ReadWholeFile(env_.userPhrasesPath) : "";
+  std::string text = word ? ReadWholeFile(phrasesPath()) : "";
   std::string line = word ? word->first + ' ' + word->second + '\n' : "";
   bool already = HasLine(text, line);
   // At least two syllables: one is a word of the dictionary already.
-  if (!word || to - from < 2 || env_.userPhrasesPath.empty() || already || !AppendLine(env_.userPhrasesPath, line)) {
+  if (!word || to - from < 2 || env_.userPhrasesPath.empty() || already || !AppendLine(phrasesPath(), line)) {
     client_.beep();
     refresh();
     return true;
@@ -2013,7 +2063,7 @@ void Controller::excludeSelected() {
     return;
   }
   excludeConfirm_ = false;
-  std::string path = ExcludedPhrasesPath(env_);
+  std::string path = excludedPath();
   if (!AppendLine(path, word + ' ' + reading + '\n')) {
     client_.beep();
     return;
@@ -2057,9 +2107,9 @@ void Controller::promoteSelected() {
     return;
   }
   std::string line = word + ' ' + reading + '\n';
-  std::string text = ReadWholeFile(env_.userPhrasesPath);
+  std::string text = ReadWholeFile(phrasesPath());
   bool already = HasLine(text, line);
-  if (already || !AppendLine(env_.userPhrasesPath, line)) {
+  if (already || !AppendLine(phrasesPath(), line)) {
     client_.beep();
     return;
   }
@@ -2076,7 +2126,7 @@ void Controller::promoteSelected() {
   }
   notice_ = "已加入自訂詞「" + word + "」，按 " + env_.backspaceKeycap + " 還原";
   undoLine_ = line;
-  undoPath_ = env_.userPhrasesPath;
+  undoPath_ = phrasesPath();
   refresh();
 }
 
@@ -2291,10 +2341,38 @@ std::vector<std::string> ZhuyinSpellings(const std::string& romaji) {
 
 }  // namespace
 
+namespace {
+// JIS かな on a US keyboard, as Mozc's ibus key_translator has it: what each character types. Shift's
+// letters are their kana but for ぃ and っ (kanaUnit); Shift's 、。・「」 are punctuation (KanaPunctuationKey).
+constexpr std::pair<char, std::string_view> kKanaKeys[] = {
+    {'`', "ろ"}, {'1', "ぬ"}, {'2', "ふ"}, {'3', "あ"}, {'4', "う"}, {'5', "え"}, {'6', "お"}, {'7', "や"}, {'8', "ゆ"},
+    {'9', "よ"}, {'0', "わ"}, {'-', "ほ"}, {'=', "へ"}, {'q', "た"}, {'w', "て"}, {'e', "い"}, {'r', "す"}, {'t', "か"},
+    {'y', "ん"}, {'u', "な"}, {'i', "に"}, {'o', "ら"}, {'p', "せ"}, {'[', "゛"}, {']', "゜"}, {'\\', "む"}, {'a', "ち"},
+    {'s', "と"}, {'d', "し"}, {'f', "は"}, {'g', "き"}, {'h', "く"}, {'j', "ま"}, {'k', "の"}, {'l', "り"}, {';', "れ"},
+    {'\'', "け"}, {'z', "つ"}, {'x', "さ"}, {'c', "そ"}, {'v', "ひ"}, {'b', "こ"}, {'n', "み"}, {'m', "も"}, {',', "ね"},
+    {'.', "る"}, {'/', "め"}, {'~', "ろ"}, {'!', "ぬ"}, {'@', "ふ"}, {'#', "ぁ"}, {'$', "ぅ"}, {'%', "ぇ"}, {'^', "ぉ"},
+    {'&', "ゃ"}, {'*', "ゅ"}, {'(', "ょ"}, {')', "を"}, {'_', "ー"}, {'+', "へ"}, {'{', "゛"}, {':', "れ"}, {'"', "け"},
+};
+// The marks after a kana, as Mozc's kana.tsv joins them.
+constexpr std::string_view kVoicedKana[][2] = {
+    {"う゛", "ゔ"}, {"か゛", "が"}, {"き゛", "ぎ"}, {"く゛", "ぐ"}, {"け゛", "げ"}, {"こ゛", "ご"}, {"さ゛", "ざ"}, {"し゛", "じ"},
+    {"す゛", "ず"}, {"せ゛", "ぜ"}, {"そ゛", "ぞ"}, {"た゛", "だ"}, {"ち゛", "ぢ"}, {"つ゛", "づ"}, {"て゛", "で"}, {"と゛", "ど"},
+    {"は゛", "ば"}, {"ひ゛", "び"}, {"ふ゛", "ぶ"}, {"へ゛", "べ"}, {"ほ゛", "ぼ"}, {"は゜", "ぱ"}, {"ひ゜", "ぴ"}, {"ふ゜", "ぷ"},
+    {"へ゜", "ぺ"}, {"ほ゜", "ぽ"},
+};
+
+}  // namespace
+
 void Controller::loadKana(int japanese) {
   if (japanese == kanaTable_) return;
   kanaTable_ = japanese;
   kana_.clear();
+  if (japanese == 3) {  // each key's kana is its own spelling, and a kana and its mark spell another
+    for (const auto& [key, kana] : kKanaKeys) kana_.emplace(kana, kana);
+    for (const std::string_view kana : {"ぃ", "っ"}) kana_.emplace(kana, kana);
+    for (const auto& voiced : kVoicedKana) kana_.emplace(voiced[0], voiced[1]);
+    return;
+  }
   constexpr size_t kPrefix = sizeof("_kana_") - 1;
   // McBopomofo's table: a spelling's hiragana, then its katakana and, for a few, a word.
   for (std::string_view row : env_.lm->rowsStartingWith("_kana_")) {
@@ -2313,6 +2391,16 @@ void Controller::loadKana(int japanese) {
 }
 
 std::string Controller::kanaUnit(const KeyEvent& event, char key) const {
+  if (japanese_ == 3) {
+    bool letter = std::isalpha(static_cast<unsigned char>(key));
+    char lower = static_cast<char>(std::tolower(static_cast<unsigned char>(key)));
+    if (letter && (event.shift || (key != lower && !event.capsLock))) {
+      if (lower == 'e') return "ぃ";
+      if (lower == 'z') return "っ";
+    }
+    auto found = std::find_if(std::begin(kKanaKeys), std::end(kKanaKeys), [&](const auto& k) { return k.first == (letter ? lower : key); });
+    return found == std::end(kKanaKeys) ? "" : std::string(found->second);
+  }
   if (event.shift) return "";
   if (japanese_ == 1) {
     bool letter = (key >= 'a' && key <= 'z') || key == '-' || (key == '\'' && romaji_ == std::vector<std::string>{"n"});
@@ -2329,7 +2417,8 @@ std::string Controller::kanaOf(const std::string& spelling) const {
 
 void Controller::putKana(size_t units, const std::string& kana) {
   for (size_t i = 0; i < romaji_.size(); i++) composer_->backspace();
-  InsertKana(*composer_, kana);
+  // The letters go with the first kana they spell (kya: き), for F9 and F10; Zhuyin's and かな's are no letters.
+  InsertKana(*composer_, kana, japanese_ == 1 ? Join(romaji_, units) : "");
   romaji_.erase(romaji_.begin(), romaji_.begin() + units);
   for (const std::string& unit : romaji_) composer_->insertLiteral(unit);
 }
@@ -2364,12 +2453,97 @@ void Controller::typeKana(const std::string& unit) {
   if (composer_->isEmpty()) romaji_.clear();
   std::vector<std::string> open = romaji_;
   std::string kana;
-  bool taken = spellKana(open, kana, unit);
+  std::string typed = Join(romaji_, romaji_.size()) + unit, kept;
+  // A unit that spells no kana with what follows stays a letter (ws: w, then s), as in other IMEs.
+  while (!spellKana(open, kana, unit)) {
+    std::string first = open.empty() ? unit : open.front();
+    kana += first;
+    kept += first;
+    if (open.empty()) break;
+    open.erase(open.begin());
+  }
   for (size_t i = 0; i < romaji_.size(); i++) composer_->backspace();
-  InsertKana(*composer_, kana);
-  for (const std::string& letters : open) composer_->insertLiteral(letters);
+  // shortcut: the kept letters come off the front of the letters, right unless kana come before them in one key.
+  std::string letters = japanese_ == 1 ? typed.substr(kept.size(), typed.size() - kept.size() - Join(open, open.size()).size()) : "";
+  InsertKana(*composer_, kana, letters);
+  for (const std::string& rest : open) composer_->insertLiteral(rest);
   romaji_ = std::move(open);
-  if (!taken) client_.beep();
+}
+
+// Half-width katakana: each of these, then the voiced and semi-voiced as their base and a mark.
+constexpr std::u32string_view kFullKana = U"ァアィイゥウェエォオカキクケコサシスセソタチッツテトナニヌネノハヒフヘホマミムメモャヤュユョヨラリルレロワヲンー。「」、・";
+constexpr std::u32string_view kHalfKana = U"ｧｱｨｲｩｳｪｴｫｵｶｷｸｹｺｻｼｽｾｿﾀﾁｯﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓｬﾔｭﾕｮﾖﾗﾘﾙﾚﾛﾜｦﾝｰ｡｢｣､･";
+constexpr std::u32string_view kVoiced = U"ガギグゲゴザジズゼゾダヂヅデドバビブベボヴ", kVoicedBase = U"カキクケコサシスセソタチツテトハヒフヘホウ";
+constexpr std::u32string_view kSemiVoiced = U"パピプペポ", kSemiVoicedBase = U"ハヒフヘホ";
+
+std::string Controller::convertKana(Key key) const {
+  std::u32string text;
+  for (const Segment& segment : composer_->segments()) {
+    std::string part;
+    if (key == Key::kF9 || key == Key::kF10) {
+      for (size_t i = segment.start; i < segment.start + segment.length; i++) part += composer_->typedLetters(i);
+    } else if (segment.reading[0] != '_') {  // the kana, not punctuation or letters
+      std::copy_if(segment.reading.begin(), segment.reading.end(), std::back_inserter(part), [](char c) { return c != '-'; });
+    }
+    if (part.empty()) part = segment.text;
+    for (size_t at = 0; at < part.size();) {
+      char32_t c = NextCodePoint(part, at);
+      bool hiragana = c >= U'ぁ' && c <= U'ゖ', katakana = c >= U'ァ' && c <= U'ヶ';
+      if (key == Key::kF6 && katakana) c -= 0x60;
+      if ((key == Key::kF7 || key == Key::kF8) && hiragana) c += 0x60;
+      if (key == Key::kF8) {
+        if (size_t i = kVoiced.find(c); i != std::u32string_view::npos) {
+          c = kVoicedBase[i];
+          text += kHalfKana[kFullKana.find(c)];
+          c = U'ﾞ';
+        } else if (size_t j = kSemiVoiced.find(c); j != std::u32string_view::npos) {
+          text += kHalfKana[kFullKana.find(kSemiVoicedBase[j])];
+          c = U'ﾟ';
+        } else if (size_t k = kFullKana.find(c); k != std::u32string_view::npos) {
+          c = kHalfKana[k];
+        }
+      }
+      if (key == Key::kF9 && c > U' ' && c < 0x7f) c += 0xfee0;
+      text += c;
+    }
+  }
+  std::string utf8;
+  for (char32_t c : text) {
+    if (c < 0x80) {
+      utf8 += static_cast<char>(c);
+    } else if (c < 0x800) {
+      utf8 += {static_cast<char>(0xc0 | c >> 6), static_cast<char>(0x80 | (c & 0x3f))};
+    } else if (c < 0x10000) {
+      utf8 += {static_cast<char>(0xe0 | c >> 12), static_cast<char>(0x80 | (c >> 6 & 0x3f)), static_cast<char>(0x80 | (c & 0x3f))};
+    } else {
+      utf8 += {static_cast<char>(0xf0 | c >> 18), static_cast<char>(0x80 | (c >> 12 & 0x3f)), static_cast<char>(0x80 | (c >> 6 & 0x3f)),
+               static_cast<char>(0x80 | (c & 0x3f))};
+    }
+  }
+  return utf8;
+}
+
+bool Controller::handleKanaForm(const KeyEvent& event) {
+  bool converting = event.key >= Key::kF6 && event.key <= Key::kF10 && (japanese_ == 1 || event.key < Key::kF9);
+  if (converting && japanese_ && !composer_->isEmpty()) {
+    endRomaji();
+    choosing_ = false;
+    kanaForm_ = convertKana(event.key);
+    hidePanel();
+    client_.setComposition(Composition{kanaForm_, Utf16Length(kanaForm_)});
+    return true;
+  }
+  if (kanaForm_.empty()) return false;
+  std::string text = std::exchange(kanaForm_, "");
+  if (event.key == Key::kReturn) {
+    client_.insertText(text);
+    rememberCommitted(text);
+    composer_->clear();
+    return true;
+  }
+  if (event.key != Key::kEscape) return false;  // the words again, for the key to act on
+  refresh();
+  return true;
 }
 
 void Controller::endRomaji() {
@@ -2443,7 +2617,7 @@ void Controller::commit() {
   dropSymbolList();  // leaving the app with a list open sends nothing of it
   if (!composer_->isEmpty()) {
     // A pending reading alone commits nothing but still ends the composition.
-    std::string text = composer_->text();
+    std::string text = kanaForm_.empty() ? composer_->text() : std::exchange(kanaForm_, "");
     client_.insertText(text);
     rememberCommitted(text);
     learn(text);

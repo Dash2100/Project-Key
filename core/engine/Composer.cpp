@@ -264,7 +264,8 @@ class TonelessModel : public LanguageModel {
       : lm_(std::move(lm)), abbreviated_(abbreviated), fuzzy_(fuzzy), romanized_(romanization != Romanization::kNone), romanization_(romanization) {}
 
   std::vector<Unigram> getUnigrams(const std::string& reading) override {
-    if (reading.find(Reading::kOr) != std::string::npos) return either(reading);
+    // A symbol's reading is never split: _punctuation_/ is the / key's, not either of two.
+    if (IsSpelledEither(reading)) return either(reading);
     if (!fuzzy_ || reading.empty() || reading[0] == '_') return lookup(reading);
     auto cached = fuzzyCache_.find(reading);
     if (cached != fuzzyCache_.end()) return cached->second;
@@ -384,7 +385,7 @@ class TonelessModel : public LanguageModel {
   }
 
   bool hasUnigrams(const std::string& reading) override {
-    if (!fuzzy_ && reading.find(Composer::kAnyTone) == std::string::npos && reading.find(Reading::kOr) == std::string::npos) {
+    if (!fuzzy_ && reading.find(Composer::kAnyTone) == std::string::npos && !IsSpelledEither(reading)) {
       if (lm_->hasUnigrams(reading)) return true;
       return userChoices_ && !reading.empty() && reading[0] != '_' && !userChoices_->newWordsFor(reading).empty();
     }
@@ -424,6 +425,10 @@ class TonelessModel : public LanguageModel {
 
  private:
   static constexpr size_t kCacheSize = 4096;
+
+  static bool IsSpelledEither(const std::string& reading) {
+    return !reading.empty() && reading[0] != '_' && reading.find(Reading::kOr) != std::string::npos;
+  }
 
   static bool IsMacro(const Unigram& unigram) { return unigram.rawValue().starts_with(kMacroPrefix); }
 
@@ -782,8 +787,10 @@ void Lexicon::loadUserPhrases(const std::string& path, const std::string& exclud
   McBopomofoLM::loadUserPhrases(userPhrasesText_.data(), userPhrasesText_.size());  // which keeps pointing into the text
   excludedPhrasesText_ = std::move(excludedText);
   McBopomofoLM::loadExcludedPhrases(excludedPhrasesText_.data(), excludedPhrasesText_.size());
-  userPhrasesProblem_ = FirstBadLine(phrases, "自訂詞", romanization);
-  if (userPhrasesProblem_.empty()) userPhrasesProblem_ = FirstBadLine(excluded, "排除詞", romanization);
+  if (!japanese_) {
+    userPhrasesProblem_ = FirstBadLine(phrases, "自訂詞", romanization);
+    if (userPhrasesProblem_.empty()) userPhrasesProblem_ = FirstBadLine(excluded, "排除詞", romanization);
+  }
   userReadings_.clear();
   std::istringstream lines(userPhrasesText_);
   std::string line;
@@ -1200,11 +1207,11 @@ bool Composer::insertPunctuation(char key) {
 
 bool Composer::insertLiteral(const std::string& text) { return insertSymbols(kLiteral + text); }
 
-bool Composer::insertSymbols(const std::string& reading) {
+bool Composer::insertSymbols(const std::string& reading, const std::string& letters) {
   if (!lm_->hasUnigrams(reading)) return false;
   if (!readingShown_) showReading(/*ending=*/true);  // the open syllable goes in as its word
   endReading();
-  insertReading(reading);
+  insertReading(reading, letters);
   walk();
   return true;
 }
@@ -2689,6 +2696,13 @@ std::optional<std::pair<std::string, std::string>> Composer::wordIn(size_t from,
       at = end + separator.size();
     }
     if (syllables.size() != segment.length) return std::nullopt;
+    // 日's words do not stand one character to a kana (漢字, か-ん-じ), so they go whole, when wholly selected.
+    auto* lexicon = dynamic_cast<const Lexicon*>(lm_.get());
+    if (lexicon && lexicon->isJapanese() && segment.start >= from && segment.start + segment.length <= to) {
+      word += segment.text;
+      reading += (reading.empty() ? "" : separator) + own;
+      continue;
+    }
     std::vector<size_t> starts;  // where each character begins
     for (size_t at = 0; at < segment.text.size();) {
       starts.push_back(at);
