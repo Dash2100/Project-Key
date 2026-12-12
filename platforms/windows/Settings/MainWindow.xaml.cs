@@ -140,7 +140,7 @@ public sealed partial class MainWindow : Window {
       bool zhuyin = (TraditionalChinese.IsOn && traditionalZhuyin) || (Simplified.IsOn && simplifiedZhuyin);
       bool pinyin = (TraditionalChinese.IsOn && !traditionalZhuyin) || (Simplified.IsOn && !simplifiedZhuyin);
       bool sentence = pinyin || (zhuyin && !BoBan.IsOn);
-      ModePerAppCard.IsEnabled = EnglishMode.IsOn || FullWidthToggle.IsOn;
+      ModePerAppCard.IsEnabled = ShiftToggleCard.IsEnabled || FullWidthToggle.IsOn || (TraditionalChinese.IsOn && Simplified.IsOn);
       DictationKeyCard.IsEnabled = Dictation.IsOn;
       FuzzySoundsCard.IsEnabled = chinese;
       BoBanCard.IsEnabled = zhuyin;

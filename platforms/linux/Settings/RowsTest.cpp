@@ -48,7 +48,9 @@ int main() {
   assert(pages.at("ShiftToggle") == "快捷鍵" && pages.at("EnglishMode") == "輸入方式");
   assert(pages.at("CandidatePosition") == "選字" && pages.at("TypingCandidates") == "候選視窗");
   assert(!enabled("TraditionalChinese") && !enabled("ShiftToggle") && !enabled("CapsLockToggle"));
+  assert(!enabled("ModePerApp"));
   config["Japanese"] = "羅馬字";
+  assert(enabled("ModePerApp"));
   assert(enabled("TraditionalChinese") && enabled("ShiftToggle") && !enabled("CapsLockToggle"));
   config["TraditionalChinese"] = "False";
   assert(!enabled("ShiftToggle") && !enabled("BoBan"));
@@ -60,6 +62,8 @@ int main() {
   assert(!enabled("SimplifiedKey"));
   config["Simplified"] = "True";
   assert(enabled("SimplifiedKey"));
+  config["EnglishMode"] = "False";
+  assert(enabled("ModePerApp"));
 
   config["OmitTones"] = "True";
   config["Abbreviated"] = "True";

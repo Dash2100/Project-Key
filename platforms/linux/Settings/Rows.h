@@ -380,12 +380,12 @@ bool RowEnabled(const Row& row, Value value) {
   // 繁簡 switches between the two, so both are on (SwitchesScript).
   if (key == "SimplifiedToggle" || key == "SimplifiedKey") return on("Simplified") && on("TraditionalChinese");
   // Shift has two languages to go between: 英, or 中 and 日 (CanSwitchModes).
-  if (key == "ShiftToggle") {
+  if (key == "ShiftToggle" || key == "ModePerApp") {
+    if (key == "ModePerApp" && (on("FullWidthToggle") || (on("TraditionalChinese") && on("Simplified")))) return true;
     std::string japanese = value("Japanese");
     return on("EnglishMode") || ((on("TraditionalChinese") || on("Simplified")) && !japanese.empty() && japanese != "關閉");
   }
   if (key == "ProofPreview" || key == "ChoosingProof") return !on("InputWindow");
-  if (key == "ModePerApp") return on("EnglishMode") || on("FullWidthToggle");
   if (key == "RowWidth") return value("Vertical") != "直式";
   // ㄅ半 applies to Zhuyin only. Keep shared options available for other enabled layouts.
   const auto zhuyin = [](const std::string& layout) {
@@ -541,7 +541,7 @@ inline const std::vector<Group>& Groups() {
            {Row::kHeading, "", "英文"},
            {Row::kToggle, "EnglishMode", "啟用", "關閉後，切換語言時會略過英文"},
            {Row::kHeading, "", "應用程式"},
-           {Row::kToggle, "ModePerApp", "記住各 App 的輸入狀態", "切回 App 時恢復英文及全半形狀態"},
+           {Row::kToggle, "ModePerApp", "記住各 App 的輸入狀態", "切回 App 時恢復輸入語言、繁簡及全半形狀態"},
            {Row::kToggle, "ShowModeOnFocus", "聚焦時顯示輸入模式", "切換視窗或點入輸入框時，顯示目前的輸入模式"},
        }},
       {"快捷鍵", "preferences-desktop-keyboard-shortcuts-symbolic",
@@ -561,7 +561,7 @@ inline const std::vector<Group>& Groups() {
       {"打字", "document-edit-symbolic",
        {
            {Row::kHeading, "", "注音與拼音"},
-           {Row::kToggle, "BoBan", "ㄅ半模式", "注音逐字選字，輸入聲調後按數字鍵立即送出，空白鍵翻頁"},
+           {Row::kToggle, "BoBan", "ㄅ半模式", "輸入聲調後用方向鍵選字，接著打注音就送出反白字。數字鍵直接選字，空白鍵翻頁"},
            {Row::kToggle, "OmitTones", "省略聲調", "ㄕㄉㄜ 直接成「是的」"},
            {Row::kToggle, "Abbreviated", "簡拼", "ㄨㄇ 成「我們」"},
            {Row::kToggle, "FuzzySounds", "近似音", "ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出"},

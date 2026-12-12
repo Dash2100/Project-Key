@@ -324,6 +324,71 @@ int main(int argc, char** argv) {
     assert(client.panelVisible && client.panel.selectedRow == 0);
     assert(controller.handleKey(Special(ProjectKey::Key::kReturn)));
     assert(client.marked.empty() && !client.panelVisible);
+
+    // The next syllable accepts the highlighted word and keeps its own first key.
+    for (int vertical : {0, 1}) {
+      settings.set(Setting::kVertical, vertical);
+      Type(controller, "su3");
+      auto before = client.committed;
+      auto forward = Special(vertical ? Key::kDown : Key::kRight);
+      auto backward = Special(vertical ? Key::kUp : Key::kLeft);
+      assert(controller.handleKey(forward) && client.panel.selection == 1);
+      assert(controller.handleKey(backward) && client.panel.selection == 0);
+      assert(controller.handleKey(forward) && client.panel.selection == 1);
+      auto selected = client.panel.rows[0][1];
+      Type(controller, "c");
+      assert(client.committed == before + selected && client.marked == "ㄏ" && !client.panelVisible);
+      Type(controller, "l3");
+      assert(client.panelVisible && client.panel.selection == 0);
+      auto next = client.panel.rows[0][0];
+      assert(controller.handleKey(Special(Key::kReturn)));
+      assert(client.committed == before + selected + next && client.marked.empty());
+    }
+    auto before = client.committed;
+    Type(controller, "su3");
+    auto first = client.panel.rows[0][0];
+    Type(controller, "cl3");
+    assert(client.committed == before + first && client.panelVisible);
+    assert(controller.handleKey(Special(Key::kEscape)) && client.committed == before + first);
+  }
+  // Per-app language, script and width are independent, even without a focus badge.
+  {
+    MemorySettings prefs;
+    prefs.set(Setting::kModePerApp, 1);
+    prefs.set(Setting::kJapanese, 1);
+    prefs.set(Setting::kSimplified, 1);
+    prefs.set(Setting::kTraditional, 1);
+    prefs.set(Setting::kSimplifiedKeyboardLayout, 5);
+    prefs.set(Setting::kShowModeOnFocus, 0);
+    Environment modes;
+    modes.settings = &prefs;
+    modes.lm = env.lm;
+    modes.japanese = env.lm;  // exercise switching without requiring a bundled Japanese dictionary
+    FakeClient a, b;
+    Controller notes(modes, a), chat(modes, b);
+    notes.setApp("notes");
+    chat.setApp("chat");
+    notes.showMode();
+    notes.toggleSimplified();
+    notes.toggleFullWidth();
+    assert(ModeLabel(modes) == "拼全簡" && prefs.flag(Setting::kTraditional));
+    chat.showMode();
+    assert(ModeLabel(modes) == "ㄅ半繁");
+    assert(chat.setJapaneseMode(true));
+    notes.showMode();
+    assert(ModeLabel(modes) == "拼全簡");
+    chat.showMode();
+    assert(ModeLabel(modes) == "あ半" && b.indicator.empty());
+    notes.showMode();
+    prefs.set(Setting::kJapanese, 0);
+    chat.showMode();
+    assert(ModeLabel(modes) == "ㄅ半繁");
+    prefs.set(Setting::kSimplified, 0);
+    notes.showMode();
+    assert(ModeLabel(modes) == "ㄅ全");
+    prefs.set(Setting::kModePerApp, 0);
+    chat.showMode();
+    assert(modes.appModes.empty() && !modes.appTraditional && ModeLabel(modes) == "ㄅ全");
   }
   // First symbols: ㄨㄇ shows 我ㄇ. Tab would make the keys English (ja), which the proof
   // row shows instead; the row still marks the guess 我們.

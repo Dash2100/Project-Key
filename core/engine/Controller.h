@@ -131,7 +131,7 @@ enum class Setting {
   kThemeColor,          // 主題色, Metrics::Colors::ThemeColor: 0 青綠 to 6 石墨, 7 the system's accent, 8 kCustomThemeColor
   kCustomThemeColor,    // the user's own 主題色, 0xRRGGBB
   kEnglishMode,         // 英文: include English in language switching
-  kModePerApp,          // each app keeps its own 中/英 and full-width (Controller::showMode); off, one mode for all
+  kModePerApp,          // each app keeps its language, script and width (Controller::showMode); off, one mode for all
   kShowModeOnFocus,     // display the current input mode when a field takes focus
   kInputWindow,         // 獨立輸入視窗: the sentence shows only in the panel's proof row, and the app a placeholder (Controller::refresh)
   kBadgeColor,          // 切換提示色, Metrics::Colors::BadgeColor; 9, the default, follows kThemeColor
@@ -252,9 +252,14 @@ struct Environment {
   std::shared_ptr<const Bigram> japaneseBigram;  // null without the file: words are then ranked alone
   std::string japanesePath;
   bool fullWidth = false;    // Shift+Space: letters, digits, symbols and spaces typed outside a composition are full-width
-  // With Setting::kModePerApp: the app englishMode and fullWidth are now for, and what each other app left them at.
+  struct AppMode {
+    InputMode language;
+    bool fullWidth;
+    bool traditional;
+  };
   std::string modeApp;
-  std::unordered_map<std::string, std::pair<bool, bool>> appModes;
+  std::optional<bool> appTraditional;  // override the global script without writing settings on focus
+  std::unordered_map<std::string, AppMode> appModes;
   // Traditional characters to Simplified ones, for Setting::kSimplified; null when the table is missing.
   std::shared_ptr<const std::unordered_map<char32_t, char32_t>> simplified;
   std::string tabKeycap = "Tab";  // the key the conversion previews end with
@@ -292,6 +297,11 @@ inline bool WritesSimplified(const Settings& settings) {
   return settings.flag(Setting::kSimplified) && (!settings.flag(Setting::kTraditional) || !TraditionalOn(settings));
 }
 
+inline bool WritesSimplified(const Environment& env) {
+  if (env.appTraditional && SwitchesScript(*env.settings)) return !*env.appTraditional;
+  return WritesSimplified(*env.settings);
+}
+
 // Traditional and Simplified share one mode. Shift can switch 中 and 日 without 英.
 inline bool CanSwitchModes(const Settings& settings) {
   return settings.flag(Setting::kEnglishMode) || (ChineseOn(settings) && settings.flag(Setting::kJapanese));
@@ -317,9 +327,10 @@ inline InputMode CurrentMode(const Environment& env) {
 }
 
 // The keyboard layout typed with: 簡體中文's own while Simplified is written, kKeyboardLayout otherwise.
-inline int KeyboardLayoutInUse(const Settings& settings) {
+inline int KeyboardLayoutInUse(const Environment& env) {
+  const Settings& settings = *env.settings;
   int simplified = settings.get(Setting::kSimplifiedKeyboardLayout);
-  return WritesSimplified(settings) && simplified >= 0 ? simplified : settings.get(Setting::kKeyboardLayout);
+  return WritesSimplified(env) && simplified >= 0 ? simplified : settings.get(Setting::kKeyboardLayout);
 }
 
 // The romanization Setting::kKeyboardLayout names from 5 on; none for the Zhuyin layouts.
@@ -330,10 +341,10 @@ inline Romanization RomanizationOf(int keyboardLayout) {
 // The badge's text: the language, the width and, with 簡體中文 on, the script: ㄅ半, Ａ全簡, ㄅ半繁, or
 // 拼半 with a romanization. Ａ is full-width so both letters are as wide.
 inline std::string ModeLabel(const Environment& env) {
-  const char* chinese = RomanizationOf(KeyboardLayoutInUse(*env.settings)) == Romanization::kNone ? "ㄅ" : "拼";
+  const char* chinese = RomanizationOf(KeyboardLayoutInUse(env)) == Romanization::kNone ? "ㄅ" : "拼";
   bool japanese = JapaneseModeActive(env);
   std::string label = std::string(EnglishModeActive(env) ? "Ａ" : japanese ? "あ" : chinese) + (env.fullWidth ? "全" : "半");
-  if (env.settings->flag(Setting::kSimplified) && !japanese) label += WritesSimplified(*env.settings) ? "簡" : "繁";
+  if (env.settings->flag(Setting::kSimplified) && !japanese) label += WritesSimplified(env) ? "簡" : "繁";
   return label;
 }
 

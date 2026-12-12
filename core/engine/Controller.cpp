@@ -339,7 +339,7 @@ void Controller::setProfile(Composer::Profile profile) {
 
 void Controller::makeComposer() {
   if (!composer_) replacing_ = 0;
-  int keyboardLayout = KeyboardLayoutInUse(*env_.settings);
+  int keyboardLayout = KeyboardLayoutInUse(env_);
   bool single = RomanizationOf(keyboardLayout) == Romanization::kNone && env_.settings->flag(Setting::kBoBan);
   bool abbreviated = !single && env_.settings->flag(Setting::kAbbreviated);
   bool omitTones = !single && !abbreviated && RomanizationOf(keyboardLayout) == Romanization::kNone && env_.settings->flag(Setting::kOmitTones);
@@ -474,7 +474,7 @@ void ReloadUserPhrases(Environment& env) {
     if (error) return std::nullopt;
     return std::pair(written, size);
   };
-  Romanization romanization = RomanizationOf(KeyboardLayoutInUse(*env.settings));
+  Romanization romanization = RomanizationOf(KeyboardLayoutInUse(env));
   auto reload = [&](Lexicon& lexicon, const std::string& path, const std::string& excludedPath, Stamp& known, Stamp& excludedKnown) {
     Stamp stamp = stampOf(path), excludedStamp = stampOf(excludedPath);
     if (stamp == known && excludedStamp == excludedKnown && (lexicon.isJapanese() || romanization == env.userPhrasesRomanization)) return;
@@ -597,7 +597,7 @@ std::string ToSimplified(const std::unordered_map<char32_t, char32_t>& table, co
 }
 
 bool SimplifiedClient::on() const {
-  return env_.simplified && env_.settings && WritesSimplified(*env_.settings);
+  return env_.simplified && env_.settings && WritesSimplified(env_);
 }
 
 std::string SimplifiedClient::convert(const std::string& text) const {
@@ -724,12 +724,26 @@ void Controller::syncEnglishMode() {
 
 void Controller::showMode() {
   if (!env_.settings->flag(Setting::kModePerApp)) {
-    env_.modeApp.clear();  // turned off: the mode the last app left is everyone's
+    // Turning the feature off keeps the current state for all apps.
+    if (env_.appTraditional && SwitchesScript(*env_.settings) && *env_.appTraditional != env_.settings->flag(Setting::kTraditional)) {
+      env_.settings->set(Setting::kTraditional, *env_.appTraditional);
+    }
+    env_.appTraditional.reset();
+    env_.modeApp.clear();
+    env_.appModes.clear();
   } else if (!app_.empty() && app_ != env_.modeApp) {  // an app that does not say which it is keeps the mode
-    // Just turned on, the mode as it is belongs to this app.
-    if (!env_.modeApp.empty()) {
-      env_.appModes[env_.modeApp] = {env_.englishMode, env_.fullWidth};
-      std::tie(env_.englishMode, env_.fullWidth) = env_.appModes[app_];
+    // The first app inherits the current mode. New apps start with the global Chinese script.
+    bool traditional = env_.settings->flag(Setting::kTraditional);
+    if (env_.modeApp.empty()) {
+      env_.appTraditional = traditional;
+    } else {
+      env_.appModes[env_.modeApp] = {CurrentMode(env_), env_.fullWidth, env_.appTraditional.value_or(traditional)};
+      auto [it, inserted] = env_.appModes.try_emplace(app_, Environment::AppMode{InputMode::kChinese, false, traditional});
+      const auto& mode = it->second;
+      env_.englishMode = mode.language == InputMode::kEnglish;
+      env_.japaneseMode = mode.language == InputMode::kJapanese && env_.settings->flag(Setting::kJapanese) && loadJapanese(true);
+      env_.fullWidth = mode.fullWidth;
+      env_.appTraditional = mode.traditional;
     }
     env_.modeApp = app_;
   }
@@ -971,7 +985,8 @@ void Controller::toggleSimplified() {
     forgetEnglishRun();
   }
   syncEnglishMode();
-  env_.settings->set(Setting::kTraditional, WritesSimplified(*env_.settings));
+  if (env_.appTraditional) env_.appTraditional = WritesSimplified(env_);
+  else env_.settings->set(Setting::kTraditional, WritesSimplified(*env_.settings));
   client_.showIndicator(ModeLabel(env_));
   if (!composer_->isEmpty()) refresh();  // the composition shows in the other script
 }
@@ -1109,6 +1124,14 @@ bool Controller::handleKeyEvent(const KeyEvent& original) {
     return capsLetter;
   }
   if (plainTab && convertComposition()) return true;
+  // Accept the highlighted word before tracking the next Zhuyin syllable. Numbered
+  // choices take priority over the same keys on the phonetic layout.
+  if (choosing_ && boBan() && symbolReading_.empty() && event.key == Key::kCharacter && !event.shift && !event.numpad) {
+    char c = SingleCharacter(event);
+    if (c && !(c >= '1' && c < '1' + columns()) && composer_->isReadingKey(c) && !composer_->isToneKey(c)) {
+      pick(selection_);
+    }
+  }
   trackZhuyin(event);
   if (handleKanaForm(event)) return true;
   bool handled = choosing_ ? handleChoosing(event) : handleComposing(event);

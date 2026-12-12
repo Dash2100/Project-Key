@@ -581,9 +581,9 @@ void Serve(HANDLE pipe) {
       if (!gSettings.flag(Setting::kEnglishMode)) gEnvironment.englishMode = false;
       recorder.reply.englishMode = EnglishModeActive(gEnvironment);
       recorder.reply.fullWidth = gEnvironment.fullWidth;
-      recorder.reply.simplified = WritesSimplified(gSettings);
+      recorder.reply.simplified = WritesSimplified(gEnvironment);
       recorder.reply.simplifiedOffered = SwitchesScript(gSettings);
-      recorder.reply.romanized = RomanizationOf(KeyboardLayoutInUse(gSettings)) != Romanization::kNone;
+      recorder.reply.romanized = RomanizationOf(KeyboardLayoutInUse(gEnvironment)) != Romanization::kNone;
       recorder.reply.appearance = gSettings.get(Setting::kAppearance);
       recorder.reply.themeColor = gSettings.get(Setting::kThemeColor);
       recorder.reply.customThemeColor = static_cast<uint32_t>(gSettings.get(Setting::kCustomThemeColor));

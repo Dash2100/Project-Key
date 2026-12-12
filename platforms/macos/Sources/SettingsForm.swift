@@ -250,9 +250,9 @@ struct SettingsForm: View {
       Section("應用程式") {
         Toggle(isOn: $modePerApp) {
           Text("記住各 App 的輸入狀態")
-          Text("切回 App 時恢復英文及全半形狀態")
+          Text("切回 App 時恢復輸入語言、繁簡及全半形狀態")
         }
-        .disabled(!englishMode && !fullWidthToggle)
+        .disabled(!englishMode && !fullWidthToggle && !(traditional && simplified) && !((traditional || simplified) && japanese != 0))
         Toggle(isOn: $showModeOnFocus) {
           Text("聚焦時顯示輸入模式")
           Text("切換視窗或點入輸入框時，顯示目前的輸入模式")
@@ -305,7 +305,7 @@ struct SettingsForm: View {
       Section("注音與拼音") {
         Toggle(isOn: $boBan) {
           Text("ㄅ半模式")
-          Text("注音逐字選字，輸入聲調後按數字鍵立即送出，空白鍵翻頁")
+          Text("輸入聲調後用方向鍵選字，接著打注音就送出反白字。數字鍵直接選字，空白鍵翻頁")
         }
         .disabled(!hasZhuyin)
         Toggle(isOn: $omitTones) {

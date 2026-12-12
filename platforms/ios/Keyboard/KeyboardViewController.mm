@@ -968,7 +968,7 @@ static UIFont *SymbolFont(NSString *symbol) {
   gShowsPreview = [defaults objectForKey:kCharacterPreviewKey] ? [defaults boolForKey:kCharacterPreviewKey] : YES;
   [self applyHaptics:[defaults objectForKey:kHapticsKey] ? [defaults integerForKey:kHapticsKey] : 1];
   _customSymbols = Lines(kCustomSymbolsKey, kDefaultCustomSymbols);
-  _romanized = ProjectKey::RomanizationOf(ProjectKey::KeyboardLayoutInUse(*SharedEnvironment().settings)) !=
+  _romanized = ProjectKey::RomanizationOf(ProjectKey::KeyboardLayoutInUse(SharedEnvironment())) !=
                ProjectKey::Romanization::kNone;
   if (_japanese && ![self japaneseSetting]) {  // 日 turned off in the app
     _controller->setJapaneseMode(false);
