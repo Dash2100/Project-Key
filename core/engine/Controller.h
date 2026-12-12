@@ -130,7 +130,7 @@ enum class Setting {
   kSimplifiedKeyboardLayout,  // 簡體中文's keyboard layout, in kKeyboardLayout's values; -1, the default, for kKeyboardLayout's
   kThemeColor,          // 主題色, Metrics::Colors::ThemeColor: 0 青綠 to 6 石墨, 7 the system's accent, 8 kCustomThemeColor
   kCustomThemeColor,    // the user's own 主題色, 0xRRGGBB
-  kEnglishMode,         // 英文模式: 英 can be switched to; off, kShiftToggle and kCapsLockToggle do nothing
+  kEnglishMode,         // 英文: include English in language switching
   kModePerApp,          // each app keeps its own 中/英 and full-width (Controller::showMode); off, one mode for all
   kInputWindow,         // 獨立輸入視窗: the sentence shows only in the panel's proof row, and the app a placeholder (Controller::refresh)
   kBadgeColor,          // 切換提示色, Metrics::Colors::BadgeColor; 9, the default, follows kThemeColor
@@ -291,9 +291,13 @@ inline bool WritesSimplified(const Settings& settings) {
   return settings.flag(Setting::kSimplified) && (!settings.flag(Setting::kTraditional) || !TraditionalOn(settings));
 }
 
-// Whether a 中/英 switch, kShiftToggle or kCapsLockToggle, is on: itself on, with 英文模式.
+// Traditional and Simplified share one mode. Shift can switch 中 and 日 without 英.
+inline bool CanSwitchModes(const Settings& settings) {
+  return settings.flag(Setting::kEnglishMode) || (ChineseOn(settings) && settings.flag(Setting::kJapanese));
+}
+
 inline bool SwitchesMode(const Settings& settings, Setting toggle) {
-  return settings.flag(Setting::kEnglishMode) && settings.flag(toggle);
+  return settings.flag(toggle) && (toggle == Setting::kShiftToggle ? CanSwitchModes(settings) : settings.flag(Setting::kEnglishMode));
 }
 
 // Whether 英文模式 is currently active: enabled in settings and switched to 英.

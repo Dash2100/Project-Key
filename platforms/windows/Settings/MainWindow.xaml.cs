@@ -74,20 +74,11 @@ public sealed partial class MainWindow : Window {
     Bind(ModePerApp, "ModePerApp", false);
     Bind(Japanese, "Japanese", 0);
     Bind(EnglishToZhuyin, "EnglishToZhuyin");
-    void EnableEnglish() =>
-        CapsLockToggleCard.IsEnabled = ShiftToggleCard.IsEnabled = EnglishToZhuyinCard.IsEnabled = EnglishMode.IsOn;
-    EnglishMode.Toggled += (_, _) => EnableEnglish();
-    EnableEnglish();
     Bind(ZhuyinToEnglish, "ZhuyinToEnglish");
     Bind(Dictation, "Dictation", false);
+    Bind(TraditionalChinese, "TraditionalChinese");
     Bind(Simplified, "Simplified", false);
     Bind(SimplifiedToggle, "SimplifiedToggle", false);
-    // 簡體中文's layout and switching 繁/簡 are offered only while 簡體中文 is on.
-    void EnableSimplified() =>
-        SimplifiedInputMethodCard.IsEnabled = SimplifiedKeyboardLayoutCard.IsEnabled =
-            SimplifiedToggleCard.IsEnabled = SimplifiedKeyCard.IsEnabled = Simplified.IsOn;
-    Simplified.Toggled += (_, _) => EnableSimplified();
-    EnableSimplified();
     BindHotkey(SimplifiedKeyButton, "SimplifiedKey", "SimplifiedModifiers", DefaultSimplifiedVk, DefaultSimplifiedMods,
                allowLoneModifier: false);
     Bind(CheckForUpdates, "CheckForUpdates");
@@ -106,6 +97,37 @@ public sealed partial class MainWindow : Window {
     BindLayout(InputMethod, KeyboardLayoutCard, KeyboardLayout, "KeyboardLayout", 0, InputMethods);
     BindLayout(SimplifiedInputMethod, SimplifiedKeyboardLayoutCard, SimplifiedKeyboardLayout, "SimplifiedKeyboardLayout", -1,
                [new("與繁體相同", "", -1, ["與繁體相同"]), .. InputMethods]);
+    void UpdateAvailability() {
+      bool chinese = TraditionalChinese.IsOn || Simplified.IsOn;
+      bool japanese = Japanese.SelectedIndex > 0;
+      TraditionalChinese.IsEnabled = !TraditionalChinese.IsOn || Simplified.IsOn || japanese;
+      Simplified.IsEnabled = !Simplified.IsOn || TraditionalChinese.IsOn || japanese;
+      // Keep the last language on, but allow switching between Japanese layouts.
+      if (Japanese.Items.Count > 0 && Japanese.ContainerFromIndex(0) is ComboBoxItem off) off.IsEnabled = chinese;
+      ShiftToggleCard.IsEnabled = EnglishMode.IsOn || (chinese && japanese);
+      CapsLockToggleCard.IsEnabled = EnglishToZhuyinCard.IsEnabled = EnglishMode.IsOn;
+      SimplifiedInputMethodCard.IsEnabled = SimplifiedKeyboardLayoutCard.IsEnabled = Simplified.IsOn;
+      SimplifiedToggleCard.IsEnabled = TraditionalChinese.IsOn && Simplified.IsOn;
+      SimplifiedKeyCard.IsEnabled = SimplifiedToggleCard.IsEnabled && SimplifiedToggle.IsOn;
+      bool traditionalZhuyin = InputMethod.SelectedIndex == 0;
+      bool simplifiedZhuyin = SimplifiedInputMethod.SelectedIndex == 0 ? traditionalZhuyin : SimplifiedInputMethod.SelectedIndex == 1;
+      bool zhuyin = (TraditionalChinese.IsOn && traditionalZhuyin) || (Simplified.IsOn && simplifiedZhuyin);
+      bool pinyin = (TraditionalChinese.IsOn && !traditionalZhuyin) || (Simplified.IsOn && !simplifiedZhuyin);
+      bool sentence = pinyin || (zhuyin && !BoBan.IsOn);
+      BoBanCard.IsEnabled = zhuyin;
+      OmitTonesCard.IsEnabled = AbbreviatedCard.IsEnabled = AssociatedPhrasesCard.IsEnabled = sentence;
+      SpaceActionCard.IsEnabled = zhuyin && !BoBan.IsOn;
+      ReturnActionCard.IsEnabled = NextDoubtfulCard.IsEnabled = TypingCandidatesCard.IsEnabled = sentence || japanese;
+      KeypadPicksCard.IsEnabled = ((sentence || japanese) && TypingCandidates.IsOn) || (sentence && AssociatedPhrases.IsOn);
+      ProofPreviewCard.IsEnabled = ChoosingProofCard.IsEnabled = !InputWindow.IsOn;
+      RowWidthCard.IsEnabled = Vertical.SelectedIndex == 0;
+    }
+    foreach (var toggle in new[] { TraditionalChinese, Simplified, SimplifiedToggle, EnglishMode, BoBan, TypingCandidates, AssociatedPhrases, InputWindow })
+      toggle.Toggled += (_, _) => UpdateAvailability();
+    foreach (var box in new[] { Japanese, InputMethod, SimplifiedInputMethod, Vertical })
+      box.SelectionChanged += (_, _) => UpdateAvailability();
+    Japanese.DropDownOpened += (_, _) => UpdateAvailability();
+    UpdateAvailability();
     // The text service's version (ProjectKey.rc); build.ps1 puts this app in Settings\ beside it.
     Version.Text = FileVersionInfo.GetVersionInfo(Path.Combine(AppContext.BaseDirectory, "..", "ProjectKey.dll")).ProductVersion ?? "";
     CheckForReleases(ModelsReleases(Models));
@@ -663,7 +685,11 @@ public sealed partial class MainWindow : Window {
   private void Bind(ComboBox box, string name, int fallback, int[]? values = null) {
     int IndexOf(int value) => values is null ? Math.Clamp(value, 0, box.Items.Count - 1) : Math.Max(0, Array.IndexOf(values, value));
     box.SelectedIndex = IndexOf(Read(name, fallback));
-    box.SelectionChanged += (_, _) => {
+    box.SelectionChanged += (_, e) => {
+      if (!restoring && box == Japanese && box.SelectedIndex == 0 && !TraditionalChinese.IsOn && !Simplified.IsOn) {
+        box.SelectedItem = e.RemovedItems[0];
+        return;
+      }
       if (!restoring) Write(name, values is null ? box.SelectedIndex : values[box.SelectedIndex]);
     };
     showDefaults.Add(() => box.SelectedIndex = IndexOf(fallback));

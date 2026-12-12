@@ -64,7 +64,7 @@ struct SettingsForm: View {
 
   // The pages, listed in a sidebar as on the other platforms; 語音輸入 only where it is supported.
   private enum Page: String, CaseIterable {
-    case method = "輸入方式", mode = "中英與全形", typing = "打字", voice = "語音輸入"
+    case method = "輸入方式", mode = "模式切換", typing = "打字", voice = "語音輸入"
     case window = "候選視窗", choose = "選字", words = "詞庫"
     case about = "關於"
     static let runs: [[Page]] = [[.method, .mode, .typing, .voice], [.window, .choose, .words], [.about]]
@@ -136,6 +136,17 @@ struct SettingsForm: View {
   private var onlyTraditional: Bool { traditional && !simplified && japanese == 0 }
   private var onlySimplified: Bool { simplified && !traditional && japanese == 0 }
   private var englishLabel: Color { englishMode ? .primary : Color(nsColor: .disabledControlTextColor) }
+  // Shift has two languages to go between: 英, or 中 and 日 (CanSwitchModes in Controller.h).
+  private var canShift: Bool { englishMode || ((traditional || simplified) && japanese != 0) }
+  private var shiftLabel: Color { canShift ? .primary : Color(nsColor: .disabledControlTextColor) }
+  private var scriptKeyLabel: Color { simplified && traditional && simplifiedToggle ? .primary : Color(nsColor: .disabledControlTextColor) }
+  // ㄅ半 sends a character at a time from its own list (Controller::boBan): these do nothing while it is on.
+  private var simplifiedLayout: Int { simplifiedKeyboardLayout < 0 ? keyboardLayout : simplifiedKeyboardLayout }
+  private var hasZhuyin: Bool { (traditional && keyboardLayout < 5) || (simplified && simplifiedLayout < 5) }
+  private var hasPinyin: Bool { (traditional && keyboardLayout >= 5) || (simplified && simplifiedLayout >= 5) }
+  private var chineseSentence: Bool { hasPinyin || (hasZhuyin && !boBan) }
+  private var sentenceInput: Bool { chineseSentence || japanese != 0 }
+  private var sentenceLabel: Color { !sentenceInput ? Color(nsColor: .disabledControlTextColor) : .primary }
 
   var body: some View {
     NavigationSplitView {
@@ -195,13 +206,6 @@ struct SettingsForm: View {
         .disabled(onlySimplified)
         inputMethodRows($simplifiedKeyboardLayout, label: simplifiedLabel, sameAsTraditional: true)
           .disabled(!simplified)
-        Toggle(isOn: $simplifiedToggle) {
-          Text("快捷鍵切換繁簡").foregroundStyle(scriptSwitchLabel)
-        }
-        .disabled(!simplified || !traditional)
-        HotkeyRecorderRow(id: "simplified", title: "繁簡切換鍵", keyCode: $simplifiedKeyCode, modifiers: $simplifiedModifiers,
-                          allowLoneModifier: false, activeRecorder: $recordingTarget, labelColor: scriptSwitchLabel)
-          .disabled(!simplified || !traditional)
       }
       Section("日文") {
         Picker(selection: Binding(get: { japanese }, set: { if $0 != 0 || traditional || simplified { japanese = $0 } })) {
@@ -211,40 +215,52 @@ struct SettingsForm: View {
           Text("JIS かな（d：し）").tag(3)
         } label: {
           Text("日文輸入（Beta）")
-          Text("多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 ⇥ 轉換。沒開單按 ⇧ 時，⇪ 依序切換中、英、日")
+          Text("多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 ⇥ 轉換")
         }
       }
-      Section("英文模式") {
+      Section("英文") {
         Toggle(isOn: $englishMode) {
           Text("啟用")
-          Text("關閉時只打中文（Beta）")
+          Text("關閉後，切換語言時會略過英文")
         }
-        Toggle(isOn: $capsLockToggle) {
-          Text("⇪ 切換中英").foregroundStyle(englishLabel)
-          Text("在英文和上次的中文或日文間切換，開啟時大寫用 ⇧")
-        }
-        .disabled(!englishMode)
+      }
+    case .mode:
+      Section("語言") {
         Toggle(isOn: $shiftToggle) {
-          Text("單按 ⇧ 切換中英").foregroundStyle(englishLabel)
-          Text("打字後按一下回到上一個模式，連按輪流切換")
+          Text("單按 ⇧ 切換語言").foregroundStyle(shiftLabel)
+          Text("打字後按一下回到上一個語言，連按可輪流切換已啟用的語言")
+        }
+        .disabled(!canShift)
+        Toggle(isOn: $capsLockToggle) {
+          Text("⇪ 切換英文").foregroundStyle(englishLabel)
+          Text("在英文與上次使用的語言間切換。未啟用單按 ⇧ 時，依序切換已啟用的語言")
         }
         .disabled(!englishMode)
       }
-    case .mode:
-      Section {
+      Section("繁簡") {
+        Toggle(isOn: $simplifiedToggle) {
+          Text("快捷鍵切換繁簡").foregroundStyle(scriptSwitchLabel)
+          Text("繁體中文與簡體中文都啟用時可用")
+        }
+        .disabled(!simplified || !traditional)
+        HotkeyRecorderRow(id: "simplified", title: "繁簡切換鍵", keyCode: $simplifiedKeyCode, modifiers: $simplifiedModifiers,
+                          allowLoneModifier: false, activeRecorder: $recordingTarget, labelColor: scriptKeyLabel)
+          .disabled(!simplified || !traditional || !simplifiedToggle)
+      }
+      Section("全形") {
         Toggle(isOn: $fullWidthToggle) {
           Text("⇧ Space 切換全形")
           Text("全形時英數與符號打成全形")
         }
         Toggle(isOn: $modePerApp) {
-          Text("各 App 分開記住中英與全形")
+          Text("各 App 分開記住英文與全形狀態")
           Text("切回 App 時恢復它上次的狀態")
         }
       }
       Section("⇥ 轉換") {
         Toggle(isOn: $englishToZhuyin) {
           Text("英文轉注音").foregroundStyle(englishLabel)
-          Text("英文模式打的 ji3 按 ⇥ 成「我」，開日文時 kitte 成「切手」")
+          Text("用英文輸入 ji3，按 ⇥ 成「我」，開日文時 kitte 成「切手」")
         }
         .disabled(!englishMode)
         Toggle(isOn: $zhuyinToEnglish) {
@@ -312,14 +328,17 @@ struct SettingsForm: View {
           Text("ㄅ半模式")
           Text("注音逐字選字，輸入聲調後按數字鍵立即送出，空白鍵翻頁")
         }
+        .disabled(!hasZhuyin)
         Toggle(isOn: $omitTones) {
-          Text("省略聲調")
+          Text("省略聲調").foregroundStyle(sentenceLabel)
           Text("ㄕㄉㄜ 直接成「是的」")
         }
+        .disabled(!chineseSentence)
         Toggle(isOn: $abbreviated) {
-          Text("簡拼")
+          Text("簡拼").foregroundStyle(sentenceLabel)
           Text("ㄨㄇ 成「我們」")
         }
+        .disabled(!chineseSentence)
         Toggle(isOn: $fuzzySounds) {
           Text("近似音")
           Text("ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出")
@@ -368,9 +387,10 @@ struct SettingsForm: View {
           Text("開啟候選時選游標後或游標前的詞")
         }
         Toggle(isOn: $typingCandidates) {
-          Text("輸入時顯示候選字")
+          Text("輸入時顯示候選字").foregroundStyle(sentenceLabel)
           Text("關閉後可按 ↓ 選字，整句預覽仍依下方設定顯示")
         }
+        .disabled(!sentenceInput)
         Picker("候選字排列", selection: $vertical) {
           Text("橫式").tag(0)
           Text("直式").tag(1)
@@ -386,6 +406,7 @@ struct SettingsForm: View {
           Text("候選列寬度")
           Text("自動隨候選字長短排列；固定時每格等寬")
         }
+        .disabled(vertical != 0)
         Picker("大小", selection: Binding(get: { candidateSize > 0 }, set: { candidateSize = $0 ? 100 : 0 })) {
           Text("自動").tag(false)
           Text("自訂").tag(true)
@@ -405,7 +426,7 @@ struct SettingsForm: View {
           if PKGlassAvailable() { Text("Liquid Glass").tag(1) }
         }
         ThemeColors(title: "主題色", choiceKey: PKThemeColorKey, customKey: PKCustomThemeColorKey)
-        ThemeColors(title: "切換提示色", detail: "切換中英或全形時的浮動提示顏色", choiceKey: PKBadgeColorKey, customKey: PKCustomBadgeColorKey, badge: true)
+        ThemeColors(title: "切換提示色", detail: "切換語言或全形時的浮動提示顏色", choiceKey: PKBadgeColorKey, customKey: PKCustomBadgeColorKey, badge: true)
       }
       Section("整句預覽") {
         Picker(selection: $proofPreview) {
@@ -416,11 +437,13 @@ struct SettingsForm: View {
           Text("輸入時")
           Text("候選視窗上方列出整句，標出可疑字")
         }
+        .disabled(inputWindow)
         Picker("選字時", selection: $choosingProof) {
           Text("永遠").tag(0)
           Text("有可疑字時").tag(1)
           Text("關閉").tag(2)
         }
+        .disabled(inputWindow)
         Toggle(isOn: $inputWindow) {
           Text("獨立輸入視窗")
           Text("整句只顯示在候選視窗，App 內先放一個空白")
@@ -432,14 +455,17 @@ struct SettingsForm: View {
           Text("選完跳到下一個可疑處")
           Text("選字後移到下一個可能選錯的字")
         }
+        .disabled(!sentenceInput)
         Toggle(isOn: $associatedPhrases) {
-          Text("聯想詞")
+          Text("聯想詞").foregroundStyle(sentenceLabel)
           Text("送出後列出常接的詞，⇧ 加數字選取")
         }
+        .disabled(!chineseSentence)
         Toggle(isOn: $keypadPicks) {
           Text("數字鍵盤選字")
           Text("打字時用數字鍵盤選候選列的字")
         }
+        .disabled(!(sentenceInput && typingCandidates) && !(chineseSentence && associatedPhrases))
         Toggle(isOn: $wheelScroll) {
           Text("滾輪捲動候選列")
           Text("在候選視窗上捲動時逐列移動")
@@ -450,16 +476,18 @@ struct SettingsForm: View {
           Text("送出整句").tag(2)
           Text("無動作").tag(3)
         } label: {
-          Text("空白鍵")
+          Text("空白鍵").foregroundStyle(sentenceLabel)
           Text("組字時按空白鍵的動作；注音還沒打完時一律當作一聲，選「無動作」時按 ↓ 選字")
         }
+        .disabled(!hasZhuyin || boBan)
         Picker(selection: $returnAction) {
           Text("原樣送出").tag(0)
           Text("送出整句").tag(1)
         } label: {
-          Text("Enter 鍵")
+          Text("Enter 鍵").foregroundStyle(sentenceLabel)
           Text("組字時按 Enter 的動作；送出整句會把沒加聲調的音節也換成字")
         }
+        .disabled(!sentenceInput)
       }
     case .words:
       Section {

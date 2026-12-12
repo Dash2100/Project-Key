@@ -109,6 +109,21 @@ void ChoiceChanged(AdwComboRow* combo, GParamSpec*, gpointer data) {
 
 void LayoutChanged(AdwComboRow* layout, GParamSpec*, gpointer data);
 
+// A window's rows that RowEnabled may grey out, looked at again after every change.
+struct Gated {
+  std::vector<std::pair<const Row*, GtkWidget*>> rows;
+};
+
+void RefreshEnabled(Gated* gated) {
+  std::map<std::string, std::string> config = ReadConfig();
+  if (config.empty()) return;  // Fcitx5 gone: the groups are greyed already
+  auto value = [&config](const std::string& key) {
+    auto found = config.find(key);
+    return found == config.end() ? std::string() : found->second;
+  };
+  for (const auto& [row, widget] : gated->rows) gtk_widget_set_sensitive(widget, RowEnabled(*row, value));
+}
+
 // A kInputMethod's layout row, with the method's layouts and the given one selected, both saved;
 // hidden when the method has only one.
 void ShowLayouts(AdwComboRow* method, guint chosen, guint selected, const Row* row) {
@@ -716,7 +731,7 @@ void Activate(GtkApplication* app) {
   GtkWidget* stack = gtk_stack_new();
   GtkWidget* reset = nullptr;  // 重設, which goes under 關於
   const Group* resetSection = nullptr;
-  std::map<std::string, GtkWidget*> toggles;  // by key, for the rows enabled with them (Row::enabledWith)
+  auto* gated = new Gated;  // owned by the stack, below
   for (const Group& section : Groups()) {
     std::vector<GtkWidget*> groups;  // the page's, from its headings (Row::kHeading)
     bool filled = false;             // the last group has rows
@@ -727,9 +742,9 @@ void Activate(GtkApplication* app) {
       filled = false;
     };
     begin("");
-    auto add = [&groups, &filled, &toggles](GtkWidget* widget, const Row& row) {
+    auto add = [&groups, &filled, gated](GtkWidget* widget, const Row& row) {
       if (row.detail && row.kind != Row::kThemeColor) adw_action_row_set_subtitle(ADW_ACTION_ROW(widget), row.detail);  // ShowTheme shows it
-      if (row.enabledWith) g_object_bind_property(toggles.at(row.enabledWith), "active", widget, "sensitive", G_BINDING_SYNC_CREATE);
+      if (row.key && *row.key) gated->rows.emplace_back(&row, widget);
       adw_preferences_group_add(ADW_PREFERENCES_GROUP(groups.back()), widget);
       filled = true;
     };
@@ -746,7 +761,7 @@ void Activate(GtkApplication* app) {
         widget = adw_switch_row_new();
         adw_switch_row_set_active(ADW_SWITCH_ROW(widget), text(row.key) == "True");
         g_signal_connect(widget, "notify::active", G_CALLBACK(ToggleChanged), const_cast<char*>(row.key));
-        toggles[row.key] = widget;
+        g_signal_connect_swapped(widget, "notify::active", G_CALLBACK(RefreshEnabled), gated);  // once saved
       } else if (row.kind == Row::kChoice) {
         widget = adw_combo_row_new();
         std::vector<const char*> shown = row.shown.empty() ? row.values : row.shown;
@@ -759,6 +774,7 @@ void Activate(GtkApplication* app) {
         }
         g_object_set_data(G_OBJECT(widget), "saved", GUINT_TO_POINTER(adw_combo_row_get_selected(ADW_COMBO_ROW(widget))));
         g_signal_connect(widget, "notify::selected", G_CALLBACK(ChoiceChanged), const_cast<Row*>(&row));
+        g_signal_connect_swapped(widget, "notify::selected", G_CALLBACK(RefreshEnabled), gated);
       } else if (row.kind == Row::kInputMethod) {
         widget = adw_combo_row_new();
         std::vector<const char*> names;
@@ -775,6 +791,7 @@ void Activate(GtkApplication* app) {
         g_signal_connect(layout, "notify::selected", G_CALLBACK(LayoutChanged), const_cast<Row*>(&row));
         ShowLayouts(ADW_COMBO_ROW(widget), static_cast<guint>(method), static_cast<guint>(selected), &row);
         g_signal_connect(widget, "notify::selected", G_CALLBACK(MethodChanged), const_cast<Row*>(&row));
+        g_signal_connect_swapped(widget, "notify::selected", G_CALLBACK(RefreshEnabled), gated);
         adw_preferences_row_set_title(ADW_PREFERENCES_ROW(widget), row.title);
         add(widget, row);
         widget = layout;
@@ -871,6 +888,8 @@ void Activate(GtkApplication* app) {
     gtk_stack_add_named(GTK_STACK(stack), page, section.title);
     listed.push_back({section.title, section.icon, section.startsRun});
   }
+  g_object_set_data_full(G_OBJECT(stack), "gated", gated, +[](gpointer data) { delete static_cast<Gated*>(data); });
+  if (available) RefreshEnabled(gated);
 
   GtkWidget* about = adw_preferences_group_new();
   GtkWidget* value = nullptr;

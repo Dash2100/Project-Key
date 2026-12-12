@@ -338,12 +338,13 @@ void Controller::setProfile(Composer::Profile profile) {
 
 void Controller::makeComposer() {
   if (!composer_) replacing_ = 0;
-  bool abbreviated = env_.settings->flag(Setting::kAbbreviated);
-  bool omitTones = env_.settings->flag(Setting::kOmitTones);
+  int keyboardLayout = KeyboardLayoutInUse(*env_.settings);
+  bool single = RomanizationOf(keyboardLayout) == Romanization::kNone && env_.settings->flag(Setting::kBoBan);
+  bool abbreviated = !single && env_.settings->flag(Setting::kAbbreviated);
+  bool omitTones = !single && env_.settings->flag(Setting::kOmitTones);
   bool fuzzy = env_.settings->flag(Setting::kFuzzySounds);
   bool rememberChoices = env_.settings->flag(Setting::kRememberChoices);
-  bool openWord = env_.settings->get(Setting::kReturnAction) == 1;  // what Enter would send shows as it is typed
-  int keyboardLayout = KeyboardLayoutInUse(*env_.settings);
+  bool openWord = !single && env_.settings->get(Setting::kReturnAction) == 1;
   if (!ChineseOn(*env_.settings)) loadJapanese(/*pairs=*/true);  // 日 alone: what is typed from the start
   int japanese = JapaneseModeActive(env_) ? env_.settings->get(Setting::kJapanese) : 0;
   if (!env_.settings->flag(Setting::kFullWidthToggle)) env_.fullWidth = false;  // turned off while it was on
@@ -802,7 +803,7 @@ void Controller::handleCapsLock() {
 
 void Controller::handleShift(bool down) {
   if (down) breakDictation();
-  // A Shift press and release with no key in between switches 中/英.
+  // A Shift tap switches between enabled languages.
   if (!SwitchesMode(*env_.settings, Setting::kShiftToggle)) {
     shiftAlone_ = false;
   } else if (down) {
@@ -974,17 +975,20 @@ void Controller::toggleSimplified() {
 }
 
 void Controller::toggleMode() {
-  if (!env_.settings->flag(Setting::kEnglishMode)) {
-    syncEnglishMode();
+  syncEnglishMode();
+  if (!CanSwitchModes(*env_.settings)) {
+    env_.shiftWalk.reset();
     return;
   }
   commit();
   forgetEnglishRun();
-  std::vector<InputMode> modes = {InputMode::kEnglish};
-  if (ChineseOn(*env_.settings)) modes.insert(modes.begin(), InputMode::kChinese);
+  std::vector<InputMode> modes;
+  if (ChineseOn(*env_.settings)) modes.push_back(InputMode::kChinese);
+  if (env_.settings->flag(Setting::kEnglishMode)) modes.push_back(InputMode::kEnglish);
   if (env_.settings->flag(Setting::kJapanese)) modes.push_back(InputMode::kJapanese);
   auto at = [](const std::vector<InputMode>& list, InputMode mode) { return std::ranges::find(list, mode) - list.begin(); };
   InputMode now = CurrentMode(env_);
+  if (env_.shiftWalk && (!std::ranges::count(modes, env_.shiftWalk->first) || !std::ranges::count(modes, env_.shiftWalk->second))) env_.shiftWalk.reset();
   if (!env_.shiftWalk) {
     // The first tap goes back to the mode typed in before; with none, on in 中, 英, 日's order.
     InputMode back = env_.typedIn != now ? env_.typedIn : env_.typedBefore;
@@ -1440,7 +1444,7 @@ bool Controller::handleComposing(const KeyEvent& event) {
     case Key::kReturn:
       if (empty) return false;
       if (selectAnchor_) return addSelectedWord();
-      if (env_.settings->get(Setting::kReturnAction) == 1) {  // 送出整句, as Tab
+      if (!boBan() && env_.settings->get(Setting::kReturnAction) == 1) {  // 送出整句, as Tab
         composer_->endOpenSyllable();
         commitWithAssociated(composer_->text() + composer_->pendingReading());
         return true;
@@ -2653,7 +2657,7 @@ void Controller::commitWithAssociated(const std::string& text) {
   std::vector<std::string> phrases;
   const std::vector<Segment>& segments = composer_->segments();
   // The last word, unless the text ends otherwise (in a syllable sent as its Zhuyin), or it is punctuation.
-  if (env_.settings->flag(Setting::kAssociatedPhrases) && !japanese_ && !segments.empty() && !segments.back().text.empty() &&
+  if (!boBan() && env_.settings->flag(Setting::kAssociatedPhrases) && !japanese_ && !segments.empty() && !segments.back().text.empty() &&
       segments.back().reading[0] != '_' && text.ends_with(segments.back().text)) {
     const Segment& last = segments.back();
     // A syllable typed without a tone, or spelled as several, has no reading to look up, so then the

@@ -295,6 +295,9 @@ int main(int argc, char** argv) {
     isolated.columnsSpannedBy = Span;
     FakeClient client;
     Controller controller(isolated, client);
+    settings.set(Setting::kOmitTones, 1);
+    settings.set(Setting::kAbbreviated, 1);
+    settings.set(Setting::kReturnAction, 1);
     settings.set(Setting::kBoBan, 1);
     settings.set(Setting::kTypingCandidates, 0);
     Type(controller, "su");
@@ -1238,6 +1241,15 @@ int main(int argc, char** argv) {
     assert(!controller.willHandleTab(false) && (!client.panelVisible || client.panel.keyHint.empty()));
     client.committed.clear();
     toMode("ㄅ半");
+    // Shift still switches 中 and 日 without English. Caps Lock stays available for capitals.
+    settings.set(Setting::kEnglishMode, 0);
+    TapShift(controller);
+    assert(client.indicator == "あ半" && !controller.englishMode());
+    controller.handleCapsLock();
+    assert(client.indicator == "あ半");
+    TapShift(controller);
+    assert(client.indicator == "ㄅ半");
+    settings.remove(Setting::kEnglishMode);
     // 日文 alone: 日 from the start, and the switch goes 日, 英, 日.
     settings.set(Setting::kTraditionalChinese, 0);
     controller.showMode();

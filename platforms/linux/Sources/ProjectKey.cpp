@@ -189,11 +189,11 @@ FCITX_CONFIGURATION(
         this, "ChoosingProof", "選字時的整句預覽", static_cast<ProofMode>(Settings::DefaultValue(Setting::kChoosingProof))};
     fcitx::OptionWithAnnotation<KeyboardLayout, KeyboardLayoutI18NAnnotation> keyboardLayout{
         this, "KeyboardLayout", "鍵盤排列", static_cast<KeyboardLayout>(Settings::DefaultValue(Setting::kKeyboardLayout))};
-    fcitx::Option<bool> englishMode{this, "EnglishMode", "英文模式", DefaultFlag(Setting::kEnglishMode)};
-    fcitx::Option<bool> capsLockToggle{this, "CapsLockToggle", "Caps Lock 切換中英", DefaultFlag(Setting::kCapsLockToggle)};
-    fcitx::Option<bool> shiftToggle{this, "ShiftToggle", "單按 Shift 切換中英", DefaultFlag(Setting::kShiftToggle)};
+    fcitx::Option<bool> englishMode{this, "EnglishMode", "英文", DefaultFlag(Setting::kEnglishMode)};
+    fcitx::Option<bool> capsLockToggle{this, "CapsLockToggle", "Caps Lock 切換英文", DefaultFlag(Setting::kCapsLockToggle)};
+    fcitx::Option<bool> shiftToggle{this, "ShiftToggle", "單按 Shift 切換語言", DefaultFlag(Setting::kShiftToggle)};
     fcitx::Option<bool> fullWidthToggle{this, "FullWidthToggle", "Shift+Space 切換全形", DefaultFlag(Setting::kFullWidthToggle)};
-    fcitx::Option<bool> modePerApp{this, "ModePerApp", "各 App 分開記住中英與全形", DefaultFlag(Setting::kModePerApp)};
+    fcitx::Option<bool> modePerApp{this, "ModePerApp", "各 App 分開記住英文與全形狀態", DefaultFlag(Setting::kModePerApp)};
     fcitx::OptionWithAnnotation<Japanese, JapaneseI18NAnnotation> japanese{
         this, "Japanese", "日文輸入（Beta）", static_cast<Japanese>(Settings::DefaultValue(Setting::kJapanese))};
     fcitx::Option<bool> typingCandidates{this, "TypingCandidates", "輸入時顯示候選字", DefaultFlag(Setting::kTypingCandidates)};

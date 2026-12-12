@@ -547,7 +547,7 @@ void Serve(HANDLE pipe) {
         case Protocol::Request::kToggleMode: controller->toggleMode(); break;
         case Protocol::Request::kToggleSimplified:
           // The shortcut or 簡體中文 is off: the app's Ctrl+Shift+F.
-          if (message.down && !(gSettings.flag(Setting::kSimplified) && gSettings.flag(Setting::kSimplifiedToggle))) break;
+          if (message.down && !(SwitchesScript(gSettings) && gSettings.flag(Setting::kSimplifiedToggle))) break;
           controller->toggleSimplified();
           recorder.reply.handled = true;
           break;
@@ -582,7 +582,7 @@ void Serve(HANDLE pipe) {
       recorder.reply.englishMode = EnglishModeActive(gEnvironment);
       recorder.reply.fullWidth = gEnvironment.fullWidth;
       recorder.reply.simplified = WritesSimplified(gSettings);
-      recorder.reply.simplifiedOffered = gSettings.flag(Setting::kSimplified);
+      recorder.reply.simplifiedOffered = SwitchesScript(gSettings);
       recorder.reply.romanized = RomanizationOf(KeyboardLayoutInUse(gSettings)) != Romanization::kNone;
       recorder.reply.appearance = gSettings.get(Setting::kAppearance);
       recorder.reply.themeColor = gSettings.get(Setting::kThemeColor);

@@ -325,6 +325,44 @@ struct Row {
   const std::vector<InputMethod>* methods = nullptr;  // kInputMethod's
 };
 
+inline const std::vector<const char*> kZhuyinLayouts = {"大千", "倚天", "許氏", "倚天 26 鍵", "IBM"};
+
+// Whether a row can be changed with the settings as value(key) has them: not while what it adjusts is off
+// (enabledWith), nor while a setting it cannot go with is on, as the engine then ignores it (Controller.cpp).
+// The windows grey it out and keep its value.
+template <class Value>
+bool RowEnabled(const Row& row, Value value) {
+  auto on = [&value](const std::string& key) { return value(key) == "True"; };
+  const std::string key = row.key;
+  if (row.enabledWith && !on(row.enabledWith)) return false;
+  // 繁簡 switches between the two, so both are on (SwitchesScript).
+  if (key == "SimplifiedToggle" || key == "SimplifiedKey") return on("Simplified") && on("TraditionalChinese");
+  // Shift has two languages to go between: 英, or 中 and 日 (CanSwitchModes).
+  if (key == "ShiftToggle") {
+    std::string japanese = value("Japanese");
+    return on("EnglishMode") || ((on("TraditionalChinese") || on("Simplified")) && !japanese.empty() && japanese != "關閉");
+  }
+  if (key == "ProofPreview" || key == "ChoosingProof") return !on("InputWindow");
+  if (key == "RowWidth") return value("Vertical") != "直式";
+  // ㄅ半 applies to Zhuyin only. Keep shared options available for other enabled layouts.
+  const auto zhuyin = [](const std::string& layout) {
+    return std::find(kZhuyinLayouts.begin(), kZhuyinLayouts.end(), layout) != kZhuyinLayouts.end();
+  };
+  const bool traditional = zhuyin(value("KeyboardLayout"));
+  const auto layout = value("SimplifiedKeyboardLayout");
+  const bool simplified = layout == "與繁體相同" ? traditional : zhuyin(layout);
+  const bool hasZhuyin = (on("TraditionalChinese") && traditional) || (on("Simplified") && simplified);
+  const bool pinyin = (on("TraditionalChinese") && !traditional) || (on("Simplified") && !simplified);
+  const bool chineseSentence = pinyin || (hasZhuyin && !on("BoBan"));
+  const bool sentence = chineseSentence || value("Japanese") != "關閉";
+  if (key == "BoBan") return hasZhuyin;
+  if (key == "SpaceAction") return hasZhuyin && !on("BoBan");
+  if (key == "OmitTones" || key == "Abbreviated" || key == "AssociatedPhrases") return chineseSentence;
+  if (key == "KeypadPicks") return (sentence && on("TypingCandidates")) || (chineseSentence && on("AssociatedPhrases"));
+  if (key == "TypingCandidates" || key == "ReturnAction" || key == "NextDoubtful") return sentence;
+  return true;
+}
+
 // A kKey or kShortcut row's key as it shows, from the config's form (Fcitx5's: modifiers and a
 // keysym name, which X and GDK share, joined by +), with the sides of lone modifiers spelled out.
 inline std::string KeyLabel(const std::string& key) {
@@ -434,7 +472,7 @@ struct Group {
 inline const std::vector<Group>& Groups() {
   static const std::vector<const char*> proofModes = {"永遠", "有可疑字時", "關閉"};
   static const std::vector<InputMethod> methods = {
-      {"注音", "鍵盤排列", {"大千", "倚天", "許氏", "倚天 26 鍵", "IBM"}},
+      {"注音", "鍵盤排列", kZhuyinLayouts},
       {"拼音（Beta）", "方案", {"漢語拼音", "注音二式", "耶魯拼音", "華羅拼音", "通用拼音", "威妥瑪拼音", "國語羅馬字", "拉丁化新文字", "郵政式拼音", "法式拼音", "德式拼音"}},
       {"雙拼", "方案", {"微軟雙拼", "搜狗雙拼", "小鶴雙拼", "自然碼雙拼", "紫光雙拼", "智能 ABC 雙拼", "拼音加加雙拼", "國標雙拼"},
        {"微軟", "搜狗", "小鶴", "自然碼", "紫光", "智能 ABC", "拼音加加", "國標"}},
@@ -453,21 +491,24 @@ inline const std::vector<Group>& Groups() {
            {Row::kHeading, "", "簡體中文"},
            {Row::kToggle, "Simplified", "啟用", "與繁體中文都開啟時預設輸出簡體，可用選單或快捷鍵切回繁體"},
            {Row::kInputMethod, "SimplifiedKeyboardLayout", "輸入方式", nullptr, {}, {}, "Simplified", &simplifiedMethods},
-           {Row::kToggle, "SimplifiedToggle", "快捷鍵切換繁簡", nullptr, {}, {}, "Simplified"},
-           {Row::kShortcut, "SimplifiedKey", "繁簡切換鍵", nullptr, {}, {}, "Simplified"},
            {Row::kHeading, "", "日文"},
-           {Row::kChoice, "Japanese", "日文輸入（Beta）", "多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 Tab 轉換。沒開單按 Shift 時，Caps Lock 依序切換中、英、日", {"關閉", "羅馬字", "注音", "かな"}, {"關閉", "羅馬字（shi：し）", "注音（ㄒㄧ：し）", "JIS かな（d：し）"}},
-           {Row::kHeading, "", "英文模式"},
-           {Row::kToggle, "EnglishMode", "啟用", "關閉時只打中文（Beta）"},
-           {Row::kToggle, "CapsLockToggle", "Caps Lock 切換中英", "在英文和上次的中文或日文間切換，開啟時大寫用 Shift", {}, {}, "EnglishMode"},
-           {Row::kToggle, "ShiftToggle", "單按 Shift 切換中英", "打字後按一下回到上一個模式，連按輪流切換", {}, {}, "EnglishMode"},
+           {Row::kChoice, "Japanese", "日文輸入（Beta）", "多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 Tab 轉換", {"關閉", "羅馬字", "注音", "かな"}, {"關閉", "羅馬字（shi：し）", "注音（ㄒㄧ：し）", "JIS かな（d：し）"}},
+           {Row::kHeading, "", "英文"},
+           {Row::kToggle, "EnglishMode", "啟用", "關閉後，切換語言時會略過英文"},
        }},
-      {"中英與全形", "preferences-desktop-locale-symbolic",
+      {"模式切換", "preferences-desktop-locale-symbolic",
        {
+           {Row::kHeading, "", "語言"},
+           {Row::kToggle, "ShiftToggle", "單按 Shift 切換語言", "打字後按一下回到上一個語言，連按可輪流切換已啟用的語言"},
+           {Row::kToggle, "CapsLockToggle", "Caps Lock 切換英文", "在英文與上次使用的語言間切換。未啟用單按 Shift 時，依序切換已啟用的語言", {}, {}, "EnglishMode"},
+           {Row::kHeading, "", "繁簡"},
+           {Row::kToggle, "SimplifiedToggle", "快捷鍵切換繁簡", "繁體中文與簡體中文都啟用時可用"},
+           {Row::kShortcut, "SimplifiedKey", "繁簡切換鍵", nullptr, {}, {}, "SimplifiedToggle"},
+           {Row::kHeading, "", "全形"},
            {Row::kToggle, "FullWidthToggle", "Shift+Space 切換全形", "全形時英數與符號打成全形"},
-           {Row::kToggle, "ModePerApp", "各 App 分開記住中英與全形", "切回 App 時恢復它上次的狀態"},
+           {Row::kToggle, "ModePerApp", "各 App 分開記住英文與全形狀態", "切回 App 時恢復它上次的狀態"},
            {Row::kHeading, "", "Tab 轉換"},
-           {Row::kToggle, "EnglishToZhuyin", "英文轉注音", "英文模式打的 ji3 按 Tab 成「我」，開日文時 kitte 成「切手」", {}, {}, "EnglishMode"},
+           {Row::kToggle, "EnglishToZhuyin", "英文轉注音", "用英文輸入 ji3，按 Tab 成「我」，開日文時 kitte 成「切手」", {}, {}, "EnglishMode"},
            {Row::kToggle, "ZhuyinToEnglish", "注音轉英文", "中文或日文（羅馬字）模式打的 hello 按 Tab 成英文"},
        }},
       {"打字", "document-edit-symbolic",
@@ -499,7 +540,7 @@ inline const std::vector<Group>& Groups() {
            {Row::kChoice, "RowWidth", "候選列寬度", "自動隨候選字長短排列；固定時每格等寬", {"自動", "固定"}},
            {Row::kChoice, "Appearance", "外觀", "模糊需要 KDE、GNOME、niri，或開了輸入法模糊的 Hyprland。", {"自動", "淺色", "深色", "模糊"}},
            {Row::kThemeColor, "ThemeColor", "主題色", nullptr, {"青綠", "藍", "紫", "粉", "橘", "綠", "石墨", "跟隨系統", "自訂"}},
-           {Row::kThemeColor, "BadgeColor", "切換提示色", "切換中英或全形時的浮動提示顏色",
+           {Row::kThemeColor, "BadgeColor", "切換提示色", "切換語言或全形時的浮動提示顏色",
             {"青綠", "藍", "紫", "粉", "橘", "綠", "石墨", "跟隨系統", "自訂", "跟隨主題色", "白"}},
            {Row::kHeading, "", "整句預覽"},
            {Row::kChoice, "ProofPreview", "輸入時", "候選視窗上方列出整句，標出可疑字", proofModes},

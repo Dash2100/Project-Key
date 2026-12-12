@@ -32,7 +32,7 @@
         <NavigationViewItem Content="輸入方式" Tag="MethodPage" IsSelected="True">
           <NavigationViewItem.Icon><FontIcon Glyph="&#xE765;" /></NavigationViewItem.Icon>
         </NavigationViewItem>
-        <NavigationViewItem Content="中英與全形" Tag="ModePage">
+        <NavigationViewItem Content="模式切換" Tag="ModePage">
           <NavigationViewItem.Icon><FontIcon Glyph="&#xE8C1;" /></NavigationViewItem.Icon>
         </NavigationViewItem>
         <NavigationViewItem Content="打字" Tag="TypingPage">
@@ -60,6 +60,9 @@
       <Grid x:Name="PageHost" Padding="24,0,24,24">
         <StackPanel x:Name="MethodPage" Spacing="4">
           <TextBlock Margin="0,0,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="繁體中文" />
+          <tk:SettingsCard Header="啟用">
+            <ToggleSwitch x:Name="TraditionalChinese" OffContent="關閉" OnContent="開啟" />
+          </tk:SettingsCard>
           <!-- 輸入方式 and the 鍵盤排列 or 方案 under it, filled by MainWindow (BindLayout). -->
           <tk:SettingsCard Header="輸入方式">
             <ComboBox x:Name="InputMethod" MinWidth="160" />
@@ -68,7 +71,7 @@
             <ComboBox x:Name="KeyboardLayout" MinWidth="160" />
           </tk:SettingsCard>
           <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="簡體中文" />
-          <tk:SettingsCard Header="啟用繁簡輸出切換" Description="開啟後預設輸出簡體，可用選單或快捷鍵切回繁體">
+          <tk:SettingsCard Header="啟用" Description="與繁體中文都開啟時預設輸出簡體，可用選單或快捷鍵切回繁體">
             <ToggleSwitch x:Name="Simplified" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
           <!-- Enabled while 簡體中文 is on; the choices are 與繁體相同 and 繁體中文's, added by MainWindow. -->
@@ -78,14 +81,8 @@
           <tk:SettingsCard x:Name="SimplifiedKeyboardLayoutCard" Header="鍵盤排列">
             <ComboBox x:Name="SimplifiedKeyboardLayout" MinWidth="160" />
           </tk:SettingsCard>
-          <tk:SettingsCard x:Name="SimplifiedToggleCard" Header="快捷鍵切換繁簡">
-            <ToggleSwitch x:Name="SimplifiedToggle" OffContent="關閉" OnContent="開啟" />
-          </tk:SettingsCard>
-          <tk:SettingsCard x:Name="SimplifiedKeyCard" Header="繁簡切換鍵" Description="點擊後按下想設定的組合鍵或功能鍵（Esc 取消）">
-            <ToggleButton x:Name="SimplifiedKeyButton" MinWidth="160" />
-          </tk:SettingsCard>
           <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="日文" />
-          <tk:SettingsCard Header="日文輸入（Beta）" Description="多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 Tab 轉換。沒開單按 Shift 時，Caps Lock 依序切換中、英、日">
+          <tk:SettingsCard Header="日文輸入（Beta）" Description="多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 Tab 轉換">
             <ComboBox x:Name="Japanese" MinWidth="160">
               <x:String>關閉</x:String>
               <x:String>羅馬字（shi：し）</x:String>
@@ -93,28 +90,37 @@
               <x:String>JIS かな（d：し）</x:String>
             </ComboBox>
           </tk:SettingsCard>
-          <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="英文模式" />
-          <tk:SettingsCard Header="啟用" Description="關閉時只打中文（Beta）">
+          <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="英文" />
+          <tk:SettingsCard Header="啟用" Description="關閉後，切換語言時會略過英文">
             <ToggleSwitch x:Name="EnglishMode" OffContent="關閉" OnContent="開啟" />
-          </tk:SettingsCard>
-          <!-- Enabled while 英文模式 is on. -->
-          <tk:SettingsCard x:Name="CapsLockToggleCard" Header="Caps Lock 切換中英" Description="在英文和上次的中文或日文間切換，開啟時大寫用 Shift">
-            <ToggleSwitch x:Name="CapsLockToggle" OffContent="關閉" OnContent="開啟" />
-          </tk:SettingsCard>
-          <tk:SettingsCard x:Name="ShiftToggleCard" Header="單按 Shift 切換中英" Description="打字後按一下回到上一個模式，連按輪流切換">
-            <ToggleSwitch x:Name="ShiftToggle" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
         </StackPanel>
         <StackPanel x:Name="ModePage" Spacing="4" Visibility="Collapsed">
+          <TextBlock Margin="0,0,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="語言" />
+          <tk:SettingsCard x:Name="ShiftToggleCard" Header="單按 Shift 切換語言" Description="打字後按一下回到上一個語言，連按可輪流切換已啟用的語言">
+            <ToggleSwitch x:Name="ShiftToggle" OffContent="關閉" OnContent="開啟" />
+          </tk:SettingsCard>
+          <!-- Enabled while 英文 is on. -->
+          <tk:SettingsCard x:Name="CapsLockToggleCard" Header="Caps Lock 切換英文" Description="在英文與上次使用的語言間切換。未啟用單按 Shift 時，依序切換已啟用的語言">
+            <ToggleSwitch x:Name="CapsLockToggle" OffContent="關閉" OnContent="開啟" />
+          </tk:SettingsCard>
+          <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="繁簡" />
+          <tk:SettingsCard x:Name="SimplifiedToggleCard" Header="快捷鍵切換繁簡" Description="繁體中文與簡體中文都啟用時可用">
+            <ToggleSwitch x:Name="SimplifiedToggle" OffContent="關閉" OnContent="開啟" />
+          </tk:SettingsCard>
+          <tk:SettingsCard x:Name="SimplifiedKeyCard" Header="繁簡切換鍵" Description="點擊後按下想設定的組合鍵或功能鍵（Esc 取消）">
+            <ToggleButton x:Name="SimplifiedKeyButton" MinWidth="160" />
+          </tk:SettingsCard>
+          <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="全形" />
           <tk:SettingsCard Header="Shift+Space 切換全形" Description="全形時英數與符號打成全形">
             <ToggleSwitch x:Name="FullWidthToggle" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
-          <tk:SettingsCard Header="各 App 分開記住中英與全形" Description="切回 App 時恢復它上次的狀態">
+          <tk:SettingsCard Header="各 App 分開記住英文與全形狀態" Description="切回 App 時恢復它上次的狀態">
             <ToggleSwitch x:Name="ModePerApp" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
           <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="Tab 轉換" />
-          <!-- Enabled while 英文模式 is on. -->
-          <tk:SettingsCard x:Name="EnglishToZhuyinCard" Header="英文轉注音" Description="英文模式打的 ji3 按 Tab 成「我」，開日文時 kitte 成「切手」">
+          <!-- Enabled while 英文 is on. -->
+          <tk:SettingsCard x:Name="EnglishToZhuyinCard" Header="英文轉注音" Description="用英文輸入 ji3，按 Tab 成「我」，開日文時 kitte 成「切手」">
             <ToggleSwitch x:Name="EnglishToZhuyin" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
           <tk:SettingsCard Header="注音轉英文" Description="中文或日文（羅馬字）模式打的 hello 按 Tab 成英文">
@@ -122,13 +128,13 @@
           </tk:SettingsCard>
         </StackPanel>
         <StackPanel x:Name="TypingPage" Spacing="4" Visibility="Collapsed">
-          <tk:SettingsCard Header="ㄅ半模式" Description="注音逐字選字，輸入聲調後按數字鍵立即送出，空白鍵翻頁">
+          <tk:SettingsCard x:Name="BoBanCard" Header="ㄅ半模式" Description="注音逐字選字，輸入聲調後按數字鍵立即送出，空白鍵翻頁">
             <ToggleSwitch x:Name="BoBan" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
-          <tk:SettingsCard Header="省略聲調" Description="ㄕㄉㄜ 直接成「是的」">
+          <tk:SettingsCard x:Name="OmitTonesCard" Header="省略聲調" Description="ㄕㄉㄜ 直接成「是的」">
             <ToggleSwitch x:Name="OmitTones" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
-          <tk:SettingsCard Header="簡拼" Description="ㄨㄇ 成「我們」">
+          <tk:SettingsCard x:Name="AbbreviatedCard" Header="簡拼" Description="ㄨㄇ 成「我們」">
             <ToggleSwitch x:Name="Abbreviated" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
           <tk:SettingsCard Header="近似音" Description="ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出">
@@ -165,7 +171,7 @@
               <x:String>游標前（macOS）</x:String>
             </ComboBox>
           </tk:SettingsCard>
-          <tk:SettingsCard Header="輸入時顯示候選字" Description="關閉後可按 ↓ 選字，整句預覽仍依下方設定顯示">
+          <tk:SettingsCard x:Name="TypingCandidatesCard" Header="輸入時顯示候選字" Description="關閉後可按 ↓ 選字，整句預覽仍依下方設定顯示">
             <ToggleSwitch x:Name="TypingCandidates" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
           <tk:SettingsCard Header="候選字排列" Description="直式一行一個候選字，↑↓ 選字，←→ 換頁">
@@ -182,7 +188,7 @@
               <x:String>9</x:String>
             </ComboBox>
           </tk:SettingsCard>
-          <tk:SettingsCard Header="候選列寬度" Description="自動隨候選字長短排列；固定時每格等寬">
+          <tk:SettingsCard x:Name="RowWidthCard" Header="候選列寬度" Description="自動隨候選字長短排列；固定時每格等寬">
             <ComboBox x:Name="RowWidth" MinWidth="160">
               <x:String>自動</x:String>
               <x:String>固定</x:String>
@@ -220,7 +226,7 @@
                          Style="{StaticResource CaptionTextBlockStyle}" />
             </StackPanel>
           </tk:SettingsCard>
-          <tk:SettingsCard Header="切換提示色" Description="切換中英或全形時的浮動提示顏色">
+          <tk:SettingsCard Header="切換提示色" Description="切換語言或全形時的浮動提示顏色">
             <StackPanel Spacing="2">
               <StackPanel x:Name="BadgeColors" Orientation="Horizontal" Spacing="2">
                 <StackPanel.Resources>
@@ -241,14 +247,14 @@
             </StackPanel>
           </tk:SettingsCard>
           <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="整句預覽" />
-          <tk:SettingsCard Header="輸入時" Description="候選視窗上方列出整句，標出可疑字">
+          <tk:SettingsCard x:Name="ProofPreviewCard" Header="輸入時" Description="候選視窗上方列出整句，標出可疑字">
             <ComboBox x:Name="ProofPreview" MinWidth="160">
               <x:String>永遠</x:String>
               <x:String>有可疑字時</x:String>
               <x:String>關閉</x:String>
             </ComboBox>
           </tk:SettingsCard>
-          <tk:SettingsCard Header="選字時">
+          <tk:SettingsCard x:Name="ChoosingProofCard" Header="選字時">
             <ComboBox x:Name="ChoosingProof" MinWidth="160">
               <x:String>永遠</x:String>
               <x:String>有可疑字時</x:String>
@@ -260,19 +266,19 @@
           </tk:SettingsCard>
         </StackPanel>
         <StackPanel x:Name="ChoosePage" Spacing="4" Visibility="Collapsed">
-          <tk:SettingsCard Header="選完跳到下一個可疑處" Description="選字後移到下一個可能選錯的字">
+          <tk:SettingsCard x:Name="NextDoubtfulCard" Header="選完跳到下一個可疑處" Description="選字後移到下一個可能選錯的字">
             <ToggleSwitch x:Name="NextDoubtful" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
-          <tk:SettingsCard Header="聯想詞" Description="送出後列出常接的詞，Shift 加數字選取">
+          <tk:SettingsCard x:Name="AssociatedPhrasesCard" Header="聯想詞" Description="送出後列出常接的詞，Shift 加數字選取">
             <ToggleSwitch x:Name="AssociatedPhrases" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
-          <tk:SettingsCard Header="數字鍵盤選字" Description="打字時用數字鍵盤選候選列的字">
+          <tk:SettingsCard x:Name="KeypadPicksCard" Header="數字鍵盤選字" Description="打字時用數字鍵盤選候選列的字">
             <ToggleSwitch x:Name="KeypadPicks" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
           <tk:SettingsCard Header="滾輪捲動候選列" Description="暫不支援" IsEnabled="False">
             <ToggleSwitch OffContent="關閉" OnContent="開啟" IsOn="False" />
           </tk:SettingsCard>
-          <tk:SettingsCard Header="空白鍵" Description="組字時按空白鍵的動作；注音還沒打完時一律當作一聲，選「無動作」時按 ↓ 選字">
+          <tk:SettingsCard x:Name="SpaceActionCard" Header="空白鍵" Description="組字時按空白鍵的動作；注音還沒打完時一律當作一聲，選「無動作」時按 ↓ 選字">
             <ComboBox x:Name="SpaceAction" MinWidth="160">
               <x:String>選字</x:String>
               <x:String>輸入空白</x:String>
@@ -280,7 +286,7 @@
               <x:String>無動作</x:String>
             </ComboBox>
           </tk:SettingsCard>
-          <tk:SettingsCard Header="Enter 鍵" Description="組字時按 Enter 的動作；送出整句會把沒加聲調的音節也換成字">
+          <tk:SettingsCard x:Name="ReturnActionCard" Header="Enter 鍵" Description="組字時按 Enter 的動作；送出整句會把沒加聲調的音節也換成字">
             <ComboBox x:Name="ReturnAction" MinWidth="160">
               <x:String>原樣送出</x:String>
               <x:String>送出整句</x:String>

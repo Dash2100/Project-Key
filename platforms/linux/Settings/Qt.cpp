@@ -768,7 +768,26 @@ int main(int argc, char** argv) {
   QNetworkAccessManager network;
   QFormLayout* form = nullptr;
   QFormLayout* about = nullptr;
-  std::map<QString, QCheckBox*> toggles;  // by key, for the rows enabled with them (Row::enabledWith)
+  std::map<QString, QCheckBox*> toggles;  // by key
+  // The rows RowEnabled may grey out, field and label alike, looked at again after every change.
+  struct GatedRow {
+    QFormLayout* form;
+    const Row* row;
+    QWidget* field;
+  };
+  std::vector<GatedRow> gated;
+  auto refreshEnabled = [&gated, available](const QVariantMap& config) {
+    auto value = [&config](const std::string& key) { return Text(config.value(QString::fromStdString(key))).toStdString(); };
+    for (const GatedRow& each : gated) {
+      bool on = RowEnabled(*each.row, value);
+      each.field->setEnabled(available && on);
+      if (QWidget* label = each.form->labelForField(each.field)) label->setEnabled(on);
+    }
+  };
+  auto refreshSaved = [&controller, &refreshEnabled] {
+    QVariantMap saved = ReadConfig(controller);
+    if (!saved.isEmpty()) refreshEnabled(saved);
+  };
   auto addToggle = [&](QFormLayout* target, const Row& row) {
     QString key = row.key;
     auto* box = new QCheckBox(row.title);
@@ -783,6 +802,7 @@ int main(int argc, char** argv) {
       box->setChecked(!on);
       if (!refused) Unsaved(box);
     });
+    QObject::connect(box, &QCheckBox::toggled, refreshSaved);  // once saved, above
     showConfig.push_back([box, key](const QVariantMap& config) {
       QSignalBlocker quiet(box);
       box->setChecked(Text(config.value(key)) == "True");
@@ -791,16 +811,7 @@ int main(int argc, char** argv) {
     toggles[key] = box;
   };
   // A row enabled only while the toggle it is enabled with is on: its field and label alike.
-  auto enableWith = [&](QFormLayout* target, const Row& row, QWidget* field) {
-    if (!row.enabledWith) return;
-    QCheckBox* toggle = toggles.at(row.enabledWith);
-    auto enable = [target, field, available](bool on) {
-      field->setEnabled(available && on);
-      if (QWidget* label = target->labelForField(field)) label->setEnabled(on);
-    };
-    enable(toggle->isChecked());
-    QObject::connect(toggle, &QCheckBox::toggled, field, enable);
-  };
+  auto enableWith = [&](QFormLayout* target, const Row& row, QWidget* field) { gated.push_back({target, &row, field}); };
   for (const Group& section : Groups()) {
     if (section.rows.front().kind == Row::kRestore) {
       // 重設 goes under 關於, below a line and a bold heading.
@@ -856,6 +867,7 @@ int main(int argc, char** argv) {
           combo->setCurrentIndex(combo->property("saved").toInt());
           if (!refused) Unsaved(combo);
         });
+        QObject::connect(combo, qOverload<int>(&QComboBox::currentIndexChanged), refreshSaved);
         form->addRow(label(row.title), combo);
         enableWith(form, row, combo);
       } else if (row.kind == Row::kInputMethod) {
@@ -906,6 +918,7 @@ int main(int argc, char** argv) {
           layout->setCurrentIndex(layout->property("saved").toInt());
           Unsaved(layout);
         });
+        QObject::connect(method, qOverload<int>(&QComboBox::currentIndexChanged), refreshSaved);
         enableWith(form, row, method);
         enableWith(form, row, layout);
       } else if (row.kind == Row::kThemeColor) {
@@ -978,6 +991,8 @@ int main(int argc, char** argv) {
       if (row.detail) form->addRow(QString(), note(row.detail));
     }
   }
+  refreshEnabled(config);
+  showConfig.push_back(refreshEnabled);  // last: after 恢復原廠設定, with the controls shown again
   auto* version = new QLabel(PROJECTKEY_VERSION);
   version->setTextInteractionFlags(Qt::TextSelectableByMouse);
   about->addRow("版本：", version);

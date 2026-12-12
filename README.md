@@ -135,7 +135,8 @@ curl -fsSL https://github.com/KoukeNeko/Project-Key/releases/latest/download/ins
 | | `Alt+Backspace` | 忘記反白候選的學習紀錄 |
 | | `Backspace` | 加入或排除後立即按下時撤銷；其餘情況關閉候選 |
 | 送出後 | `Shift+1–9` | 開啟聯想詞時，送出常接在後面的詞 |
-| 任何時候 | 單按 `Shift` / `Caps Lock` | 切換中文與英文，開啟「日文輸入」時也可切到日文（`Caps Lock` 切換須於設定開啟） |
+| 任何時候 | 單按 `Shift` | 在「模式切換」啟用後，可切換已開啟的語言。關閉英文仍可切換中文與日文 |
+| | `Caps Lock` | 在「模式切換」啟用後切換英文。未啟用單按 Shift 時，依序切換已啟用的語言 |
 | | `Shift+Space` | 切換全形與半形 |
 | | 右 `Alt`（macOS 右 `⌥`） | 按住錄音、放開辨識；連按兩下免持錄音（須開啟語音輸入並下載模型） |
 
