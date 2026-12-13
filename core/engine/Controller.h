@@ -160,6 +160,10 @@ enum class Setting {
   kBoBan,               // ㄅ半: choose and commit one Zhuyin syllable at a time
   kShowWidthFill,       // fill the floating mode badge according to character width
   kTraditionalChinese,  // 繁體中文: typed in 中; with 簡體中文 and 日文, at least one is on (TraditionalOn)
+  // 拼音: the syllables the composition keeps open to correction, the words before them sent as typing
+  // goes on; 0 keeps them all.
+  kCompositionLimit,
+  kDigitPicks,  // 拼音: the digit row picks from the row shown while typing, instead of typing tones
 };
 
 // The folder, under the platform's user data, of the speech model Setting::kSpeechModel names; the
@@ -792,6 +796,17 @@ class Controller {
   } roman_;
   bool romanCandidate(int index) const;
   void updateRomanOffers();
+  // Sends a romanization's words beyond Setting::kCompositionLimit, as McBopomofo does when its buffer fills.
+  void commitOverflow();
+  // 拼音's Backspace right after choosing, with letters still to choose for: the word goes back to its
+  // letters. False otherwise.
+  bool undoChoice();
+  // 拼音's Space in the numbered row, with words after the highlighted one: takes it and goes on to the
+  // next. False when it is the last, which Space sends with the sentence.
+  bool pickHighlighted();
+  // Opens the candidates on the one after the guess, which the row shown while typing highlights.
+  void startChoosingAtNext();
+  bool digitsPick() const { return romanized() && env_.settings->flag(Setting::kDigitPicks); }
   void sendRoman(std::string word, bool learn = false);
   std::string zhuyinKeys_;
   bool zhuyinEdited_ = false;  // another key changed the composition apart from zhuyinKeys_

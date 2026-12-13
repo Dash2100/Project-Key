@@ -160,6 +160,13 @@ class Composer {
   bool insertLiteral(const std::string& text);
   // Removes the last reading key, or the syllable before the cursor.
   bool backspace();
+  // How many readings stand before the last `limit`, in whole words; the last word always stays.
+  size_t overflow(size_t limit) const;
+  // Takes the first `count` readings (whole words) out and returns their text, which the rest then follow.
+  std::string popFront(size_t count);
+  // Puts the syllables of the last word chosen since a key was typed back as they were, and returns
+  // where they start; none when there is no such word.
+  std::optional<size_t> undoChoice();
   // Removes the syllable after the cursor.
   bool deleteForward();
 
@@ -330,6 +337,12 @@ class Composer {
   Reading reading_;
   bool afterApostrophe_ = false;  // the open syllable began after ' ended the one before
   bool readingShown_ = false;  // the open syllable is in the grid, toneless, right before the cursor
+  // The readings a choice took the place of, for undoChoice(); typing forgets them.
+  struct Choice {
+    size_t start = 0, length = 0;  // of the word chosen
+    std::vector<std::string> readings, letters;
+  };
+  std::vector<Choice> undoableChoices_;
   std::string hanBefore_;      // the Han characters right before the composition, at most kSentenceBeforeLength
   std::vector<uint32_t> sentenceBefore_;  // the text before as the sentence model was trained on it; 0 ends a sentence
   std::unordered_set<uint64_t> recurBigrams_;  // adjacent Han pairs in the last 64 Han chars before caret

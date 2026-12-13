@@ -982,6 +982,7 @@ struct KeepMemo {
 Composer::KeyResult Composer::typeReadingKey(char key, bool singleSyllable) {
   KeepMemo keep(keepMemo_);
   if (!reading_.isValidKey(key)) return KeyResult::kInvalid;
+  undoableChoices_.clear();
   if (reading_.romanized() && key == '1') return completeWithFirstTone();
   if (reading_.romanized() && key == '\'' && !reading_.continues(key)) {
     // Ends the syllable without a tone, as a key that cannot go on spelling would (xi'an for 西安, not xian).
@@ -1303,6 +1304,49 @@ bool Composer::isToneKey(char key) const {
   return components.size() == 1 && BopomofoSyllable(components[0]).hasToneMarker();
 }
 
+size_t Composer::overflow(size_t limit) const {
+  size_t count = 0;
+  for (size_t i = 0; i + 1 < segments_.size() && grid_.length() - count > limit; i++) {
+    count = segments_[i].start + segments_[i].length;
+  }
+  return count;
+}
+
+std::string Composer::popFront(size_t count) {
+  std::string text;
+  for (const Segment& segment : segments_) {
+    if (segment.start < count) text += segment.text;
+  }
+  size_t cursor = grid_.cursor();
+  grid_.setCursor(count);
+  while (grid_.cursor() > 0) deleteReadingBeforeCursor();
+  grid_.setCursor(cursor - count);
+  recentSinglePicks_.clear();  // their positions were counted from the words taken out
+  undoableChoices_.clear();
+  setTextBefore(hanBefore_ + text);
+  walk();
+  return text;
+}
+
+std::optional<size_t> Composer::undoChoice() {
+  if (undoableChoices_.empty()) return std::nullopt;
+  Choice choice = std::move(undoableChoices_.back());
+  undoableChoices_.pop_back();
+  auto word = std::find_if(segments_.begin(), segments_.end(), [&](const Segment& segment) {
+    return segment.chosen && segment.start == choice.start && segment.length == choice.length;
+  });
+  if (word == segments_.end()) return std::nullopt;  // deleted or changed since it was chosen
+  size_t cursor = grid_.cursor();
+  grid_.setCursor(choice.start + choice.length);
+  for (size_t i = 0; i < choice.length; i++) deleteReadingBeforeCursor();
+  for (size_t i = 0; i < choice.readings.size(); i++) insertReading(choice.readings[i], choice.letters[i]);
+  if (cursor >= choice.start + choice.length) cursor = cursor - choice.length + choice.readings.size();
+  grid_.setCursor(std::min(cursor, grid_.length()));
+  recentSinglePicks_.clear();
+  walk();
+  return choice.start;
+}
+
 bool Composer::backspace() {
   if (!reading_.isEmpty()) {
     bool shown = readingShown_;
@@ -1398,6 +1442,7 @@ void Composer::clear() {
   sentenceBefore_.clear();
   recurBigrams_.clear();
   recentSinglePicks_.clear();
+  undoableChoices_.clear();
   endReading();
   grid_.clear();
   typed_.clear();
@@ -2891,8 +2936,14 @@ bool Composer::choose(const Segment& segment, const std::string& value, bool fro
     size_t typedLength = std::find(splits.begin(), splits.end(), AnyTone(candidate.reading)) != splits.end() ? 1 : length;
     std::string typed = grid_.readings()[start];
     for (size_t i = start + 1; i < start + typedLength; i++) typed += grid_.readingSeparator() + grid_.readings()[i];
+    Choice undo{start, length, {}, {}};
+    for (size_t i = start; i < start + typedLength; i++) {
+      undo.readings.push_back(grid_.readings()[i]);
+      undo.letters.push_back(typedLetters(i));
+    }
     if (typed != candidate.reading) replaceReadings(start, typedLength, candidate.reading);
     if (grid_.overrideCandidate(start, candidate)) {
+      undoableChoices_.push_back(std::move(undo));
       endReading();  // a word chosen ends the syllable being typed
       walk();
       std::string previousReading, previousValue, hanContext = hanBefore_;
