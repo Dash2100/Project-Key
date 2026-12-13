@@ -285,6 +285,10 @@ class Composer {
   KeyResult insertPendingSyllable(const Reading& untoned);
   bool startsSyllable(char key) const;
   bool moveInitialForward(char key);
+  // For a letter that cannot go on spelling the open syllable: cuts it and the last syllables' letters anew
+  // when another cut leaves fewer initials alone, or as many in fewer syllables: di er for die r, zu ai for
+  // zua and an i, which begins no syllable.
+  bool resplit(char key);
   bool joinPrevious(const Formosa::Mandarin::BopomofoSyllable& toned);
   void showReading(bool ending = false);
   void hideReading();
@@ -336,6 +340,7 @@ class Composer {
   std::vector<std::string> typed_;  // typedLetters() of each of grid_'s readings
   Reading reading_;
   bool afterApostrophe_ = false;  // the open syllable began after ' ended the one before
+  size_t apostropheCursor_ = 0;  // where the last ' cut, which resplit() keeps to
   bool readingShown_ = false;  // the open syllable is in the grid, toneless, right before the cursor
   // The readings a choice took the place of, for undoChoice(); typing forgets them.
   struct Choice {

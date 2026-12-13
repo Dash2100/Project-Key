@@ -981,6 +981,11 @@ struct KeepMemo {
 
 Composer::KeyResult Composer::typeReadingKey(char key, bool singleSyllable) {
   KeepMemo keep(keepMemo_);
+  // Ahead of the check below: a letter that begins no syllable may still end one cut anew (the i of zu ai).
+  if (!singleSyllable && resplit(key)) {
+    undoableChoices_.clear();
+    return KeyResult::kHandled;
+  }
   if (!reading_.isValidKey(key)) return KeyResult::kInvalid;
   undoableChoices_.clear();
   if (reading_.romanized() && key == '1') return completeWithFirstTone();
@@ -991,6 +996,7 @@ Composer::KeyResult Composer::typeReadingKey(char key, bool singleSyllable) {
     if (!readingShown_) return KeyResult::kInvalid;
     endReading();
     afterApostrophe_ = true;
+    apostropheCursor_ = grid_.cursor();
     if (!shown) walk();
     return KeyResult::kHandled;
   }
@@ -1123,6 +1129,95 @@ bool Composer::startsSyllable(char key) const {
 // A romanization's open syllable that `key` cannot go on spelling, after a whole one typed without a tone, may
 // have begun with that one's last letters instead (bang o, then n: ban gon, as bangong is 辦公). They move to it
 // when that way `key` goes on spelling, and the syllable left is whole; fangan stays fang an, which goes on.
+bool Composer::resplit(char key) {
+  constexpr size_t kSyllablesBefore = 2, kLongestSpelling = 7;
+  Romanization romanization = reading_.romanization();
+  if (romanization == Romanization::kNone || romanization == Romanization::kGwoyeu || romanization >= Romanization::kMicrosoft) return false;
+  if (reading_.isEmpty() || afterApostrophe_ || !std::isalpha(static_cast<unsigned char>(key))) return false;
+  if (reading_.continues(key)) return false;  // tia may be on its way to tian
+
+  // The syllables before the open one that are still as typed: no tone, not chosen, no punctuation.
+  std::vector<std::string> pieces;
+  for (size_t at = grid_.cursor() - (readingShown_ ? 1 : 0); at > apostropheCursor_ && pieces.size() < kSyllablesBefore; at--) {
+    const std::string& letters = typed_[at - 1];
+    bool chosen = std::any_of(segments_.begin(), segments_.end(), [&](const Segment& segment) {
+      return segment.chosen && at - 1 >= segment.start && at - 1 < segment.start + segment.length;
+    });
+    bool asTyped = !letters.empty() && std::all_of(letters.begin(), letters.end(), [](unsigned char c) { return std::isalpha(c); });
+    if (chosen || !asTyped || grid_.readings()[at - 1].back() != kAnyTone) break;
+    pieces.insert(pieces.begin(), letters);
+  }
+  size_t before = pieces.size();
+
+  auto spelled = [this](const std::string& letters) {
+    Reading probe = reading_;
+    probe.clear();
+    for (char c : letters) {
+      if ((!probe.isEmpty() && !probe.continues(c)) || !probe.combineKey(c)) return std::optional<Reading>();
+    }
+    return std::optional<Reading>(probe);
+  };
+  // What a cut costs: its syllables short of whole, then its syllables.
+  using Cost = std::pair<size_t, size_t>;
+  auto cost = [&](const std::string& piece, bool last) -> std::optional<Cost> {
+    std::optional<Reading> syllable = spelled(piece);
+    if (!syllable) return std::nullopt;
+    if (syllable->isWhole()) {
+      if (!last && !dictionary_->hasUnigrams(syllable->symbols() + kAnyTone)) return std::nullopt;
+      return Cost{0, 1};
+    }
+    // Before the last, only an initial alone stands short of a whole syllable.
+    if (!last && !(abbreviated_ && dictionary_->hasUnigrams(syllable->symbols() + Reading::kInitialSuffix))) return std::nullopt;
+    return Cost{1, 1};
+  };
+
+  const std::string open = reading_.composedString();
+  std::vector<std::string> greedy = pieces;
+  greedy.insert(greedy.end(), {open, std::string(1, key)});
+  std::string letters;
+  for (const std::string& piece : greedy) letters += piece;
+
+  Cost unreachable{letters.size() + 1, 0};
+  Cost greedyCost{0, 0};
+  for (size_t i = 0; i < greedy.size(); i++) {
+    std::optional<Cost> piece = cost(greedy[i], i + 1 == greedy.size());
+    if (!piece) {
+      greedyCost = unreachable;
+      break;
+    }
+    greedyCost = {greedyCost.first + piece->first, greedyCost.second + piece->second};
+  }
+  // The cheapest cut of the letters from each place to the end, longer syllables first among equals.
+  std::vector<Cost> best(letters.size() + 1, unreachable);
+  std::vector<size_t> next(letters.size() + 1, 0);
+  best[letters.size()] = {0, 0};
+  for (size_t from = letters.size(); from-- > 0;) {
+    for (size_t length = std::min(kLongestSpelling, letters.size() - from); length > 0; length--) {
+      size_t to = from + length;
+      if (best[to] == unreachable) continue;
+      std::optional<Cost> piece = cost(letters.substr(from, length), to == letters.size());
+      if (!piece) continue;
+      Cost total{piece->first + best[to].first, piece->second + best[to].second};
+      if (total < best[from]) {
+        best[from] = total;
+        next[from] = to;
+      }
+    }
+  }
+  if (!(best[0] < greedyCost)) return false;
+
+  hideReading();
+  for (size_t i = 0; i < before; i++) deleteReadingBeforeCursor();
+  for (size_t from = 0; from < letters.size(); from = next[from]) {
+    reading_ = *spelled(letters.substr(from, next[from] - from));
+    bool last = next[from] == letters.size();
+    showReading(/*ending=*/!last);
+    if (!last) endReading();
+  }
+  walk();
+  return true;
+}
+
 bool Composer::moveInitialForward(char key) {
   Romanization romanization = reading_.romanization();
   if (romanization == Romanization::kNone || romanization == Romanization::kGwoyeu || romanization >= Romanization::kMicrosoft) return false;
@@ -1443,6 +1538,7 @@ void Composer::clear() {
   recurBigrams_.clear();
   recentSinglePicks_.clear();
   undoableChoices_.clear();
+  apostropheCursor_ = 0;
   endReading();
   grid_.clear();
   typed_.clear();

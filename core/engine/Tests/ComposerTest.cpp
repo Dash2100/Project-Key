@@ -1034,6 +1034,16 @@ int main(int argc, char** argv) {
     hanyu.clear();
     type(hanyu, "bangongshi");
     assert(hanyu.readingCount() == 3 && hanyu.text() == "辦公室");
+    // The syllables are cut anew as letters show where they end.
+    auto cutOf = [&](const std::string& keys) {
+      hanyu.clear();
+      type(hanyu, keys.c_str());
+      std::string syllables;
+      for (size_t i = 0; i < hanyu.readingCount(); i++) syllables += (i ? " " : "") + hanyu.typedLetters(i);
+      return syllables;
+    };
+    assert(cutOf("dier") == "di er" && cutOf("dierzu") == "di er zu" && cutOf("dieren") == "die ren");
+    assert(cutOf("yidazuai") == "yi da zu ai" && cutOf("nihao") == "ni hao" && cutOf("xian") == "xian");
     // ' ends a syllable without a tone: xi'an is two, xian one.
     hanyu.clear();
     type(hanyu, "xi'an");

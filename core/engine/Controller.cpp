@@ -1596,7 +1596,7 @@ bool Controller::handleComposing(const KeyEvent& event) {
           composer_->clear();
           roman_.literal = false;
           for (char c : roman_.keys) {
-            if (!composer_->isReadingKey(c) || composer_->typeReadingKey(c) == Composer::KeyResult::kInvalid) {
+            if (composer_->typeReadingKey(c) == Composer::KeyResult::kInvalid) {
               composer_->clear();
               composer_->insertLiteral(roman_.keys);
               roman_.literal = true;
@@ -1704,8 +1704,7 @@ bool Controller::handleComposing(const KeyEvent& event) {
       }
       if (run) {
         roman_.keys += key;
-        if (roman_.literal || !composer_->isReadingKey(key) ||
-            composer_->typeReadingKey(key) == Composer::KeyResult::kInvalid) {
+        if (roman_.literal || composer_->typeReadingKey(key) == Composer::KeyResult::kInvalid) {
           composer_->clear();
           composer_->insertLiteral(roman_.keys);
           roman_.literal = true;
