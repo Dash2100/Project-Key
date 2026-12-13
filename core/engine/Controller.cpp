@@ -2806,13 +2806,15 @@ bool Controller::offersJapanese() const {
          RomanizationOf(keyboardLayout_) == Romanization::kNone;
 }
 
-// The keys typed after the words sent, whose letters and tone digits go; empty when they don't line up.
-static std::string KeysAfter(const std::string& keys, const std::vector<std::string>& sent) {
+// The keys typed after the words sent, whose keys, tone digits and ' go; empty when they don't line up.
+// 雙拼 (`paired`) takes two keys a syllable and keeps no letters of them to compare.
+static std::string KeysAfter(const std::string& keys, const std::vector<std::string>& sent, bool paired) {
   size_t at = 0;
   for (const std::string& letters : sent) {
-    if (letters.empty() || at + letters.size() > keys.size() || keys.compare(at, letters.size(), letters) != 0) return {};
-    at += letters.size();
-    while (at < keys.size() && !std::isalpha(static_cast<unsigned char>(keys[at]))) at++;
+    size_t length = paired ? 2 : letters.size();
+    if (length == 0 || at + length > keys.size() || (!paired && keys.compare(at, length, letters) != 0)) return {};
+    at += length;
+    while (at < keys.size() && (std::isdigit(static_cast<unsigned char>(keys[at])) || keys[at] == '\'')) at++;
   }
   return keys.substr(at);
 }
@@ -2830,7 +2832,7 @@ void Controller::commitOverflow() {
   client_.insertText(text);
   rememberCommitted(text);
   learn(text);
-  roman_.keys = KeysAfter(roman_.keys, sent);
+  roman_.keys = KeysAfter(roman_.keys, sent, RomanizationOf(keyboardLayout_) >= Romanization::kMicrosoft);
   updateRomanOffers();
   pinnedRow_.reset();
 }

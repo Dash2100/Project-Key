@@ -1044,6 +1044,21 @@ int main(int argc, char** argv) {
     };
     assert(cutOf("dier") == "di er" && cutOf("dierzu") == "di er zu" && cutOf("dieren") == "die ren");
     assert(cutOf("yidazuai") == "yi da zu ai" && cutOf("nihao") == "ni hao" && cutOf("xian") == "xian");
+    // A choice can be undone until something else goes in, a literal too.
+    for (bool literalAfter : {false, true}) {
+      hanyu.clear();
+      type(hanyu, "nihao");
+      Segment word = hanyu.segments().front();
+      assert(hanyu.choose(word, hanyu.candidates(word)[1]));
+      if (literalAfter) assert(hanyu.insertLiteral("ü"));
+      assert(hanyu.undoChoice().has_value() != literalAfter);
+    }
+    // The ' of syllables since deleted holds nothing back.
+    hanyu.clear();
+    type(hanyu, "xi'an");
+    while (!hanyu.isEmpty()) assert(hanyu.backspace());
+    for (char key : std::string("dieren")) assert(hanyu.typeReadingKey(key) == Composer::KeyResult::kHandled);
+    assert(hanyu.readingCount() == 2 && hanyu.typedLetters(0) == "die" && hanyu.typedLetters(1) == "ren");
     // ' ends a syllable without a tone: xi'an is two, xian one.
     hanyu.clear();
     type(hanyu, "xi'an");

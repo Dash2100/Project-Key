@@ -1280,19 +1280,23 @@ void Composer::showReading(bool ending) {
 bool Composer::insertReading(const std::string& reading, const std::string& letters) {
   size_t at = grid_.cursor();
   if (!grid_.insertReading(reading)) return false;
+  if (at < apostropheCursor_) apostropheCursor_++;
   typed_.insert(typed_.begin() + static_cast<std::ptrdiff_t>(at), letters);
   return true;
 }
 
 void Composer::deleteReadingBeforeCursor() {
   size_t at = grid_.cursor();
-  if (grid_.deleteReadingBeforeCursor()) typed_.erase(typed_.begin() + static_cast<std::ptrdiff_t>(at - 1));
+  if (!grid_.deleteReadingBeforeCursor()) return;
+  typed_.erase(typed_.begin() + static_cast<std::ptrdiff_t>(at - 1));
+  if (at <= apostropheCursor_) apostropheCursor_--;
 }
 
 bool Composer::deleteReadingAfterCursor() {
   size_t at = grid_.cursor();
   if (!grid_.deleteReadingAfterCursor()) return false;
   typed_.erase(typed_.begin() + static_cast<std::ptrdiff_t>(at));
+  if (at < apostropheCursor_) apostropheCursor_--;
   return true;
 }
 
@@ -1354,6 +1358,7 @@ bool Composer::insertSymbols(const std::string& reading, const std::string& lett
   if (!readingShown_) showReading(/*ending=*/true);  // the open syllable goes in as its word
   endReading();
   insertReading(reading, letters);
+  undoableChoices_.clear();
   walk();
   return true;
 }
@@ -3003,12 +3008,14 @@ void Composer::reloadWords() {
   grid_ = Formosa::Gramambular2::ReadingGrid(dictionary_);
   std::vector<std::string> typed = std::move(typed_);
   typed_.clear();
+  size_t apostrophe = std::exchange(apostropheCursor_, 0);  // the same readings go back in
   // A syllable whose every word was just excluded does not go back in, so the cursor counts those that do.
   size_t kept = 0;
   for (size_t i = 0; i < readings.size(); i++) {
     if (insertReading(readings[i], typed[i]) && i < cursor) kept++;
   }
   grid_.setCursor(kept);
+  apostropheCursor_ = std::min(apostrophe, grid_.length());
   walk();
 }
 

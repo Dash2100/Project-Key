@@ -2339,6 +2339,16 @@ int main(int argc, char** argv) {
   assert(controller.handleKey(Special(ProjectKey::Key::kReturn)));
   assert(client.committed == committedBefore + sentEarly + left && client.marked.empty());
   client.committed = committedBefore;
+  // 雙拼 keeps the keys of what is left, which Return sends.
+  settings.set(Setting::kKeyboardLayout, 4 + static_cast<int>(ProjectKey::Romanization::kMicrosoft));
+  std::string paired = "bzj;bzj;bzj;";
+  Type(controller, paired);
+  sentEarly = client.committed.substr(committedBefore.size());
+  assert(!sentEarly.empty() && controller.handleKey(Special(ProjectKey::Key::kReturn)));
+  left = client.committed.substr(committedBefore.size() + sentEarly.size());
+  assert(!left.empty() && left.size() < paired.size() && HasSuffix(paired, left));
+  client.committed = committedBefore;
+  settings.set(Setting::kKeyboardLayout, 5);
   settings.remove(Setting::kCompositionLimit);
   // With digit picking, the row shown while typing is numbered and a digit takes its word; a digit
   // with nothing composed is the app's.
