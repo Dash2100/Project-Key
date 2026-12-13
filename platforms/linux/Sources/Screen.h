@@ -26,6 +26,10 @@ constexpr float kWindowRadius = 8;
 // In pixels, from where Screen::caret says.
 struct Frame {
   int x = 0, y = 0, width = 0, height = 0;
+
+  Frame adjacent(bool above, int gap, int w, int h) const {
+    return {x, above ? y - gap - h : y + height + gap, w, h};
+  }
 };
 
 class Window {
@@ -57,6 +61,8 @@ class Window {
   bool needsCaret = false;
   int minimumSurfaceWidth = 0, minimumSurfaceHeight = 0;  // Wayland only: transparent room beyond the frame
   Frame frame;
+  // Wayland draws these non-interactive rows in the same popup as the candidates.
+  Frame proofFrame, hintFrame;
   bool mapped = false;
   bool blurred = false;
 };

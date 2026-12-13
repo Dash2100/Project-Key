@@ -569,20 +569,14 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
   int needed = PlacementHeight(content.vertical, content.columns, scale_, ProofRowHeight(!content.spelling.empty()), height + proofRoom) + hintRoom;
   proofBelow_ = panel_->above() || PlaceAbove(caret.top() - gap, screen_->height() - caret.bottom() - gap, needed);
   int top = PanelY(proofBelow_, caret.top(), caret.bottom(), gap, height);
-  // Give the compositor the same extent for both popups, even on a short page.
+  // Reserve space for the whole stack even on a short page.
   panel_->minimumSurfaceHeight = needed + gap + caret.height();
   int proofWindowWidth = split ? static_cast<int>(std::ceil(proofWidth(content) * scale_)) : 0;
-  int hintWidth = hintContent_ ? static_cast<int>(std::ceil(proofWidth(*hintContent_) * scale_)) : 0;
+  const auto& shownHint = hintContent_ ? hintContent_ : fadingHint_;
+  int hintWidth = shownHint ? static_cast<int>(std::ceil(proofWidth(*shownHint) * scale_)) : 0;
   auto span = AlignedPopups(left, screen_->width(), width, proofWindowWidth, hintWidth);
   left = span.left;
-  // All islands share the horizontal anchor immediately. On Wayland a shrinking
-  // panel must not temporarily outgrow the extent advertised by its siblings.
-  if (animate && (split || hintContent_)) {
-    frameFrom.x = left;
-    frameFrom.width = std::min(frameFrom.width, span.width);
-    panel_->place(frameFrom);
-  }
-  panel_->minimumSurfaceWidth = split || hintContent_ ? span.right() : 0;
+  panel_->minimumSurfaceWidth = split || shownHint ? span.right() : 0;
 
   Rect to = selectionRect();
   sliding_ = animate && !from.empty() && !to.empty() && !(from == to);
@@ -615,17 +609,22 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
     panel_->place(target);
   }
   if (split) {
-    if (!proof_) proof_ = screen_->createWindow([this] { paintProof(); }, [this] { paintProof(); });
-    if (!proof_->mapped) proof_->setBlur(blurs());
     proofContent_ = content;
-    proof_->minimumSurfaceWidth = panel_->minimumSurfaceWidth;
-    proof_->minimumSurfaceHeight = panel_->minimumSurfaceHeight;
-    proof_->place({left, PanelY(proofBelow_, top, top + height, proofGap, proofWindowHeight), proofWindowWidth, proofWindowHeight});
-    proof_->setOpacity(fadeAlpha(panelFade_));
-    proof_->map(ic);
+    panel_->proofFrame = {0, 0, proofWindowWidth, proofWindowHeight};
+    if (!screen_->compositorPlaces()) {
+      if (!proof_) proof_ = screen_->createWindow([this] { paintProof(); }, [this] { paintProof(); });
+      if (!proof_->mapped) proof_->setBlur(blurs());
+    }
   } else if (proofContent_) {
     proofContent_.reset();
-    proof_->unmap();
+    panel_->proofFrame = {};
+    if (proof_) proof_->unmap();
+  }
+  if (shownHint) panel_->hintFrame = {0, 0, hintWidth, hintHeight()};
+  placeRows();
+  if (split && proof_) {
+    proof_->setOpacity(fadeAlpha(panelFade_));
+    proof_->map(ic);
   }
   panel_->setOpacity(fadeAlpha(panelFade_));  // before the window shows
   panel_->map(ic);
@@ -634,10 +633,7 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
     avoidPanel();
     paintBadge();
   }
-  if (hint_ && hint_->mapped) {  // beside the panel, which may have moved or grown
-    placeHint();
-    paintHint();
-  }
+  if (hint_ && hint_->mapped) paintHint();
   if (sliding_ || resizing_ || panelFade_.start) startTimer(panelTimer_, &Panel::tickPanel);
   screen_->sync();
   ReleaseFontPages();
@@ -690,7 +686,6 @@ bool Panel::tickPanel() {
     return false;
   }
   uint64_t now = NowMs();
-  bool hintFaded = hintFade_.start != 0;  // paints once more when it ends, at full strength
   if (endFade(hintFade_, now)) finishHideHint();
   if (endFade(panelFade_, now)) {
     finishHide();
@@ -705,6 +700,7 @@ bool Panel::tickPanel() {
     int right = mix(frameFrom_.x + frameFrom_.width, frameTo_.x + frameTo_.width);
     int bottom = mix(frameFrom_.y + frameFrom_.height, frameTo_.y + frameTo_.height);
     panel_->place({left, top, right - left, bottom - top});
+    placeRows();
     progress_ = e;
     if (t >= 1) {
       resizing_ = false;
@@ -712,7 +708,7 @@ bool Panel::tickPanel() {
     }
   }
   paintPanel();
-  if (hintFaded) paintHint();
+  if (hint_ && hint_->mapped) paintHint();
   return sliding_ || resizing_ || panelFade_.start || hintFade_.start;
 }
 
@@ -737,9 +733,10 @@ void Panel::finishHide() {
   content_.reset();
   if (proofContent_) {
     proofContent_.reset();
-    proof_->unmap();
+    panel_->proofFrame = {};
+    if (proof_) proof_->unmap();
   }
-  if (hint_) finishHideHint();
+  finishHideHint();
   ReleaseFontPages();
   // The fonts go too once nothing has been typed for a while: loading them again costs the next window 3 ms.
   try {
@@ -764,9 +761,9 @@ void Panel::releaseFonts() {
 
 void Panel::showHint(fcitx::InputContext& ic, const PanelContent& hint) {
   if (!ok() || !panel_ || !panel_->mapped || &ic != owner_) return;
-  if (!hint_) hint_ = screen_->createWindow([this] { paintHint(); }, [this] { paintHint(); });
-  if (!hint_->mapped || hintFade_.hiding()) {
-    hint_->setBlur(blurs());
+  if (!screen_->compositorPlaces() && !hint_) hint_ = screen_->createWindow([this] { paintHint(); }, [this] { paintHint(); });
+  if (!hintContent_ || hintFade_.hiding()) {
+    if (hint_) hint_->setBlur(blurs());
     startFade(hintFade_, 1);
   }
   fadingHint_.reset();
@@ -774,28 +771,33 @@ void Panel::showHint(fcitx::InputContext& ic, const PanelContent& hint) {
   hintContent_ = hint;
   // Placed without room for a hint under it, the window may have to go above the text now.
   if (reflow) show(ic, givenContent(), anchor_);
-  placeHint();
-  hint_->setOpacity(fadeAlpha(hintFade_));
-  hint_->map(ic);
-  paintHint();
+  if (hint_) {
+    hint_->setOpacity(fadeAlpha(hintFade_));
+    hint_->map(ic);
+    paintHint();
+  } else if (!reflow) {
+    paintPanel();
+  }
   if (hintFade_.start) startTimer(panelTimer_, &Panel::tickPanel);
   screen_->sync();
 }
 
 void Panel::hideHint() {
-  if (!hint_ || hintFade_.hiding()) return;
-  if (hintContent_) fadingHint_ = std::move(hintContent_);
+  if (!hintContent_ || hintFade_.hiding()) return;
+  fadingHint_ = std::move(hintContent_);
   hintContent_.reset();
-  if (hint_->mapped && fadingHint_ && startFade(hintFade_, 0)) {
+  if (startFade(hintFade_, 0)) {
     startTimer(panelTimer_, &Panel::tickPanel);
     return;
   }
   finishHideHint();
+  if (!hint_) paintPanel();
 }
 
 void Panel::finishHideHint() {
   hintFade_ = {};
-  hint_->unmap();
+  panel_->hintFrame = {};
+  if (hint_) hint_->unmap();
   hintContent_.reset();
   fadingHint_.reset();
 }
@@ -804,17 +806,17 @@ int Panel::hintHeight() const {
   return static_cast<int>(std::ceil(kSingleRowHeight * scale_));
 }
 
-// Its left edge on the panel's, kept on screen, on the panel's side away from the
-// text: below it under the text, above it over the text (show() leaves the room).
-void Panel::placeHint() {
-  if (!hintContent_) return;
-  const Frame& next = proofContent_ ? proof_->frame : (resizing_ ? frameTo_ : panel_->frame);
-  hint_->minimumSurfaceWidth = panel_->minimumSurfaceWidth;
-  hint_->minimumSurfaceHeight = panel_->minimumSurfaceHeight;
-  int width = static_cast<int>(std::ceil(proofWidth(*hintContent_) * scale_)), height = hintHeight();
-  int gap = static_cast<int>(std::lround(kHintGap * scale_));
-  int top = proofBelow_ ? next.y - gap - height : next.y + next.height + gap;
-  hint_->place({next.x, top, width, height});
+// Anchor every row to the current animation frame, including a fading Tab hint.
+void Panel::placeRows() {
+  Frame next = panel_->frame;
+  auto attach = [&](Frame& row, float gap, Window* window) {
+    if (!row.height) return;
+    row = next.adjacent(proofBelow_, static_cast<int>(std::lround(gap * scale_)), row.width, row.height);
+    if (window) window->place(row);
+    next = row;
+  };
+  attach(panel_->proofFrame, kProofWindowGap, proof_.get());
+  attach(panel_->hintFrame, kHintGap, hint_.get());
 }
 
 void Panel::paintHint() {
@@ -833,6 +835,9 @@ void Panel::paintPanel() {
   cairo_scale(cr, scale_, scale_);
   float width = panel_->frame.width / scale_, height = panel_->frame.height / scale_;
 
+  cairo_save(cr);
+  cairo_rectangle(cr, 0, 0, width, height);
+  cairo_clip(cr);
   DrawBackground(cr, width, height, rounded_, blurred, light_);
 
   // The proof row hugs the edge next to the text (the bottom above it), so it stays put while
@@ -853,11 +858,28 @@ void Panel::paintPanel() {
     if (clip) cairo_restore(cr);
   }
 
+  cairo_restore(cr);
+  if (screen_->compositorPlaces()) {
+    auto drawRow = [&](const Frame& row, const PanelContent& content, float opacity) {
+      cairo_save(cr);
+      cairo_translate(cr, 0, row.y - panel_->frame.y);
+      cairo_rectangle(cr, 0, 0, row.width, row.height);
+      cairo_clip(cr);
+      cairo_push_group(cr);
+      drawProofWindow(cr, row, content, blurred);
+      cairo_pop_group_to_source(cr);
+      cairo_paint_with_alpha(cr, opacity);
+      cairo_restore(cr);
+    };
+    if (proofContent_) drawRow(panel_->proofFrame, *proofContent_, 1);
+    const auto& hint = hintContent_ ? hintContent_ : fadingHint_;
+    if (hint) drawRow(panel_->hintFrame, *hint, fadeAlpha(hintFade_));
+  }
   cairo_pop_group_to_source(cr);
   float alpha = fadeAlpha(panelFade_);
   PaintGroup(cr, panel_->setOpacity(alpha) ? 1 : alpha);
   panel_->endPaint(cr);
-  paintProof();  // fades with the candidate window
+  if (proof_) paintProof();  // fades with the candidate window
 }
 
 void Panel::paintProof() {
@@ -873,12 +895,16 @@ void Panel::paintProofWindow(Window& window, const PanelContent& content, float 
   setFontOptions(blurred);
   pango_cairo_update_context(cr, context_);
   cairo_scale(cr, scale_, scale_);
-  float width = window.frame.width / scale_, height = window.frame.height / scale_;
-  DrawBackground(cr, width, height, rounded_, blurred, light_);
-  drawProof(cr, content, 0, width);
+  drawProofWindow(cr, window.frame, content, blurred);
   cairo_pop_group_to_source(cr);
   PaintGroup(cr, window.setOpacity(alpha) ? 1 : alpha);
   window.endPaint(cr);
+}
+
+void Panel::drawProofWindow(cairo_t* cr, const Frame& frame, const PanelContent& content, bool blurred) {
+  float width = frame.width / scale_;
+  DrawBackground(cr, width, frame.height / scale_, rounded_, blurred, light_);
+  drawProof(cr, content, 0, width);
 }
 
 // A proof row, with the line between it and the rows, at the edge next to the text.
@@ -1162,7 +1188,7 @@ void Panel::avoidPanel() {
     badge_->place({x, b.y, b.width, b.height});
   };
   avoid(resizing_ ? frameTo_ : panel_->frame);
-  if (proofContent_) avoid(proof_->frame);
+  if (proofContent_) avoid(panel_->proofFrame);
 }
 
 void Panel::hideBadge() {

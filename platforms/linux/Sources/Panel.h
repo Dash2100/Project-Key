@@ -121,9 +121,10 @@ class Panel {
 
   // Tab hint, and the proof row.
   int hintHeight() const;
-  void placeHint();
+  void placeRows();
   void paintHint();
   void paintProof();
+  void drawProofWindow(cairo_t* cr, const Frame& frame, const PanelContent& content, bool blurred);
   void paintProofWindow(Window& window, const PanelContent& content, float alpha);
 
   // Badge.

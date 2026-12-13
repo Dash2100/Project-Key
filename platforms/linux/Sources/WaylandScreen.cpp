@@ -300,7 +300,7 @@ class WaylandWindow final : public Window {
   wp_alpha_modifier_surface_v1* alpha_ = nullptr;
   wp_fractional_scale_v1* fractionalScale_ = nullptr;  // with viewport_, where the compositor has both
   wp_viewport* viewport_ = nullptr;
-  std::array<int, 5> blurRegion_{};  // what effect_ was last given: on, x, y, width, height
+  std::array<int, 11> blurRegion_{};  // enabled, shared x, then y/width/height for each row
   std::array<int, 4> inputRegion_{};  // what the surface takes clicks in: x, y, width, height
   std::array<Buffer, 2> buffers_;
   Buffer* painting_ = nullptr;
@@ -652,6 +652,11 @@ cairo_t* WaylandWindow::beginPaint() {
   int left = std::min(0, frame.x), top = std::min(0, frame.y);
   int width = std::max(1, std::max(0, frame.x + frame.width) - left);
   int height = std::max(1, std::max(0, frame.y + frame.height) - top);
+  for (const Frame& row : {proofFrame, hintFrame}) {
+    if (!row.height) continue;
+    width = std::max(width, row.x + row.width - left);
+    height = std::max(height, row.y < 0 ? -row.y : row.y + row.height);
+  }
   width = std::max(width, minimumSurfaceWidth);
   height = std::max(height, minimumSurfaceHeight);
   surfaceWidth_ = width;
@@ -719,7 +724,8 @@ void WaylandWindow::setInputRegion(int x, int y) {
 // corners, so no blur shows outside them; as X11Window::setBlur gives KWin.
 void WaylandWindow::setBlurRegion(int x, int y) {
   if (!globals_->effects) return;
-  std::array<int, 5> wanted{blurred && globals_->blur, x, y, frame.width, frame.height};
+  std::array<int, 11> wanted{blurred && globals_->blur, x, y, frame.width, frame.height,
+                             proofFrame.y, proofFrame.width, proofFrame.height, hintFrame.y, hintFrame.width, hintFrame.height};
   if (wanted == blurRegion_) return;
   blurRegion_ = wanted;
   if (!effect_) effect_ = ext_background_effect_manager_v1_get_background_effect(globals_->effects, surface_);
@@ -728,14 +734,18 @@ void WaylandWindow::setBlurRegion(int x, int y) {
     return;
   }
   wl_region* region = wl_compositor_create_region(globals_->compositor);
-  int radius = std::min({static_cast<int>(kWindowRadius), frame.width / 2, frame.height / 2});
-  for (int row = 0; row < radius; row++) {
-    double dy = radius - row - 0.5;
-    int inset = static_cast<int>(std::lround(radius - std::sqrt(radius * radius - dy * dy)));
-    wl_region_add(region, x + inset, y + row, frame.width - 2 * inset, 1);
-    wl_region_add(region, x + inset, y + frame.height - 1 - row, frame.width - 2 * inset, 1);
+  for (const Frame& part : {frame, proofFrame, hintFrame}) {
+    if (!part.height) continue;
+    int top = y + part.y - frame.y;
+    int radius = std::min({static_cast<int>(kWindowRadius), part.width / 2, part.height / 2});
+    for (int row = 0; row < radius; row++) {
+      double dy = radius - row - 0.5;
+      int inset = static_cast<int>(std::lround(radius - std::sqrt(radius * radius - dy * dy)));
+      wl_region_add(region, x + inset, top + row, part.width - 2 * inset, 1);
+      wl_region_add(region, x + inset, top + part.height - 1 - row, part.width - 2 * inset, 1);
+    }
+    wl_region_add(region, x, top + radius, part.width, part.height - 2 * radius);
   }
-  wl_region_add(region, x, y + radius, frame.width, frame.height - 2 * radius);
   ext_background_effect_surface_v1_set_blur_region(effect_, region);
   wl_region_destroy(region);
 }
