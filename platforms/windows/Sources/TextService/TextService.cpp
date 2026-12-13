@@ -1153,7 +1153,7 @@ void TextService::setComposition(TfEditCookie cookie, ITfContext* context, const
   compositionTarget_ = static_cast<LONG>(target);
   range->Release();
   // A server from before the preedit fields sends only the composition's text.
-  bool older = composition.typed.empty();
+  bool older = composition.typed.empty() && composition.sentence.empty();
   wchar_t separator = L'\x1F';
   publishPreedit(std::to_wstring(older ? composition.caret : composition.typedCaret) + separator +
                  (older ? text : Widen(composition.typed)) + separator + Widen(composition.sentence));

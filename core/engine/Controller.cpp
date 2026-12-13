@@ -3081,7 +3081,11 @@ void Controller::refresh() {
   }
   composition.typed = composition.text;
   composition.typedCaret = composition.caret;
-  for (const std::string& segment : content.segments) composition.sentence += segment;
+  std::u16string sentence;
+  for (const std::string& segment : content.segments) sentence += ToUtf16(segment);
+  // The proof row draws the reading still being typed at the cursor; an offered word has none.
+  if (!roman_.preferred) sentence.insert(std::min<size_t>(caret - reading.size() - openGrowth, sentence.size()), reading);
+  composition.sentence = ToUtf8(sentence);
   Composition shownInApp = composition;
   if (env_.settings->flag(Setting::kInputWindow)) {
     // As Rime's windows without inline preedit: a full-width space holds the place, so the app

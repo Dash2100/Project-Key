@@ -2161,6 +2161,12 @@ int main(int argc, char** argv) {
   std::string committedBefore = client.committed;
   assert(controller.handleKey(Special(ProjectKey::Key::kReturn)) && client.committed == committedBefore + nihao && client.marked.empty());
   client.committed = committedBefore;
+  // The reading still being typed is part of the sentence, as the proof row draws it.
+  settings.set(Setting::kAbbreviated, 0);
+  Type(controller, "su3c");
+  assert(client.sentence == Joined(client.panel.segments) + "ㄏ" && client.panel.pendingReading == "ㄏ");
+  EscapeAll(controller, client);
+  settings.set(Setting::kAbbreviated, abbreviated);
   settings.remove(Setting::kInputWindow);
   settings.set(Setting::kKeyboardLayout, 5);
   controller.toggleFullWidth();
