@@ -99,6 +99,18 @@ inline std::vector<CellBox> ColumnCells(const std::vector<float>& naturalWidths,
 // its right edge as far in as the cells' text (kCellSide).
 constexpr float kPageLine = 18;
 
+// The visible frames keep their own widths. Their shared extent lets the desktop
+// move them together when there is not enough room to the right of the caret.
+struct PopupSpan {
+  int left, width;
+  int right() const { return left + width; }
+};
+
+inline PopupSpan AlignedPopups(int anchor, int screenWidth, int candidates, int proof, int hint) {
+  int width = std::max({candidates, proof, hint});
+  return {std::clamp(anchor, 0, std::max(0, screenWidth - width)), width};
+}
+
 // Pick a side with a full page and proof, but anchor the actual page at the caret.
 inline int PlacementHeight(bool vertical, int columns, float scale, float proofHeight, int actual) {
   float cell = kCellTop + kCellLine + kCellBottom;

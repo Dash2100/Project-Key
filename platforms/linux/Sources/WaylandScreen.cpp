@@ -652,6 +652,7 @@ cairo_t* WaylandWindow::beginPaint() {
   int left = std::min(0, frame.x), top = std::min(0, frame.y);
   int width = std::max(1, std::max(0, frame.x + frame.width) - left);
   int height = std::max(1, std::max(0, frame.y + frame.height) - top);
+  width = std::max(width, minimumSurfaceWidth);
   height = std::max(height, minimumSurfaceHeight);
   surfaceWidth_ = width;
   if (height > 0 && height != surfaceHeight_) {

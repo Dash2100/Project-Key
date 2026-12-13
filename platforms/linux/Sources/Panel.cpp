@@ -548,7 +548,18 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
   int top = PanelY(proofBelow_, caret.top(), caret.bottom(), gap, height);
   // Give the compositor the same extent for both popups, even on a short page.
   panel_->minimumSurfaceHeight = needed + gap + caret.height();
-  left = std::max(0, std::min(left, screen_->width() - width));
+  int proofWindowWidth = split ? static_cast<int>(std::ceil(proofWidth(content) * scale_)) : 0;
+  int hintWidth = hintContent_ ? static_cast<int>(std::ceil(proofWidth(*hintContent_) * scale_)) : 0;
+  auto span = AlignedPopups(left, screen_->width(), width, proofWindowWidth, hintWidth);
+  left = span.left;
+  // All islands share the horizontal anchor immediately. On Wayland a shrinking
+  // panel must not temporarily outgrow the extent advertised by its siblings.
+  if (animate && (split || hintContent_)) {
+    frameFrom.x = left;
+    frameFrom.width = std::min(frameFrom.width, span.width);
+    panel_->place(frameFrom);
+  }
+  panel_->minimumSurfaceWidth = split || hintContent_ ? span.right() : 0;
 
   Rect to = selectionRect();
   sliding_ = animate && !from.empty() && !to.empty() && !(from == to);
@@ -584,10 +595,9 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
     if (!proof_) proof_ = screen_->createWindow([this] { paintProof(); }, [this] { paintProof(); });
     if (!proof_->mapped) proof_->setBlur(blurs());
     proofContent_ = content;
-    int proofWindowWidth = static_cast<int>(std::ceil(proofWidth(content) * scale_));
-    int proofLeft = std::max(0, std::min(caret.left() - static_cast<int>(std::lround(kAnchorInset * scale_)), screen_->width() - proofWindowWidth));
+    proof_->minimumSurfaceWidth = panel_->minimumSurfaceWidth;
     proof_->minimumSurfaceHeight = panel_->minimumSurfaceHeight;
-    proof_->place({proofLeft, PanelY(proofBelow_, top, top + height, proofGap, proofWindowHeight), proofWindowWidth, proofWindowHeight});
+    proof_->place({left, PanelY(proofBelow_, top, top + height, proofGap, proofWindowHeight), proofWindowWidth, proofWindowHeight});
     proof_->setOpacity(fadeAlpha(panelFade_));
     proof_->map(ic);
   } else if (proofContent_) {
@@ -720,10 +730,10 @@ void Panel::showHint(fcitx::InputContext& ic, const PanelContent& hint) {
     startFade(hintFade_, 1);
   }
   fadingHint_.reset();
-  bool hadHint = hintContent_.has_value();
+  bool reflow = !hintContent_ || proofWidth(*hintContent_) != proofWidth(hint);
   hintContent_ = hint;
   // Placed without room for a hint under it, the window may have to go above the text now.
-  if (!hadHint) show(ic, givenContent(), anchor_);
+  if (reflow) show(ic, givenContent(), anchor_);
   placeHint();
   hint_->setOpacity(fadeAlpha(hintFade_));
   hint_->map(ic);
@@ -759,12 +769,12 @@ int Panel::hintHeight() const {
 void Panel::placeHint() {
   if (!hintContent_) return;
   const Frame& next = proofContent_ ? proof_->frame : (resizing_ ? frameTo_ : panel_->frame);
+  hint_->minimumSurfaceWidth = panel_->minimumSurfaceWidth;
   hint_->minimumSurfaceHeight = panel_->minimumSurfaceHeight;
   int width = static_cast<int>(std::ceil(proofWidth(*hintContent_) * scale_)), height = hintHeight();
   int gap = static_cast<int>(std::lround(kHintGap * scale_));
-  int left = std::max(0, std::min(next.x, screen_->width() - width));
   int top = proofBelow_ ? next.y - gap - height : next.y + next.height + gap;
-  hint_->place({left, top, width, height});
+  hint_->place({next.x, top, width, height});
 }
 
 void Panel::paintHint() {

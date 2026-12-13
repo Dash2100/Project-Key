@@ -2729,6 +2729,15 @@ int main(int argc, char** argv) {
     assert(ThemeOf(kCustomTheme, kNoColor, 0xff123456) == ThemeOf(kCustomTheme, kNoColor, 0x123456));
   }
 
+  // A compositor shifts the wider popup at the right edge. Give both the same extent.
+  for (auto pair : {Metrics::AlignedPopups(67, 744, 698, 180, 0), Metrics::AlignedPopups(67, 744, 180, 698, 0),
+                    Metrics::AlignedPopups(67, 744, 180, 0, 698)}) {
+    assert(pair.left == 46 && pair.right() == 744);
+  }
+  assert(Metrics::AlignedPopups(-16, 800, 300, 120, 0).left == 0);
+  assert(Metrics::AlignedPopups(80, 800, 300, 120, 0).right() == 380);
+  assert(Metrics::AlignedPopups(80, 200, 300, 120, 0).left == 0);
+
   // Short pages and optional proof use the same side and caret-facing edge.
   for (bool vertical : {false, true}) {
     int full = Metrics::PlacementHeight(vertical, 6, 1, 38, 0);
