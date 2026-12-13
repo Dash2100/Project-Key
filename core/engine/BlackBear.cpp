@@ -6,6 +6,7 @@
 #include <cstring>
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <map>
 #include <mutex>
 #include <numeric>
@@ -29,6 +30,9 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
+#ifdef __GLIBC__
+#include <malloc.h>  // malloc_trim
 #endif
 
 namespace ProjectKey {
@@ -110,6 +114,11 @@ class Weights {
       if (ggml_backend_tensor_alloc(buffer_, tensor, map_->data() + offset + at) != GGML_STATUS_SUCCESS) return false;
     }
     return true;
+  }
+  // Frees the file's key-value pairs once the load has read them: speech.gguf's tokenizer lists take 7 MB.
+  void dropMetadata() {
+    if (gguf_) gguf_free(gguf_);
+    gguf_ = nullptr;
   }
   // nullptr when missing, which fails the load (Missing).
   ggml_tensor* get(const std::string& name) {
@@ -291,9 +300,9 @@ struct BlackBear::Impl {
   Weights enc, lm;
   ggml_backend_t cpu = nullptr;
   ggml_gallocr_t alloc = nullptr;
-  llama_model* vocabModel = nullptr;
-  const llama_vocab* vocab = nullptr;
-  // Constants made at load: the real DFT of a frame.
+  std::filesystem::path folder;
+  const llama_vocab* vocab = nullptr;  // during a transcription only (BlackBear::transcribe)
+  // The real DFT of a frame (1.4 MB), made for each transcription (makeDft) and freed after it (release).
   ggml_context* constCtx = nullptr;
   ggml_backend_buffer_t constBuffer = nullptr;
   ggml_tensor *dftCos = nullptr, *dftSin = nullptr;
@@ -325,13 +334,31 @@ struct BlackBear::Impl {
   ~Impl() {
     freeState();
     if (alloc) ggml_gallocr_free(alloc);
-    if (constBuffer) ggml_backend_buffer_free(constBuffer);
-    if (constCtx) ggml_free(constCtx);
+    freeDft();
     if (cpu) ggml_backend_free(cpu);
-    if (vocabModel) llama_model_free(vocabModel);
   }
 
-  bool load(const std::filesystem::path& folder, int threads) {
+  // The tokenizer, through llama.cpp: speech.gguf names the llama architecture for that alone. It holds
+  // 30 MB, so it is read for each transcription (50 ms) rather than kept.
+  llama_model* loadVocab() const {
+    llama_model_params params = llama_model_default_params();
+    params.vocab_only = true;
+    return llama_model_load_from_file(Utf8(folder / SpeechModel::kFileName).c_str(), params);
+  }
+
+  // What a transcription allocated (the caches, the graphs' buffer), and on glibc what was freed.
+  void release() {
+    freeState();
+    freeDft();
+    ggml_gallocr_free(alloc);
+    alloc = ggml_gallocr_new(ggml_backend_get_default_buffer_type(cpu));
+#ifdef __GLIBC__
+    malloc_trim(0);
+#endif
+  }
+
+  bool load(const std::filesystem::path& dir, int threads) {
+    folder = dir;
     if (!enc.open(folder / SpeechModel::kEncoderFileName) || !lm.open(folder / SpeechModel::kFileName)) return false;
     rate = static_cast<int>(enc.u32("blackbear.sample_rate"));
     mels = static_cast<int>(enc.u32("blackbear.n_mels"));
@@ -425,22 +452,24 @@ struct BlackBear::Impl {
       layers.push_back(l);
     }
     if (lm.missing()) return false;
-
-    // The tokenizer, through llama.cpp: speech.gguf names the llama architecture for that alone.
-    llama_model_params params = llama_model_default_params();
-    params.vocab_only = true;
-    vocabModel = llama_model_load_from_file(Utf8(folder / SpeechModel::kFileName).c_str(), params);
-    if (!vocabModel) return false;
-    vocab = llama_model_get_vocab(vocabModel);
+    enc.dropMetadata();
+    lm.dropMetadata();
+    llama_model* tokenizer = loadVocab();  // read once so a damaged file fails the load, not a transcription
+    if (!tokenizer) return false;
+    llama_model_free(tokenizer);
 
     cpu = ggml_backend_cpu_init();
     if (!cpu) return false;
     ggml_backend_cpu_set_n_threads(cpu, threads);
     alloc = ggml_gallocr_new(ggml_backend_get_default_buffer_type(cpu));
+    return true;
+  }
 
+  bool makeDft() {
+    if (constBuffer) return true;
     int bins = win / 2 + 1;
-    ggml_init_params params2{ggml_tensor_overhead() * 4, nullptr, true};
-    constCtx = ggml_init(params2);
+    ggml_init_params params{ggml_tensor_overhead() * 4, nullptr, true};
+    constCtx = ggml_init(params);
     dftCos = ggml_new_tensor_2d(constCtx, GGML_TYPE_F32, win, bins);
     dftSin = ggml_new_tensor_2d(constCtx, GGML_TYPE_F32, win, bins);
     constBuffer = ggml_backend_alloc_ctx_tensors(constCtx, cpu);
@@ -456,6 +485,14 @@ struct BlackBear::Impl {
     ggml_backend_tensor_set(dftCos, c.data(), 0, ggml_nbytes(dftCos));
     ggml_backend_tensor_set(dftSin, s.data(), 0, ggml_nbytes(dftSin));
     return true;
+  }
+
+  void freeDft() {
+    if (constBuffer) ggml_backend_buffer_free(constBuffer);
+    if (constCtx) ggml_free(constCtx);
+    constBuffer = nullptr;
+    constCtx = nullptr;
+    dftCos = dftSin = nullptr;
   }
 
   void freeState() {
@@ -538,6 +575,7 @@ struct BlackBear::Impl {
 
   // The 12.5 Hz audio embeddings of 16 kHz samples, [frames][lmDim].
   std::vector<float> encode(const std::vector<float>& samples) {
+    if (!makeDft()) return {};
     // api.load_audio and Core.encode: int16, then back to [-1, 1).
     std::vector<float> wave(samples.size());
     for (size_t i = 0; i < samples.size(); i++) {
@@ -831,8 +869,17 @@ bool BlackBear::Recognizes(const std::string& encoderPath) {
 std::unique_ptr<BlackBear> BlackBear::Load(const std::string& dir, int threads) {
   static std::once_flag quiet;
   std::call_once(quiet, [] { llama_log_set([](ggml_log_level, const char*, void*) {}, nullptr); });
+#ifdef __GLIBC__
+  // Freeing a transcription's buffers (17 MB) would raise glibc's mmap threshold to their size, and the next
+  // ones would come from this thread's arena, whose free top malloc_trim never gives back. A fixed threshold
+  // keeps them mapped and unmapped on their own; 1 MB rather than the default 128 KB, which slows typing.
+  mallopt(M_MMAP_THRESHOLD, 1024 * 1024);
+#endif
   std::unique_ptr<BlackBear> model(new BlackBear());
   if (!model->impl_->load(Path(dir), threads)) return nullptr;
+#ifdef __GLIBC__
+  malloc_trim(0);
+#endif
   return model;
 }
 
@@ -843,12 +890,21 @@ std::string BlackBear::transcribe(const std::vector<float>& samples, const std::
   std::vector<std::pair<size_t, size_t>> spans = SplitAtPauses(samples, kSampleRate);
   size_t pad = static_cast<size_t>(kWindowPad * kSampleRate);
   std::string text;
+  // The tokenizer is read while the encoder runs, so it costs no time.
+  std::future<llama_model*> reading = std::async(std::launch::async, [this] { return impl_->loadVocab(); });
+  std::unique_ptr<llama_model, void (*)(llama_model*)> tokenizer(nullptr, llama_model_free);
   for (auto [a, b] : spans) {
     std::vector<float> piece = spans.size() > 1 ? std::vector<float>(samples.begin() + (a > pad ? a - pad : 0), samples.begin() + std::min(samples.size(), b + pad)) : samples;
     std::vector<float> audio = impl_->encode(piece);
-    if (audio.empty()) continue;
+    if (reading.valid()) tokenizer.reset(reading.get());
+    if (audio.empty() || !tokenizer) continue;
+    impl_->vocab = llama_model_get_vocab(tokenizer.get());
     text += impl_->decode(audio, words);
   }
+  if (reading.valid()) tokenizer.reset(reading.get());
+  impl_->vocab = nullptr;
+  tokenizer.reset();
+  impl_->release();
   return text;
 }
 
