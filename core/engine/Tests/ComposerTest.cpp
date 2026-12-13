@@ -154,8 +154,10 @@ void testReleasedPages() {
   assert(readAt(second.data(), size_t{5} << 20, 16) == std::string(16, 'x'));
   assert(readAt(second.data(), 4096, 4096) == std::string(4096, 'x'));
   // A UTF-8 path that is not ASCII opens too (Windows widens it), and one that names no file reads the mapping.
-  const std::string named = tempPath("ComposerTest-頁.bin");
-  const std::filesystem::path namedPath(std::u8string(reinterpret_cast<const char8_t*>(named.data()), named.size()));
+  // Not through tempPath: MSVC reads a narrow path in the system code page, where CP950 rejects these bytes.
+  const std::filesystem::path namedPath = TestRoot() / u8"ComposerTest-頁.bin";
+  const std::u8string utf8Name = namedPath.u8string();
+  const std::string named(utf8Name.begin(), utf8Name.end());
   std::filesystem::copy_file(other, namedPath, std::filesystem::copy_options::overwrite_existing);
   reads.open(named.c_str(), second.data());
   assert(readAt(second.data(), 4096, 16) == std::string(16, 'x'));
