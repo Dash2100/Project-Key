@@ -882,7 +882,7 @@ int main(int argc, char** argv) {
     auto macro = [&now](const std::string& name) { return ProjectKey::ConvertMacro("MACRO@" + name, now); };
     assert(macro("DATE_TODAY_SHORT") == "2026/11/11");
     assert(macro("DATE_TODAY_MEDIUM") == "2026年11月11日");
-    assert(macro("DATE_TODAY_MEDIUM_ROC") == "民國 115年11月11日");
+    assert(macro("DATE_TODAY_MEDIUM_ROC") == "民國115年11月11日");
     assert(macro("DATE_TODAY_MEDIUM_CHINESE") == "2026年十月初三");
     assert(macro("DATE_TODAY_MEDIUM_JAPANESE") == "令和8年11月11日");
     assert(macro("DATE_TODAY_WEEKDAY_SHORT") == "週三");

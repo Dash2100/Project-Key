@@ -60,9 +60,9 @@ std::string MonthDay(const year_month_day& date) {
   return std::to_string(static_cast<unsigned>(date.month())) + "月" + std::to_string(static_cast<unsigned>(date.day())) + "日";
 }
 
-// 民國 115, or, before 1912, 民國前 1.
-std::string Roc(int y, const char* space) {
-  return (y > 1911 ? "民國" : "民國前") + std::string(space) + std::to_string(y > 1911 ? y - 1911 : 1912 - y);
+// 民國115, or, before 1912, 民國前1; without the space ICU puts in a date's (民國 115年).
+std::string Roc(int y) {
+  return (y > 1911 ? "民國" : "民國前") + std::to_string(y > 1911 ? y - 1911 : 1912 - y);
 }
 
 // 主體115年, North Korea's count from 1912; empty before it.
@@ -142,7 +142,7 @@ std::string Convert(std::string_view name, const std::tm& now) {
              std::to_string(static_cast<unsigned>(date.day()));
     }
     if (form == "_MEDIUM") return std::to_string(YearOf(date)) + "年" + MonthDay(date);
-    if (form == "_MEDIUM_ROC") return Roc(YearOf(date), " ") + "年" + MonthDay(date);
+    if (form == "_MEDIUM_ROC") return Roc(YearOf(date)) + "年" + MonthDay(date);
     if (form == "_MEDIUM_CHINESE") return ChineseDate(date);
     if (form == "_MEDIUM_JAPANESE") {
       std::string era = JapaneseYear(date, /*gannen=*/true);
@@ -169,7 +169,7 @@ std::string Convert(std::string_view name, const std::tm& now) {
     std::string_view form = name.substr(prefix.size());
     if (form == "PLAIN") return std::to_string(y) + "年";
     if (form == "PLAIN_WITH_ERA") return "西元" + std::to_string(y) + "年";
-    if (form == "ROC") return Roc(y, "") + "年";
+    if (form == "ROC") return Roc(y) + "年";
     // The era of the same day that year.
     if (form == "JAPANESE") return JapaneseYear(year_month_day{year{y}, today.month(), today.day()}, /*gannen=*/false);
     if (form == "JUCHE") return JucheYear(y);
