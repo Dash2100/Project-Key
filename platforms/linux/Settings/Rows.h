@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "Models.h"
+#include "TypingStats.h"
 #include "PanelMetrics.h"
 
 namespace ProjectKey::SettingsRows {
@@ -357,20 +358,42 @@ inline int WelcomeStep(bool added, bool inUse, bool tried) {
 // asks the addon for its defaults (ResetSettings on /projectkey); 一併刪除資料 also removes the user's
 // files and has the addon forget the choices it holds (ClearChoices). The downloaded models stay.
 constexpr char kRestoreTitle[] = "恢復原廠設定？";
-constexpr char kRestoreBody[] = "設定將改回預設值。「一併刪除資料」另刪除自訂詞、排除詞與選字紀錄，無法復原；下載的選字模型保留。";
+constexpr char kRestoreBody[] = "設定將改回預設值。「一併刪除資料」另刪除自訂詞、排除詞、選字紀錄與打字統計，無法復原；下載的選字模型保留。";
 
 // 一併刪除資料's files: the user's words, 日's too, and personal.txt. False when one could not be removed.
 inline bool RemoveUserData() {
   std::filesystem::path data = UserData();
   if (data.empty()) return true;
   bool removed = true;
-  for (const char* name : {"phrases.txt", "exclude-phrases.txt", "japanese-phrases.txt", "japanese-exclude-phrases.txt", "personal.txt", "choices.txt"}) {
+  for (const char* name : {"phrases.txt", "exclude-phrases.txt", "japanese-phrases.txt", "japanese-exclude-phrases.txt", "personal.txt", "choices.txt", "typing-stats.txt"}) {
     std::error_code error;
     std::filesystem::remove(data / name, error);  // false, without an error, when it is not there
     if (error) removed = false;
   }
   return removed;
 }
+
+struct StatsPage {
+  TypingStats::Dashboard view;
+  std::string message;
+  bool canClear = false;
+};
+
+inline StatsPage TypingReport(bool clear = false, int shape = 0, int legends = 0) {
+  auto dir = UserData();
+  if (dir.empty()) return {{}, "找不到資料夾"};
+  auto path = dir / TypingStats::kFile;
+  std::error_code error;
+  if (clear) std::filesystem::remove(path, error);
+  if (error) return {{}, "無法清除統計", true};
+  if (!std::filesystem::exists(path, error) && !error) return {{}, "尚無統計。開啟後打字，再切回這裡更新。"};
+  TypingStats stats(path.string());
+  if (!stats.saved()) return {{}, "無法讀取統計", true};
+  return {stats.dashboard(shape, legends), "", true};
+}
+
+inline constexpr const char* kHeat[] = {"#303b42", "#294d50", "#236561", "#148575", "#18a892", "#65dfbd"};
+inline constexpr const char* kTotals[] = {"累計擊鍵", "送出字數", "退格率"};
 
 // A choice of 按鍵's 輸入方式, and the 鍵盤排列 or 方案 under it that make up the config's one value
 // (#12). A method with one value, as 與繁體相同, shows no row under it.
@@ -395,7 +418,7 @@ struct Row {
   // kHeading begins another group on the page, under its title; an empty title for none.
   // kInputMethod is two rows: the 輸入方式 and, under it, the method's layouts.
   enum Kind {
-    kToggle, kChoice, kKey, kShortcut, kClearChoices, kEditPhrases, kShowFolder, kRestore, kSpeechModel, kHeading, kInputMethod,
+    kToggle, kChoice, kStats, kKey, kShortcut, kClearChoices, kEditPhrases, kShowFolder, kRestore, kSpeechModel, kHeading, kInputMethod,
     kThemeColor,  // a swatch for each of values, then the color CustomThemeColor keeps (ThemeSwatches)
   } kind;
   const char* key;  // empty for kClearChoices, kShowFolder, kRestore and kHeading; the file's name for kEditPhrases
@@ -689,6 +712,17 @@ inline const std::vector<Group>& Groups() {
            {Row::kEditPhrases, "japanese-exclude-phrases.txt", "日文排除詞", "選字時按 Delete 也會加入"},
            {Row::kHeading, "", "資料位置"},
            {Row::kShowFolder, "", "資料夾", "自訂詞、排除詞與選字紀錄存放處"},
+       }},
+      {"打字統計", "view-statistics-symbolic",
+       {
+           {Row::kToggle, "TypingStats", "本機打字統計", "只計算小鍵收到的按鍵和送出字數。不儲存文字、按鍵順序或上傳資料"},
+           {Row::kChoice, "SwitchLife", "單鍵敲擊提醒", "各鍵累計達到指定次數時提醒，僅供估算",
+            {"0", "10000000", "20000000", "50000000", "80000000", "100000000"},
+            {"關閉", "1,000 萬次", "2,000 萬次", "5,000 萬次", "8,000 萬次", "1 億次"}, "TypingStats"},
+           {Row::kChoice, "StatsShape", "鍵盤外形", nullptr, {"0", "1", "2"}, {"ANSI", "ISO", "JIS"}},
+           {Row::kChoice, "StatsLegends", "鍵帽配置", "只影響統計顯示，不改變輸入方式",
+            {"0", "1", "2", "3", "4", "5"}, {"依鍵盤外形", "美式 QWERTY", "德文 QWERTZ", "法文 AZERTY", "日文 JIS", "隱藏字母與符號"}},
+           {Row::kStats, "", "使用概況"},
        }},
       {"進階", "preferences-other-symbolic",
        {

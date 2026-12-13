@@ -33,6 +33,7 @@
 #include "InputMenu.h"
 #include "Models.h"
 #include "PanelMetrics.h"
+#include "TypingStats.h"
 #include "Update.h"
 
 using namespace ProjectKey;
@@ -284,6 +285,95 @@ int main(int argc, char** argv) {
   env.columnsSpannedBy = Span;
   FakeClient client;
   Controller controller(env, client);
+
+  {
+    namespace fs = std::filesystem;
+    auto dir = TestRoot() / "typing-stats";
+    auto file = dir / TypingStats::kFile;
+    fs::remove(file);
+    MemorySettings prefs;
+    assert(!prefs.flag(Setting::kTypingStats) && prefs.get(Setting::kSwitchLife) == 50000000);
+    Environment local = env;
+    local.settings = &prefs;
+    local.userPhrasesPath = (dir / "phrases.txt").string();
+    FakeClient app;
+    Controller input(local, app);
+    auto back = Special(ProjectKey::Key::kBackspace);
+    back.physicalKey = 14;
+    input.handleKey(back);
+    input.reset();
+    assert(!local.typingStats && !fs::exists(file));
+    prefs.set(Setting::kTypingStats, 1);
+    prefs.set(Setting::kSwitchLife, 2);
+    input.setPersonalEnabled(false);
+    input.handleKey(back);
+    input.reset();
+    assert(!local.typingStats && !fs::exists(file));
+    input.setPersonalEnabled(true);
+    input.handleKey(back);
+    input.handleKey(Special(ProjectKey::Key::kBackspace));  // no physical press
+    assert(app.indicator.empty());
+    input.handleKey(back);
+    assert(Contains(app.indicator, "Backspace"));
+    app.indicator.clear();
+    input.handleKey(back);
+    assert(app.indicator.empty());
+    Type(input, "ji3");
+    input.handleKey(Special(ProjectKey::Key::kReturn));
+    input.deactivate();
+    std::string snapshot = ReadFileText(file.string());
+    assert(!app.committed.empty() && !Contains(snapshot, app.committed) && !Contains(snapshot, "ji3"));
+    assert(Contains(TypingStats(file.string()).report(), R"("totals":["3","1","100.0%"])"));
+    TypingStats loaded(file.string());
+    assert(Contains(loaded.report(), "Backspace  3"));
+    fs::remove(file);
+    input.handleKey(back);
+    input.reset();
+    assert(Contains(TypingStats(file.string()).report(), "Backspace  1"));
+    TypingStats counts((dir / "daily").string());
+    for (int i = 1; i <= 8; ++i) {
+      assert(counts.press(30, 0, 20260100 + i).empty());
+      counts.press(36, 0, 20260100 + i);
+      counts.press(57, 0, 20260100 + i);
+      counts.commit(2, 20260100 + i);
+    }
+    auto view = counts.dashboard();
+    assert(view.days.size() == 7 && view.days.front().date == "1/2" && view.days.back().date == "1/8");
+    assert(view.left == 500 && view.hands[0][1] == "50.0%" && view.hands[0][2] == "50.0%");
+    assert(view.totals[0] == "24" && view.totals[1] == "16");
+    assert(view.rows[4][2].label == "Space" && view.rows[4][2].heat == 5);
+    int selected = 0;
+    for (auto& row : view.rows) {
+      int width = 0;
+      for (auto& key : row) {
+        width += key.width;
+        selected += key.selected;
+      }
+      assert(width == 60);
+    }
+    assert(selected == 1 && view.rows[2][1].selected);
+    assert(view.rows[1].back().label == "\\" && view.rows[2].back().label == "Enter");
+    auto de = counts.dashboard(1, 2);
+    auto fr = counts.dashboard(1, 3);
+    assert(de.rows[1][6].label == "Z" && de.rows[3][2].label == "Y");
+    assert(fr.rows[1][1].label == "A" && fr.rows[2][1].label == "Q");
+    assert(fr.rows[2][1].heat == view.rows[2][1].heat && fr.totals == view.totals);
+    assert(counts.dashboard(0, 5).rows[2][1].label.empty());
+    counts.press(86, 0, 20260108);
+    counts.press(124, 0, 20260108);
+    counts.press(89, 0, 20260108);
+    counts.press(28, 0, 20260108);
+    auto jp = counts.dashboard(2);
+    assert(jp.rows[0][13].label == "¥" && jp.rows[3][11].label == "ろ");
+    assert(jp.left == 421);  // 8 left, 8 + Enter + Yen + Ro right
+    for (int shape : {1, 2}) for (auto& row : counts.dashboard(shape).rows) {
+      int width = 0;
+      for (auto& key : row) width += key.width;
+      assert(width == 60);
+    }
+    counts.press(103, 0, 20260108);
+    assert(Contains(counts.dashboard().other, "↑ 1"));
+  }
 
   // 我們把舊的程式重構成模組: the engine guesses 城市 and nothing is committed yet.
   Type(controller, "ji3ap7183ru.42k7t/6g4tj/6e.4t/6ai6yj3");

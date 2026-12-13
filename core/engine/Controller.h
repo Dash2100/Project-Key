@@ -165,6 +165,10 @@ enum class Setting {
   kCompositionLimit,
   kDigitPicks,  // 拼音: the digit row picks from the row shown while typing, instead of typing tones
   kJuche,       // 主體紀元: dates and years also offer North Korea's era (Lexicon::setJuche)
+  kTypingStats,         // local aggregates only, off by default
+  kStatsShape,          // ANSI, ISO or JIS
+  kStatsLegends,        // default, US, German, French, Japanese or blank
+  kSwitchLife,          // presses per key before a reminder, 0 disables it
 };
 
 // The folder, under the platform's user data, of the speech model Setting::kSpeechModel names; the
@@ -213,6 +217,8 @@ struct DictationState {
 
 enum class InputMode { kChinese, kEnglish, kJapanese };
 
+class TypingStats;
+
 // What every session shares: the models, settings and the 中/英 switch.
 struct Environment {
   std::shared_ptr<Lexicon> lm;
@@ -231,6 +237,7 @@ struct Environment {
   // Persistent user correction memory (choices.txt, mode 0600, 14-day half-life).
   std::shared_ptr<UserChoices> userChoices;
   std::string userChoicesPath;
+  std::shared_ptr<TypingStats> typingStats;
   bool userChoicesDirty = false;
   std::chrono::steady_clock::time_point userChoicesSaved;
   // Taiwan mixed English+Chinese words and official brand/technical casing.
@@ -466,6 +473,7 @@ struct KeyEvent {
   bool numpad = false;  // a key on the numeric keypad
   char digitKey = 0;    // '1' to '9' for the digit row's keys, whatever the layout types with them
   bool dead = false;    // the system's layout types nothing with it alone, but with the key after it (^ then e: ê)
+  uint8_t physicalKey = 0;  // Linux input code, zero for repeats and synthetic events
   bool emojiList = false;  // the platform's own key for the emoji groups, which opens them where ~ would (Setting::kEmojiList)
 };
 
@@ -739,6 +747,8 @@ class Controller {
   void showPanel(PanelContent content);
   void hidePanel();
 
+  TypingStats* stats();
+  void insertText(const std::string& text);
   Environment& env_;
   bool personal_;
   Composer::Profile profile_ = Composer::Profile::kDefault;

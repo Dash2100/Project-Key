@@ -27,6 +27,239 @@ private struct Contributor: Identifiable {
   }()
 }
 
+private struct TypingDashboard: Decodable {
+  struct Keycap: Decodable {
+    let label, detail: String
+    let width, heat, join: Int
+    let selected: Bool
+  }
+  struct Day: Decodable {
+    let date, count, detail: String
+    let height: Int
+  }
+  let totals: [String]
+  let rows: [[Keycap]]
+  let hands: [[String]]
+  let left: Int
+  let days: [Day]
+  let other: String
+}
+
+private struct TypingChart: View {
+  let data: TypingDashboard
+  @State private var selection: String?
+  private let colors = [0x303b42, 0x294d50, 0x236561, 0x148575, 0x18a892, 0x65dfbd]
+
+  private func rgb(_ n: Int) -> Color {
+    Color(red: Double(n >> 16) / 255, green: Double((n >> 8) & 255) / 255, blue: Double(n & 255) / 255)
+  }
+
+  private var detail: String {
+    selection ?? data.rows.joined().first(where: { $0.selected })?.detail ?? "點選按鍵查看次數"
+  }
+
+  private func cap(_ key: TypingDashboard.Keycap, width: CGFloat) -> some View {
+    Button { selection = key.detail } label: {
+      Text(key.label).font(.system(size: key.width > 4 ? 9 : 11, weight: .medium))
+        .lineLimit(1).minimumScaleFactor(0.7)
+        .frame(width: max(1, width - 2), height: 28)
+        .foregroundColor(key.heat >= 4 ? rgb(0x062f29) : .white)
+        .background(rgb(colors.indices.contains(key.heat) ? colors[key.heat] : 0x20292f))
+        .clipShape(RoundedRectangle(cornerRadius: 4))
+        .overlay(RoundedRectangle(cornerRadius: 4).stroke(key.detail == detail ? Color.white : Color.clear))
+        .overlay(alignment: key.join > 0 ? .bottomTrailing : .topTrailing) {
+          if key.join != 0 {
+            rgb(colors[key.heat]).frame(width: max(1, width * (key.join > 0 ? 5 / 6 : 1) - 2), height: 6)
+              .offset(y: key.join > 0 ? 1 : -1)
+          }
+        }
+    }
+    .buttonStyle(.plain).disabled(key.heat < 0).help(key.detail).padding(1)
+  }
+
+  private var keyboard: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack(spacing: 3) {
+        Text("鍵盤熱力圖").bold()
+        Spacer()
+        Text("少").font(.caption)
+        ForEach(colors, id: \.self) { n in
+          RoundedRectangle(cornerRadius: 2).fill(rgb(n)).frame(width: 11, height: 8)
+        }
+        Text("多").font(.caption)
+      }
+      GeometryReader { proxy in
+        VStack(spacing: 0) {
+          ForEach(data.rows.indices, id: \.self) { r in
+            HStack(spacing: 0) {
+              ForEach(data.rows[r].indices, id: \.self) { k in
+                let key = data.rows[r][k]
+                cap(key, width: proxy.size.width * CGFloat(key.width) / 60)
+              }
+            }
+          }
+        }
+      }
+      .frame(height: CGFloat(data.rows.count * 30))
+      .padding(5).background(rgb(0x151d21), in: RoundedRectangle(cornerRadius: 9))
+      Text(detail)
+      if !data.other.isEmpty { Text("其他按鍵　" + data.other).font(.caption) }
+    }
+  }
+
+  private var hands: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      Text("手指負荷估算（主鍵區，不含空白鍵）").bold()
+      ForEach(data.hands.indices, id: \.self) { i in
+        let row = data.hands[i]
+        if row.count == 3 {
+          HStack(spacing: 24) {
+            ForEach(1...2, id: \.self) { side in
+              HStack {
+                Text(i == 0 ? (side == 1 ? "左手" : "右手") : row[0])
+                Spacer()
+                Text(row[side])
+              }.frame(maxWidth: .infinity)
+            }
+          }
+        }
+        if i == 0 && (0...1000).contains(data.left) {
+          GeometryReader { proxy in
+            rgb(0x8597ab).overlay(alignment: .leading) {
+              rgb(0x189987).frame(width: proxy.size.width * CGFloat(data.left) / 1000)
+            }.clipShape(Capsule())
+          }.frame(height: 7)
+        }
+      }
+    }
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      HStack {
+        ForEach(Array(data.totals.prefix(3).indices), id: \.self) { i in
+          VStack(alignment: .leading) {
+            Text(["累計擊鍵", "送出字數", "退格率"][i]).foregroundColor(.secondary)
+            Text(data.totals[i]).font(.title2.bold()).minimumScaleFactor(0.7).lineLimit(1)
+          }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+      }
+      Divider()
+      keyboard
+      Divider()
+      hands
+      Divider()
+      Text("最近 7 個使用日 · 擊鍵數").bold()
+      HStack(alignment: .bottom, spacing: 4) {
+        ForEach(data.days.indices, id: \.self) { i in
+          let day = data.days[i]
+          VStack(spacing: 4) {
+            Text(day.count).lineLimit(1).minimumScaleFactor(0.7)
+            RoundedRectangle(cornerRadius: 3).fill(rgb(0x189987))
+              .frame(height: CGFloat(max(1, day.height))).padding(.horizontal, 4)
+            Text(day.date)
+          }.frame(maxWidth: .infinity).help(day.detail)
+        }
+      }.font(.caption)
+    }
+    .monospacedDigit().padding(14)
+  }
+}
+
+private struct TypingStatsView: View {
+  @AppStorage("StatsShape") private var shape = 0
+  @AppStorage("StatsLegends") private var legends = 0
+  @AppStorage(PKTypingStatsKey) private var enabled = false
+  @AppStorage(PKSwitchLifeKey) private var threshold = 50_000_000
+  @State private var report: TypingDashboard?
+  @State private var message = ""
+  @State private var clearing = false
+  @State private var canClear = false
+  private var file: URL { PKSupportDirectory().appendingPathComponent("typing-stats.txt") }
+
+  private func reload() {
+    report = nil
+    canClear = FileManager.default.fileExists(atPath: file.path)
+    guard canClear else {
+      message = "尚無統計。開啟後打字，再切回這裡更新。"
+      return
+    }
+    guard let json = PKTypingReport(shape, legends) else {
+      message = "無法讀取統計"
+      return
+    }
+    do {
+      report = try JSONDecoder().decode(TypingDashboard.self, from: json)
+    } catch { message = "無法讀取統計" }
+  }
+
+  var body: some View {
+    Section {
+      Toggle(isOn: $enabled) {
+        Text("本機打字統計")
+        Text("只計算小鍵收到的按鍵和送出字數。不儲存文字、按鍵順序或上傳資料")
+      }
+      Picker(selection: $threshold) {
+        Text("關閉").tag(0)
+        Text("1,000 萬次").tag(10_000_000)
+        Text("2,000 萬次").tag(20_000_000)
+        Text("5,000 萬次").tag(50_000_000)
+        Text("8,000 萬次").tag(80_000_000)
+        Text("1 億次").tag(100_000_000)
+      } label: {
+        Text("單鍵敲擊提醒")
+        Text("各鍵累計達到指定次數時提醒，僅供估算")
+      }
+      .disabled(!enabled)
+      Picker("鍵盤外形", selection: $shape) {
+        Text("ANSI").tag(0)
+        Text("ISO").tag(1)
+        Text("JIS").tag(2)
+      }
+      Picker(selection: $legends) {
+        Text("依鍵盤外形").tag(0)
+        Text("美式 QWERTY").tag(1)
+        Text("德文 QWERTZ").tag(2)
+        Text("法文 AZERTY").tag(3)
+        Text("日文 JIS").tag(4)
+        Text("隱藏字母與符號").tag(5)
+      } label: {
+        Text("鍵帽配置")
+        Text("只影響統計顯示，不改變輸入方式")
+      }
+    }
+    .onAppear(perform: reload)
+    .onChange(of: shape) { _ in reload() }
+    .onChange(of: legends) { _ in reload() }
+    Section {
+      if let report {
+        TypingChart(data: report).id([String(shape), String(legends)] + report.totals).listRowInsets(EdgeInsets())
+      } else {
+        Text(message).foregroundColor(.secondary).textSelection(.enabled)
+      }
+    } header: {
+      HStack {
+        Text("使用概況")
+        Spacer()
+        Button("更新", action: reload)
+      }
+    }
+    HStack {
+      Spacer()
+      Button("清除統計…", role: .destructive) { clearing = true }.disabled(!canClear)
+    }
+    .alert("清除所有打字統計？", isPresented: $clearing) {
+      Button("清除", role: .destructive) {
+        do {
+          if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
+          reload()
+        } catch { report = nil; message = "無法清除統計" }
+      }
+      Button("取消", role: .cancel) {}
+    } message: { Text("此操作無法復原。") }
+  }
+}
+
 struct SettingsForm: View {
   @AppStorage(PKDigitPicksKey) private var digitPicks = false
   @AppStorage(PKJucheKey) private var juche = false
@@ -94,8 +327,8 @@ struct SettingsForm: View {
   private enum Page: String, CaseIterable {
     case method = "輸入方式", mode = "快捷鍵", typing = "打字", voice = "語音輸入"
     case window = "候選視窗", choose = "選字", words = "詞庫"
-    case advanced = "進階", about = "關於"
-    static let runs: [[Page]] = [[.method, .mode, .typing, .voice], [.window, .choose, .words], [.advanced, .about]]
+    case stats = "打字統計", advanced = "進階", about = "關於"
+    static let runs: [[Page]] = [[.method, .mode, .typing, .voice], [.window, .choose, .words], [.stats, .advanced, .about]]
 
     var symbol: String {
       switch self {
@@ -106,6 +339,7 @@ struct SettingsForm: View {
       case .window: "rectangle.split.3x1.fill"
       case .choose: "checklist"
       case .words: "books.vertical.fill"
+      case .stats: "chart.bar.fill"
       case .advanced: "gearshape.2.fill"
       case .about: "info.circle.fill"
       }
@@ -119,6 +353,7 @@ struct SettingsForm: View {
       case .window: Color(red: 0.08, green: 0.5, blue: 0.44)  // 青綠, the candidate window's own
       case .choose: .orange
       case .words: .brown
+      case .stats: .teal
       case .advanced: .gray
       case .about: .gray
       }
@@ -622,6 +857,8 @@ struct SettingsForm: View {
           Text("自訂詞、排除詞與選字紀錄存放處")
         }
       }
+    case .stats:
+      TypingStatsView()
     case .advanced:
       Section("日期") {
         Toggle(isOn: $juche) {
@@ -695,7 +932,7 @@ struct SettingsForm: View {
           }
           Button("取消", role: .cancel) {}
         } message: {
-          Text("設定將改回預設值。「一併刪除資料」另刪除自訂詞、排除詞與選字紀錄，無法復原；下載的選字模型保留。")
+          Text("設定將改回預設值。「一併刪除資料」另刪除自訂詞、排除詞、選字紀錄與打字統計，無法復原；下載的選字模型保留。")
         }
       }
     }

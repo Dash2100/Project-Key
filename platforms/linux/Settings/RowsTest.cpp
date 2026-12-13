@@ -59,6 +59,11 @@ int main() {
   assert(RemoveAddOn(speech));
   assert(!CanRemoveAddOn(speech) && !std::filesystem::exists(folder));
   assert(DownloadAction(&speech) == "下載");
+  ProjectKey::TypingStats sample((UserData() / "typing-stats.txt").string());
+  sample.press(30, 0, 20261214);
+  sample.flush(true);
+  assert(TypingReport().view.totals[0] == "1");
+  assert(TypingReport(true).message.starts_with("尚無統計") && !std::filesystem::exists(UserData() / "typing-stats.txt"));
   std::filesystem::remove_all(temp);
 
   std::map<std::string, std::string> config = {
@@ -75,6 +80,9 @@ int main() {
   auto enabled = [&](const char* key) {
     return RowEnabled(*rows.at(key), [&](const std::string& name) { return config[name]; });
   };
+  assert(pages.at("TypingStats") == "打字統計" && !enabled("SwitchLife"));
+  config["TypingStats"] = "True";
+  assert(enabled("SwitchLife") && std::string(rows.at("SwitchLife")->values[3]) == "50000000");
   assert(pages.at("ShiftToggle") == "快捷鍵" && pages.at("EnglishMode") == "輸入方式");
   assert(pages.at("CandidatePosition") == "選字" && pages.at("TypingCandidates") == "候選視窗");
   assert(!enabled("TraditionalChinese") && !enabled("ShiftToggle") && !enabled("CapsLockToggle"));

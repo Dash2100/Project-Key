@@ -9,6 +9,7 @@
 #include <unordered_set>
 
 #include "LearningStore.h"
+#include "TypingStats.h"
 #include "Models.h"
 #include "PhraseFile.h"
 #include "PanelMetrics.h"
@@ -226,10 +227,14 @@ int Settings::DefaultValue(Setting setting) {
     case Setting::kSpaceAction:
     case Setting::kReturnAction:
     case Setting::kEmojiList:
+    case Setting::kStatsShape:
+    case Setting::kStatsLegends:
+    case Setting::kTypingStats:
     case Setting::kCompositionLimit:
     case Setting::kDigitPicks:
     case Setting::kJuche:
       return 0;
+    case Setting::kSwitchLife: return 50000000;
     case Setting::kSimplifiedKeyboardLayout:
       return -1;  // the same as 繁體中文's
     case Setting::kThemeColor:
@@ -296,6 +301,10 @@ const char* Settings::Name(Setting setting) {
     case Setting::kEmojiList: return "EmojiList";
     case Setting::kWheelScroll: return "WheelScroll";
     case Setting::kCompositionLimit: return "CompositionLimit";
+    case Setting::kStatsShape: return "StatsShape";
+    case Setting::kStatsLegends: return "StatsLegends";
+    case Setting::kTypingStats: return "TypingStats";
+    case Setting::kSwitchLife: return "SwitchLife";
     case Setting::kDigitPicks: return "DigitPicks";
     case Setting::kJuche: return "Juche";
     case Setting::kBoBan: return "BoBan";
@@ -656,11 +665,13 @@ void Controller::deactivate() {
   commit();  // learns the text, so it is saved after
   clearTransientState();
   recentText_.clear();
+  if (env_.typingStats) env_.typingStats->flush(true);
   SavePersonal(env_, /*force=*/true);
   SaveUserChoices(env_, /*force=*/true);
 }
 
 void Controller::reset() {
+  if (env_.typingStats) env_.typingStats->flush(true);
   forgetEnglishRun();
   breakDictation();
   composer_->clear();
@@ -793,7 +804,7 @@ void Controller::switchMode(bool english) {
 bool Controller::typeFullWidth(char c) {
   if (!env_.fullWidth || c < ' ' || c > '~') return false;
   recentText_.clear();
-  client_.insertText(FullWidth(c));
+  insertText(FullWidth(c));
   return true;
 }
 
@@ -1022,7 +1033,35 @@ void Controller::toggleMode() {
   setMode(walk[(at(walk, now) + 1) % walk.size()]);
 }
 
+TypingStats* Controller::stats() {
+  if (!personal_ || env_.userPhrasesPath.empty() || !env_.settings->flag(Setting::kTypingStats)) return nullptr;
+  if (!env_.typingStats) {
+    auto folder = Path(env_.userPhrasesPath).parent_path();
+    if (folder.empty()) return nullptr;
+    env_.typingStats = std::make_shared<TypingStats>(Utf8(folder / TypingStats::kFile));
+  }
+  return env_.typingStats.get();
+}
+
+void Controller::insertText(const std::string& text) {
+  client_.insertText(text);
+  if (auto* counts = stats()) {
+    size_t count = std::count_if(text.begin(), text.end(), [](unsigned char c) { return (c & 0xc0) != 0x80; });
+    counts->commit(count, TypingStats::localDay());
+  }
+}
+
 bool Controller::handleKey(const KeyEvent& event) {
+  if (event.physicalKey) {
+    if (auto* counts = stats()) {
+      counts->resume();
+      int limit = env_.settings->get(Setting::kSwitchLife);
+      auto reminder = counts->press(event.physicalKey, std::max(0, limit), TypingStats::localDay(),
+                                    env_.settings->get(Setting::kStatsShape), env_.settings->get(Setting::kStatsLegends));
+      if (!reminder.empty()) client_.showIndicator(reminder);
+      counts->flush(!reminder.empty());
+    }
+  }
   // A key ends a run of Shift taps, and the mode it is typed in is the one the next tap leaves.
   env_.shiftWalk.reset();
   if (InputMode now = CurrentMode(env_); now != env_.typedIn) env_.typedBefore = std::exchange(env_.typedIn, now);
@@ -1122,7 +1161,7 @@ bool Controller::handleKeyEvent(const KeyEvent& original) {
     if (plainTab && convertEnglishRun()) return true;
     trackEnglish(event);
     // Passed through, the app would capitalize it; insert the lowercase letter instead.
-    if (capsLetter) client_.insertText(event.characters);
+    if (capsLetter) insertText(event.characters);
     showEnglishHint();
     return capsLetter;
   }
@@ -1345,7 +1384,7 @@ bool Controller::convertComposition() {
   composer_->clear();
   hidePanel();
   if (offer->first == InputMode::kEnglish) {
-    client_.insertText(offer->second.substr(capital_ ? 1 : 0));  // takes the composition's place
+    insertText(offer->second.substr(capital_ ? 1 : 0));  // takes the composition's place
     if (env_.settings->flag(Setting::kEnglishMode)) {
       setMode(InputMode::kEnglish);
     } else {
@@ -1489,7 +1528,7 @@ void Controller::sendRoman(std::string word, bool learn) {
     env_.userChoicesDirty = true;
     SaveUserChoices(env_, false);
   }
-  client_.insertText(word);
+  insertText(word);
   rememberCommitted(word);
   composer_->clear();
   roman_ = {};
@@ -1535,7 +1574,7 @@ bool Controller::handleComposing(const KeyEvent& event) {
       switch (env_.settings->get(Setting::kSpaceAction)) {
         case 1:  // 輸入空白
           commit();
-          if (!typeFullWidth(' ')) client_.insertText(" ");
+          if (!typeFullWidth(' ')) insertText(" ");
           break;
         case 2:  // 送出整句
           commitWithAssociated(composer_->text());
@@ -1750,7 +1789,7 @@ bool Controller::handleComposing(const KeyEvent& event) {
   recentText_.clear();
   if (typeFullWidth(key)) return true;
   if (env_.appTypesUnhandledKeys) return false;
-  client_.insertText(event.characters);
+  insertText(event.characters);
   return true;
 }
 
@@ -2436,7 +2475,7 @@ void Controller::pick(int index, bool moveOn) {
       }
     }
     std::string text = before + candidates_[index] + after;
-    client_.insertText(text);
+    insertText(text);
     rememberCommitted(text);
     learn(text);
     composer_->clear();
@@ -2735,7 +2774,7 @@ bool Controller::handleKanaForm(const KeyEvent& event) {
   if (kanaForm_.empty()) return false;
   std::string text = std::exchange(kanaForm_, "");
   if (event.key == Key::kReturn) {
-    client_.insertText(text);
+    insertText(text);
     rememberCommitted(text);
     composer_->clear();
     return true;
@@ -2832,7 +2871,7 @@ void Controller::commitOverflow() {
   std::vector<std::string> sent;
   for (size_t i = 0; i < count; i++) sent.push_back(composer_->typedLetters(i));
   std::string text = composer_->popFront(count);
-  client_.insertText(text);
+  insertText(text);
   rememberCommitted(text);
   learn(text);
   roman_.keys = KeysAfter(roman_.keys, sent, RomanizationOf(keyboardLayout_) >= Romanization::kMicrosoft);
@@ -2879,7 +2918,7 @@ void Controller::commit() {
   if (!composer_->isEmpty()) {
     // A pending reading alone commits nothing but still ends the composition.
     std::string text = kanaForm_.empty() ? composer_->text() : std::exchange(kanaForm_, "");
-    client_.insertText(text);
+    insertText(text);
     rememberCommitted(text);
     learn(text);
     composer_->clear();
@@ -2940,7 +2979,7 @@ void Controller::commitWithAssociated(const std::string& text) {
     }
     phrases.resize(firstRowSize(phrases));
   }
-  client_.insertText(text);
+  insertText(text);
   rememberCommitted(text);
   learn(text);
   composer_->clear();
@@ -2976,7 +3015,7 @@ bool Controller::handleAssociated(const KeyEvent& event) {
 void Controller::pickAssociated(int index) {
   std::string phrase = associated_[index];
   hidePanel();
-  client_.insertText(phrase);
+  insertText(phrase);
   rememberCommitted(phrase);
   learn(phrase);
 }

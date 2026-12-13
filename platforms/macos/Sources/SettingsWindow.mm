@@ -4,6 +4,15 @@
 #import <Carbon/Carbon.h>
 
 #import "ProjectKey-Swift.h"
+#include "TypingStats.h"
+
+NSData *PKTypingReport(NSInteger shape, NSInteger legends) {
+  NSURL *file = [PKSupportDirectory() URLByAppendingPathComponent:@"typing-stats.txt"];
+  ProjectKey::TypingStats stats(file.path.UTF8String);
+  if (!stats.saved()) return nil;
+  auto json = stats.report(static_cast<int>(shape), static_cast<int>(legends));
+  return [NSData dataWithBytes:json.data() length:json.size()];
+}
 
 NSString *const PKProofPreviewKey = @"ProofPreview";
 NSString *const PKChoosingProofKey = @"ChoosingProof";
@@ -45,6 +54,8 @@ NSString *const PKSpaceActionKey = @"SpaceAction";
 NSString *const PKReturnActionKey = @"ReturnAction";
 NSString *const PKGridColumnsKey = @"GridColumns";
 NSString *const PKRowWidthKey = @"RowWidth";
+NSString *const PKTypingStatsKey = @"TypingStats";
+NSString *const PKSwitchLifeKey = @"SwitchLife";
 NSString *const PKTypingCandidatesKey = @"TypingCandidates";
 NSString *const PKDigitPicksKey = @"DigitPicks";
 NSString *const PKJucheKey = @"Juche";
@@ -139,7 +150,7 @@ void PKRestoreSettings(void) {
 BOOL PKRemoveUserWords(void) {
   if (!NSBundle.mainBundle.bundleIdentifier) return YES;  // the tests must not touch the user's files
   BOOL removed = YES;
-  for (NSString *name in @[ @"phrases.txt", @"exclude-phrases.txt", @"japanese-phrases.txt", @"japanese-exclude-phrases.txt" ]) {
+  for (NSString *name in @[ @"phrases.txt", @"exclude-phrases.txt", @"japanese-phrases.txt", @"japanese-exclude-phrases.txt", @"typing-stats.txt" ]) {
     NSURL *file = [PKSupportDirectory() URLByAppendingPathComponent:name];
     NSError *error = nil;
     if (![NSFileManager.defaultManager removeItemAtURL:file error:&error] && !(error.domain == NSCocoaErrorDomain && error.code == NSFileNoSuchFileError)) {
@@ -256,6 +267,10 @@ void PKRevealInputMethodInFinder(void) {
     PKGridColumnsKey : @0,
     PKCandidateSizeKey : @0,
     PKRowWidthKey : @0,
+    @"StatsShape" : @0,
+    @"StatsLegends" : @0,
+    PKTypingStatsKey : @NO,
+    PKSwitchLifeKey : @50000000,
     PKTypingCandidatesKey : @YES,
     PKDigitPicksKey : @NO,
     PKJucheKey : @NO,

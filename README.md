@@ -85,6 +85,7 @@ curl -fsSL https://github.com/KoukeNeko/Project-Key/releases/latest/download/ins
 - **日文輸入（Beta）**：以羅馬字、注音或 JIS かな鍵入假名，依日文詞庫與詞組模型變換成漢字；選字會學習，也可加入日文自訂詞。`F6`–`F10` 將整段轉為平假名、片假名、半形片假名、全形英數或半形英數。
 - **自訂詞、個人化學習與隱私保護**：支援自訂詞（`+` 或 `Shift+←/→`）、排除詞（按兩次 `Delete`）、即時還原（`Backspace`）、永久選字記憶（`Alt+Backspace` 忘記單筆），並於密碼管理器與安全輸入下自動暫停學習。
 - **日文假名輸入（Beta）**：開啟「日文輸入」後，`Shift` 與 `Caps Lock` 也可切換到「日」，以羅馬字或注音輸入假名，再以日文詞彙轉換為漢字。
+- **打字統計（預設關閉）**：開啟後，可在設定查看鍵盤熱力圖、各鍵累計、依主鍵區實體位置估算的左右手與手指負荷，以及最近 7 個使用日的擊鍵數、送出字數和退格率。鍵盤外形可選 ANSI、ISO、JIS，鍵帽可選美式 QWERTY、德文 QWERTZ、法文 AZERTY、日文 JIS 或隱藏字母與符號。這兩項設定只影響統計顯示，切換時各鍵次數保留在原來的實體位置。統計只涵蓋輸入法收到的支援鍵位，略過修飾鍵、標記為自動重複的擊鍵及已辨識的敏感欄位。多把鍵盤合併計算，單鍵提醒預設為 5,000 萬次，可調整或關閉，無法據此判斷實際軸體壽命。統計只在本機使用者資料夾的 `typing-stats.txt` 保存彙總數字，不記錄輸入內容或按鍵順序，可隨時清除。
 - **本機語音輸入（選用）**：可於設定下載台灣黑熊 BlackBear-ASR（預設，聽得懂臺灣國語）或 Qwen3-ASR 0.6B 模型並隨時切換，於本機 CPU 進行按住或免持語音辨識，錄音不離開電腦。
 
 詳細說明見 Wiki：[輸入方式與組字規則](https://github.com/KoukeNeko/Project-Key/wiki/Input-Methods)、[設定、隱私與本機資料](https://github.com/KoukeNeko/Project-Key/wiki/Settings-and-Privacy)。
