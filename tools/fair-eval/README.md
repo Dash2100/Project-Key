@@ -122,11 +122,26 @@ uv run --no-project --with pyahocorasick --with openpyxl python -I make_testset.
 # 讀音：readings.py propose、agree、apply，同上方「測試集的建立」
 ```
 
-macOS 上的正式執行（`PROTOCOL.md` 7.4）：善解對整份測試集各執行一次聊天設定與書面設定，不給 `--chat-bin`；其餘輸入法依每列的 `profile` 欄從對應的 App 輸入。
+macOS 上的正式執行（`PROTOCOL.md` 7.4）以 `mac/run-ime.sh` 進行。該腳本以輸入來源 id 與 App 路徑指定受測對象，適用於任何已安裝且已啟用的輸入法，不限於本文件列出的系統。
 
 ```sh
-python3 -I run.py mac <測試集> out/bopomola-chat.tsv   --bin mac/imedrive-chat.app --source com.nyanako.inputmethod.shanjie.shanjie.zhuyin
-python3 -I run.py mac <測試集> out/bopomola-formal.tsv --bin mac/imedrive.app      --source com.nyanako.inputmethod.shanjie.shanjie.zhuyin
-python3 -I run.py mac <測試集> out/<系統>.tsv --bin mac/imedrive.app --chat-bin mac/imedrive-chat.app --source <輸入來源 id>
-python3 -I score.py <測試集> out    # 另列各類平均（全部／真實／生成）與依句長的結果
+mac/build.sh
+mac/imedrive.app/Contents/MacOS/imedrive --list          # 列出已啟用的輸入來源 id
+mac/run-ime.sh <名稱> <輸入來源 id> <輸入法的 .app> ../../tests/fair/fresh-2026-12-c-written.tsv
+python3 -I score.py ../../tests/fair/fresh-2026-12-c-written.tsv       out/primary   # 另列各類平均（全部／真實／生成）與依句長的結果
+python3 -I score.py ../../tests/fair/fresh-2026-12-c-written.tsv       out/context
+python3 -I score.py ../../tests/fair/fresh-2026-12-c-written-typed.tsv out/typed
 ```
+
+- **條件**：未指定時依序執行 `primary`、`context`、`typed` 三種條件，結果寫入 `out/<條件>/<名稱>.tsv`。僅執行部分條件時，將條件名稱列於指令末尾。已完成的條件不重複執行；中斷的條件以相同指令重新執行時，自中斷處接續。
+- **紀錄**：每次執行另行記錄輸入法的版本與檔案 SHA-256（`out/bundles/`）及每秒的記憶體用量（`out/memory/`）；各程序的峰值彙整於 `out/memory.tsv`。
+- **暖機檢查**：輸入測試集之前，先輸入兩列不屬於任何測試集的句子。輸出不含中文時（例如授權過期或缺少系統權限），腳本以結束碼 20 中止，不輸入測試集。
+- **依 App 切換設定的輸入法**：加上 `--app chat` 或 `--app formal`，整份測試集即由該 App 輸入。善解的兩種設定各執行一次，並視為兩套系統分別報告（設定方式見上方「macOS 安裝版」）：
+
+  ```sh
+  mac/run-ime.sh bopomola-chat   com.nyanako.inputmethod.shanjie.shanjie.zhuyin "$HOME/Library/Input Methods/善解輸入法.app" <測試集> --app chat
+  mac/run-ime.sh bopomola-formal com.nyanako.inputmethod.shanjie.shanjie.zhuyin "$HOME/Library/Input Methods/善解輸入法.app" <測試集> --app formal
+  ```
+
+- **隔離**：腳本不更動輸入法的設定與使用者資料。執行者須依 `PROTOCOL.md` 第 3a 節，於執行前關閉自動學習，並將學習紀錄與自訂詞移出，執行結束後復原。
+- **執行環境**：執行期間不得操作鍵盤、滑鼠或切換視窗，否則輸入會落入驅動程式的視窗。每個條件開始前，腳本會等待鍵盤與滑鼠連續 120 秒無輸入。同一輸出資料夾同時只允許一份腳本執行。
