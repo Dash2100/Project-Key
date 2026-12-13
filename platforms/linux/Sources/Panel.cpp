@@ -550,6 +550,10 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
   if (!wasVisible) {
     rounded_ = screen_->composited();
     panel_->setBlur(blurs());
+    if (inlineRows()) {
+      proof_.reset();
+      hint_.reset();
+    }
     startFade(panelFade_, 1);
   }
 
@@ -603,7 +607,7 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
   if (split) {
     proofContent_ = content;
     panel_->proofFrame = {0, 0, proofWindowWidth, proofWindowHeight};
-    if (!screen_->compositorPlaces()) {
+    if (!inlineRows()) {
       if (!proof_) proof_ = screen_->createWindow([this] { paintProof(); }, [this] { paintProof(); });
       if (!proof_->mapped) proof_->setBlur(blurs());
     }
@@ -617,6 +621,10 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
   if (split && proof_) {
     proof_->setOpacity(fadeAlpha(panelFade_));
     proof_->map(ic);
+  }
+  if (shownHint && hint_) {
+    hint_->setOpacity(fadeAlpha(hintFade_));
+    hint_->map(ic);
   }
   panel_->setOpacity(fadeAlpha(panelFade_));  // before the window shows
   panel_->map(ic);
@@ -750,7 +758,7 @@ void Panel::releaseFonts() {
 
 void Panel::showHint(fcitx::InputContext& ic, const PanelContent& hint) {
   if (!ok() || !panel_ || !panel_->mapped || &ic != owner_) return;
-  if (!screen_->compositorPlaces() && !hint_) hint_ = screen_->createWindow([this] { paintHint(); }, [this] { paintHint(); });
+  if (!inlineRows() && !hint_) hint_ = screen_->createWindow([this] { paintHint(); }, [this] { paintHint(); });
   if (!hintContent_ || hintFade_.hiding()) {
     if (hint_) hint_->setBlur(blurs());
     startFade(hintFade_, 1);
@@ -760,13 +768,8 @@ void Panel::showHint(fcitx::InputContext& ic, const PanelContent& hint) {
   hintContent_ = hint;
   // Placed without room for a hint under it, the window may have to go above the text now.
   if (reflow) show(ic, givenContent(), anchor_);
-  if (hint_) {
-    hint_->setOpacity(fadeAlpha(hintFade_));
-    hint_->map(ic);
-    paintHint();
-  } else if (!reflow) {
-    paintPanel();
-  }
+  else if (hint_) paintHint();
+  else paintPanel();
   if (hintFade_.start) startTimer(panelTimer_, &Panel::tickPanel);
   screen_->sync();
 }
@@ -806,6 +809,18 @@ void Panel::placeRows() {
   };
   attach(panel_->proofFrame, kProofWindowGap, proof_.get());
   attach(panel_->hintFrame, kHintGap, hint_.get());
+
+  // Match the parent's actual surface during every animation frame, including
+  // when a shrinking candidate row still exceeds the target width.
+  if (screen_->compositorPlaces() && !inlineRows()) {
+    auto [width, height] = panel_->surfaceExtent();
+    for (Window* row : {proof_.get(), hint_.get()}) {
+      if (!row) continue;
+      row->followsPanel = true;
+      row->minimumSurfaceWidth = width;
+      row->minimumSurfaceHeight = height;
+    }
+  }
 }
 
 void Panel::paintHint() {
@@ -848,7 +863,7 @@ void Panel::paintPanel() {
   }
 
   cairo_restore(cr);
-  if (screen_->compositorPlaces()) {
+  if (inlineRows()) {
     auto drawRow = [&](const Frame& row, const PanelContent& content, float opacity) {
       cairo_save(cr);
       cairo_translate(cr, 0, row.y - panel_->frame.y);

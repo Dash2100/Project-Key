@@ -10,6 +10,8 @@
 #include <fcitx-utils/rect.h>
 #include <fcitx/inputcontext.h>
 
+#include <algorithm>
+#include <utility>
 #include <functional>
 #include <memory>
 #include <string>
@@ -61,8 +63,25 @@ class Window {
   bool needsCaret = false;
   int minimumSurfaceWidth = 0, minimumSurfaceHeight = 0;  // Wayland only: transparent room beyond the frame
   Frame frame;
-  // Wayland draws these non-interactive rows in the same popup as the candidates.
+  // Blurred rows need separate popup roles on compositors that flatten blur
+  // regions or ignore subsurface effects. Keep their placement on the main popup.
+  bool followsPanel = false;
+
   Frame proofFrame, hintFrame;
+
+  std::pair<int, int> surfaceExtent() const {
+    int left = std::min(0, frame.x), top = std::min(0, frame.y);
+    int width = std::max(1, std::max(0, frame.x + frame.width) - left);
+    int height = std::max(1, std::max(0, frame.y + frame.height) - top);
+    for (const Frame& row : {proofFrame, hintFrame}) {
+      if (!row.height) continue;
+      width = std::max(width, row.x + row.width - left);
+      height = std::max(height, row.y < 0 ? -row.y : row.y + row.height);
+    }
+    width = std::max(width, minimumSurfaceWidth);
+    height = std::max(height, minimumSurfaceHeight);
+    return {width, height};
+  }
   bool mapped = false;
   bool blurred = false;
 };
