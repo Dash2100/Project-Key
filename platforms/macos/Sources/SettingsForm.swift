@@ -28,6 +28,8 @@ private struct Contributor: Identifiable {
 }
 
 struct SettingsForm: View {
+  @AppStorage(PKDigitPicksKey) private var digitPicks = false
+  @AppStorage(PKCompositionLimitKey) private var compositionLimit = 0
   @AppStorage(PKBoBanKey) private var boBan = false
   @AppStorage(PKOmitTonesKey) private var omitTones = false
   @AppStorage(PKAbbreviatedKey) private var abbreviated = false
@@ -314,6 +316,21 @@ struct SettingsForm: View {
       }
     case .typing:
       Section("注音與拼音") {
+        Toggle(isOn: $digitPicks) {
+          Text("拼音數字鍵選字")
+          Text("顯示候選列時，數字鍵選字，空白鍵逐詞確認。此時無法用數字標聲調")
+        }
+        .disabled(!hasPinyin || !typingCandidates)
+        Picker(selection: $compositionLimit) {
+          Text("不限").tag(0)
+          ForEach([2, 4, 8, 16, 32], id: \.self) { count in
+            Text("\(count) 個音節").tag(count)
+          }
+        } label: {
+          Text("拼音組字音節上限")
+          Text("超過上限時，自動送出前面的完整詞，保留後面的音節供修改")
+        }
+        .disabled(!hasPinyin)
         Toggle(isOn: $boBan) {
           Text("ㄅ半模式")
           Text("輸入聲調後用方向鍵選字，接著打注音就送出反白字。數字鍵直接選字，空白鍵翻頁")

@@ -109,7 +109,9 @@ int main() {
                    "KeypadPicks", "NextDoubtful", "AssociatedPhrases"}) {
     assert(!enabled(key));
   }
+  assert(!enabled("CompositionLimit") && !enabled("DigitPicks"));
   config["SimplifiedKeyboardLayout"] = "漢語拼音";
+  assert(enabled("CompositionLimit") && !enabled("DigitPicks"));
   assert(enabled("BoBan") && enabled("Abbreviated") && enabled("TypingCandidates") && !enabled("OmitTones"));
   config["BoBan"] = "False";
   assert(enabled("NextDoubtful") && enabled("ProofPreview") && enabled("ChoosingProof"));
@@ -122,5 +124,6 @@ int main() {
   assert(!enabled("RowWidth"));
   assert(!enabled("KeypadPicks"));
   config["TypingCandidates"] = "True";
+  assert(enabled("DigitPicks") && enabled("CompositionLimit"));
   assert(enabled("KeypadPicks"));
 }
