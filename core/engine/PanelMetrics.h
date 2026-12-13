@@ -119,11 +119,21 @@ inline PopupSpan AlignedPopups(int anchor, int screenWidth, int candidates, int 
   return {std::clamp(anchor, 0, std::max(0, screenWidth - width)), width};
 }
 
-// Pick a side with a full page and proof, but anchor the actual page at the caret.
-inline int PlacementHeight(bool vertical, int columns, float scale, float proofHeight, int actual) {
+inline int FullPageHeight(bool vertical, int columns, double scale) {
   float rows = kSingleRowHeight;
   if (vertical) rows += (std::max(1, columns) - 1) * (kCellHeight + kCellGap) + kPageLine;
-  int reserve = static_cast<int>(std::ceil(rows * scale) + std::lround(kProofWindowGap * scale) + std::ceil(proofHeight * scale));
+  return static_cast<int>(std::ceil(rows * scale));
+}
+
+// Above the caret, a short column leaves the unused slots at the bottom.
+// The first candidate stays on the same line throughout pagination and resizing.
+inline int CandidateTopOffset(bool above, bool vertical, int fullPage, int height) {
+  if (!above) return 0;
+  return vertical ? -std::max(fullPage, height) : -height;
+}
+
+inline int PlacementHeight(bool vertical, int columns, float scale, float proofHeight, int actual) {
+  int reserve = FullPageHeight(vertical, columns, scale) + static_cast<int>(std::lround(kProofWindowGap * scale) + std::ceil(proofHeight * scale));
   return std::max(actual, reserve);
 }
 
@@ -140,7 +150,7 @@ inline float PageLineWidth(float labelWidth) {
 }
 
 // A caret correction takes effect immediately. Only the previous size survives
-// into the animation. Pin the edge facing the caret (AppKit's Y axis points up).
+// into the animation. Pin the chosen edge (AppKit’s Y axis points up).
 template <typename T>
 struct PanelResize {
   struct Bounds {

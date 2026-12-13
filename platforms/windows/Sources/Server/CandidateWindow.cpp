@@ -407,7 +407,9 @@ void CandidateWindow::show(const PanelContent& content, const RECT& anchor, HWND
   frame.left = anchor.left - static_cast<int>(std::lround(kAnchorInset * scale_));
   int needed = PlacementHeight(content.vertical, content.columns, scale_, ProofRowHeight(!content.spelling.empty()), height + extra);
   proofBelow_ = PlaceAbove(anchor.top - gap - work.top, work.bottom - anchor.bottom - gap, needed);
-  frame.top = PanelY(proofBelow_, anchor.top, anchor.bottom, gap, height);
+  bool column = content.vertical && !content.rows.empty();
+  LONG edge = proofBelow_ ? anchor.top - gap : anchor.bottom + gap;
+  frame.top = edge + CandidateTopOffset(proofBelow_, column, FullPageHeight(column, content.columns, scale_), height);
   frame.left = std::max(work.left, std::min(frame.left, work.right - width));
   frame.right = frame.left + width;
   frame.bottom = frame.top + height;
@@ -423,7 +425,7 @@ void CandidateWindow::show(const PanelContent& content, const RECT& anchor, HWND
   pillTo_ = to;
 
   RECT current = this->frame();
-  resize_ = {{frame.left, frame.top, width, height}, current.right - current.left, current.bottom - current.top, proofBelow_};
+  resize_ = {{frame.left, frame.top, width, height}, current.right - current.left, current.bottom - current.top, proofBelow_ && !column};
   resizing_ = animate && (resize_.changesSize() || oldRowTop != rowTop() || old->showsProof != content_->showsProof || oldProofBelow != proofBelow_);
   if (resizing_) {
     const auto start = resize_.at(0);

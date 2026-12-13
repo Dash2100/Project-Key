@@ -2884,7 +2884,19 @@ int main(int argc, char** argv) {
     assert(move.at(0).x == 520.5 && move.at(0).y == -18.5);
   }
 
-  // Short pages and optional proof use the same side and caret-facing edge.
+  // The first candidate stays put on a short last page above the input line.
+  for (double scale : {0.8, 1.0, 1.25, 1.5}) {
+    int page = Metrics::FullPageHeight(true, 6, scale);
+    int shortPage = Metrics::FullPageHeight(false, 6, scale);
+    assert(page == std::ceil(256 * scale));
+    for (int height : {shortPage, page}) {
+      assert(Metrics::CandidateTopOffset(true, true, page, height) == -page);
+      assert(Metrics::CandidateTopOffset(false, true, page, height) == 0);
+      assert(Metrics::CandidateTopOffset(true, false, page, height) == -height);
+    }
+  }
+
+  // Short pages and optional proof use the same side.
   for (bool vertical : {false, true}) {
     int full = Metrics::PlacementHeight(vertical, 6, 1, proofHeight, 0);
     assert(full == (vertical ? 310 : 102));

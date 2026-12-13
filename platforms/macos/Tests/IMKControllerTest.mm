@@ -150,14 +150,14 @@ static void CheckCandidateAnchor() {
   page.rows = @[@[@"一", @"二", @"三", @"四", @"五", @"六"]];
   page.pageLabel = @"1/2";
   [panel show:page below:line];
-  CGFloat full = NSMinY(target());
-  assert(full > NSMaxY(line));
+  CGFloat firstRowTop = NSMaxY(target());
+  assert(NSMinY(target()) > NSMaxY(line));
   PKPanelContent *shortPage = [PKPanelContent new];
   shortPage.columns = 6;
   shortPage.vertical = YES;
   shortPage.rows = @[@[@"七"]];
   [panel show:shortPage below:line];
-  assert(NSMinY(target()) == full);
+  assert(NSMaxY(target()) == firstRowTop);
   PKPanelContent *proof = [PKPanelContent new];
   proof.showsProof = YES;
   proof.segments = @[@"七"];
@@ -165,7 +165,7 @@ static void CheckCandidateAnchor() {
   proof.vertical = YES;
   proof.columns = 6;
   [panel show:shortPage proof:proof below:line];
-  assert(NSMinY(target()) == full);
+  assert(NSMaxY(target()) == firstRowTop);
   [PKCandidatePanel.proof hide];
 
   for (CGFloat y : {NSMinY(screen) + 10, NSMidY(screen)}) {

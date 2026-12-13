@@ -801,10 +801,9 @@ static NSRect VisibleFrame(NSRect lineRect) {
 // Only placement uses the reserve. The visible window still fits its contents.
 static CGFloat PlacementHeight(PKPanelContent *content, CGFloat actual) {
   CGFloat scale = ScaleFor(content);
-  CGFloat rows = kSingleRowHeight;
-  if (content.vertical) rows += (MAX(1, content.columns) - 1) * (kCellHeight + kCellGap) + kPageLine;
+  CGFloat rows = FullPageHeight(content.vertical, content.columns, scale);
   CGFloat proof = ProofRowHeight(content.spelling != nil);
-  CGFloat reserve = ceil(rows * scale) + kProofWindowGap + ceil(proof * scale);
+  CGFloat reserve = rows + kProofWindowGap + ceil(proof * scale);
   return MAX(actual, reserve);
 }
 
@@ -857,7 +856,9 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
   NSSize size = [_view fittingSize];
   NSRect visible = VisibleFrame(lineRect);
   _aboveText = PlaceAbove(lineRect, visible, PlacementHeight(content, size.height + extra));
-  CGFloat top = _aboveText ? NSMaxY(lineRect) + kGapToText + size.height : NSMinY(lineRect) - kGapToText;
+  CGFloat edge = _aboveText ? NSMaxY(lineRect) + kGapToText : NSMinY(lineRect) - kGapToText;
+  int fullPage = FullPageHeight(content.vertical, content.columns, ScaleFor(content));
+  CGFloat top = edge - CandidateTopOffset(_aboveText, content.vertical, fullPage, size.height);
   NSRect frame = NSMakeRect(NSMinX(lineRect) - kAnchorInset, top - size.height, size.width, size.height);
   _view.proofBelow = YES;
   frame.origin.x = MAX(NSMinX(visible), MIN(NSMinX(frame), NSMaxX(visible) - size.width));
@@ -867,7 +868,7 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
   [_view moveSelectionAnimated:animate];
   [_morphTimer invalidate];
   _morphTimer = nil;
-  const PanelResize<CGFloat> resize{{NSMinX(frame), NSMinY(frame), size.width, size.height}, NSWidth(from), NSHeight(from), !_aboveText};
+  const PanelResize<CGFloat> resize{{NSMinX(frame), NSMinY(frame), size.width, size.height}, NSWidth(from), NSHeight(from), !_aboveText || content.vertical};
   if (animate && (resize.changesSize() || oldRowTop != _view.rowTop || old.showsProof != content.showsProof || oldProofBelow != _view.proofBelow)) {
     const auto initial = resize.at(0);
     [_panel setFrame:NSMakeRect(initial.x, initial.y, initial.width, initial.height) display:NO];
