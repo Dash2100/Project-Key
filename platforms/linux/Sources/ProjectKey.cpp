@@ -939,9 +939,12 @@ class Engine : public fcitx::InputMethodEngineV2 {
     environment_.userModel = NewUserModel();
     // What the user typed, learned on this computer only.
     if (std::filesystem::path data = SettingsRows::UserData(); !data.empty()) {
+      environment_.userChoicesPath = (data / "choices.txt").string();
       environment_.personalPath = (data / "personal.txt").string();
       environment_.userPhrasesPath = (data / "phrases.txt").string();  // edited from the settings windows
     }
+    environment_.userChoices = std::make_shared<UserChoices>();
+    if (!environment_.userChoicesPath.empty()) environment_.userChoices->load(environment_.userChoicesPath);
     environment_.personal = std::make_shared<PersonalModel>();
     if (!environment_.personalPath.empty()) environment_.personal->load(environment_.personalPath);
     environment_.settings = &settings_;

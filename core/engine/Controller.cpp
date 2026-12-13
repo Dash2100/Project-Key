@@ -626,6 +626,7 @@ void Controller::rememberCommitted(const std::string& text) {
 
 void Controller::clearTransientState() {
   shiftAlone_ = false;
+  roman_ = {};
   zhuyinKeys_.clear();
   zhuyinEdited_ = false;
   capital_ = 0;
@@ -684,7 +685,7 @@ void Controller::toggleProof() {
 bool Controller::proofVisible() const {
   if (composer_->isEmpty()) return false;
   if (env_.settings->flag(Setting::kInputWindow)) return true;  // the composition is a placeholder
-  if (romanized() && !choosing_) return true;  // the composition shows letters, so the sentence shows here
+  if (romanized()) return !choosing_;  // the composition shows letters, so the sentence shows here
   switch (proofMode()) {
     case kProofAlways:
       return true;
@@ -1044,6 +1045,7 @@ bool Controller::handleKeyEvent(const KeyEvent& original) {
   typed_ = false;
   if (!choosing_) notice_.clear();
   if (composer_->isEmpty()) {
+    roman_ = {};
     // Before the composer is made, which is 中's again if 日 is left here.
     syncEnglishMode();
     // With both switches turned off, there is no way back to 中.
@@ -1091,7 +1093,7 @@ bool Controller::handleKeyEvent(const KeyEvent& original) {
     forgetEnglishRun();
     bool proofToggle = event.control && event.shift && event.isP;
     if (proofToggle && !composer_->isEmpty()) {
-      toggleProof();
+      if (!romanized()) toggleProof();
       refresh();
       return true;
     }
@@ -1123,7 +1125,7 @@ bool Controller::handleKeyEvent(const KeyEvent& original) {
       pick(selection_);
     }
   }
-  trackZhuyin(event);
+  if (!romanized()) trackZhuyin(event);
   if (handleKanaForm(event)) return true;
   bool handled = choosing_ ? handleChoosing(event) : handleComposing(event);
   if (!handled) recentText_.clear();
@@ -1239,15 +1241,8 @@ void Controller::trackZhuyin(const KeyEvent& event) {
     case Key::kPageUp:
     case Key::kPageDown:
     case Key::kEscape:
-      browsing = choosing_;
-      break;
     case Key::kBackspace:  // while choosing it only closes the candidates, as Escape does
       browsing = choosing_;
-      // A romanization's letters still being spelled come off as they went on.
-      if (!choosing_ && romanized() && composer_->hasPendingReading() && !zhuyinKeys_.empty()) {
-        zhuyinKeys_.pop_back();
-        browsing = true;
-      }
       break;
     case Key::kReturn:  // commits, or picks, which counts as an edit itself
       browsing = !selectAnchor_;
@@ -1306,7 +1301,7 @@ std::optional<std::string> Controller::englishOf(const std::string& typed) const
 // What Tab turns the composition into, and the mode it goes on in: English (英); in 中, romaji of 日's
 // words that are not Zhuyin syllables (日); in 日, Zhuyin syllables with a tone key, kept by handleComposing (中).
 std::optional<std::pair<InputMode, std::string>> Controller::compositionOffer() {
-  if (choosing_ || composer_->isEmpty() || zhuyinEdited_) return std::nullopt;
+  if (choosing_ || composer_->isEmpty() || romanized() || zhuyinEdited_) return std::nullopt;
   if (!japanese_) {
     if (std::optional<std::string> english = englishTyped()) return std::pair{InputMode::kEnglish, *english};
     if (capital_ || !offersJapanese() || Syllables(*composer_, zhuyinKeys_)) return std::nullopt;
@@ -1409,15 +1404,109 @@ bool Controller::willHandleTab(bool shift) const {
   return choosing_ || !composer_->isEmpty();
 }
 
+bool Controller::romanCandidate(int index) const {
+  return symbolReading_.empty() && !activeStart_ && !roman_.offers.empty() &&
+         std::find(roman_.offers.begin(), roman_.offers.end(), candidates_[index]) != roman_.offers.end();
+}
+
+void Controller::updateRomanOffers() {
+  roman_.offers.clear();
+  roman_.preferred = roman_.known = false;
+  const auto& keys = roman_.keys;
+  std::string lower = Lowercase(keys);
+  if (keys.empty()) return;
+  if (lower.find_first_not_of("abcdefghijklmnopqrstuvwxyz") != std::string::npos) {
+    if (roman_.literal) {
+      roman_.offers.push_back(keys);
+      roman_.preferred = true;
+    }
+    return;
+  }
+  if (keys.size() == 1 && !roman_.literal) return;
+  static const MixedWords defaults;
+  const MixedWords& words = env_.mixedWords ? *env_.mixedWords : defaults;
+  bool mixed = false;
+  bool whole = false;
+  if (keys.size() <= 64) {
+    whole = !roman_.literal && composer_->isSyllableKeys(lower);
+    roman_.offers = words.pinyinMatches(RomanizationOf(keyboardLayout_), lower);
+    mixed = !roman_.offers.empty();
+    if (auto name = words.officialCase(lower)) roman_.offers.push_back(*name);
+    // Keep common words available on systems without a spelling service.
+    static constexpr std::string_view common[] = {
+        "hello", "world", "test", "can", "english", "thanks", "good", "morning", "please", "sorry", "yes", "no",
+        "computer", "email", "project", "key", "code", "open", "file", "input", "method", "keyboard", "git"};
+    // Only split at real segment boundaries. Never ask the system spell checker about every suffix.
+    if (roman_.offers.empty() && !roman_.literal && !whole) {
+      std::string prefix, typed;
+      for (const auto& segment : composer_->segments()) {
+        prefix += segment.text;
+        for (size_t i = segment.start; i < segment.start + segment.length; ++i) typed += composer_->typedLetters(i);
+        if (typed.empty() || !lower.starts_with(typed) || typed.size() + 4 > lower.size()) break;
+        std::string tail = lower.substr(typed.size());
+        auto brand = words.officialCase(tail);
+        if (brand || std::find(std::begin(common), std::end(common), tail) != std::end(common)) {
+          roman_.offers.push_back(prefix + brand.value_or(tail));
+          mixed = true;
+          break;
+        }
+      }
+    }
+    roman_.known = !roman_.offers.empty() || std::find(std::begin(common), std::end(common), lower) != std::end(common) ||
+                   (env_.isEnglish && env_.isEnglish(lower));
+  }
+  bool explicitCase = keys != lower;
+  std::erase(roman_.offers, keys);
+  if (explicitCase) roman_.offers.insert(roman_.offers.begin(), keys);
+  else roman_.offers.push_back(keys);
+  roman_.preferred = roman_.literal || explicitCase || mixed || (roman_.known && !whole);
+  if (!explicitCase && roman_.known && personal_ && rememberChoices_ && env_.userChoices) {
+    double best = 0;
+    for (auto it = roman_.offers.begin(); it != roman_.offers.end(); ++it) {
+      double score = env_.userChoices->boost("", "", "latin:" + lower, *it);
+      if (score > best) {
+        best = score;
+        std::rotate(roman_.offers.begin(), it, it + 1);
+        roman_.preferred = true;
+      }
+    }
+  }
+}
+
+void Controller::sendRoman(std::string word, bool learn) {
+  if (learn && roman_.known && personal_ && rememberChoices_ && env_.userChoices) {
+    env_.userChoices->observe("", "", "latin:" + Lowercase(roman_.keys), word, roman_.offers.front());
+    env_.userChoicesDirty = true;
+    SaveUserChoices(env_, false);
+  }
+  client_.insertText(word);
+  rememberCommitted(word);
+  composer_->clear();
+  roman_ = {};
+  choosing_ = false;
+  hidePanel();
+}
+
 bool Controller::handleComposing(const KeyEvent& event) {
   bool empty = composer_->isEmpty();
+  // Space stays in Chinese. Only an explicit Tab may switch languages.
+  if (roman_.preferred && !selectAnchor_ &&
+      (event.key == Key::kSpace || (event.key == Key::kTab && (!event.shift || roman_.literal)) ||
+       (event.key == Key::kReturn && env_.settings->get(Setting::kReturnAction) == 1))) {
+    bool english = event.key == Key::kTab && !event.shift && roman_.known &&
+                   env_.settings->flag(Setting::kZhuyinToEnglish) && env_.settings->flag(Setting::kEnglishMode) &&
+                   roman_.offers.front().find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-") == std::string::npos;
+    sendRoman(roman_.offers.front());
+    if (english) setMode(InputMode::kEnglish);
+    return true;
+  }
   bool extending = event.shift && (event.key == Key::kLeft || event.key == Key::kRight);
   if (!extending && event.key != Key::kReturn) selectAnchor_.reset();
   // Any key that is not typing ends the open romaji first, so it acts on kana.
   if (event.key != Key::kCharacter && event.key != Key::kBackspace && event.key != Key::kEscape) endRomaji();
   switch (event.key) {
     case Key::kSpace:
-      // A romanization's Space commits the sentence as Tab does; its first tone is 1, and Down opens the candidates.
+      // Space accepts the sentence. The first tone is 1, and Down opens the candidates.
       if (romanized() && !empty) {
         composer_->endOpenSyllable();
         commitWithAssociated(composer_->text() + composer_->pendingReading());
@@ -1467,13 +1556,8 @@ bool Controller::handleComposing(const KeyEvent& event) {
       }
       // A romanization's Return sends the letters as they were typed, as English; once a candidate was
       // picked or the composition edited otherwise, it sends what the composition shows.
-      if (romanized() && !zhuyinEdited_ && !zhuyinKeys_.empty()) {
-        std::string letters = zhuyinKeys_;
-        client_.insertText(letters);  // takes the composition's place
-        rememberCommitted(letters);
-        composer_->clear();
-        zhuyinKeys_.clear();
-        hidePanel();
+      if (!roman_.keys.empty()) {
+        sendRoman(roman_.keys);
         return true;
       }
       if (romanized()) {  // as shown: the words picked, the other syllables' letters, run together
@@ -1493,13 +1577,29 @@ bool Controller::handleComposing(const KeyEvent& event) {
     case Key::kBackspace:
       if (empty) return false;
       if (!romaji_.empty()) romaji_.pop_back();  // the letter is the reading it takes out
-      composer_->backspace();
+      if (!roman_.keys.empty()) {
+        roman_.keys.pop_back();
+        if (roman_.literal) {
+          composer_->clear();
+          roman_.literal = false;
+          for (char c : roman_.keys) {
+            if (!composer_->isReadingKey(c) || composer_->typeReadingKey(c) == Composer::KeyResult::kInvalid) {
+              composer_->clear();
+              composer_->insertLiteral(roman_.keys);
+              roman_.literal = true;
+              break;
+            }
+          }
+        } else composer_->backspace();
+        updateRomanOffers();
+      } else composer_->backspace();
       typed_ = !cursorMoved_;
       refresh();
       return true;
     case Key::kEscape:
       if (empty) return false;
-      composer_->hasPendingReading() ? composer_->clearPendingReading() : composer_->clear();
+      if (!romanized() && composer_->hasPendingReading()) composer_->clearPendingReading();
+      else composer_->clear();
       romaji_.clear();
       refresh();
       return true;
@@ -1529,6 +1629,7 @@ bool Controller::handleComposing(const KeyEvent& event) {
           case Key::kHome: cursor = 0; break;
           default: cursor = composer_->readingCount(); break;
         }
+        roman_ = {};
         composer_->setCursor(cursor);
         cursorMoved_ = true;
         refresh();
@@ -1552,6 +1653,7 @@ bool Controller::handleComposing(const KeyEvent& event) {
     // A character outside ASCII, as German's ü, goes into the composition as itself, for Backspace to take back.
     cursorMoved_ = false;
     typed_ = true;
+    roman_ = {};
     composer_->insertLiteral(event.characters);
     refresh();
     return true;
@@ -1580,11 +1682,26 @@ bool Controller::handleComposing(const KeyEvent& event) {
       return true;
     }
     endRomaji();
-    if (!japanese_ && !event.shift && composer_->isReadingKey(key)) {
+    bool letter = (key >= 'a' && key <= 'z') || (key >= 'A' && key <= 'Z');
+    bool run = romanized() && (empty || !roman_.keys.empty()) &&
+               (letter || (!roman_.literal && !empty && composer_->isReadingKey(key)));
+    if (run || (!japanese_ && !event.shift && composer_->isReadingKey(key))) {
       if (empty) {
         std::string before = client_.textBeforeCaret();
         if (before.empty() && !client_.knowsTextBeforeCaret()) before = recentText_;
         composer_->setTextBefore(before);
+      }
+      if (run) {
+        roman_.keys += key;
+        if (roman_.literal || !composer_->isReadingKey(key) ||
+            composer_->typeReadingKey(key) == Composer::KeyResult::kInvalid) {
+          composer_->clear();
+          composer_->insertLiteral(roman_.keys);
+          roman_.literal = true;
+        }
+        updateRomanOffers();
+        refresh();
+        return true;
       }
       bool single = boBan();
       if (composer_->typeReadingKey(key, single) == Composer::KeyResult::kInvalid) client_.beep();
@@ -1592,6 +1709,8 @@ bool Controller::handleComposing(const KeyEvent& event) {
       refresh();
       return true;
     }
+    if (roman_.preferred) sendRoman(roman_.offers.front());
+    roman_ = {};
     if (!composer_->hasPendingReading() && ((key == '`' && openSymbolList("_punctuation_list")) || (key == '~' && env_.settings->flag(Setting::kEmojiList) && openSymbolList("_emoji_groups")))) {
       return true;
     }
@@ -1741,7 +1860,7 @@ bool Controller::handleChoosing(const KeyEvent& event) {
       pick(selection_);
       return true;
     case Key::kTab: {
-      if (!symbolReading_.empty()) return true;  // a list has no doubtful words to go on to
+      if (romanized() || !symbolReading_.empty()) return true;  // a list has no doubtful words to go on to
       std::optional<size_t> next = doubtfulAfter(activeStart_, event.shift);
       if (next) startChoosingAt(*next);
       return true;
@@ -1832,7 +1951,7 @@ size_t Controller::defaultSegment() const {
   }
   if (cursorMoved_) return composer_->readingCount() - 1;
   for (const Segment& segment : composer_->segments()) {
-    if (segment.doubtful) return segment.start;
+    if (!romanized() && segment.doubtful) return segment.start;
   }
   return composer_->segments().back().start;
 }
@@ -1842,6 +1961,7 @@ bool Controller::choosingPrefix() const {
 }
 
 std::optional<size_t> Controller::openSegment() const {
+  if (roman_.literal) return 0;
   if (choosingPrefix()) {
     for (const auto& segment : composer_->segments()) {
       if (!segment.chosen && !segment.reading.starts_with('_')) return segment.start;
@@ -1882,6 +2002,7 @@ size_t Controller::firstRowSize(const std::vector<std::string>& words) const {
 
 // The next doubtful segment in reading order, wrapping around, excluding `start`.
 std::optional<size_t> Controller::doubtfulAfter(size_t start, bool backwards) const {
+  if (romanized()) return std::nullopt;
   std::vector<size_t> doubtful;
   for (const Segment& segment : composer_->segments()) {
     if (segment.doubtful && segment.start != start) doubtful.push_back(segment.start);
@@ -1904,6 +2025,7 @@ bool Controller::choosesFromEnd() const {
 }
 
 bool Controller::keepPinnedRow(const Segment& segment) const {
+  if (!roman_.keys.empty()) return false;
   if (env_.candidatesAlwaysOpen || !pinnedRow_ || pinnedRow_->start != segment.start ||
       pinnedRow_->length != segment.length || pinnedRow_->columns != columns() || pinnedRow_->reading != segment.reading) {
     return false;
@@ -1939,6 +2061,12 @@ std::vector<std::string> Controller::choicesFor(const Segment& segment, int* rea
   // every column holds one candidate each (iOS) and it fits that column, otherwise right after
   // the first row, which keeps the candidates' digits and leaves no column empty.
   *readingIndex = -1;
+  if (!segment.start && !roman_.offers.empty()) {
+    for (const auto& word : roman_.offers) std::erase(candidates, word);
+    size_t at = roman_.preferred ? 0 : std::min<size_t>(roman_.known ? 1 : 3, candidates.size());
+    candidates.insert(candidates.begin() + at, roman_.offers.begin(), roman_.offers.end());
+    return candidates;
+  }
   // Punctuation readings start with _; one spelling of several syllables has no one Zhuyin.
   if (candidates.empty() || segment.reading.rfind("_", 0) == 0 || segment.reading.find(Reading::kOr) != std::string::npos) {
     return candidates;
@@ -2025,7 +2153,7 @@ void Controller::startChoosingAt(size_t start, bool render, const std::string& p
   pack(candidates_, &rowStarts_, &columns_);
   auto current = std::find(candidates_.begin(), candidates_.end(), segment->text);
   // Always open, choosing starts at the first candidate, which is the text as shown (choicesFor).
-  selection_ = current == candidates_.end() || env_.candidatesAlwaysOpen ? 0 : static_cast<int>(current - candidates_.begin());
+  selection_ = roman_.preferred || current == candidates_.end() || env_.candidatesAlwaysOpen ? 0 : static_cast<int>(current - candidates_.begin());
   if (render) refresh();
 }
 
@@ -2067,18 +2195,24 @@ void Controller::forgetSelectedLearned() {
     return;
   }
   std::string word = candidates_[selection_];
-  if (!composer_->forgetLearnedWord(*segment, word, choosesFromEnd())) {
+  bool forgotten = romanCandidate(selection_) ? env_.userChoices->forget("latin:" + Lowercase(roman_.keys), word)
+                                               : composer_->forgetLearnedWord(*segment, word, choosesFromEnd());
+  if (!forgotten) {
     client_.beep();
     return;
   }
   env_.userChoicesDirty = true;
   SaveUserChoices(env_, /*force=*/true);
+  if (romanCandidate(selection_)) {
+    updateRomanOffers();
+    startChoosingAt(0, false);
+  }
   notice_ = "已忘記學習紀錄「" + word + "」";
   refresh();
 }
 
 void Controller::excludeSelected() {
-  if (!symbolReading_.empty()) {  // symbols and emoji are no dictionary words to exclude
+  if (romanCandidate(selection_) || !symbolReading_.empty()) {  // symbols and emoji are no dictionary words to exclude
     client_.beep();
     return;
   }
@@ -2124,6 +2258,10 @@ void Controller::excludeSelected() {
 }
 
 void Controller::promoteSelected() {
+  if (romanCandidate(selection_)) {
+    client_.beep();
+    return;
+  }
   std::optional<Segment> segment = activeSegment();
   if (!segment || selection_ == readingIndex_ || env_.userPhrasesPath.empty()) {
     client_.beep();  // the Zhuyin itself is no word
@@ -2234,6 +2372,21 @@ bool Controller::scrollCandidates(int rows) {
 }
 
 void Controller::pick(int index, bool moveOn) {
+  if (romanCandidate(index)) {
+    sendRoman(candidates_[index], true);
+    return;
+  }
+  // A later explicit Chinese pick must be able to undo a remembered preference for English.
+  if (roman_.known && personal_ && rememberChoices_ && env_.userChoices && symbolReading_.empty() && !activeStart_) {
+    std::string reading = "latin:" + Lowercase(roman_.keys);
+    for (const auto& word : roman_.offers) {
+      if (env_.userChoices->boost("", "", reading, word) > 0 && env_.userChoices->forget(reading, word)) {
+        env_.userChoicesDirty = true;
+      }
+    }
+    if (env_.userChoicesDirty) SaveUserChoices(env_, false);
+  }
+  roman_ = {};
   if (symbolReading_.rfind("_emoji_groups", 0) == 0) {
     // The symbols before the groups (～) are picked as any; a group's emoji take the place of the groups.
     int symbols = static_cast<int>(candidates_.size() - env_.lm->emojiGroupCount());
@@ -2639,6 +2792,11 @@ bool Controller::offersJapanese() const {
 }
 
 void Controller::commit() {
+  if (roman_.preferred && !composer_->isEmpty()) {
+    sendRoman(roman_.offers.front());
+    return;
+  }
+  roman_ = {};
   endRomaji();
   if (!choosing_) composer_->refine();
   bool listOpen = choosing_ && !symbolReading_.empty();
@@ -2659,6 +2817,7 @@ void Controller::commit() {
 }
 
 void Controller::commitWithAssociated(const std::string& text) {
+  roman_ = {};
   std::vector<std::string> phrases;
   const std::vector<Segment>& segments = composer_->segments();
   // The last word, unless the text ends otherwise (in a syllable sent as its Zhuyin), or it is punctuation.
@@ -2827,6 +2986,7 @@ void Controller::spell(Composition& composition) const {
 void Controller::refresh() {
   rowSegment_.reset();
   if (composer_->isEmpty()) {
+    roman_ = {};
     choosing_ = false;
     client_.setComposition(Composition{});
     hidePanel();
@@ -2911,6 +3071,11 @@ void Controller::refresh() {
   }
   Composition composition{markedText, caret, activeStart, hasActive ? activeLength : 0, replacing_};
   if (romanized()) spell(composition);
+  if (roman_.preferred) {
+    composition = Composition{roman_.keys, Utf16Length(roman_.keys), 0, 0, replacing_};
+    content.segments = {roman_.offers.front()};
+    content.doubtful = {false};
+  }
   if (env_.settings->flag(Setting::kInputWindow)) {
     // As Rime's windows without inline preedit: a full-width space holds the place, so the app
     // has a caret to put the panel at, and the text shows only in the proof row.
@@ -2927,7 +3092,7 @@ void Controller::refresh() {
   std::string guessPage;
   if (typing && !boBan() && (env_.candidatesAlwaysOpen || env_.settings->flag(Setting::kTypingCandidates))) {
     std::optional<Segment> segment = composer_->segmentFrom(*typing);
-    if (segment && segment->reading[0] != '_') {  // punctuation keeps the proof row alone
+    if (segment && (roman_.literal || segment->reading[0] != '_')) {  // punctuation keeps the proof row alone
       bool keepPinned = keepPinnedRow(*segment);
       if (keepPinned) {
         guesses = pinnedRow_->words;
@@ -2944,7 +3109,8 @@ void Controller::refresh() {
         if (rowStarts.size() > 1) guessPage = "1/" + std::to_string(rowStarts.size());
       }
       auto at = std::find(guesses.begin(), guesses.end(), segment->text);
-      if (at != guesses.end()) guessAt = static_cast<int>(at - guesses.begin());
+      if (roman_.preferred) guessAt = 0;
+      else if (at != guesses.end()) guessAt = static_cast<int>(at - guesses.begin());
       if (!env_.candidatesAlwaysOpen && !keepPinned && !guesses.empty()) {
         pinnedRow_ = PinnedRow{segment->start, segment->length, columns(), segment->reading, guesses, guessPage};
       }
@@ -2991,6 +3157,11 @@ void Controller::refresh() {
   }
   content.pendingReading = ToUtf8(reading);
   content.caret = caret - static_cast<uint32_t>(reading.size()) - openGrowth;
+  if (roman_.preferred) {
+    content.pendingReading.clear();
+    content.caret = Utf16Length(roman_.offers.front());
+    content.activeSegment = 0;
+  }
   content.showsProof = showsProof;
   // 獨立輸入視窗 hides the composition, so its letters go over the proof row, as Rime's preedit line does.
   if (showsProof && romanized() && env_.settings->flag(Setting::kInputWindow)) {

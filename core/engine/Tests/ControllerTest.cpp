@@ -2161,6 +2161,104 @@ int main(int argc, char** argv) {
   controller.toggleFullWidth();
   controller.toggleFullWidth();
   assert(client.indicator == "拼半");  // the badge tells pinyin from Zhuyin
+  // The Latin candidate consumes the entire run, even if the phonetic parser stopped at "gi".
+  {
+    MemorySettings prefs;
+    prefs.set(Setting::kKeyboardLayout, 5);
+    prefs.set(Setting::kTypingCandidates, 1);
+    prefs.set(Setting::kRememberChoices, 1);
+    Environment local;
+    local.settings = &prefs;
+    local.lm = env.lm;
+    local.userChoices = std::make_shared<UserChoices>();
+    FakeClient app;
+    Controller input(local, app);
+    auto press = [&](ProjectKey::Key key) { assert(input.handleKey(Special(key))); };
+    for (auto [keys, word] : std::vector<std::pair<std::string, std::string>>{
+             {"hello", "hello"}, {"github", "GitHub"}, {"linux", "Linux"}, {"chatgpt", "ChatGPT"},
+             {"cpu", "CPU"}, {"cpzhi", "CP值"}, {"aimoxing", "AI模型"}, {"wohello", "我hello"}}) {
+      Type(input, keys);
+      assert(app.committed.empty() && app.marked == keys && !app.hint);
+      assert(!app.panel.rows.empty() && app.panel.rows.front().front() == word);
+      assert(std::count(app.panel.doubtful.begin(), app.panel.doubtful.end(), true) == 0);
+      press(ProjectKey::Key::kReturn);
+      assert(app.committed == keys);
+      app.committed.clear();
+      Type(input, keys);
+      press(ProjectKey::Key::kSpace);
+      assert(app.committed == word && app.marked.empty() && !local.englishMode);
+      app.committed.clear();
+    }
+    Type(input, "github");
+    press(ProjectKey::Key::kTab);
+    assert(app.committed == "GitHub");
+    local.englishMode = false;
+    app.committed.clear();
+    assert(input.handleKey(Shifted("H")));
+    Type(input, "ellox");
+    press(ProjectKey::Key::kBackspace);
+    press(ProjectKey::Key::kReturn);
+    assert(app.committed == "Hello");
+    app.committed.clear();
+    Type(input, "gi");
+    press(ProjectKey::Key::kBackspace);
+    Type(input, "uo");
+    press(ProjectKey::Key::kSpace);
+    assert(!app.committed.empty() && app.committed != "guo");
+    app.committed.clear();
+    Type(input, "nihao");
+    press(ProjectKey::Key::kDown);
+    assert(input.candidates().front() == "你好");
+    assert(std::find(input.candidates().begin(), input.candidates().end(), "nihao") != input.candidates().end());
+    EscapeAll(input, app);
+    Type(input, "can");
+    assert(app.panel.rows.front().front() != "can" && app.panel.rows.front().at(1) == "can");
+    press(ProjectKey::Key::kDown);
+    press(ProjectKey::Key::kRight);
+    press(ProjectKey::Key::kTab);
+    press(ProjectKey::Key::kSpace);
+    assert(app.committed == "can" && !local.englishMode);
+    app.committed.clear();
+    Type(input, "can");
+    assert(app.panel.rows.front().front() == "can");
+    press(ProjectKey::Key::kEscape);
+    assert(app.marked.empty() && app.committed.empty());
+    prefs.set(Setting::kRememberChoices, 0);
+    Type(input, "can");
+    assert(app.panel.rows.front().front() != "can");
+    press(ProjectKey::Key::kEscape);
+    prefs.set(Setting::kRememberChoices, 1);
+    Controller privateInput(local, app, false);
+    auto version = local.userChoices->version();
+    Type(privateInput, "can");
+    assert(app.panel.rows.front().front() != "can");
+    privateInput.clickCandidate(0, 1);
+    assert(app.committed == "can" && local.userChoices->version() == version);
+    app.committed.clear();
+    Type(input, "can");
+    input.clickCandidate(0, 1);  // prefer Chinese again
+    EscapeAll(input, app);
+    Type(input, "can");
+    assert(app.panel.rows.front().front() != "can");
+    press(ProjectKey::Key::kEscape);
+    prefs.set(Setting::kReturnAction, 1);
+    Type(input, "github");
+    press(ProjectKey::Key::kReturn);
+    assert(app.committed == "GitHub");
+    prefs.remove(Setting::kReturnAction);
+    app.committed.clear();
+    Type(input, "linux,");
+    assert(app.committed == "Linux，");
+    app.committed.clear();
+    for (int layout = 1; layout <= kRomanizations; ++layout) {
+      prefs.set(Setting::kKeyboardLayout, 4 + layout);
+      Type(input, "can");
+      assert(std::count(app.panel.doubtful.begin(), app.panel.doubtful.end(), true) == 0);
+      press(ProjectKey::Key::kReturn);
+      assert(app.committed == "can");
+      app.committed.clear();
+    }
+  }
   // #30: the tail can grow without moving the candidate row past unconfirmed Pinyin.
   {
     auto before = client.committed;
@@ -2385,6 +2483,7 @@ int main(int argc, char** argv) {
   settings.set(Setting::kKeyboardLayout, 4 + static_cast<int>(ProjectKey::Romanization::kMicrosoft));
   // Its composition spells 漢語拼音, which reads better than the keys.
   Type(controller, "bzj;bz");
+  assert(std::count(client.panel.doubtful.begin(), client.panel.doubtful.end(), true) == 0);
   assert(client.marked.starts_with("bei jing ") && Joined(client.panel.segments).starts_with("北京"));
   EscapeAll(controller, client);
   client.committed.clear();

@@ -178,6 +178,15 @@ std::vector<Reading::InitialSplit> Reading::InitialSplits(Romanization romanizat
   return found;
 }
 
+// Dictionary keys need the layout's actual keys, even when preedit displays full pinyin for 雙拼.
+std::string Reading::inputSpelling(Romanization romanization, std::string syllable) {
+  if (romanization == Romanization::kGwoyeu) return Spell(romanization, syllable);
+  TakeTone(syllable);
+  const auto& table = SpellingsOf(romanization).spelledBy;
+  auto it = table.find(syllable);
+  return it == table.end() ? "" : it->second.front();
+}
+
 std::string Reading::Spell(Romanization romanization, const std::string& syllable) {
   if (romanization == Romanization::kNone) return "";
   if (romanization >= Romanization::kMicrosoft) romanization = Romanization::kHanyu;

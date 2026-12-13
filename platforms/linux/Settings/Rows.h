@@ -364,7 +364,7 @@ inline bool RemoveUserData() {
   std::filesystem::path data = UserData();
   if (data.empty()) return true;
   bool removed = true;
-  for (const char* name : {"phrases.txt", "exclude-phrases.txt", "japanese-phrases.txt", "japanese-exclude-phrases.txt", "personal.txt"}) {
+  for (const char* name : {"phrases.txt", "exclude-phrases.txt", "japanese-phrases.txt", "japanese-exclude-phrases.txt", "personal.txt", "choices.txt"}) {
     std::error_code error;
     std::filesystem::remove(data / name, error);  // false, without an error, when it is not there
     if (error) removed = false;
@@ -417,7 +417,6 @@ bool RowEnabled(const Row& row, Value value) {
   auto on = [&value](const std::string& key) { return value(key) == "True"; };
   const std::string key = row.key;
   if (row.enabledWith && !on(row.enabledWith)) return false;
-  if (key == "ProofPreview" || key == "ChoosingProof") return !on("InputWindow");
   if (key == "RowWidth") return value("Vertical") != "直式";
   // ㄅ半 applies to Zhuyin only. Keep shared options available for other enabled layouts.
   const auto zhuyin = [](const std::string& layout) {
@@ -444,6 +443,7 @@ bool RowEnabled(const Row& row, Value value) {
   const bool zhuyinSentence = hasZhuyin && !boBan;
   const bool canOmitTones = zhuyinSentence && !abbreviated;
   const bool chineseSentence = hasPinyin || zhuyinSentence;
+  const bool doubtfulInput = zhuyinSentence || japaneseOn;
   const bool sentenceInput = chineseSentence || japaneseOn;
   const bool canPickByKeypad = (sentenceInput && typingCandidates) || (chineseSentence && associatedPhrases);
   // End generated rules
@@ -458,7 +458,9 @@ bool RowEnabled(const Row& row, Value value) {
   if (key == "FuzzySounds") return chinese;
   if (key == "Abbreviated" || key == "AssociatedPhrases") return chineseSentence;
   if (key == "KeypadPicks") return canPickByKeypad;
-  if (key == "CandidatePosition" || key == "TypingCandidates" || key == "ReturnAction" || key == "NextDoubtful") return sentenceInput;
+  if (key == "CandidatePosition" || key == "TypingCandidates" || key == "ReturnAction") return sentenceInput;
+  if (key == "NextDoubtful") return doubtfulInput;
+  if (key == "ProofPreview" || key == "ChoosingProof") return doubtfulInput && !on("InputWindow");
   return true;
 }
 

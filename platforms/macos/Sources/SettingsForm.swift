@@ -173,6 +173,7 @@ struct SettingsForm: View {
   private var zhuyinSentence: Bool { hasZhuyin && !boBan }
   private var canOmitTones: Bool { zhuyinSentence && !abbreviated }
   private var chineseSentence: Bool { hasPinyin || zhuyinSentence }
+  private var doubtfulInput: Bool { zhuyinSentence || japaneseOn }
   private var sentenceInput: Bool { chineseSentence || japaneseOn }
   private var canPickByKeypad: Bool { (sentenceInput && typingCandidates) || (chineseSentence && associatedPhrases) }
   // End generated rules
@@ -483,13 +484,13 @@ struct SettingsForm: View {
           Text("輸入時")
           Text("候選視窗上方列出整句，標出可疑字")
         }
-        .disabled(inputWindow)
+        .disabled(inputWindow || !doubtfulInput)
         Picker("選字時", selection: $choosingProof) {
           Text("永遠").tag(0)
           Text("有可疑字時").tag(1)
           Text("關閉").tag(2)
         }
-        .disabled(inputWindow)
+        .disabled(inputWindow || !doubtfulInput)
         Toggle(isOn: $inputWindow) {
           Text("獨立輸入視窗")
           Text("整句只顯示在候選視窗，App 內先放一個空白")
@@ -509,7 +510,7 @@ struct SettingsForm: View {
           Text("選完跳到下一個可疑處")
           Text("選字後移到下一個可能選錯的字")
         }
-        .disabled(!sentenceInput)
+        .disabled(!doubtfulInput)
         Toggle(isOn: $associatedPhrases) {
           Text("聯想詞").foregroundStyle(sentenceLabel)
           Text("送出後列出常接的詞，⇧ 加數字選取")

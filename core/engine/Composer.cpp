@@ -1889,7 +1889,8 @@ struct Composer::Walk {
       }
       std::reverse(prefixTokens.begin(), prefixTokens.end());
     }
-    sentenceDoubtful.assign(n, false);
+    // Romanized layouts use the same ranked alternatives, without the proofreading pass.
+    sentenceDoubtful.assign(owner.reading_.romanized() ? 0 : n, false);
     owner.sentenceAlternatives_.clear();
     if (owner.sentences_ && !cascadeGated && n > 0 && (n > 1 || !prefixTokens.empty())) {  // one syllable alone has no sentence to read
       std::vector<int> slot(choices.size());  // a choice's index in endingAt[its end]: its state in each successor
@@ -2452,7 +2453,7 @@ struct Composer::Walk {
               std::vector<bool> altDiff(n, false);
               for (size_t pos = 0; pos < n; pos++) {
                 if (bestSyms[pos] != altSyms[pos]) {
-                  sentenceDoubtful[pos] = true;
+                  if (!sentenceDoubtful.empty()) sentenceDoubtful[pos] = true;
                   altDiff[pos] = true;
                 }
               }
@@ -2525,18 +2526,14 @@ struct Composer::Walk {
       }
       // Doubtful when another word scores within the gap in the same context, OR when sentence-level
       // posterior #1 vs #2 diverged at any syllable of this segment (catching cross-word ambiguity).
-      bool hasSentenceDoubt = false;
-      for (size_t pos = choice.start; pos < choice.start + choice.length; pos++) {
-        if (sentenceDoubtful[pos]) {
-          hasSentenceDoubt = true;
-          break;
-        }
+      bool doubtful = false;
+      if (!sentenceDoubtful.empty() && !choice.node->isOverridden() && !learned(i > 0 ? path[i - 1] : -1, choice)) {
+        auto first = sentenceDoubtful.begin() + choice.start;
+        doubtful = std::find(first, first + choice.length, true) != first + choice.length ||
+                   std::any_of(words.begin(), words.end(), [&](const auto& word) {
+                     return word.second != choice.value && chosen - word.first < kDoubtfulScoreGap;
+                   });
       }
-      bool doubtful = !choice.node->isOverridden() && !learned(i > 0 ? path[i - 1] : -1, choice) &&
-                      (hasSentenceDoubt ||
-                       std::any_of(words.begin(), words.end(), [&](const auto& word) {
-                         return word.second != choice.value && chosen - word.first < kDoubtfulScoreGap;
-                       }));
       for (auto& [score, value] : words) {
         if (lexicon.isUserPhrase(choice.node->reading(), value)) score = std::numeric_limits<double>::infinity();
       }

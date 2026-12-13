@@ -90,6 +90,7 @@ class Reading : public Formosa::Mandarin::BopomofoReadingBuffer {
   static std::vector<InitialSplit> InitialSplits(Romanization romanization, const std::string& symbols);
   // The letters that spell a grid syllable (symbols split by kOr, then a tone mark or the composer's
   // kAnyTone '*'), with the digit of a typed tone 2 to 5; 雙拼 shows 漢語拼音's. Empty for none.
+  static std::string inputSpelling(Romanization romanization, std::string syllable);
   static std::string Spell(Romanization romanization, const std::string& syllable);
   // The tone a digit types after the letters: 2 to 5; 0 for any other key.
   static int ToneOf(char key) { return key >= '2' && key <= '5' ? key - '0' : 0; }

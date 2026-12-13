@@ -776,6 +776,17 @@ class Controller {
   bool englishHintJapanese_ = false;  // the hint is of 日, not 中
   // The keys behind the composition while it is only typed syllables, so
   // Tab can turn English typed in the wrong mode back into English, and a romanization's Return send them.
+  // A whole alphabetic run can outlive the point where the phonetic parser stops accepting keys.
+  struct RomanRun {
+    std::string keys;
+    std::vector<std::string> offers;
+    bool literal = false;
+    bool preferred = false;
+    bool known = false;
+  } roman_;
+  bool romanCandidate(int index) const;
+  void updateRomanOffers();
+  void sendRoman(std::string word, bool learn = false);
   std::string zhuyinKeys_;
   bool zhuyinEdited_ = false;  // another key changed the composition apart from zhuyinKeys_
   char capital_ = 0;  // a capital the app typed right before zhuyinKeys_ (Shift+P, then "roject")

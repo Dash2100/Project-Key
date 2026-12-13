@@ -111,7 +111,10 @@ int main() {
   }
   config["SimplifiedKeyboardLayout"] = "漢語拼音";
   assert(enabled("BoBan") && enabled("Abbreviated") && enabled("TypingCandidates") && !enabled("OmitTones"));
+  config["BoBan"] = "False";
+  assert(enabled("NextDoubtful") && enabled("ProofPreview") && enabled("ChoosingProof"));
   config["KeyboardLayout"] = "微軟雙拼";
+  assert(!enabled("NextDoubtful") && !enabled("ProofPreview") && !enabled("ChoosingProof"));
   assert(!enabled("BoBan") && enabled("ReturnAction"));
   config["InputWindow"] = "True";
   assert(!enabled("ProofPreview") && !enabled("ChoosingProof"));

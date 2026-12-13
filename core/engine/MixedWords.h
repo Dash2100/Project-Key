@@ -11,6 +11,8 @@
 
 namespace ProjectKey {
 
+enum class Romanization;
+
 class MixedWords {
  public:
   MixedWords();
@@ -24,6 +26,8 @@ class MixedWords {
   // Mixed-word display forms matching a Latin prefix (case-insensitive) + Zhuyin reading,
   // e.g. ("cp", "ㄓˊ") -> {"CP值"}.
   std::vector<std::string> matches(const std::string& latinPrefix, const std::string& zhuyinReading) const;
+
+  std::vector<std::string> pinyinMatches(Romanization layout, const std::string& keys) const;
 
   // Whether `latinPrefix` starts at least one mixed-word entry.
   bool hasPrefix(const std::string& latinPrefix) const;

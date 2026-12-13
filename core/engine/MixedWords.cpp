@@ -4,6 +4,7 @@
 #include <fstream>
 #include <sstream>
 
+#include "Reading.h"
 #include "Utf8.h"
 
 namespace ProjectKey {
@@ -59,6 +60,7 @@ constexpr MixedEntry kDefaultMixed[] = {
 };
 
 constexpr CaseEntry kDefaultCases[] = {
+    {"linux", "Linux"}, {"cpu", "CPU"},
     {"chatgpt", "ChatGPT"},
     {"macos", "macOS"},
     {"ios", "iOS"},
@@ -155,6 +157,23 @@ std::vector<std::string> MixedWords::matches(const std::string& latinPrefix, con
   if (key.empty() || zhuyinReading.empty()) return {};
   auto it = byPrefixAndReading_.find(key + '\t' + zhuyinReading);
   return it != byPrefixAndReading_.end() ? it->second : std::vector<std::string>{};
+}
+
+std::vector<std::string> MixedWords::pinyinMatches(Romanization layout, const std::string& keys) const {
+  std::vector<std::string> matches;
+  for (const auto& [entry, words] : byPrefixAndReading_) {
+    size_t split = entry.find('\t');
+    if (split >= keys.size() || keys.compare(0, split, entry, 0, split)) continue;
+    std::string spelling = entry.substr(0, split);
+    std::istringstream readings(entry.substr(split + 1));
+    for (std::string syllable; std::getline(readings, syllable, '-');) {
+      std::string letters = Reading::inputSpelling(layout, syllable);
+      if (letters.empty()) { spelling.clear(); break; }
+      spelling += letters;
+    }
+    if (spelling == keys) matches.insert(matches.end(), words.begin(), words.end());
+  }
+  return matches;
 }
 
 bool MixedWords::hasPrefix(const std::string& latinPrefix) const {

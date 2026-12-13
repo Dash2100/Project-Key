@@ -144,6 +144,7 @@ public sealed partial class MainWindow : Window {
       bool zhuyinSentence = hasZhuyin && !boBan;
       bool canOmitTones = zhuyinSentence && !abbreviated;
       bool chineseSentence = hasPinyin || zhuyinSentence;
+      bool doubtfulInput = zhuyinSentence || japaneseOn;
       bool sentenceInput = chineseSentence || japaneseOn;
       bool canPickByKeypad = (sentenceInput && typingCandidates) || (chineseSentence && associatedPhrases);
       // End generated rules
@@ -164,9 +165,10 @@ public sealed partial class MainWindow : Window {
       OmitTonesCard.IsEnabled = canOmitTones;
       AbbreviatedCard.IsEnabled = AssociatedPhrasesCard.IsEnabled = chineseSentence;
       SpaceActionCard.IsEnabled = zhuyinSentence;
-      CandidatePositionCard.IsEnabled = ReturnActionCard.IsEnabled = NextDoubtfulCard.IsEnabled = TypingCandidatesCard.IsEnabled = sentenceInput;
+      CandidatePositionCard.IsEnabled = ReturnActionCard.IsEnabled = TypingCandidatesCard.IsEnabled = sentenceInput;
       KeypadPicksCard.IsEnabled = canPickByKeypad;
-      ProofPreviewCard.IsEnabled = ChoosingProofCard.IsEnabled = !InputWindow.IsOn;
+      NextDoubtfulCard.IsEnabled = doubtfulInput;
+      ProofPreviewCard.IsEnabled = ChoosingProofCard.IsEnabled = doubtfulInput && !InputWindow.IsOn;
       RowWidthCard.IsEnabled = Vertical.SelectedIndex == 0;
     }
     foreach (var toggle in new[] { TraditionalChinese, Simplified, SimplifiedToggle, EnglishMode, BoBan, Abbreviated, FullWidthToggle,
