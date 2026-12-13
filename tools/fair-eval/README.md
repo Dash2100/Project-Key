@@ -1,6 +1,6 @@
 # fair-eval：三套注音輸入法的盲測工具
 
-本資料夾的工具用來在三套系統都未接觸過的測試集上，比較 Project Key、善解與 0c 的選字正確率。協定見 [PROTOCOL.md](PROTOCOL.md)；macOS 各輸入法的實測輸出、版本與記憶體紀錄見 [`fair-eval-2026-12` 分支的 reports/fair-2026-12](https://github.com/KoukeNeko/Project-Key/tree/fair-eval-2026-12/reports/fair-2026-12)。測試集位於 [tests/fair/](../../tests/fair/)，**不得用於任何訓練或調校**。
+本資料夾收錄盲測所用的工具，用於在受測系統均未接觸過的測試集上，比較 Project Key、善解與 0c 的選字正確率。協定見 [PROTOCOL.md](PROTOCOL.md)；macOS 各輸入法的實測輸出、版本與記憶體紀錄見 [`fair-eval-2026-12` 分支的 reports/fair-2026-12](https://github.com/KoukeNeko/Project-Key/tree/fair-eval-2026-12/reports/fair-2026-12)。測試集位於 [tests/fair/](../../tests/fair/)，**不得用於任何訓練或調校**。
 
 ## 檔案
 
@@ -20,7 +20,7 @@
 
 ## 重現步驟（Windows）
 
-需要：Python 3.11 以上（`uv`）、Visual Studio 2022 以上的 MSVC、Rust、Go，以及執行過 `platforms/windows/build.ps1` 的 McBopomofo 物件檔。
+環境需求：Python 3.11 以上（`uv`）、Visual Studio 2022 以上的 MSVC、Rust、Go，以及執行過 `platforms/windows/build.ps1` 的 McBopomofo 物件檔。
 
 ```powershell
 # 1. 取得各系統
@@ -52,14 +52,14 @@ python -I score.py ..\..\tests\fair\fresh-2026-12.tsv out --variants <sj>\eval\v
 
 ## macOS 安裝版
 
-`mac/imedrive.swift` 把每一列的按鍵送進一個已安裝的輸入法，記下它送出的文字。`mac/build.sh` 從同一次編譯建出兩個 App，只差在 bundle ID 與名稱：
+`mac/imedrive.swift` 將每一列的按鍵送入已安裝的輸入法，並記錄該輸入法送出的文字。`mac/build.sh` 由同一次編譯產生兩個 App，兩者僅 bundle ID 與名稱不同：
 
-| App | bundle ID | `run.py` 參數 | 打哪些列 |
+| App | bundle ID | `run.py` 參數 | 輸入的列 |
 |---|---|---|---|
-| `imedrive.app` | `org.projectkey.fair-eval.imedrive` | `--bin` | 新聞（不給 `--chat-bin` 時是全部） |
+| `imedrive.app` | `org.projectkey.fair-eval.imedrive` | `--bin` | 新聞（未指定 `--chat-bin` 時為全部） |
 | `imedrive-chat.app` | `org.projectkey.fair-eval.imedrive.chat` | `--chat-bin` | 口語 |
 
-`--list` 列出已啟用的輸入來源；`run.py` 的 `--source` 用這裡的 id。
+`--list` 列出已啟用的輸入來源；`run.py` 的 `--source` 採用其中的 id。
 
 ```sh
 mac/build.sh
@@ -68,10 +68,10 @@ python3 -I run.py mac ../../tests/fair/fresh-2026-12.tsv out-context/<系統>.ts
   --bin mac/imedrive.app --chat-bin mac/imedrive-chat.app --source <輸入來源 id> --context
 ```
 
-- **為什麼要包成 App**：輸入法看得到使用者正在打字的 App 的 bundle ID。用 `swiftc -o imedrive` 編出的單一執行檔沒有 bundle ID；善解遇到沒有 bundle ID 的 client 會暫停學習，也不讀游標前的文字，所以 `--context` 對它沒有作用（善解 `docs/spec/learning.md` §2.2、§3.1）。
-- **為什麼口語列另用一個 App**：有的輸入法依 App 換設定。善解預設在聊天 App 用聊天設定、其他 App 用書面設定，使用者也能在輸入選單逐一 App 切換（善解 `docs/spec/macos-shell.md` §5）。口語列從 `imedrive-chat.app` 打、新聞列從 `imedrive.app` 打，就能把它們分別設成使用者在聊天 App 和一般寫作 App 裡的樣子。
+- **以 App 形式封裝的理由**：輸入法可取得目前輸入對象 App 的 bundle ID。以 `swiftc -o imedrive` 編譯出的單一執行檔不具 bundle ID；善解對不具 bundle ID 的 client 會暫停學習，且不讀取游標前的文字，`--context` 因而對其無效（善解 `docs/spec/learning.md` §2.2、§3.1）。
+- **口語列使用另一個 App 的理由**：部分輸入法依 App 切換設定。善解預設於聊天 App 採聊天設定、於其他 App 採書面設定，使用者亦可在輸入選單中逐一指定（善解 `docs/spec/macos-shell.md` §5）。口語列由 `imedrive-chat.app` 輸入、新聞列由 `imedrive.app` 輸入，兩者即可分別對應使用者在聊天 App 與一般寫作 App 中的設定。
 
-善解的設定：把 `imedrive-chat.app` 設成聊天設定（和在輸入選單勾「這個 App 用聊天設定」相同），`imedrive.app` 不必設定，預設就是書面設定。善解只在啟動時讀這份設定，所以先結束它再寫入，然後**重新開機**再開始跑：
+善解的設定：將 `imedrive-chat.app` 指定為聊天設定（等同於在輸入選單勾選「這個 App 用聊天設定」）；`imedrive.app` 無須設定，預設即為書面設定。善解僅於啟動時讀取此設定，因此須先結束善解再寫入，並於**重新開機**後才開始執行：
 
 ```sh
 P=~/Library/Containers/com.nyanako.inputmethod.shanjie/Data/Library/Preferences/com.nyanako.inputmethod.shanjie.plist
@@ -82,11 +82,11 @@ defaults read "$P" appProfiles
 sync; sudo shutdown -r now
 ```
 
-`defaults read` 應印出 `"org.projectkey.fair-eval.imedrive.chat" = chat;`。不要在結束善解之後直接開跑：善解由系統重新啟動的頭十幾秒，按 Return 可能還不會送出組字，前幾列的輸出會是空的或不完整，之後一列會帶著前面累積的文字（`run.py` 檢查不到）。重新開機後由系統照常啟動善解，就沒有這個問題。
+`defaults read` 應輸出 `"org.projectkey.fair-eval.imedrive.chat" = chat;`。結束善解之後不得直接開始執行：善解由系統重新啟動後的十餘秒內，按下 Return 可能尚未送出組字，最初數列的輸出因而為空或不完整，其後一列則會夾帶先前累積的文字，而 `run.py` 無法偵測此情形。重新開機後由系統依正常程序啟動善解，即無此問題。
 
-`-dict` 會取代整份個別 App 設定；已經在選單切換過其他 App 的話，改用 `-dict-add`。
+`-dict` 會取代全部的個別 App 設定；若已在選單中為其他 App 指定過設定，請改用 `-dict-add`。
 
-測試集的建立（步驟 0，已完成，記錄於此以供查核）：
+測試集的建置（步驟 0，已完成，記錄於此以供查核）：
 
 ```powershell
 uv run --no-project --with pyahocorasick --with openpyxl python -I make_testset.py --news news.jsonl --chat chat-written.txt `
@@ -101,7 +101,7 @@ python -I -X utf8 readings.py apply rows.tsv --proposal proposal.jsonl --v1 ... 
 
 ## 第三批（十九個分類）
 
-分類、來源與規則見 [PROTOCOL.md](PROTOCOL.md) 第 7 節。生成類先行建置與凍結；真實類只收 2026 年 12 月 14 日以後發布的文字。
+分類、來源與規則見 [PROTOCOL.md](PROTOCOL.md) 第 7 節。生成類先行建置並凍結；真實類僅收錄 2026 年 12 月 14 日以後發布的文字。
 
 ```sh
 # 生成類：三個模型各依 collect/gen-brief.md 寫出 <gen>/<model>/<register>.txt，合併成 <gen>/<register>.jsonl
@@ -119,7 +119,7 @@ uv run --no-project --with pyahocorasick --with openpyxl python -I make_testset.
   --input legal formal <gen>/legal.jsonl 300 ... --input chat chat <gen>/chat.jsonl 300 ... \
   --exclude ../../tests/fair/fresh-2026-12.tsv ../../tests/fair/fresh-2026-12-b.tsv --prefix c \
   --corpora <訓練語料> ... --moe <修訂本.xlsx> <簡編本.xlsx> --out rows.tsv
-# 讀音：readings.py propose、agree、apply，同上方「測試集的建立」
+# 讀音：readings.py propose、agree、apply，同上方「測試集的建置」
 ```
 
 macOS 上的正式執行（`PROTOCOL.md` 7.4）以 `mac/run-ime.sh` 進行。該腳本以輸入來源 id 與 App 路徑指定受測對象，適用於任何已安裝且已啟用的輸入法，不限於本文件列出的系統。
