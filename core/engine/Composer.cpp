@@ -1415,7 +1415,7 @@ void Composer::clear() {
   // (10 MB), and on glibc what was freed, which stays in the process until asked back.
   sentenceCache_ = {};
   // Inactive input contexts can live for the lifetime of the application.
-  std::vector<CharCacheEntry>().swap(charCache_);
+  ScratchBuffer<CharCacheEntry>().swap(charCache_);
   charCacheCount_ = 0;
   std::vector<WalkMemo>().swap(memo_);
   std::vector<std::string>().swap(memoReadings_);

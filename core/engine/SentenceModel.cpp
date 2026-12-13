@@ -1149,7 +1149,7 @@ std::optional<std::vector<uint32_t>> SentenceModel::encode(const std::vector<uin
 }
 
 void SentenceModel::matMul(const float* x, int rows, const WeightMatrix& weight, const std::vector<float>& bias,
-                           float* y, std::vector<float>* scratch) const {
+                           float* y, ScratchBuffer<float>* scratch) const {
   const int in = weight.rows;
   const int out = weight.cols;
 #if PK_USE_APPLE_ACCELERATE
@@ -1208,7 +1208,7 @@ void SentenceModel::matMul(const float* x, int rows, const WeightMatrix& weight,
 
 // y[rows][weight.rows] = x[rows][weight.cols] * weight^T (used for tied output logits without duplicating embeddings).
 void SentenceModel::matMulTransposed(const float* x, int rows, const WeightMatrix& weight, float* y,
-                                     std::vector<float>* scratch) const {
+                                     ScratchBuffer<float>* scratch) const {
   const int out = weight.rows;
   const int in = weight.cols;
 #if PK_USE_APPLE_ACCELERATE
@@ -1302,7 +1302,7 @@ void SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
     float* dst = x.data() + static_cast<size_t>(r) * e;
     for (int i = 0; i < e; i++) dst[i] = tokPtr[i] + posPtr[i];
   }
-  std::vector<float>* scratch = nullptr;
+  ScratchBuffer<float>* scratch = nullptr;
 #if PK_USE_APPLE_ACCELERATE
   // cblas_sgemm reads floats, so each matrix is widened here as it is used: the largest, fcW, is 4e by e.
   // Keeping every matrix widened took 54 MB for as long as a composition was open.
@@ -1409,7 +1409,7 @@ void SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
     return;
   }
   buf.all.resize(static_cast<size_t>(rows) * vocab_);
-  std::vector<float>& all = buf.all;
+  auto& all = buf.all;
   matMulTransposed(a.data(), rows, tokenEmbedding_, all.data(), scratch);
 #if PK_USE_APPLE_ACCELERATE
   std::vector<float> shifted(static_cast<size_t>(vocab_));

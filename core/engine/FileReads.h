@@ -12,6 +12,8 @@
 // The cache holds 256 blocks on Linux and 1024 elsewhere.
 #pragma once
 
+#include "ScratchBuffer.h"
+
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -99,8 +101,8 @@ class FileReads {
 #endif
     const int64_t offset = mapped - mapping_;
     if (size > kBlockSize) return read(buffer, size, offset) ? buffer : mapped;
-    std::unique_ptr<Block[]>& blocks = Blocks();
-    if (!blocks) blocks.reset(new Block[kBlocks]);
+    ScratchBuffer<Block>& blocks = Blocks();
+    if (blocks.empty()) blocks.resize(kBlocks);
     const uint64_t hash = (static_cast<uint64_t>(offset) ^ static_cast<uint64_t>(size) << 40 ^ file_ << 52) * 0x9E3779B97F4A7C15ull;
     Block& block = blocks[hash >> (64 - kBlockBits)];
     if (block.file != file_ || block.offset != offset || block.size != size) {
@@ -119,7 +121,7 @@ class FileReads {
   // Frees the calling thread's cache of reads (1 MiB on Linux), as a composition ends.
   static void DropCache() {
 #ifdef PROJECTKEY_FILE_READS
-    Blocks().reset();
+    ScratchBuffer<Block>().swap(Blocks());
 #endif
   }
   // Gives back the mapping's pages from `from` (a multiple of the page size) for `length` bytes, which must lie
@@ -155,8 +157,8 @@ class FileReads {
     size_t size = 0;
     char bytes[kBlockSize];
   };
-  static std::unique_ptr<Block[]>& Blocks() {
-    thread_local std::unique_ptr<Block[]> blocks;
+  static ScratchBuffer<Block>& Blocks() {
+    thread_local ScratchBuffer<Block> blocks;
     return blocks;
   }
   // Reads `size` bytes at `offset` into `buffer`: whether it got them all. Safe on several threads at once.

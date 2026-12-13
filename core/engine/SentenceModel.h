@@ -5,6 +5,8 @@
 // on macOS/iOS and a multithreaded blocked SIMD-friendly path elsewhere.
 #pragma once
 
+#include "ScratchBuffer.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -53,7 +55,8 @@ class SentenceModel {
   // ones no sentence it has still to read needs (log10Probabilities).
   struct Cache {
     struct Scratch {
-      std::vector<float> x, a, qkv, attended, out, hidden, all, weights, tokRow, widened;
+      std::vector<float> x, a, qkv, attended, out, hidden, weights, tokRow;
+      ScratchBuffer<float> all, widened;
     };
     std::unordered_map<std::u32string, Node> nodes;
     Scratch scratch;
@@ -94,8 +97,8 @@ class SentenceModel {
   bool loadInt8(const uint8_t* base, size_t size);
   void run(Node* const* nodes, const uint32_t* tokens, int rows, Cache::Scratch& scratch) const;
   void matMul(const float* x, int rows, const WeightMatrix& weight, const std::vector<float>& bias, float* y,
-              std::vector<float>* scratch) const;
-  void matMulTransposed(const float* x, int rows, const WeightMatrix& weight, float* y, std::vector<float>* scratch) const;
+              ScratchBuffer<float>* scratch) const;
+  void matMulTransposed(const float* x, int rows, const WeightMatrix& weight, float* y, ScratchBuffer<float>* scratch) const;
 
   McBopomofo::MemoryMappedFile file_;
   FileReads pages_;  // only to give file_'s pages back (FileReads::release)

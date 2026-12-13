@@ -3,6 +3,8 @@
 // InputMethodKit.
 #pragma once
 
+#include "ScratchBuffer.h"
+
 #include <algorithm>
 #include <memory>
 #include <optional>
@@ -312,7 +314,7 @@ class Composer {
     uint64_t key = UINT64_MAX;
     double value = 0.0;
   };
-  mutable std::vector<CharCacheEntry> charCache_;
+  mutable ScratchBuffer<CharCacheEntry> charCache_;
   mutable size_t charCacheCount_ = 0;
   std::shared_ptr<McBopomofo::UserOverrideModel> userModel_;
   std::shared_ptr<UserChoices> userChoices_;

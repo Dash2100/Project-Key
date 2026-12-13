@@ -1,5 +1,9 @@
 #include "BlackBear.h"
 
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
+
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
@@ -301,7 +305,15 @@ struct BlackBear::Impl {
   ggml_backend_t cpu = nullptr;
   ggml_gallocr_t alloc = nullptr;
   std::filesystem::path folder;
-  const llama_vocab* vocab = nullptr;  // during a transcription only (BlackBear::transcribe)
+  const llama_vocab* vocab = nullptr;  // borrowed while the tokenizer is alive
+#if defined(__APPLE__) && TARGET_OS_OSX
+  // Keep the exact decoded bytes, including partial UTF-8 tokens. Rebuilding
+  // llama's vocabulary on each utterance leaves fragmented malloc regions.
+  std::string pieces;
+  std::vector<size_t> offsets;
+  std::vector<llama_token> defaultIds, promptIds, suffixIds;
+  std::string lastPrompt;
+#endif
   // The real DFT of a frame (1.4 MB), made for each transcription (makeDft) and freed after it (release).
   ggml_context* constCtx = nullptr;
   ggml_backend_buffer_t constBuffer = nullptr;
@@ -456,6 +468,21 @@ struct BlackBear::Impl {
     lm.dropMetadata();
     llama_model* tokenizer = loadVocab();  // read once so a damaged file fails the load, not a transcription
     if (!tokenizer) return false;
+#if defined(__APPLE__) && TARGET_OS_OSX
+    vocab = llama_model_get_vocab(tokenizer);
+    const int count = llama_vocab_n_tokens(vocab);
+    offsets.reserve(count + 1);
+    offsets.push_back(0);
+    for (int id = 0; id < count; ++id) {
+      char piece[256];
+      int n = llama_token_to_piece(vocab, id, piece, sizeof piece, 0, false);
+      if (n > 0) pieces.append(piece, n);
+      offsets.push_back(pieces.size());
+    }
+    defaultIds = tokenize(prefix + instructions.at(language) + middle);
+    suffixIds = tokenize(suffix);
+    vocab = nullptr;
+#endif
     llama_model_free(tokenizer);
 
     cpu = ggml_backend_cpu_init();
@@ -806,7 +833,25 @@ struct BlackBear::Impl {
       size_t at = text.find("{}");
       if (at != std::string::npos) ask += text.replace(at, 2, list);
     }
+#if defined(__APPLE__) && TARGET_OS_OSX
+    // Only a change in the effective hotword list needs a tokenizer.
+    std::string current = prefix + ask + middle;
+    if (list.empty()) {
+      lastPrompt.clear();
+      promptIds.clear();
+    } else if (current != lastPrompt) {
+      std::unique_ptr<llama_model, decltype(&llama_model_free)> tokenizer(loadVocab(), llama_model_free);
+      if (!tokenizer) return {};
+      vocab = llama_model_get_vocab(tokenizer.get());
+      promptIds = tokenize(current);
+      vocab = nullptr;
+      lastPrompt = std::move(current);
+    }
+    const auto& pre = list.empty() ? defaultIds : promptIds;
+    const auto& suf = suffixIds;
+#else
     std::vector<llama_token> pre = tokenize(prefix + ask + middle), suf = tokenize(suffix);
+#endif
     int prompt = static_cast<int>(pre.size()) + frames + static_cast<int>(suf.size());
     if (!resetState(prompt + kMaxOutputTokens + 1)) return {};
     std::vector<float> logits;
@@ -843,9 +888,14 @@ struct BlackBear::Impl {
     }
     std::string said;
     for (int id : ids) {
+#if defined(__APPLE__) && TARGET_OS_OSX
+      if (id >= 0 && static_cast<size_t>(id) + 1 < offsets.size())
+        said.append(pieces, offsets[id], offsets[id + 1] - offsets[id]);
+#else
       char piece[256];
       int n = llama_token_to_piece(vocab, id, piece, sizeof piece, 0, false);
       if (n > 0) said.append(piece, n);
+#endif
     }
     size_t first = said.find_first_not_of(" \t\r\n"), last = said.find_last_not_of(" \t\r\n");
     said = first == std::string::npos ? std::string() : said.substr(first, last - first + 1);
@@ -890,20 +940,27 @@ std::string BlackBear::transcribe(const std::vector<float>& samples, const std::
   std::vector<std::pair<size_t, size_t>> spans = SplitAtPauses(samples, kSampleRate);
   size_t pad = static_cast<size_t>(kWindowPad * kSampleRate);
   std::string text;
+#if !defined(__APPLE__) || !TARGET_OS_OSX
   // The tokenizer is read while the encoder runs, so it costs no time.
   std::future<llama_model*> reading = std::async(std::launch::async, [this] { return impl_->loadVocab(); });
   std::unique_ptr<llama_model, void (*)(llama_model*)> tokenizer(nullptr, llama_model_free);
+#endif
   for (auto [a, b] : spans) {
     std::vector<float> piece = spans.size() > 1 ? std::vector<float>(samples.begin() + (a > pad ? a - pad : 0), samples.begin() + std::min(samples.size(), b + pad)) : samples;
     std::vector<float> audio = impl_->encode(piece);
+    if (audio.empty()) continue;
+#if !defined(__APPLE__) || !TARGET_OS_OSX
     if (reading.valid()) tokenizer.reset(reading.get());
-    if (audio.empty() || !tokenizer) continue;
+    if (!tokenizer) continue;
     impl_->vocab = llama_model_get_vocab(tokenizer.get());
+#endif
     text += impl_->decode(audio, words);
   }
+#if !defined(__APPLE__) || !TARGET_OS_OSX
   if (reading.valid()) tokenizer.reset(reading.get());
   impl_->vocab = nullptr;
   tokenizer.reset();
+#endif
   impl_->release();
   return text;
 }
