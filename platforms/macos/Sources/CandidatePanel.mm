@@ -297,13 +297,8 @@ NSColor *PKThemePresetColor(NSInteger choice) {
   return YES;
 }
 
-// Marks sit in the bottom pad; the letters typed (spelling) take a line over the sentence.
-static CGFloat ProofRowHeight(PKPanelContent *content) {
-  return kProofPad + kProofLine * (content.spelling ? 2 : 1) + kProofPad;
-}
-
 - (CGFloat)proofHeight {
-  return self.content.showsProof ? ProofRowHeight(self.content) : 0;
+  return self.content.showsProof ? ProofRowHeight(self.content.spelling != nil) : 0;
 }
 
 - (CGFloat)rowHeight {
@@ -381,9 +376,8 @@ static CGFloat ProofRowHeight(PKPanelContent *content) {
   if (self.labeledRow >= (NSInteger)rows.count) return NSZeroRect;
   NSArray<NSString *> *row = rows[self.labeledRow];
   if (self.content.selection < 0 || self.content.selection >= (NSInteger)row.count) return NSZeroRect;
-  CGFloat cellHeight = kCellTop + kCellLine + kCellBottom;
   CellBox box = self.cells[self.labeledRow][self.content.selection];
-  return NSMakeRect(box.left, kRowTop + self.labeledRow * (cellHeight + kCellGap) + box.top, box.width, cellHeight);
+  return NSMakeRect(box.left, kRowTop + self.labeledRow * (kCellHeight + kCellGap) + box.top, box.width, kCellHeight);
 }
 
 - (NSRect)shownSelectionRect {
@@ -447,7 +441,7 @@ static CGFloat ProofRowHeight(PKPanelContent *content) {
 
 // A proof row, with the line between it and the rows, at the requested edge.
 - (void)drawProofOf:(PKPanelContent *)content below:(BOOL)below alpha:(CGFloat)alpha {
-  CGFloat height = ProofRowHeight(content);
+  CGFloat height = ProofRowHeight(content.spelling != nil);
   CGFloat top = below ? NSHeight(self.bounds) - height : 0;
   CGContextRef context = NSGraphicsContext.currentContext.CGContext;
   CGContextSaveGState(context);
@@ -571,7 +565,6 @@ static CGFloat ProofRowHeight(PKPanelContent *content) {
 }
 
 - (void)drawCandidatesAt:(CGFloat)top width:(CGFloat)width {
-  CGFloat cellHeight = kCellTop + kCellLine + kCellBottom;
   NSRect pill = NSOffsetRect(self.shownSelectionRect, 0, top);
   if (!NSIsEmptyRect(pill)) {
     BOOL chosen = self.content.selectedRow >= 0;
@@ -580,7 +573,7 @@ static CGFloat ProofRowHeight(PKPanelContent *content) {
   }
   std::vector<std::vector<CellBox>> cells = self.cells;
   for (NSUInteger r = 0; r < self.content.rows.count; r++) {
-    CGFloat rowTop = top + kRowTop + r * (cellHeight + kCellGap);
+    CGFloat rowTop = top + kRowTop + r * (kCellHeight + kCellGap);
     BOOL labeled = (NSInteger)r == self.labeledRow;
     NSArray<NSString *> *row = self.content.rows[r];
     for (NSUInteger i = 0; i < row.count; i++) {
@@ -590,7 +583,7 @@ static CGFloat ProofRowHeight(PKPanelContent *content) {
       BOOL on = labeled && self.content.selectedRow >= 0 && (NSInteger)i == self.content.selection;  // on the accent
       if (!on && _hover.kind == PanelHit::kCandidate && _hover.row == (int)r && _hover.index == (int)i) {
         [[self.textColor colorWithAlphaComponent:Colors::kHoverAlpha] setFill];
-        NSRect cell = NSMakeRect(x, cellTop, cells[r][i].width, cellHeight);
+        NSRect cell = NSMakeRect(x, cellTop, cells[r][i].width, kCellHeight);
         [[NSBezierPath bezierPathWithRoundedRect:cell xRadius:kPillRadius yRadius:kPillRadius] fill];
       }
       NSString *label = [NSString stringWithFormat:@"%lu", i + 1];
@@ -807,10 +800,9 @@ static NSRect VisibleFrame(NSRect lineRect) {
 // Only placement uses the reserve. The visible window still fits its contents.
 static CGFloat PlacementHeight(PKPanelContent *content, CGFloat actual) {
   CGFloat scale = ScaleFor(content);
-  CGFloat cell = kCellTop + kCellLine + kCellBottom;
-  CGFloat rows = kRowTop + cell + kRowBottom;
-  if (content.vertical) rows += (MAX(1, content.columns) - 1) * (cell + kCellGap) + kPageLine;
-  CGFloat proof = ProofRowHeight(content);
+  CGFloat rows = kSingleRowHeight;
+  if (content.vertical) rows += (MAX(1, content.columns) - 1) * (kCellHeight + kCellGap) + kPageLine;
+  CGFloat proof = ProofRowHeight(content.spelling != nil);
   CGFloat reserve = ceil(rows * scale) + kProofWindowGap + ceil(proof * scale);
   return MAX(actual, reserve);
 }

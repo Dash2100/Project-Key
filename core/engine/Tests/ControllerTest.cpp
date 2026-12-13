@@ -2863,12 +2863,17 @@ int main(int argc, char** argv) {
   assert(Metrics::AlignedPopups(80, 800, 300, 120, 0).right() == 380);
   assert(Metrics::AlignedPopups(80, 200, 300, 120, 0).left == 0);
 
+  const float proofHeight = Metrics::ProofRowHeight(false);
+  assert(proofHeight == Metrics::RowsHeight({{Metrics::CellBox{}}}));
+  assert(Metrics::ProofRowHeight(true) == proofHeight + Metrics::kProofLine);
+  assert(2 * Metrics::kProofPad + Metrics::kProofLine == proofHeight);
+
   // Short pages and optional proof use the same side and caret-facing edge.
   for (bool vertical : {false, true}) {
-    int full = Metrics::PlacementHeight(vertical, 6, 1, 38, 0);
-    assert(full == (vertical ? 300 : 92));
-    assert(Metrics::PlacementHeight(vertical, 6, 1, 38, 48) == full);
-    assert(Metrics::PlacementHeight(vertical, 6, 1, 38, 400) == 400);
+    int full = Metrics::PlacementHeight(vertical, 6, 1, proofHeight, 0);
+    assert(full == (vertical ? 310 : 102));
+    assert(Metrics::PlacementHeight(vertical, 6, 1, proofHeight, 48) == full);
+    assert(Metrics::PlacementHeight(vertical, 6, 1, proofHeight, 400) == 400);
     assert(Metrics::PlaceAbove(500, 75, full));
     assert(!Metrics::PlaceAbove(500, full, full));
     assert(!Metrics::PlaceAbove(20, 75, full));

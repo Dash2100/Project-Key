@@ -292,13 +292,8 @@ void CandidateWindow::applyAppearance(int material, bool light) {
   settling_ = true;
 }
 
-// Marks sit in the bottom pad; the letters typed (PanelContent::spelling) take a line over the sentence.
-static float ProofRowHeight(const PanelContent& c) {
-  return kProofPad + kProofLine * (c.spelling.empty() ? 1 : 2) + kProofPad;
-}
-
 float CandidateWindow::proofHeight() const {
-  return content_ && content_->showsProof ? ProofRowHeight(*content_) : 0;
+  return content_ && content_->showsProof ? ProofRowHeight(!content_->spelling.empty()) : 0;
 }
 
 float CandidateWindow::rowHeight() const {
@@ -356,10 +351,9 @@ D2D1_RECT_F CandidateWindow::selectionRect() const {
   if (labeledRow >= static_cast<int>(rows.size())) return {};
   const auto& row = rows[labeledRow];
   if (content_->selection < 0 || content_->selection >= static_cast<int>(row.size())) return {};
-  float cellHeight = kCellTop + kCellLine + kCellBottom;
   CellBox box = cells_[labeledRow][content_->selection];
-  float top = kRowTop + labeledRow * (cellHeight + kCellGap) + box.top;
-  return D2D1::RectF(box.left, top, box.left + box.width, top + cellHeight);
+  float top = kRowTop + labeledRow * (kCellHeight + kCellGap) + box.top;
+  return D2D1::RectF(box.left, top, box.left + box.width, top + kCellHeight);
 }
 
 float CandidateWindow::shownRowTop() const {
@@ -414,7 +408,7 @@ void CandidateWindow::show(const PanelContent& content, const RECT& anchor, HWND
   int gap = static_cast<int>(std::lround(kGapToText * scale_));
   RECT frame;
   frame.left = anchor.left - static_cast<int>(std::lround(kAnchorInset * scale_));
-  int needed = PlacementHeight(content.vertical, content.columns, scale_, ProofRowHeight(content), height + extra);
+  int needed = PlacementHeight(content.vertical, content.columns, scale_, ProofRowHeight(!content.spelling.empty()), height + extra);
   proofBelow_ = PlaceAbove(anchor.top - gap - work.top, work.bottom - anchor.bottom - gap, needed);
   frame.top = PanelY(proofBelow_, anchor.top, anchor.bottom, gap, height);
   frame.left = std::max(work.left, std::min(frame.left, work.right - width));
@@ -676,7 +670,7 @@ void CandidateWindow::paint() {
 // A proof row, with the line between it and the rows, at the edge next to the text.
 void CandidateWindow::drawProofRow(ID2D1RenderTarget* target, const PanelContent& c, bool below, float alpha, float width,
                                    float height) {
-  float rowHeight = ProofRowHeight(c);
+  float rowHeight = ProofRowHeight(!c.spelling.empty());
   float top = below ? height - rowHeight : 0;
   ComPtr<ID2D1Layer> layer;
   if (alpha < 1 && SUCCEEDED(target->CreateLayer(&layer))) {
@@ -783,7 +777,6 @@ void CandidateWindow::drawProof(ID2D1RenderTarget* target, const PanelContent& c
 }
 
 void CandidateWindow::drawCandidates(ID2D1RenderTarget* target, float top, float width) {
-  float cellHeight = kCellTop + kCellLine + kCellBottom;
   D2D1_RECT_F pill = shownSelectionRect();
   pill.top += top;
   pill.bottom += top;
@@ -798,7 +791,7 @@ void CandidateWindow::drawCandidates(ID2D1RenderTarget* target, float top, float
   auto muted = Brush(target, Color(colors.muted));
   float labelWidth = fonts_.widthOf(L"6", fonts_.label());
   for (size_t r = 0; r < content_->rows.size(); r++) {
-    float rowTop = top + kRowTop + r * (cellHeight + kCellGap);
+    float rowTop = top + kRowTop + r * (kCellHeight + kCellGap);
     bool labeled = static_cast<int>(r) == std::max(0, content_->selectedRow);  // as selectionRect says
     const auto& row = content_->rows[r];
     for (size_t i = 0; i < row.size(); i++) {
@@ -807,7 +800,7 @@ void CandidateWindow::drawCandidates(ID2D1RenderTarget* target, float top, float
       bool on = labeled && content_->selectedRow >= 0 && static_cast<int>(i) == content_->selection;  // on the accent
       if (!on && hover_.kind == PanelHit::kCandidate && hover_.row == static_cast<int>(r) && hover_.index == static_cast<int>(i)) {
         auto hover = Brush(target, Color(colors.text, kHoverAlpha));
-        D2D1_RECT_F cell = D2D1::RectF(x, cellTop, x + cells_[r][i].width, cellTop + cellHeight);
+        D2D1_RECT_F cell = D2D1::RectF(x, cellTop, x + cells_[r][i].width, cellTop + kCellHeight);
         target->FillRoundedRectangle(D2D1::RoundedRect(cell, kPillRadius, kPillRadius), hover.Get());
       }
       Line word = Measure(fonts_, candidate, fonts_.candidate());

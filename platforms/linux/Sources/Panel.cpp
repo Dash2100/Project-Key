@@ -422,17 +422,12 @@ void Panel::startTimer(std::unique_ptr<fcitx::EventSourceTime>& timer, bool (Pan
 
 // MARK: Candidate window
 
-// Marks sit in the bottom pad; the letters typed (PanelContent::spelling) take a line over the sentence.
-static float ProofRowHeight(const PanelContent& c) {
-  return kProofPad + kProofLine * (c.spelling.empty() ? 1 : 2) + kProofPad;
-}
-
 PanelContent Panel::givenContent() const {
   return proofContent_ ? *proofContent_ : *content_;
 }
 
 float Panel::proofHeight() const {
-  return content_ && content_->showsProof ? ProofRowHeight(*content_) : 0;
+  return content_ && content_->showsProof ? ProofRowHeight(!content_->spelling.empty()) : 0;
 }
 
 float Panel::rowHeight() const {
@@ -486,10 +481,9 @@ Panel::Rect Panel::selectionRect() const {
   if (labeledRow >= static_cast<int>(rows.size())) return {};
   const auto& row = rows[labeledRow];
   if (content_->selection < 0 || content_->selection >= static_cast<int>(row.size())) return {};
-  float cellHeight = kCellTop + kCellLine + kCellBottom;
   CellBox box = cells_[labeledRow][content_->selection];
-  float top = kRowTop + labeledRow * (cellHeight + kCellGap) + box.top;
-  return {box.left, top, box.left + box.width, top + cellHeight};
+  float top = kRowTop + labeledRow * (kCellHeight + kCellGap) + box.top;
+  return {box.left, top, box.left + box.width, top + kCellHeight};
 }
 
 float Panel::shownRowTop() const {
@@ -568,11 +562,11 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
   int gap = static_cast<int>(std::lround(kGapToText * scale_));
   fcitx::Rect caret = screen_->caret(ic, anchor);
   int left = caret.left() - static_cast<int>(std::lround(kAnchorInset * scale_));
-  int proofWindowHeight = split ? static_cast<int>(std::ceil(ProofRowHeight(content) * scale_)) : 0;
+  int proofWindowHeight = split ? static_cast<int>(std::ceil(ProofRowHeight(!content.spelling.empty()) * scale_)) : 0;
   int proofGap = static_cast<int>(std::lround(kProofWindowGap * scale_));
   int proofRoom = split ? proofWindowHeight + proofGap : 0;
   int hintRoom = hintContent_ ? hintHeight() + static_cast<int>(std::lround(kHintGap * scale_)) : 0;
-  int needed = PlacementHeight(content.vertical, content.columns, scale_, ProofRowHeight(content), height + proofRoom) + hintRoom;
+  int needed = PlacementHeight(content.vertical, content.columns, scale_, ProofRowHeight(!content.spelling.empty()), height + proofRoom) + hintRoom;
   proofBelow_ = panel_->above() || PlaceAbove(caret.top() - gap, screen_->height() - caret.bottom() - gap, needed);
   int top = PanelY(proofBelow_, caret.top(), caret.bottom(), gap, height);
   // Give the compositor the same extent for both popups, even on a short page.
@@ -807,7 +801,7 @@ void Panel::finishHideHint() {
 }
 
 int Panel::hintHeight() const {
-  return static_cast<int>(std::ceil((kProofPad + kProofLine + kProofPad) * scale_));
+  return static_cast<int>(std::ceil(kSingleRowHeight * scale_));
 }
 
 // Its left edge on the panel's, kept on screen, on the panel's side away from the
@@ -889,7 +883,7 @@ void Panel::paintProofWindow(Window& window, const PanelContent& content, float 
 
 // A proof row, with the line between it and the rows, at the edge next to the text.
 void Panel::drawProofRow(cairo_t* cr, const PanelContent& c, bool below, float alpha, float width, float height) {
-  float rowHeight = ProofRowHeight(c);
+  float rowHeight = ProofRowHeight(!c.spelling.empty());
   float top = below ? height - rowHeight : 0;
   cairo_push_group(cr);
   if (!c.rows.empty()) {
@@ -1000,7 +994,6 @@ void Panel::drawProof(cairo_t* cr, const PanelContent& c, float top, float windo
 }
 
 void Panel::drawCandidates(cairo_t* cr, float top, float windowWidth) {
-  float cellHeight = kCellTop + kCellLine + kCellBottom;
   Rect pill = shownSelectionRect();
   pill.top += top;
   pill.bottom += top;
@@ -1016,7 +1009,7 @@ void Panel::drawCandidates(cairo_t* cr, float top, float windowWidth) {
   }
   float labelWidth = width("6", labelFont_);
   for (size_t r = 0; r < content_->rows.size(); r++) {
-    float rowTop = top + kRowTop + r * (cellHeight + kCellGap);
+    float rowTop = top + kRowTop + r * (kCellHeight + kCellGap);
     bool labeled = static_cast<int>(r) == std::max(0, content_->selectedRow);  // as selectionRect says
     const auto& row = content_->rows[r];
     for (size_t i = 0; i < row.size(); i++) {
@@ -1024,7 +1017,7 @@ void Panel::drawCandidates(cairo_t* cr, float top, float windowWidth) {
       bool on = labeled && content_->selectedRow >= 0 && static_cast<int>(i) == content_->selection;  // on the accent
       if (!on && hover_.kind == PanelHit::kCandidate && hover_.row == static_cast<int>(r) && hover_.index == static_cast<int>(i)) {
         SetColor(cr, colors.text, kHoverAlpha);
-        RoundedRect(cr, x, cellTop, x + cells_[r][i].width, cellTop + cellHeight, kPillRadius);
+        RoundedRect(cr, x, cellTop, x + cells_[r][i].width, cellTop + kCellHeight, kPillRadius);
         cairo_fill(cr);
       }
       Line word(layout(row[i], candidateFont_));

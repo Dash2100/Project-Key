@@ -15,22 +15,29 @@
 namespace ProjectKey::Metrics {
 
 constexpr float kGapToText = 8, kAnchorInset = 16;
-// Proof row: the 20px line centered with 9px above and below; its marks (2px,
-// 3px under the line, inset 1px per side) sit in the bottom pad. Proof text
-// starts 19px in; candidate text, kRowLeft + kCellSide, 17px.
-constexpr float kProofPad = 9, kProofLeft = 19, kProofRight = 19, kProofLine = 20;
-constexpr float kMarkGap = 3, kMarkHeight = 2, kMarkInset = 1;
 // Keycap after the proof text: 20px tall, 6px side padding, 10px from the text.
 constexpr float kKeyGap = 10, kKeyHeight = 20, kKeyPadding = 6, kKeyRadius = 5, kKeyLip = 1.5;
 // Candidate row: padding 6 on the left, top and bottom; cells padding 5 11 6, 25px line, 5px label gap, 2px apart.
 constexpr float kRowTop = 6, kRowBottom = 6, kRowLeft = 6;
 constexpr float kCellTop = 5, kCellBottom = 6, kCellSide = 11, kCellLine = 25, kLabelGap = 5, kCellGap = 2;
+constexpr float kCellHeight = kCellTop + kCellLine + kCellBottom;
+constexpr float kSingleRowHeight = kRowTop + kCellHeight + kRowBottom;
+
+// Keep the window height stable when deleting leaves only the proof.
+// Spelling adds a line above the sentence. Marks sit in the bottom padding.
+constexpr float kProofLeft = 19, kProofRight = 19, kProofLine = 20;
+constexpr float kProofPad = (kSingleRowHeight - kProofLine) / 2;
+constexpr float kMarkGap = 3, kMarkHeight = 2, kMarkInset = 1;
+constexpr float ProofRowHeight(bool hasSpelling) {
+  return kSingleRowHeight + (hasSpelling ? kProofLine : 0);
+}
+
 constexpr float kPageLeft = 6;  // after the grid's last column
 // A chevron at the first row's end: down while folded with more rows (instead of the page
 // label), up after the page label while unfolded. 10 x 5, 1.5px strokes, 8px after the label,
 // centered in the row and as far from the window's right edge as from the row's top and bottom.
 constexpr float kChevronWidth = 10, kChevronHeight = 5, kChevronLine = 1.5f, kChevronGap = 8;
-constexpr float kChevronMiddle = kRowTop + (kCellTop + kCellLine + kCellBottom) / 2;  // below the row's top
+constexpr float kChevronMiddle = kRowTop + kCellHeight / 2;  // below the row's top
 constexpr float kChevronInset = kChevronMiddle - kChevronHeight / 2;
 // The row shown while typing (selectedRow -1) looks as when choosing from it: digits, and the
 // guess (selection) highlighted.
@@ -91,7 +98,7 @@ inline std::vector<CellBox> RowCells(const std::vector<int>& spans, const std::v
 inline std::vector<CellBox> ColumnCells(const std::vector<float>& naturalWidths, float minWidth = 0) {
   float width = std::max(minWidth, naturalWidths.empty() ? 0 : *std::max_element(naturalWidths.begin(), naturalWidths.end()));
   std::vector<CellBox> cells;
-  for (size_t i = 0; i < naturalWidths.size(); i++) cells.push_back({kRowLeft, width, i * (kCellTop + kCellLine + kCellBottom + kCellGap)});
+  for (size_t i = 0; i < naturalWidths.size(); i++) cells.push_back({kRowLeft, width, i * (kCellHeight + kCellGap)});
   return cells;
 }
 
@@ -113,9 +120,8 @@ inline PopupSpan AlignedPopups(int anchor, int screenWidth, int candidates, int 
 
 // Pick a side with a full page and proof, but anchor the actual page at the caret.
 inline int PlacementHeight(bool vertical, int columns, float scale, float proofHeight, int actual) {
-  float cell = kCellTop + kCellLine + kCellBottom;
-  float rows = kRowTop + cell + kRowBottom;
-  if (vertical) rows += (std::max(1, columns) - 1) * (cell + kCellGap) + kPageLine;
+  float rows = kSingleRowHeight;
+  if (vertical) rows += (std::max(1, columns) - 1) * (kCellHeight + kCellGap) + kPageLine;
   int reserve = static_cast<int>(std::ceil(rows * scale) + std::lround(kProofWindowGap * scale) + std::ceil(proofHeight * scale));
   return std::max(actual, reserve);
 }
@@ -136,8 +142,8 @@ inline float PageLineWidth(float labelWidth) {
 // with pageLine, 直式's page line after them (its top is RowsHeight(rows) - kRowBottom).
 inline float RowsHeight(const std::vector<std::vector<CellBox>>& rows, bool pageLine = false) {
   if (rows.empty()) return 0;
-  float cell = kCellTop + kCellLine + kCellBottom, last = rows.back().empty() ? 0 : rows.back().back().top;
-  return kRowTop + (rows.size() - 1) * (cell + kCellGap) + last + cell + (pageLine ? kPageLine : 0) + kRowBottom;
+  float last = rows.back().empty() ? 0 : rows.back().back().top;
+  return kSingleRowHeight + (rows.size() - 1) * (kCellHeight + kCellGap) + last + (pageLine ? kPageLine : 0);
 }
 
 // Right edge of the cells: unfolded with a page label, the whole grid, as wide as its rows below
@@ -170,13 +176,12 @@ struct PanelHit {
 // rows: where each shown candidate sits. x is from the window's left, y from the top of the rows.
 // The chevron's target is all of the first row from chevronLeft (CellsRight), page label included.
 inline PanelHit HitCandidates(const std::vector<std::vector<CellBox>>& rows, bool hasChevron, float chevronLeft, float x, float y) {
-  float cell = kCellTop + kCellLine + kCellBottom;
   for (int r = 0; r < static_cast<int>(rows.size()); r++) {
-    float top = kRowTop + r * (cell + kCellGap);
-    if (r == 0 && hasChevron && x >= chevronLeft && y >= top && y < top + cell) return {PanelHit::kChevron, 0, 0};
+    float top = kRowTop + r * (kCellHeight + kCellGap);
+    if (r == 0 && hasChevron && x >= chevronLeft && y >= top && y < top + kCellHeight) return {PanelHit::kChevron, 0, 0};
     for (int i = 0; i < static_cast<int>(rows[r].size()); i++) {
       const CellBox& box = rows[r][i];
-      if (y >= top + box.top && y < top + box.top + cell && x >= box.left && x < box.left + box.width) return {PanelHit::kCandidate, r, i};
+      if (y >= top + box.top && y < top + box.top + kCellHeight && x >= box.left && x < box.left + box.width) return {PanelHit::kCandidate, r, i};
     }
   }
   return {};
