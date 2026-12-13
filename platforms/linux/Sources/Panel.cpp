@@ -618,6 +618,8 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
   }
   if (shownHint) panel_->hintFrame = {0, 0, hintWidth, hintHeight()};
   placeRows();
+  // Create the parent surface before assigning any child roles.
+  if (screen_->compositorPlaces() && (proof_ || hint_)) panel_->map(ic);
   if (split && proof_) {
     proof_->setOpacity(fadeAlpha(panelFade_));
     proof_->map(ic);
@@ -814,7 +816,7 @@ void Panel::placeRows() {
     auto [width, height] = panel_->surfaceExtent();
     for (Window* row : {proof_.get(), hint_.get()}) {
       if (!row) continue;
-      row->followsPanel = true;
+      row->backdropParent = panel_.get();
       row->minimumSurfaceWidth = width;
       row->minimumSurfaceHeight = height;
     }
@@ -882,9 +884,12 @@ void Panel::paintPanel() {
   cairo_pop_group_to_source(cr);
   float alpha = fadeAlpha(panelFade_);
   PaintGroup(cr, panel_->setOpacity(alpha) ? 1 : alpha);
-  panel_->endPaint(cr);
-  if (proof_) paintProof();  // fades with the candidate window
+  // Synchronized Wayland children latch on the parent commit. Other backends
+  // keep their usual stacking order.
+  if (!screen_->compositorPlaces()) panel_->endPaint(cr);
+  if (proof_) paintProof();
   if (hint_ && hint_->mapped) paintHint();
+  if (screen_->compositorPlaces()) panel_->endPaint(cr);
 }
 
 void Panel::paintProof() {
@@ -893,9 +898,10 @@ void Panel::paintProof() {
 
 // A window showing a proof row alone: the Tab hint, or 直式's proof row.
 void Panel::paintProofWindow(Window& window, const PanelContent& content, float alpha) {
+  if (window.backdropParent && window.commitBackdrop(alpha)) return;
   cairo_t* cr = window.beginPaint();
   if (!cr) return;
-  if (window.followsPanel) {
+  if (window.backdropParent) {
     // Only the backdrop belongs to this surface. Clear recycled buffers so
     // neither text nor the rounded tint can lag behind the candidate popup.
     cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);

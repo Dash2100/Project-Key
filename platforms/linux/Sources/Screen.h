@@ -29,6 +29,13 @@ constexpr float kWindowRadius = 8;
 struct Frame {
   int x = 0, y = 0, width = 0, height = 0;
 
+  // All rows share the parent origin, even when the surface is padded above
+  // the caret or the compositor has shifted the popup away from an edge.
+  Frame inSurface(const Frame& parent, int surfaceHeight) const {
+    int top = parent.y < 0 ? surfaceHeight + parent.y : parent.y;
+    return {std::max(0, parent.x), top + y - parent.y, width, height};
+  }
+
   Frame adjacent(bool above, int gap, int w, int h) const {
     return {x, above ? y - gap - h : y + height + gap, w, h};
   }
@@ -63,9 +70,9 @@ class Window {
   bool needsCaret = false;
   int minimumSurfaceWidth = 0, minimumSurfaceHeight = 0;  // Wayland only: transparent room beyond the frame
   Frame frame;
-  // Blurred rows need separate popup roles on compositors that flatten blur
-  // regions or ignore subsurface effects. Keep their placement on the main popup.
-  bool followsPanel = false;
+  // The parent draws the row. Only its rounded backdrop belongs to this window.
+  Window* backdropParent = nullptr;
+  virtual bool commitBackdrop(float) { return false; }
 
   Frame proofFrame, hintFrame;
 

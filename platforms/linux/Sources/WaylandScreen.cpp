@@ -85,6 +85,7 @@ struct Globals {
   fcitx::FocusGroup* group = nullptr;  // the input contexts on this connection
   wl_registry* registry = nullptr;
   wl_compositor* compositor = nullptr;
+  wl_subcompositor* subcompositor = nullptr;
   uint32_t compositorVersion = 0;
   wl_shm* shm = nullptr;
   zwp_input_panel_v1* inputPanel = nullptr;  // KWin's, on the connection it started Fcitx5 with
@@ -235,11 +236,12 @@ class WaylandWindow final : public Window {
   // The blur itself goes with each frame (endPaint), as the frame moves in the surface.
   void setBlur(bool on) override { blurred = on; }
   bool setOpacity(float alpha) override;
+  bool commitBackdrop(float alpha) override;
   cairo_t* beginPaint() override;
   void endPaint(cairo_t* cr) override;
   bool above() const override { return above_; }
   // Align the caret-facing edge in the padded surface for painting and hit testing.
-  int surfaceY() const { return frame.y < 0 ? surfaceHeight_ + frame.y : frame.y; }
+  Frame surfaceFrame() const { return frame.inSurface(frame, surfaceHeight_); }
 
   // Drops the Wayland objects, as their connection closes or the window goes.
   void release();
@@ -247,7 +249,7 @@ class WaylandWindow final : public Window {
   wl_surface* surface() const { return surface_; }
   // A left click at (x, y) on the surface.
   void click(int x, int y) {
-    if (mapped && clicked) clicked(x - (frame.x - std::min(0, frame.x)), y - surfaceY());
+    if (mapped && clicked) clicked(x - surfaceFrame().x, y - surfaceFrame().y);
   }
   // The pointer at (x, y) on the surface; off it when leaving.
   void move(int x, int y, bool leaving = false) {
@@ -255,7 +257,7 @@ class WaylandWindow final : public Window {
     if (leaving) {
       moved(-1, -1);
     } else {
-      moved(x - (frame.x - std::min(0, frame.x)), y - surfaceY());
+      moved(x - surfaceFrame().x, y - surfaceFrame().y);
     }
   }
 
@@ -293,6 +295,7 @@ class WaylandWindow final : public Window {
   std::function<void()> exposed_, moved_;
   const Globals* globals_ = nullptr;
   wl_surface* surface_ = nullptr;
+  wl_subsurface* backdrop_ = nullptr;
   SurfaceData surfaceData_;
   zwp_input_method_v2* im_ = nullptr;
   zwp_input_popup_surface_v2* popup_ = nullptr;
@@ -332,6 +335,8 @@ const wl_registry_listener WaylandScreen::kRegistryListener = {
             globals->compositorVersion = std::min({version, 6u, static_cast<uint32_t>(wl_compositor_interface.version)});
             globals->compositor =
                 static_cast<wl_compositor*>(wl_registry_bind(registry, name, &wl_compositor_interface, globals->compositorVersion));
+          } else if (std::strcmp(interface, wl_subcompositor_interface.name) == 0 && !globals->subcompositor) {
+            globals->subcompositor = static_cast<wl_subcompositor*>(wl_registry_bind(registry, name, &wl_subcompositor_interface, 1));
           } else if (std::strcmp(interface, wl_shm_interface.name) == 0 && !globals->shm) {
             globals->shm = static_cast<wl_shm*>(wl_registry_bind(registry, name, &wl_shm_interface, 1));
           } else if (std::strcmp(interface, zwp_input_panel_v1_interface.name) == 0 && !globals->inputPanel) {
@@ -473,6 +478,7 @@ void WaylandScreen::disconnect(wl_display* display) {
   if (globals.fractionalScale) wp_fractional_scale_manager_v1_destroy(globals.fractionalScale);
   if (globals.viewporter) wp_viewporter_destroy(globals.viewporter);
   if (globals.inputPanel) zwp_input_panel_v1_destroy(globals.inputPanel);
+  if (globals.subcompositor) wl_subcompositor_destroy(globals.subcompositor);
   if (globals.shm) wl_shm_destroy(globals.shm);
   if (globals.compositor) wl_compositor_destroy(globals.compositor);
   wl_registry_destroy(globals.registry);
@@ -531,7 +537,7 @@ const zwp_input_popup_surface_v2_listener WaylandWindow::kPopupListener = {
           auto* window = static_cast<WaylandWindow*>(data);
           // Only the candidate popup drives placement. Siblings may receive
           // older caret rectangles after the main popup has already moved.
-          if (window->followsPanel) return;
+          if (window->backdropParent) return;
           bool belowInPopup = height > 0 && y == -height;
           if (belowInPopup) window->screen_.popupCoords_ = true;
           bool aboveInPopup =
@@ -574,7 +580,10 @@ void WaylandWindow::map(fcitx::InputContext& ic) {
   const Globals* globals = screen_.globals(ic);
   zwp_input_panel_v1* panel = globals && !im ? WaylandScreen::inputPanel(ic, *globals) : nullptr;
   if (!globals || (!im && !panel)) return;
-  if (globals != globals_) {
+  auto* parent = static_cast<WaylandWindow*>(backdropParent);
+  bool child = parent && globals->subcompositor && globals->viewporter && globals->blur;
+  if (child && (!parent->surface_ || parent->globals_ != globals)) return;
+  if (globals != globals_ || child != (backdrop_ != nullptr)) {
     release();
     globals_ = globals;
     surface_ = wl_compositor_create_surface(globals_->compositor);
@@ -583,14 +592,27 @@ void WaylandWindow::map(fcitx::InputContext& ic) {
     wl_region* none = wl_compositor_create_region(globals_->compositor);
     wl_surface_set_input_region(surface_, none);
     wl_region_destroy(none);
-    if (globals_->fractionalScale && globals_->viewporter) {
+    if (child) {
+      // Smithay moves only the newest IM popup. Synchronized subsurfaces instead
+      // inherit every move, even when the popup-relative caret never changes.
+      backdrop_ = wl_subcompositor_get_subsurface(globals_->subcompositor, surface_, parent->surface_);
+      wl_subsurface_place_below(backdrop_, parent->surface_);
+      viewport_ = wp_viewporter_get_viewport(globals_->viewporter, surface_);
+    } else if (globals_->fractionalScale && globals_->viewporter) {
       viewport_ = wp_viewporter_get_viewport(globals_->viewporter, surface_);
       fractionalScale_ = wp_fractional_scale_manager_v1_get_fractional_scale(globals_->fractionalScale, surface_);
       wp_fractional_scale_v1_add_listener(fractionalScale_, &kFractionalScaleListener, this);
     }
     for (Buffer& buffer : buffers_) buffer.window = this;
   }
-  if (panel) {
+  if (backdrop_) {
+    if (!mapped) {
+      // memfd is zero-filled. This immutable transparent pixel is stretched by
+      // the viewport, so a resize never waits for a free paint buffer.
+      if (!buffers_[0].make(globals_->shm, 1, 1)) return;
+      wl_surface_attach(surface_, buffers_[0].buffer, 0, 0);
+    }
+  } else if (panel) {
     if (!panelSurface_) {
       panelSurface_ = zwp_input_panel_v1_get_input_panel_surface(panel, surface_);
       zwp_input_panel_surface_v1_set_overlay_panel(panelSurface_);
@@ -604,6 +626,21 @@ void WaylandWindow::map(fcitx::InputContext& ic) {
     screen_.newestPopup_ = this;
   }
   mapped = true;
+}
+
+bool WaylandWindow::commitBackdrop(float alpha) {
+  if (!backdrop_) return false;
+  auto* parent = static_cast<WaylandWindow*>(backdropParent);
+  // Use exactly the translation of Panel::paintPanel's drawRow, including
+  // the padded origin above the caret and any horizontal edge correction.
+  auto rect = frame.inSurface(parent->frame, parent->surfaceHeight_);
+  wl_subsurface_set_position(backdrop_, rect.x, rect.y);
+  wp_viewport_set_destination(viewport_, frame.width, frame.height);
+  setBlurRegion(0, 0);
+  setOpacity(alpha);
+  wl_surface_damage(surface_, 0, 0, INT32_MAX, INT32_MAX);
+  wl_surface_commit(surface_);
+  return true;
 }
 
 void WaylandWindow::unmap() {
@@ -631,6 +668,8 @@ void WaylandWindow::release() {
   alpha_ = nullptr;
   blurRegion_ = {};
   inputRegion_ = {};
+  if (backdrop_) wl_subsurface_destroy(backdrop_);
+  backdrop_ = nullptr;
   if (popup_) zwp_input_popup_surface_v2_destroy(popup_);
   if (panelSurface_) zwp_input_panel_surface_v1_destroy(panelSurface_);
   panelSurface_ = nullptr;
@@ -668,7 +707,6 @@ cairo_t* WaylandWindow::beginPaint() {
     }
     return nullptr;
   }
-  int left = std::min(0, frame.x);
   auto [width, height] = surfaceExtent();
   surfaceWidth_ = width;
   if (height > 0 && height != surfaceHeight_) {
@@ -686,7 +724,7 @@ cairo_t* WaylandWindow::beginPaint() {
   painting_ = &*free;
   cairo_surface_set_device_scale(painting_->surface, scale_, scale_);
   cairo_t* cr = cairo_create(painting_->surface);
-  cairo_translate(cr, frame.x - left, surfaceY());
+  cairo_translate(cr, surfaceFrame().x, surfaceFrame().y);
   return cr;
 }
 
@@ -699,8 +737,8 @@ void WaylandWindow::endPaint(cairo_t* cr) {
   } else if (globals_->compositorVersion >= 3) {
     wl_surface_set_buffer_scale(surface_, static_cast<int>(scale_));
   }
-  setBlurRegion(frame.x - std::min(0, frame.x), surfaceY());  // where beginPaint put the frame
-  setInputRegion(frame.x - std::min(0, frame.x), surfaceY());
+  setBlurRegion(surfaceFrame().x, surfaceFrame().y);  // where beginPaint put the frame
+  setInputRegion(surfaceFrame().x, surfaceFrame().y);
   wl_surface_attach(surface_, painting_->buffer, 0, 0);
   wl_surface_damage(surface_, 0, 0, INT32_MAX, INT32_MAX);
   wl_surface_commit(surface_);
