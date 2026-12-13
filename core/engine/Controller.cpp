@@ -421,6 +421,7 @@ bool UseNewestModels(Environment& env, const std::string& bundled, const std::st
   env.sentences = sentences->load(Utf8(dir / "sentence.bin")) || sentences->load(Utf8(Path(bundled) / "sentence.bin"))
                       ? sentences
                       : nullptr;
+  FileReads::DropCache();  // what the loads read; typing reads its own
   ++env.models;
   env.userPhrasesStamp.reset();  // the new lexicon has none yet
   env.excludedPhrasesStamp.reset();

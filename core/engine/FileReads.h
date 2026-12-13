@@ -99,7 +99,7 @@ class FileReads {
 #endif
     const int64_t offset = mapped - mapping_;
     if (size > kBlockSize) return read(buffer, size, offset) ? buffer : mapped;
-    thread_local std::unique_ptr<Block[]> blocks;
+    std::unique_ptr<Block[]>& blocks = Blocks();
     if (!blocks) blocks.reset(new Block[kBlocks]);
     const uint64_t hash = (static_cast<uint64_t>(offset) ^ static_cast<uint64_t>(size) << 40 ^ file_ << 52) * 0x9E3779B97F4A7C15ull;
     Block& block = blocks[hash >> (64 - kBlockBits)];
@@ -115,6 +115,12 @@ class FileReads {
     (void)buffer;
 #endif
     return mapped;
+  }
+  // Frees the calling thread's cache of reads (1 MiB on Linux), as a composition ends.
+  static void DropCache() {
+#ifdef PROJECTKEY_FILE_READS
+    Blocks().reset();
+#endif
   }
   // Gives back the mapping's pages from `from` (a multiple of the page size) for `length` bytes, which must lie
   // in the file: the process no longer holds them, and they stay in the system's file cache, so reading them
@@ -149,6 +155,10 @@ class FileReads {
     size_t size = 0;
     char bytes[kBlockSize];
   };
+  static std::unique_ptr<Block[]>& Blocks() {
+    thread_local std::unique_ptr<Block[]> blocks;
+    return blocks;
+  }
   // Reads `size` bytes at `offset` into `buffer`: whether it got them all. Safe on several threads at once.
   bool read(char* buffer, size_t size, int64_t offset) const {
 #ifdef _WIN32

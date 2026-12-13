@@ -1410,6 +1410,7 @@ void Composer::clear() {
   if (chars_) chars_->releasePages();
   if (sentences_) sentences_->releasePages();
   if (auto* lexicon = dynamic_cast<Lexicon*>(lm_.get())) lexicon->releasePages();
+  FileReads::DropCache();
   // Likewise its working memory, which every input context would otherwise keep: the sentence model's states
   // (10 MB), and on glibc what was freed, which stays in the process until asked back.
   sentenceCache_ = {};
