@@ -92,6 +92,8 @@ class Panel {
   static bool endFade(Fade& fade, uint64_t now);
   void finishHide();
   void finishHideHint();
+  // Frees the fonts the windows have drawn with, and the glyphs cairo keeps of them.
+  void releaseFonts();
 
   // Candidate window.
   void paintPanel();
@@ -153,6 +155,8 @@ class Panel {
   std::unique_ptr<fcitx::dbus::Slot> colorSchemeRead_, accentColorRead_, appearanceChanged_;
 
   PangoContext* context_ = nullptr;
+  static constexpr uint64_t kFontsKeptUs = 3'000'000;  // after the candidate window goes
+  std::unique_ptr<fcitx::EventSourceTime> fontsTimer_;
   PangoFontDescription *proofFont_ = nullptr, *candidateFont_ = nullptr, *labelFont_ = nullptr, *pageFont_ = nullptr,
                        *keyFont_ = nullptr, *badgeFont_ = nullptr;
   float columnWidth_ = 0;

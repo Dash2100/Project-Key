@@ -8,6 +8,9 @@
 #include <pango/pangocairo.h>
 
 #include <sys/mman.h>
+#ifdef __GLIBC__
+#include <malloc.h>  // malloc_trim
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -201,6 +204,31 @@ void ReleaseFontPages() {
   }
 }
 
+// Its own font map, so that dropping the context frees the fonts it loaded; the default one is shared with
+// the rest of Fcitx5.
+PangoContext* NewContext() {
+  PangoFontMap* map = pango_cairo_font_map_new();
+  PangoContext* context = pango_font_map_create_context(map);
+  g_object_unref(map);  // the context holds it
+  return context;
+}
+
+// cairo keeps the last 256 scaled fonts nobody uses (CAIRO_SCALED_FONT_MAX_HOLDOVERS) with every glyph they
+// drew and the FreeType faces under them, 5 to 10 MB with CJK text, and frees one only when another font takes
+// its place: throwaway fonts push them out (1.4 ms).
+void FlushCairoFonts() {
+  cairo_font_face_t* face = cairo_toy_font_face_create("sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
+  cairo_font_options_t* options = cairo_font_options_create();
+  cairo_matrix_t size, identity;
+  cairo_matrix_init_identity(&identity);
+  for (int i = 0; i < 300; i++) {
+    cairo_matrix_init_scale(&size, 1 + i * 0.001, 1);  // each a font of its own
+    cairo_scaled_font_destroy(cairo_scaled_font_create(face, &size, &identity, options));
+  }
+  cairo_font_options_destroy(options);
+  cairo_font_face_destroy(face);
+}
+
 PangoFontDescription* Font(const char* family, float size, PangoWeight weight) {
   PangoFontDescription* font = pango_font_description_from_string(family);
   pango_font_description_set_absolute_size(font, size * PANGO_SCALE);
@@ -227,7 +255,7 @@ Panel::Panel(fcitx::Instance* instance, const Settings& settings) : settings_(se
   screen_ = screens_.front().get();
   scale_ = screen_->scale();
 
-  context_ = pango_font_map_create_context(pango_cairo_font_map_get_default());
+  context_ = NewContext();
   proofFont_ = Font(kTextFont, kProofSize, PANGO_WEIGHT_NORMAL);
   candidateFont_ = Font(kTextFont, kCandidateSize, PANGO_WEIGHT_NORMAL);
   labelFont_ = Font(kMonoFont, kLabelSize, PANGO_WEIGHT_MEDIUM);
@@ -240,6 +268,7 @@ Panel::Panel(fcitx::Instance* instance, const Settings& settings) : settings_(se
 }
 
 Panel::~Panel() {
+  fontsTimer_.reset();
   panelTimer_.reset();
   badgeTimer_.reset();
   panel_.reset();
@@ -718,6 +747,23 @@ void Panel::finishHide() {
   }
   if (hint_) finishHideHint();
   ReleaseFontPages();
+  // The fonts go too once nothing has been typed for a while: loading them again costs the next window 3 ms.
+  try {
+    fontsTimer_ = loop_.addTimeEvent(CLOCK_MONOTONIC, fcitx::now(CLOCK_MONOTONIC) + kFontsKeptUs, 0, [this](fcitx::EventSourceTime*, uint64_t) {
+      if (!panel_ || !panel_->mapped) releaseFonts();
+      return true;
+    });
+  } catch (const fcitx::EventLoopException&) {  // Fcitx5 5.0, exiting (startTimer)
+  }
+}
+
+void Panel::releaseFonts() {
+  g_object_unref(context_);
+  context_ = NewContext();
+  FlushCairoFonts();
+#ifdef __GLIBC__
+  malloc_trim(0);
+#endif
 }
 
 // MARK: Tab hint
