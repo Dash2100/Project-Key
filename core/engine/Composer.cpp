@@ -54,6 +54,9 @@ constexpr size_t kRecurrenceBeforeLength = 64;
 constexpr double kReadingFloorScore = -6.5;       // McBopomofo's rare-reading floor is -6.8
 constexpr double kReadingDeadzone = -1.5;         // protect co-primary Taiwan readings (e.g. 和 ㄏㄜˊ/ㄏㄢˋ)
 constexpr double kReadingMassWeight = 0.5;
+// A reading at the floor is rare (Lexicon::readingPrior) when the words with it weigh this much less (log10) than
+// those of the character's commonest: 說 read ㄕㄨㄟˋ -1.9 and 樂 read ㄧㄠˋ -2.4, 著 read ㄓㄠˊ -0.8, 長 read ㄓㄤˇ 0.
+constexpr double kRareMassRatio = -1.5;
 constexpr size_t kMaxSandhiCandidates = 3;
 
 uint64_t HanPairKey(uint32_t first, uint32_t second) {
@@ -535,13 +538,13 @@ void Lexicon::loadLanguageModel(const char* path) {
   file_ = std::move(file);  // the old mapping goes once nothing reads it
   pages_.open(path, file_.data());
   readingPriorsBuilt_ = false;
-  readingPenalties_.clear();
+  readingPriors_.clear();
 }
 
 void Lexicon::ensureReadingPriors() const {
   if (readingPriorsBuilt_) return;
   readingPriorsBuilt_ = true;
-  readingPenalties_.clear();
+  readingPriors_.clear();
   if (!file_.data() || file_.length() == 0) return;
 
   // Most Han characters have only one reading. Keep its single-character score
@@ -617,7 +620,7 @@ void Lexicon::ensureReadingPriors() const {
   }
 
   // Raw penalty per (reading, char) plus per-syllable maximum for zero-normalization.
-  std::unordered_map<std::string, std::vector<std::pair<std::string, double>>> bySyllable;
+  std::unordered_map<std::string, std::vector<std::pair<std::string, ReadingPrior>>> bySyllable;
   for (const auto& [cp, readings] : scores) {
     if (readings.size() <= 1) continue;
     size_t singles = 0;
@@ -642,6 +645,7 @@ void Lexicon::ensureReadingPriors() const {
 
     for (const auto& [r, s, myMass] : readings) {
       if (!std::isfinite(s)) continue;
+      bool rare = false;
       double penalty = 0.0;
       if (!IsSandhiExemptReading(r, utf8)) {
         double raw = s - bestSingle;
@@ -650,21 +654,24 @@ void Lexicon::ensureReadingPriors() const {
           if (bestMass > 0.0) {
             double massRatio = myMass > 0.0 ? std::log10(myMass / bestMass) : -Composer::kReadingCap;
             if (s <= kReadingFloorScore) penalty = std::min(penalty, kReadingMassWeight * massRatio);
+            // Leave 的得地 to the sentence model's grammatical particle proposals.
+            rare = s <= kReadingFloorScore && raw <= -Composer::kReadingCap && massRatio <= kRareMassRatio &&
+                   std::string_view("的得地").find(utf8) == std::string_view::npos;
           }
         }
       }
-      bySyllable[r].emplace_back(utf8, std::min(0.0, penalty));
+      bySyllable[r].emplace_back(utf8, ReadingPrior{std::min(0.0, penalty), rare});
     }
   }
 
   // Per-syllable zero normalization: shift all entries of syllable r so the best entry reaches 0.
   for (const auto& [syllable, entries] : bySyllable) {
     double maxPen = -std::numeric_limits<double>::infinity();
-    for (const auto& [word, pen] : entries) maxPen = std::max(maxPen, pen);
+    for (const auto& [word, prior] : entries) maxPen = std::max(maxPen, prior.penalty);
     double shift = maxPen < 0.0 ? -maxPen : 0.0;
-    for (const auto& [word, pen] : entries) {
-      double norm = std::min(0.0, pen + shift);
-      if (norm < -1e-4) readingPenalties_.emplace(syllable + '\t' + word, norm);
+    for (const auto& [word, prior] : entries) {
+      double norm = std::min(0.0, prior.penalty + shift);
+      if (norm < -1e-4 || prior.rare) readingPriors_.emplace(syllable + '\t' + word, ReadingPrior{norm, prior.rare});
     }
   }
   releasePages();  // the scan read every page; lookups read back the few they need
@@ -672,11 +679,11 @@ void Lexicon::ensureReadingPriors() const {
 
 void Lexicon::setJapanese(const std::string& penaltiesPath) {
   readingPriorsBuilt_ = japanese_ = true;
-  readingPenalties_.clear();
+  readingPriors_.clear();
   std::ifstream file(Path(penaltiesPath), std::ios::binary);
   for (std::string line; !penaltiesPath.empty() && std::getline(file, line);) {
     size_t tab = line.rfind('\t');
-    if (tab != std::string::npos && tab > 0) readingPenalties_[line.substr(0, tab)] = std::atof(line.c_str() + tab + 1);
+    if (tab != std::string::npos && tab > 0) readingPriors_[line.substr(0, tab)].penalty = std::atof(line.c_str() + tab + 1);
   }
 }
 
@@ -684,16 +691,16 @@ void Lexicon::releasePages() const {
   pages_.release(0, file_.length());
 }
 
-double Lexicon::readingPenalty(const std::string& reading, const std::string& value) const {
-  if (reading.empty() || value.empty() || reading[0] == '_' || (!japanese_ && reading.find(kSeparator) != std::string::npos)) return 0.0;
+Lexicon::ReadingPrior Lexicon::readingPrior(const std::string& reading, const std::string& value) const {
+  if (reading.empty() || value.empty() || reading[0] == '_' || (!japanese_ && reading.find(kSeparator) != std::string::npos)) return {};
   ensureReadingPriors();
   thread_local std::string key;
   key.clear();
   key.append(reading);
   key.push_back('\t');
   key.append(value);
-  auto it = readingPenalties_.find(key);
-  return it != readingPenalties_.end() ? it->second : 0.0;
+  auto it = readingPriors_.find(key);
+  return it != readingPriors_.end() ? it->second : ReadingPrior{};
 }
 
 namespace {
@@ -1454,6 +1461,7 @@ struct Composer::Walk {
     double readingBonus;  // additive log10 reading-prior term kept outside Bigram's reading-blind mixture
     std::vector<State> states;
     InlineChars chars;  // code points, with a character model
+    bool rareReading = false;  // a character typed by a reading it seldom has (Lexicon::readingPrior)
   };
   const std::vector<ReadingGrid::Span>& spans = owner.grid_.spans();
   const size_t n = spans.size();
@@ -1656,11 +1664,13 @@ struct Composer::Walk {
                               : punctuation ? kEndChars
                                             : DecodeCodePoints(value);
           double readingBonus = 0.0;
+          bool rare = false;
           if (punctuation) {
             unigramScore = kEndScore;
           } else if (applyReadingPrior && (length == 1 || lexicon.isJapanese()) && !node->isOverridden() && !lexicon.isUserPhrase(reading, value)) {
-            double penalty = std::max(lexicon.readingPenalty(reading, value), -kReadingCap);
-            readingBonus = kReadingWeight * penalty;
+            auto prior = lexicon.readingPrior(reading, value);
+            readingBonus = kReadingWeight * std::max(prior.penalty, -kReadingCap);
+            rare = prior.rare;
           }
           // Pinyin picks must keep their boundary so the next row starts after the confirmed word.
           if (!owner.reading_.romanized() && !picks.empty() && !node->isOverridden()) {
@@ -1677,7 +1687,7 @@ struct Composer::Walk {
           }
           double unigramTerm = owner.bigram_ ? oneMinusContext * std::pow(10.0, unigramScore) : 0.0;
           double noPairScore = owner.bigram_ ? (unigramScore + logBackoff) : unigramScore;
-          choices.push_back({start, length, node, std::move(value), id, unigramScore, unigramTerm, noPairScore, readingBonus, {}, std::move(chars)});
+          choices.push_back({start, length, node, std::move(value), id, unigramScore, unigramTerm, noPairScore, readingBonus, {}, std::move(chars), rare});
         };
         if (node->isOverridden() || (!owner.bigram_ && !owner.userModel_ && !owner.personal_ && !owner.userChoices_ && owner.recurBigrams_.empty())) {
           add(node->value(), node->score(), /*applyReadingPrior=*/false);
@@ -2163,6 +2173,18 @@ struct Composer::Walk {
           const size_t prefixLength = prefixTokens.size() - prefixFrom;
           std::vector<double> lm = owner.sentences_->log10Probabilities(encoded, owner.sentenceCache_);
           const double weight = owner.profile_ == Profile::kChat ? kChatSentenceWeight : kSentenceWeight;
+          const std::vector<int> walked = uniquePaths[scored[walkScoredPos]].indices;
+          // The sentence model sees only characters. Charge only newly introduced rare readings,
+          // preserving the original walk and its explicit choices. All subsequent paths use this score.
+          for (int c : walked) choices[c].rareReading = false;
+          auto rareSwaps = [&](const std::vector<int>& indices) {
+            double total = 0;
+            for (int c : indices) {
+              if (choices[c].rareReading) total += kRareReadingSwap;
+            }
+            return total;
+          };
+          for (CandidatePath& candidate : uniquePaths) candidate.adjusted -= rareSwaps(candidate.indices);
           std::vector<double> fused(scored.size());
           for (size_t j = 0; j < scored.size(); j++) {
             fused[j] = uniquePaths[scored[j]].adjusted + weight * lm[j];
@@ -2174,7 +2196,6 @@ struct Composer::Walk {
           // Each path leaves the walk's in one place, so a sentence the walk has wrong in two places has no
           // path right in both (做久了有點他現: one path has 坐久, another 塌陷). What the best path changed is
           // joined with what another changed elsewhere, as long as the model reads the joined sentence as better.
-          const std::vector<int> walked = uniquePaths[scored[walkScoredPos]].indices;
           const size_t singles = scored.size();
           // When the walk's own reads best, two changes may still read better together than either does alone
           // (墊一個散熱墊 for 電一個散熱電): the closest change is joined with the other close ones.
@@ -2222,7 +2243,7 @@ struct Composer::Walk {
               std::optional<std::vector<uint32_t>> tokens = encode(text);
               if (!tokens || tokens->size() > longest) continue;
               tokens->insert(tokens->begin(), prefixTokens.begin() + static_cast<ptrdiff_t>(prefixFrom), prefixTokens.end());
-              double adjusted = walkScoreOf(reverted);
+              double adjusted = walkScoreOf(reverted) - rareSwaps(reverted);
               joins.push_back({adjusted, std::move(reverted), std::move(text)});
               joinTokens.push_back(std::move(*tokens));
             }
@@ -2250,7 +2271,7 @@ struct Composer::Walk {
               std::optional<std::vector<uint32_t>> tokens = encode(text);
               if (!tokens || tokens->size() > longest) continue;
               tokens->insert(tokens->begin(), prefixTokens.begin() + static_cast<ptrdiff_t>(prefixFrom), prefixTokens.end());
-              double adjusted = walkScoreOf(joined);
+              double adjusted = walkScoreOf(joined) - rareSwaps(joined);
               joins.push_back({adjusted, std::move(joined), std::move(text)});
               joinTokens.push_back(std::move(*tokens));
             }
@@ -2357,6 +2378,7 @@ struct Composer::Walk {
                 word.unigramTerm = owner.bigram_ ? oneMinusContext * std::pow(10.0, proposal.score) : 0.0;
                 word.noPairScore = owner.bigram_ ? proposal.score + logBackoff : proposal.score;
                 word.readingBonus = 0;
+                word.rareReading = word.length == 1 && lexicon.readingPrior(word.node->reading(), proposal.value).rare;
                 word.states.clear();
                 if (!word.chars.empty()) word.chars = DecodeCodePoints(proposal.value);
                 choice = static_cast<int>(choices.size());
@@ -2371,8 +2393,8 @@ struct Composer::Walk {
               double worse = choices[choice].unigramScore + choices[choice].readingBonus - choices[mine].unigramScore - choices[mine].readingBonus;
               if (std::isinf(proposal.gain)) worse = -kSentenceFunctionWorse;
               double adjusted = std::all_of(tried.begin(), tried.end(), [&](int c) { return std::isfinite(throughTotal[c]); }) && !std::isinf(proposal.gain)
-                                    ? walkScoreOf(tried)
-                                    : uniquePaths[scored[best]].adjusted + worse;
+                                    ? walkScoreOf(tried) - rareSwaps(tried)
+                                    : uniquePaths[scored[best]].adjusted + worse + rareSwaps(current) - rareSwaps(tried);
               if (auto seen = seenText.find(text); seen != seenText.end()) {
                 // Read already, or one of the walk's paths that was too far behind to be read: its own score.
                 auto read = std::find(scored.begin(), scored.end(), seen->second);

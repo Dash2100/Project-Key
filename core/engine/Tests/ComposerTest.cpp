@@ -182,6 +182,13 @@ int main(int argc, char** argv) {
   auto lm = std::make_shared<ProjectKey::Lexicon>();
   lm->loadLanguageModel(argv[1]);
   assert(lm->isDataModelLoaded());
+  // Distinguish rare readings from ordinary alternate pronunciations and grammatical particles.
+  assert(lm->readingPrior("ㄕㄨㄟˋ", "說").rare);
+  assert(!lm->readingPrior("ㄕㄨㄛ", "說").rare);
+  assert(!lm->readingPrior("ㄕㄨㄟˋ", "睡").rare);
+  assert(!lm->readingPrior("ㄓㄤˇ", "長").rare);
+  assert(!lm->readingPrior("ㄉㄜ˙", "得").rare);
+  assert(!lm->readingPrior("ㄉㄜ˙", "地").rare);
   Composer composer(lm);
 
   // 我們把舊的程式重構成模組
@@ -521,6 +528,26 @@ int main(int argc, char** argv) {
   reranked.setSentenceModel(favoring);
   type(reranked, "c.4vm03y4");
   assert(reranked.text() == "候選自");
+  // The bigram favors 要睡, while the sentence model sees no pronunciation and favors 說.
+  // A rare reading remains selectable even when the automatic reranker discounts it.
+  {
+    std::string sleepPath = tempPath("ComposerTest-sleep.bin");
+    std::string speakPath = tempPath("ComposerTest-speak.bin");
+    assert(ProjectKey::Bigram::save(sleepPath, {"要", "睡"}, {{1, -3.5f}}));
+    WriteSentenceModel(speakPath, {"你", "不", "是", "要", "睡", "說", "稅", "水", "誰"}, "說");
+    auto sleepModel = std::make_shared<ProjectKey::Bigram>();
+    auto speakModel = std::make_shared<ProjectKey::SentenceModel>();
+    assert(sleepModel->load(sleepPath) && speakModel->load(speakPath));
+    Composer rare(lm, sleepModel);
+    rare.setSentenceModel(speakModel);
+    type(rare, "su31j4g4ul4gjo4");
+    assert(rare.text() == "你不是要睡");
+    assert(rare.choose(rare.segments().back(), "說", /*fromEnd=*/true));
+    assert(rare.text() == "你不是要說");
+    rare.clear();
+    type(rare, "su31j4g4ul4gji ");
+    assert(rare.text() == "你不是要說");
+  }
   // Deferred, the key keeps the walk's own and leaves the reranking to refine().
   Composer deferred(lm, contextModel);
   deferred.setSentenceModel(favoring);

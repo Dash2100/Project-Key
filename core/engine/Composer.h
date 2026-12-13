@@ -65,7 +65,14 @@ class Lexicon : public McBopomofo::McBopomofoLM {
   bool isUserPhrase(const std::string& reading, const std::string& value);
   // Log10 reading-prior penalty (<= 0) for a single-character polyphone secondary reading,
   // normalized per syllable with multi-char reading-mass estimation and sandhi exemptions.
-  double readingPenalty(const std::string& reading, const std::string& value) const;
+  struct ReadingPrior {
+    double penalty = 0;
+    bool rare = false;  // uncommon both alone and across phrases, e.g. 說 read ㄕㄨㄟˋ
+  };
+  ReadingPrior readingPrior(const std::string& reading, const std::string& value) const;
+  double readingPenalty(const std::string& reading, const std::string& value) const {
+    return readingPrior(reading, value).penalty;
+  }
   // The lexicon is 日's, its readings kana: each word's reading is offered after its words as hiragana and as
   // katakana, and the reading penalties are not Mandarin's but the file's (japanese.py), "reading TAB word TAB
   // log10 P(reading | word)" a line: the word pairs do not know 今日 read こんにち from 今日 read きょう.
@@ -88,7 +95,7 @@ class Lexicon : public McBopomofo::McBopomofoLM {
   std::unordered_map<std::string, std::vector<std::string>> emojiByReading_;
   bool japanese_ = false;
   mutable bool readingPriorsBuilt_ = false;
-  mutable std::unordered_map<std::string, double> readingPenalties_;
+  mutable std::unordered_map<std::string, ReadingPrior> readingPriors_;
 };
 
 class Composer {
@@ -209,6 +216,8 @@ class Composer {
   // Confidence gate (tau) and swap margin (delta) for SentenceModel reranking.
   static constexpr double kSentenceSkipGap = 3.0;
   static constexpr double kSentenceSwapMargin = 0.05;
+  // Discourage sentence reranking from introducing a rare reading (你不是要睡 → 你不是要說).
+  static constexpr double kRareReadingSwap = 6.0;
   // Reading-prior weight/cap (applied additively outside Bigram's reading-blind mixture),
   // 64-char left-context recurrence bonus, and sentence-level doubtful gap.
   static constexpr double kReadingWeight = 0.7;
