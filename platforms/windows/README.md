@@ -12,6 +12,24 @@
 
 文字服務與伺服器透過 named pipe `\\.\pipe\ProjectKey-<使用者 SID>` 溝通，ACL 開放予 AppContainer 與低完整性層級以支援 Store App 與沙盒 App；伺服器僅對一般（非沙盒）App 啟用個人化學習與語音輸入。
 
+## 組字內容 compartment
+
+自行繪製輸入內容的 App（例如以 `ITfCandidateListUIElement` 收候選字者），可從 thread manager 的 compartment 讀取組字中的內容；`獨立輸入視窗` 開啟、組字區只有全形空白時也一樣。
+
+| 項目 | 內容 |
+|---|---|
+| GUID | `{64B8E93C-8801-4C98-95AC-2E490DEB23D7}` |
+| 取得方式 | `ITfThreadMgr` → `ITfCompartmentMgr::GetCompartment` |
+| 型別 | `VT_BSTR`（UTF-16） |
+| 格式 | `游標␟字母␟句子`，分隔字元為 U+001F |
+| 無組字 | 空字串，或 `VT_EMPTY`（尚未寫入） |
+
+- 游標：十進位數字，字母欄內的位置（UTF-16 單位）。
+- 字母：未開啟獨立輸入視窗時組字區會顯示的內容。拼音模式為鍵入的字母（已選定的詞為中文字），注音模式為中文字與注音符號。
+- 句子：校對列目前的整句。
+- 之後新增的欄位只會接在最後。
+- 以 `ITfCompartmentEventSink` 訂閱變更；`OnChange` 可能在輸入法的 edit session 內被呼叫，其中只讀值。
+
 ## 建置與安裝
 
 發行版（Windows 11，x64 或 ARM64）：

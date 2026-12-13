@@ -116,6 +116,18 @@ int main() {
   assert(Protocol::ReadReply(newerBytes, readNewer) && readNewer.operations.size() == 5 &&
          readNewer.operations[1].composition.text == "我們好");
 
+  // What is being composed travels after the composition, which version 4 text services never get.
+  Protocol::Operation preedit;
+  preedit.op = Protocol::Op::kSetComposition;
+  preedit.composition = {"\u3000", 0, 0, 0, 0, "ce shi", 6, "測試"};
+  Protocol::Reply composing;
+  composing.operations = {preedit};
+  Protocol::Reply readComposing;
+  assert(Protocol::ReadReply(Protocol::WriteReply(composing), readComposing) && readComposing.operations.size() == 1);
+  const Composition& sent = readComposing.operations[0].composition;
+  assert(sent.typed == "ce shi" && sent.typedCaret == 6 && sent.sentence == "測試");
+  assert(Protocol::WriteReply(composing, 4).find("ce shi") == std::string::npos);
+
   // Dictation's bars and label.
   Protocol::Reply dictating;
   Protocol::Operation dictation;

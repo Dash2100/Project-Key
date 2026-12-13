@@ -19,6 +19,10 @@ constexpr GUID kAttributeInput = {0xbb1095e2, 0x5616, 0x4ce1, {0x9a, 0x39, 0x71,
 // {FF6F1085-C855-4DFD-A945-AE5DD572FEDC}: the segment being chosen.
 constexpr GUID kAttributeActive = {0xff6f1085, 0xc855, 0x4dfd, {0xa9, 0x45, 0xae, 0x5d, 0xd5, 0x72, 0xfe, 0xdc}};
 
+// {64B8E93C-8801-4C98-95AC-2E490DEB23D7}: what is being composed, on the thread manager, for apps that
+// draw the input themselves (the format is in platforms/windows/README.md). Apps depend on it: keep it.
+constexpr GUID kPreeditCompartment = {0x64b8e93c, 0x8801, 0x4c98, {0x95, 0xac, 0x2e, 0x49, 0x0d, 0xeb, 0x23, 0xd7}};
+
 constexpr LANGID kLangId = MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL);  // zh-TW
 constexpr const wchar_t* kDisplayName = L"Project Key";
 

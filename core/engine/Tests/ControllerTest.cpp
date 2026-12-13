@@ -60,6 +60,8 @@ std::string ReadFileText(const std::string& path) {
 class FakeClient : public Client {
  public:
   std::string committed, marked;
+  std::string typed, sentence;  // Composition's, for an app that draws the input itself
+  uint32_t typedCaret = 0;
   bool panelVisible = false;
   PanelContent panel;
   std::string indicator;
@@ -75,6 +77,9 @@ class FakeClient : public Client {
     marked = composition.text;
     caret = composition.caret;
     activeLength = composition.activeLength;
+    typed = composition.typed;
+    typedCaret = composition.typedCaret;
+    sentence = composition.sentence;
   }
   void showPanel(const PanelContent& content) override {
     panel = content;
@@ -2317,6 +2322,7 @@ int main(int argc, char** argv) {
   settings.set(Setting::kInputWindow, 1);
   Type(controller, "nihao");
   assert(client.marked == "　" && client.panel.spelling == "ni hao" && Joined(client.panel.segments).size() == nihao.size());
+  assert(client.typed == "ni hao" && client.typedCaret == 6 && client.sentence == Joined(client.panel.segments));
   assert(controller.handleKey(Special(ProjectKey::Key::kLeft)) && client.panel.spelling == "ni‸ hao");
   EscapeAll(controller, client);
   settings.remove(Setting::kInputWindow);

@@ -69,6 +69,12 @@ struct Composition {
   uint32_t caret = 0;           // UTF-16 units
   uint32_t activeStart = 0, activeLength = 0;  // the segment being chosen; length 0 for none
   uint32_t replaceBefore = 0;   // UTF-16 units before the caret this composition takes the place of
+  // For an app that draws the input itself (the Windows text service's compartment), also when `text` is
+  // only a placeholder (獨立輸入視窗): the composition as it would stand inline, its cursor in UTF-16
+  // units, and the sentence of the proof row.
+  std::string typed;
+  uint32_t typedCaret = 0;
+  std::string sentence;
 };
 
 class Client {
