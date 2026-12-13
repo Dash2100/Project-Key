@@ -905,6 +905,15 @@ std::vector<Formosa::Gramambular2::LanguageModel::Unigram> Lexicon::getUnigrams(
   }
   if (IsLiteral(key)) return {Unigram(key.substr(sizeof(kLiteral) - 1), 0)};
   unigrams = McBopomofoLM::getUnigrams(key);
+  for (size_t i = 0; juche_ && i < unigrams.size(); i++) {
+    const std::string& raw = unigrams[i].rawValue();
+    if (!raw.starts_with(kMacroPrefix) || !(raw.ends_with("_MEDIUM_JAPANESE") || raw.ends_with("_YEAR_JAPANESE"))) continue;
+    std::string macro = raw.substr(0, raw.size() - std::string_view("JAPANESE").size()) + "JUCHE";
+    std::string value = convertMacro(macro);
+    if (value == macro) continue;
+    Unigram juche(value, unigrams[i].score(), macro);
+    unigrams.insert(unigrams.begin() + static_cast<ptrdiff_t>(++i), std::move(juche));
+  }
   if (japanese_ && !unigrams.empty() && key[0] != '_') {
     // What a word's reading is itself, in hiragana and in katakana, is always there to pick, after the words.
     std::string hiragana, katakana;

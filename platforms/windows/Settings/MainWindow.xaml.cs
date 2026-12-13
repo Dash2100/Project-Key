@@ -70,6 +70,7 @@ public sealed partial class MainWindow : Window {
 
     Bind(NextDoubtful, "NextDoubtful");
     Bind(DigitPicks, "DigitPicks", false);
+    Bind(Juche, "Juche", false);
     // Keep custom limits set in the registry before the picker was available.
     int[] limits = [0, 2, 4, 8, 16, 32];
     int savedLimit = Read("CompositionLimit", 0);
@@ -215,7 +216,7 @@ public sealed partial class MainWindow : Window {
     stopRecording?.Invoke();
   }
 
-  private StackPanel[] AllPages => [MethodPage, ModePage, TypingPage, VoicePage, WindowPage, ChoosePage, WordsPage, AboutPage];
+  private StackPanel[] AllPages => [MethodPage, ModePage, TypingPage, VoicePage, WindowPage, ChoosePage, WordsPage, AdvancedPage, AboutPage];
 
   // Shows the page the pane's item names by its Tag, under the item's name.
   private void OnPage(NavigationView sender, NavigationViewSelectionChangedEventArgs args) {

@@ -52,6 +52,9 @@
           <NavigationViewItem.Icon><FontIcon Glyph="&#xE82D;" /></NavigationViewItem.Icon>
         </NavigationViewItem>
         <NavigationViewItemSeparator />
+        <NavigationViewItem Content="進階" Tag="AdvancedPage">
+          <NavigationViewItem.Icon><FontIcon Glyph="&#xE713;" /></NavigationViewItem.Icon>
+        </NavigationViewItem>
         <NavigationViewItem Content="關於" Tag="AboutPage">
           <NavigationViewItem.Icon><FontIcon Glyph="&#xE946;" /></NavigationViewItem.Icon>
         </NavigationViewItem>
@@ -340,6 +343,12 @@
           <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="資料位置" />
           <tk:SettingsCard Header="資料夾" Description="自訂詞、排除詞與選字紀錄存放處">
             <Button x:Name="ShowFolder" Click="OnShowFolder" Content="顯示" />
+          </tk:SettingsCard>
+        </StackPanel>
+        <StackPanel x:Name="AdvancedPage" Spacing="4" Visibility="Collapsed">
+          <TextBlock Margin="0,0,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="日期" />
+          <tk:SettingsCard Header="主體紀元" Description="今天、今年等日期也列出北韓紀年，如 主體115年">
+            <ToggleSwitch x:Name="Juche" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
         </StackPanel>
         <StackPanel x:Name="AboutPage" Spacing="4" Visibility="Collapsed">

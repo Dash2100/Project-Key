@@ -690,6 +690,11 @@ inline const std::vector<Group>& Groups() {
            {Row::kHeading, "", "資料位置"},
            {Row::kShowFolder, "", "資料夾", "自訂詞、排除詞與選字紀錄存放處"},
        }},
+      {"進階", "preferences-other-symbolic",
+       {
+           {Row::kHeading, "", "日期"},
+           {Row::kToggle, "Juche", "主體紀元", "今天、今年等日期也列出北韓紀年，如 主體115年"},
+       }},
       // Shown under 關於, the page the window adds last; the icon is that page's.
       {"重設", "help-about-symbolic", {{Row::kRestore, "", "恢復原廠設定"}}, true},
   };

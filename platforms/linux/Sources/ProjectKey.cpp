@@ -170,6 +170,7 @@ FCITX_CONFIGURATION(
     fcitx::Option<bool> nextDoubtful{this, "NextDoubtful", "選完跳到下一個可疑處", DefaultFlag(Setting::kNextDoubtful)};
     fcitx::Option<bool> wheelScroll{this, "WheelScroll", "滾輪捲動候選列", DefaultFlag(Setting::kWheelScroll)};
     fcitx::Option<bool> digitPicks{this, "DigitPicks", "拼音數字鍵選字", DefaultFlag(Setting::kDigitPicks)};
+    fcitx::Option<bool> juche{this, "Juche", "主體紀元", DefaultFlag(Setting::kJuche)};
     fcitx::Option<int, fcitx::IntConstrain> compositionLimit{
         this, "CompositionLimit", "拼音組字音節上限（0 為不限）", Settings::DefaultValue(Setting::kCompositionLimit), fcitx::IntConstrain(0)};
     fcitx::Option<bool> boBan{this, "BoBan", "ㄅ半模式", DefaultFlag(Setting::kBoBan)};
@@ -241,6 +242,7 @@ class ConfigSettings : public Settings {
       case Setting::kChoosingProofLastOn: return LastOn(*config_.choosingProofLastOn);
       case Setting::kAbbreviated: return *config_.abbreviated;
       case Setting::kDigitPicks: return *config_.digitPicks;
+      case Setting::kJuche: return *config_.juche;
       case Setting::kCompositionLimit: return *config_.compositionLimit;
       case Setting::kBoBan: return *config_.boBan;
       case Setting::kOmitTones: return *config_.omitTones;

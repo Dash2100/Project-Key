@@ -29,6 +29,7 @@ private struct Contributor: Identifiable {
 
 struct SettingsForm: View {
   @AppStorage(PKDigitPicksKey) private var digitPicks = false
+  @AppStorage(PKJucheKey) private var juche = false
   @AppStorage(PKCompositionLimitKey) private var compositionLimit = 0
   @AppStorage(PKBoBanKey) private var boBan = false
   @AppStorage(PKOmitTonesKey) private var omitTones = false
@@ -93,8 +94,8 @@ struct SettingsForm: View {
   private enum Page: String, CaseIterable {
     case method = "輸入方式", mode = "快捷鍵", typing = "打字", voice = "語音輸入"
     case window = "候選視窗", choose = "選字", words = "詞庫"
-    case about = "關於"
-    static let runs: [[Page]] = [[.method, .mode, .typing, .voice], [.window, .choose, .words], [.about]]
+    case advanced = "進階", about = "關於"
+    static let runs: [[Page]] = [[.method, .mode, .typing, .voice], [.window, .choose, .words], [.advanced, .about]]
 
     var symbol: String {
       switch self {
@@ -105,6 +106,7 @@ struct SettingsForm: View {
       case .window: "rectangle.split.3x1.fill"
       case .choose: "checklist"
       case .words: "books.vertical.fill"
+      case .advanced: "gearshape.2.fill"
       case .about: "info.circle.fill"
       }
     }
@@ -117,6 +119,7 @@ struct SettingsForm: View {
       case .window: Color(red: 0.08, green: 0.5, blue: 0.44)  // 青綠, the candidate window's own
       case .choose: .orange
       case .words: .brown
+      case .advanced: .gray
       case .about: .gray
       }
     }
@@ -617,6 +620,13 @@ struct SettingsForm: View {
         } label: {
           Text("資料夾")
           Text("自訂詞、排除詞與選字紀錄存放處")
+        }
+      }
+    case .advanced:
+      Section("日期") {
+        Toggle(isOn: $juche) {
+          Text("主體紀元")
+          Text("今天、今年等日期也列出北韓紀年，如 主體115年")
         }
       }
     case .about:

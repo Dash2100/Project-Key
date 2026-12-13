@@ -80,6 +80,8 @@ class Lexicon : public McBopomofo::McBopomofoLM {
   // log10 P(reading | word)" a line: the word pairs do not know 今日 read こんにち from 今日 read きょう.
   void setJapanese(const std::string& penaltiesPath = "");
   bool isJapanese() const { return japanese_; }
+  // 主體 (Setting::kJuche): each date and year of a Japanese era is followed by North Korea's (InputMacro.h).
+  void setJuche(bool on) { juche_ = on; }
   // Unmaps the pages lookups have read, as Bigram::releasePages; a composer does when a composition ends,
   // so the lexicon (10 MB, read whole for the reading penalties) and 日's add little to what the models hold.
   void releasePages() const;
@@ -96,6 +98,7 @@ class Lexicon : public McBopomofo::McBopomofoLM {
   std::vector<std::pair<std::string, std::vector<std::string>>> emojiGroups_;  // name, emoji
   std::unordered_map<std::string, std::vector<std::string>> emojiByReading_;
   bool japanese_ = false;
+  bool juche_ = false;
   mutable bool readingPriorsBuilt_ = false;
   mutable std::unordered_map<std::string, ReadingPrior> readingPriors_;
 };

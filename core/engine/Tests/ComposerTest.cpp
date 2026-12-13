@@ -894,6 +894,7 @@ int main(int argc, char** argv) {
     assert(macro("THIS_YEAR_PLAIN") == "2026年" && macro("THIS_YEAR_PLAIN_WITH_ERA") == "西元2026年");
     assert(macro("THIS_YEAR_ROC") == "民國115年" && macro("LAST_YEAR_ROC") == "民國114年");
     assert(macro("THIS_YEAR_JAPANESE") == "令和8年" && macro("NEXT_YEAR_JAPANESE") == "令和9年");
+    assert(macro("DATE_TODAY_MEDIUM_JUCHE") == "主體115年11月11日" && macro("THIS_YEAR_JUCHE") == "主體115年");
     assert(macro("THIS_YEAR_GANZHI") == "丙午年" && macro("LAST_YEAR_GANZHI") == "乙巳年");
     assert(macro("THIS_YEAR_CHINESE_ZODIAC") == "火馬年" && macro("NEXT_YEAR_CHINESE_ZODIAC") == "火羊年");
     assert(macro("TIME_NOW_SHORT") == "晚上8:06" && macro("TIME_NOW_MEDIUM") == "晚上8:06:21");
@@ -928,6 +929,23 @@ int main(int argc, char** argv) {
     auto values = composer.candidates(composer.segments()[0]);
     assert(std::find(values.begin(), values.end(), ProjectKey::ConvertMacro("MACRO@DATE_TODAY_MEDIUM")) != values.end());
     assert(std::none_of(values.begin(), values.end(), [](const std::string& value) { return value.starts_with("MACRO@"); }));
+  }
+  // 主體, when on, right after the Japanese era's date.
+  {
+    std::string japanese = ProjectKey::ConvertMacro("MACRO@DATE_TODAY_MEDIUM_JAPANESE");
+    std::string juche = ProjectKey::ConvertMacro("MACRO@DATE_TODAY_MEDIUM_JUCHE");
+    auto offered = [&] {
+      composer.clear();
+      type(composer, "rup wu0 ");
+      return composer.candidates(composer.segments()[0]);
+    };
+    auto before = offered();
+    assert(std::find(before.begin(), before.end(), juche) == before.end());
+    lm->setJuche(true);
+    auto values = offered();
+    auto at = std::find(values.begin(), values.end(), japanese);
+    assert(at != values.end() && at + 1 != values.end() && at[1] == juche);
+    lm->setJuche(false);
   }
   // A new composition looks a date up again, though the composer keeps the words it looked up
   // without tones (ㄐㄧㄣ ㄊㄧㄢ), as after midnight.

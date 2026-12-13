@@ -164,6 +164,7 @@ enum class Setting {
   // goes on; 0 keeps them all.
   kCompositionLimit,
   kDigitPicks,  // 拼音: the digit row picks from the row shown while typing, instead of typing tones
+  kJuche,       // 主體紀元: dates and years also offer North Korea's era (Lexicon::setJuche)
 };
 
 // The folder, under the platform's user data, of the speech model Setting::kSpeechModel names; the

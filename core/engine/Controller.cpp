@@ -228,6 +228,7 @@ int Settings::DefaultValue(Setting setting) {
     case Setting::kEmojiList:
     case Setting::kCompositionLimit:
     case Setting::kDigitPicks:
+    case Setting::kJuche:
       return 0;
     case Setting::kSimplifiedKeyboardLayout:
       return -1;  // the same as 繁體中文's
@@ -296,6 +297,7 @@ const char* Settings::Name(Setting setting) {
     case Setting::kWheelScroll: return "WheelScroll";
     case Setting::kCompositionLimit: return "CompositionLimit";
     case Setting::kDigitPicks: return "DigitPicks";
+    case Setting::kJuche: return "Juche";
     case Setting::kBoBan: return "BoBan";
     case Setting::kTypingCandidates: return "TypingCandidates";
     case Setting::kTraditionalChinese: return "TraditionalChinese";
@@ -340,6 +342,7 @@ void Controller::makeComposer() {
   int japanese = JapaneseModeActive(env_) ? env_.settings->get(Setting::kJapanese) : 0;
   if (!env_.settings->flag(Setting::kFullWidthToggle)) env_.fullWidth = false;  // turned off while it was on
   ReloadUserPhrases(env_);
+  if (env_.lm) env_.lm->setJuche(env_.settings->flag(Setting::kJuche));  // a new composition looks dates up again
   // The composer keeps the words it looked up, so new user phrases need a new one.
   if (composer_ && abbreviated == abbreviated_ && omitTones == omitTones_ && fuzzy == fuzzy_ && rememberChoices == rememberChoices_ && openWord == openWord_ && keyboardLayout == keyboardLayout_ && env_.models == models_ &&
       env_.userPhrasesVersion == userPhrasesVersion_ && personal_ == composerPersonal_ && japanese == japanese_) {

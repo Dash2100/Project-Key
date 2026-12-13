@@ -39,6 +39,7 @@ FOUNDATION_EXPORT NSString *const PKInputWindowKey;        // the sentence shows
 FOUNDATION_EXPORT NSString *const PKRowWidthKey;           // the row shown folded: 0 packs its candidates, 1 keeps the grid's width
 FOUNDATION_EXPORT NSString *const PKTypingCandidatesKey;
 FOUNDATION_EXPORT NSString *const PKDigitPicksKey;
+FOUNDATION_EXPORT NSString *const PKJucheKey;
 FOUNDATION_EXPORT NSString *const PKCompositionLimitKey;
 FOUNDATION_EXPORT NSString *const PKBoBanKey;
 FOUNDATION_EXPORT NSString *const PKVerticalKey;           // 候選字排列: 0 橫式, 1 直式, a candidate per line

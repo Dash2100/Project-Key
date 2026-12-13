@@ -47,6 +47,7 @@ NSString *const PKGridColumnsKey = @"GridColumns";
 NSString *const PKRowWidthKey = @"RowWidth";
 NSString *const PKTypingCandidatesKey = @"TypingCandidates";
 NSString *const PKDigitPicksKey = @"DigitPicks";
+NSString *const PKJucheKey = @"Juche";
 NSString *const PKCompositionLimitKey = @"CompositionLimit";
 NSString *const PKBoBanKey = @"BoBan";
 NSString *const PKVerticalKey = @"Vertical";
@@ -257,6 +258,7 @@ void PKRevealInputMethodInFinder(void) {
     PKRowWidthKey : @0,
     PKTypingCandidatesKey : @YES,
     PKDigitPicksKey : @NO,
+    PKJucheKey : @NO,
     PKCompositionLimitKey : @0,
     PKBoBanKey : @NO,
     PKVerticalKey : @0,
