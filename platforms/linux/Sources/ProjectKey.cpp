@@ -983,8 +983,10 @@ class Engine : public fcitx::InputMethodEngineV2 {
     if (fcitx::AddonInstance* dbus = this->dbus()) {
       dbus->call<fcitx::IDBusModule::bus>()->addObjectVTable("/projectkey", "org.projectkey.Engine", settingsObject_);
     }
-    // Fcitx5 takes Left Shift to switch input methods before an engine sees it;
-    // while Project Key uses Shift for language switching or dictation, handle it here.
+    // Fcitx5 takes Left Shift (AltTriggerKeys) to switch input methods before
+    // an engine sees it, and back only when Shift made the last switch, so from
+    // Project Key it went to English one way. While Project Key is on, Shift is
+    // always its own, for language switching or dictation or nothing.
     shiftWatcher_ = instance_->watchEvent(
         fcitx::EventType::InputContextKeyEvent, fcitx::EventWatcherPhase::PreInputMethod, [this](fcitx::Event& e) {
           auto& event = static_cast<fcitx::KeyEvent&>(e);
@@ -995,7 +997,8 @@ class Engine : public fcitx::InputMethodEngineV2 {
 
           Session* session = event.inputContext()->propertyFor(&factory_);
           Active active(session);
-          if (handleDictationKey(session->controller, event) || !SwitchesMode(settings_, Setting::kShiftToggle)) return;
+          if (handleDictationKey(session->controller, event))
+            return;
           const auto mods = event.rawKey().states();
           if (mods.test(fcitx::KeyState::Ctrl) || mods.test(fcitx::KeyState::Alt) || mods.test(fcitx::KeyState::Super))
             session->controller.handleOtherModifier();
