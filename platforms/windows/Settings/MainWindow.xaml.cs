@@ -69,6 +69,13 @@ public sealed partial class MainWindow : Window {
     }
 
     Bind(NextDoubtful, "NextDoubtful");
+    Bind(DigitPicks, "DigitPicks", false);
+    // Keep custom limits set in the registry before the picker was available.
+    int[] limits = [0, 2, 4, 8, 16, 32];
+    int savedLimit = Read("CompositionLimit", 0);
+    if (savedLimit > 0 && !limits.Contains(savedLimit)) limits = [.. limits.Append(savedLimit).OrderBy(n => n)];
+    foreach (int limit in limits) CompositionLimit.Items.Add(limit == 0 ? "不限" : $"{limit} 個音節");
+    Bind(CompositionLimit, "CompositionLimit", 0, limits);
     Bind(BoBan, "BoBan", false);
     Bind(OmitTones, "OmitTones", false);
     Bind(Abbreviated, "Abbreviated", false);
@@ -161,6 +168,8 @@ public sealed partial class MainWindow : Window {
       ShowWidthFillCard.IsEnabled = fullWidthToggle;
       DictationKeyCard.IsEnabled = Dictation.IsOn;
       FuzzySoundsCard.IsEnabled = chinese;
+      DigitPicksCard.IsEnabled = hasPinyin && typingCandidates;
+      CompositionLimitCard.IsEnabled = hasPinyin;
       BoBanCard.IsEnabled = hasZhuyin;
       OmitTonesCard.IsEnabled = canOmitTones;
       AbbreviatedCard.IsEnabled = AssociatedPhrasesCard.IsEnabled = chineseSentence;
