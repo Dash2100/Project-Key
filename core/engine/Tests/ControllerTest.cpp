@@ -2324,6 +2324,71 @@ int main(int argc, char** argv) {
   Type(controller, "nihaozh");
   assert(client.marked == "ni hao zh" && client.caret == 9);
   EscapeAll(controller, client);
+  // With a limit, the words before the last syllables are sent as typing goes on; nothing is lost or
+  // sent twice, and Return sends only the letters of what is left.
+  Type(controller, "nihaonihaonihao");
+  std::string unlimited = client.marked;
+  EscapeAll(controller, client);
+  settings.set(Setting::kCompositionLimit, 2);
+  committedBefore = client.committed;
+  Type(controller, "nihaonihaonihao");
+  std::string sentEarly = client.committed.substr(committedBefore.size());
+  assert(!sentEarly.empty() && client.marked.size() < unlimited.size());
+  std::string left = client.marked;
+  std::erase(left, ' ');
+  assert(controller.handleKey(Special(ProjectKey::Key::kReturn)));
+  assert(client.committed == committedBefore + sentEarly + left && client.marked.empty());
+  client.committed = committedBefore;
+  // 雙拼 keeps the keys of what is left, which Return sends.
+  settings.set(Setting::kKeyboardLayout, 4 + static_cast<int>(ProjectKey::Romanization::kMicrosoft));
+  std::string paired = "bzj;bzj;bzj;";
+  Type(controller, paired);
+  sentEarly = client.committed.substr(committedBefore.size());
+  assert(!sentEarly.empty() && controller.handleKey(Special(ProjectKey::Key::kReturn)));
+  left = client.committed.substr(committedBefore.size() + sentEarly.size());
+  assert(!left.empty() && left.size() < paired.size() && HasSuffix(paired, left));
+  client.committed = committedBefore;
+  settings.set(Setting::kKeyboardLayout, 5);
+  settings.remove(Setting::kCompositionLimit);
+  // With digit picking, the row shown while typing is numbered and a digit takes its word; a digit
+  // with nothing composed is the app's.
+  settings.set(Setting::kDigitPicks, 1);
+  Type(controller, "shi");
+  assert(client.panel.selectedRow == 0 && client.panel.rows.size() == 1 && client.panel.rows[0].size() > 1);
+  std::string pickedWord = client.panel.rows[0][1];
+  // It is the only word, so choosing it sends it.
+  committedBefore = client.committed;
+  assert(controller.handleKey(Press("2")) && client.marked.empty() && client.committed == committedBefore + pickedWord);
+  client.committed = committedBefore;
+  assert(!controller.handleKey(Press("2")));
+  // Backspace right after a choice puts the letters back; after more typing it deletes a letter.
+  Type(controller, "zheshiceshi");
+  std::string letters = client.marked;
+  assert(controller.handleKey(Press("2")) && client.marked != letters);
+  assert(controller.handleKey(Special(ProjectKey::Key::kBackspace)) && client.marked == letters);
+  assert(controller.handleKey(Press("2")));
+  std::string chosen = client.marked;
+  Type(controller, "a");
+  assert(controller.handleKey(Special(ProjectKey::Key::kBackspace)) && client.marked == chosen);
+  EscapeAll(controller, client);
+  // Space takes the highlighted word while others follow it, and sends the sentence at the last.
+  committedBefore = client.committed;
+  Type(controller, "zheshiceshi");
+  assert(controller.handleKey(Special(ProjectKey::Key::kSpace)));
+  assert(client.committed == committedBefore && !client.marked.empty() && client.marked != letters);
+  for (int presses = 0; presses < 3 && !client.marked.empty(); presses++) {
+    assert(client.committed == committedBefore);  // nothing is sent before the last word
+    assert(controller.handleKey(Special(ProjectKey::Key::kSpace)));
+  }
+  assert(client.marked.empty() && client.committed.size() > committedBefore.size());
+  client.committed = committedBefore;
+  // In a column, the first Down goes to the second word, the first being highlighted already.
+  settings.set(Setting::kVertical, 1);
+  Type(controller, "zheshiceshi");
+  assert(controller.handleKey(Special(ProjectKey::Key::kDown)) && client.panel.selection == 1);
+  EscapeAll(controller, client);
+  settings.remove(Setting::kVertical);
+  settings.remove(Setting::kDigitPicks);
   // 獨立輸入視窗: the letters go over the proof row instead, ‸ at a cursor inside them.
   settings.set(Setting::kInputWindow, 1);
   Type(controller, "nihao");

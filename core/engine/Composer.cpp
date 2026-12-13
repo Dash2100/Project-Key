@@ -981,7 +981,13 @@ struct KeepMemo {
 
 Composer::KeyResult Composer::typeReadingKey(char key, bool singleSyllable) {
   KeepMemo keep(keepMemo_);
+  // Ahead of the check below: a letter that begins no syllable may still end one cut anew (the i of zu ai).
+  if (!singleSyllable && resplit(key)) {
+    undoableChoices_.clear();
+    return KeyResult::kHandled;
+  }
   if (!reading_.isValidKey(key)) return KeyResult::kInvalid;
+  undoableChoices_.clear();
   if (reading_.romanized() && key == '1') return completeWithFirstTone();
   if (reading_.romanized() && key == '\'' && !reading_.continues(key)) {
     // Ends the syllable without a tone, as a key that cannot go on spelling would (xi'an for 西安, not xian).
@@ -990,6 +996,7 @@ Composer::KeyResult Composer::typeReadingKey(char key, bool singleSyllable) {
     if (!readingShown_) return KeyResult::kInvalid;
     endReading();
     afterApostrophe_ = true;
+    apostropheCursor_ = grid_.cursor();
     if (!shown) walk();
     return KeyResult::kHandled;
   }
@@ -1122,6 +1129,95 @@ bool Composer::startsSyllable(char key) const {
 // A romanization's open syllable that `key` cannot go on spelling, after a whole one typed without a tone, may
 // have begun with that one's last letters instead (bang o, then n: ban gon, as bangong is 辦公). They move to it
 // when that way `key` goes on spelling, and the syllable left is whole; fangan stays fang an, which goes on.
+bool Composer::resplit(char key) {
+  constexpr size_t kSyllablesBefore = 2, kLongestSpelling = 7;
+  Romanization romanization = reading_.romanization();
+  if (romanization == Romanization::kNone || romanization == Romanization::kGwoyeu || romanization >= Romanization::kMicrosoft) return false;
+  if (reading_.isEmpty() || afterApostrophe_ || !std::isalpha(static_cast<unsigned char>(key))) return false;
+  if (reading_.continues(key)) return false;  // tia may be on its way to tian
+
+  // The syllables before the open one that are still as typed: no tone, not chosen, no punctuation.
+  std::vector<std::string> pieces;
+  for (size_t at = grid_.cursor() - (readingShown_ ? 1 : 0); at > apostropheCursor_ && pieces.size() < kSyllablesBefore; at--) {
+    const std::string& letters = typed_[at - 1];
+    bool chosen = std::any_of(segments_.begin(), segments_.end(), [&](const Segment& segment) {
+      return segment.chosen && at - 1 >= segment.start && at - 1 < segment.start + segment.length;
+    });
+    bool asTyped = !letters.empty() && std::all_of(letters.begin(), letters.end(), [](unsigned char c) { return std::isalpha(c); });
+    if (chosen || !asTyped || grid_.readings()[at - 1].back() != kAnyTone) break;
+    pieces.insert(pieces.begin(), letters);
+  }
+  size_t before = pieces.size();
+
+  auto spelled = [this](const std::string& letters) {
+    Reading probe = reading_;
+    probe.clear();
+    for (char c : letters) {
+      if ((!probe.isEmpty() && !probe.continues(c)) || !probe.combineKey(c)) return std::optional<Reading>();
+    }
+    return std::optional<Reading>(probe);
+  };
+  // What a cut costs: its syllables short of whole, then its syllables.
+  using Cost = std::pair<size_t, size_t>;
+  auto cost = [&](const std::string& piece, bool last) -> std::optional<Cost> {
+    std::optional<Reading> syllable = spelled(piece);
+    if (!syllable) return std::nullopt;
+    if (syllable->isWhole()) {
+      if (!last && !dictionary_->hasUnigrams(syllable->symbols() + kAnyTone)) return std::nullopt;
+      return Cost{0, 1};
+    }
+    // Before the last, only an initial alone stands short of a whole syllable.
+    if (!last && !(abbreviated_ && dictionary_->hasUnigrams(syllable->symbols() + Reading::kInitialSuffix))) return std::nullopt;
+    return Cost{1, 1};
+  };
+
+  const std::string open = reading_.composedString();
+  std::vector<std::string> greedy = pieces;
+  greedy.insert(greedy.end(), {open, std::string(1, key)});
+  std::string letters;
+  for (const std::string& piece : greedy) letters += piece;
+
+  Cost unreachable{letters.size() + 1, 0};
+  Cost greedyCost{0, 0};
+  for (size_t i = 0; i < greedy.size(); i++) {
+    std::optional<Cost> piece = cost(greedy[i], i + 1 == greedy.size());
+    if (!piece) {
+      greedyCost = unreachable;
+      break;
+    }
+    greedyCost = {greedyCost.first + piece->first, greedyCost.second + piece->second};
+  }
+  // The cheapest cut of the letters from each place to the end, longer syllables first among equals.
+  std::vector<Cost> best(letters.size() + 1, unreachable);
+  std::vector<size_t> next(letters.size() + 1, 0);
+  best[letters.size()] = {0, 0};
+  for (size_t from = letters.size(); from-- > 0;) {
+    for (size_t length = std::min(kLongestSpelling, letters.size() - from); length > 0; length--) {
+      size_t to = from + length;
+      if (best[to] == unreachable) continue;
+      std::optional<Cost> piece = cost(letters.substr(from, length), to == letters.size());
+      if (!piece) continue;
+      Cost total{piece->first + best[to].first, piece->second + best[to].second};
+      if (total < best[from]) {
+        best[from] = total;
+        next[from] = to;
+      }
+    }
+  }
+  if (!(best[0] < greedyCost)) return false;
+
+  hideReading();
+  for (size_t i = 0; i < before; i++) deleteReadingBeforeCursor();
+  for (size_t from = 0; from < letters.size(); from = next[from]) {
+    reading_ = *spelled(letters.substr(from, next[from] - from));
+    bool last = next[from] == letters.size();
+    showReading(/*ending=*/!last);
+    if (!last) endReading();
+  }
+  walk();
+  return true;
+}
+
 bool Composer::moveInitialForward(char key) {
   Romanization romanization = reading_.romanization();
   if (romanization == Romanization::kNone || romanization == Romanization::kGwoyeu || romanization >= Romanization::kMicrosoft) return false;
@@ -1184,19 +1280,23 @@ void Composer::showReading(bool ending) {
 bool Composer::insertReading(const std::string& reading, const std::string& letters) {
   size_t at = grid_.cursor();
   if (!grid_.insertReading(reading)) return false;
+  if (at < apostropheCursor_) apostropheCursor_++;
   typed_.insert(typed_.begin() + static_cast<std::ptrdiff_t>(at), letters);
   return true;
 }
 
 void Composer::deleteReadingBeforeCursor() {
   size_t at = grid_.cursor();
-  if (grid_.deleteReadingBeforeCursor()) typed_.erase(typed_.begin() + static_cast<std::ptrdiff_t>(at - 1));
+  if (!grid_.deleteReadingBeforeCursor()) return;
+  typed_.erase(typed_.begin() + static_cast<std::ptrdiff_t>(at - 1));
+  if (at <= apostropheCursor_) apostropheCursor_--;
 }
 
 bool Composer::deleteReadingAfterCursor() {
   size_t at = grid_.cursor();
   if (!grid_.deleteReadingAfterCursor()) return false;
   typed_.erase(typed_.begin() + static_cast<std::ptrdiff_t>(at));
+  if (at < apostropheCursor_) apostropheCursor_--;
   return true;
 }
 
@@ -1258,6 +1358,7 @@ bool Composer::insertSymbols(const std::string& reading, const std::string& lett
   if (!readingShown_) showReading(/*ending=*/true);  // the open syllable goes in as its word
   endReading();
   insertReading(reading, letters);
+  undoableChoices_.clear();
   walk();
   return true;
 }
@@ -1301,6 +1402,49 @@ bool Composer::isToneKey(char key) const {
   if (reading_.romanized()) return key >= '1' && key <= '5';
   std::vector<BopomofoSyllable::Component> components = reading_.keyboardLayout()->keyToComponents(key);
   return components.size() == 1 && BopomofoSyllable(components[0]).hasToneMarker();
+}
+
+size_t Composer::overflow(size_t limit) const {
+  size_t count = 0;
+  for (size_t i = 0; i + 1 < segments_.size() && grid_.length() - count > limit; i++) {
+    count = segments_[i].start + segments_[i].length;
+  }
+  return count;
+}
+
+std::string Composer::popFront(size_t count) {
+  std::string text;
+  for (const Segment& segment : segments_) {
+    if (segment.start < count) text += segment.text;
+  }
+  size_t cursor = grid_.cursor();
+  grid_.setCursor(count);
+  while (grid_.cursor() > 0) deleteReadingBeforeCursor();
+  grid_.setCursor(cursor - count);
+  recentSinglePicks_.clear();  // their positions were counted from the words taken out
+  undoableChoices_.clear();
+  setTextBefore(hanBefore_ + text);
+  walk();
+  return text;
+}
+
+std::optional<size_t> Composer::undoChoice() {
+  if (undoableChoices_.empty()) return std::nullopt;
+  Choice choice = std::move(undoableChoices_.back());
+  undoableChoices_.pop_back();
+  auto word = std::find_if(segments_.begin(), segments_.end(), [&](const Segment& segment) {
+    return segment.chosen && segment.start == choice.start && segment.length == choice.length;
+  });
+  if (word == segments_.end()) return std::nullopt;  // deleted or changed since it was chosen
+  size_t cursor = grid_.cursor();
+  grid_.setCursor(choice.start + choice.length);
+  for (size_t i = 0; i < choice.length; i++) deleteReadingBeforeCursor();
+  for (size_t i = 0; i < choice.readings.size(); i++) insertReading(choice.readings[i], choice.letters[i]);
+  if (cursor >= choice.start + choice.length) cursor = cursor - choice.length + choice.readings.size();
+  grid_.setCursor(std::min(cursor, grid_.length()));
+  recentSinglePicks_.clear();
+  walk();
+  return choice.start;
 }
 
 bool Composer::backspace() {
@@ -1398,6 +1542,8 @@ void Composer::clear() {
   sentenceBefore_.clear();
   recurBigrams_.clear();
   recentSinglePicks_.clear();
+  undoableChoices_.clear();
+  apostropheCursor_ = 0;
   endReading();
   grid_.clear();
   typed_.clear();
@@ -2862,12 +3008,14 @@ void Composer::reloadWords() {
   grid_ = Formosa::Gramambular2::ReadingGrid(dictionary_);
   std::vector<std::string> typed = std::move(typed_);
   typed_.clear();
+  size_t apostrophe = std::exchange(apostropheCursor_, 0);  // the same readings go back in
   // A syllable whose every word was just excluded does not go back in, so the cursor counts those that do.
   size_t kept = 0;
   for (size_t i = 0; i < readings.size(); i++) {
     if (insertReading(readings[i], typed[i]) && i < cursor) kept++;
   }
   grid_.setCursor(kept);
+  apostropheCursor_ = std::min(apostrophe, grid_.length());
   walk();
 }
 
@@ -2891,8 +3039,14 @@ bool Composer::choose(const Segment& segment, const std::string& value, bool fro
     size_t typedLength = std::find(splits.begin(), splits.end(), AnyTone(candidate.reading)) != splits.end() ? 1 : length;
     std::string typed = grid_.readings()[start];
     for (size_t i = start + 1; i < start + typedLength; i++) typed += grid_.readingSeparator() + grid_.readings()[i];
+    Choice undo{start, length, {}, {}};
+    for (size_t i = start; i < start + typedLength; i++) {
+      undo.readings.push_back(grid_.readings()[i]);
+      undo.letters.push_back(typedLetters(i));
+    }
     if (typed != candidate.reading) replaceReadings(start, typedLength, candidate.reading);
     if (grid_.overrideCandidate(start, candidate)) {
+      undoableChoices_.push_back(std::move(undo));
       endReading();  // a word chosen ends the syllable being typed
       walk();
       std::string previousReading, previousValue, hanContext = hanBefore_;

@@ -226,6 +226,8 @@ int Settings::DefaultValue(Setting setting) {
     case Setting::kSpaceAction:
     case Setting::kReturnAction:
     case Setting::kEmojiList:
+    case Setting::kCompositionLimit:
+    case Setting::kDigitPicks:
       return 0;
     case Setting::kSimplifiedKeyboardLayout:
       return -1;  // the same as 繁體中文's
@@ -292,6 +294,8 @@ const char* Settings::Name(Setting setting) {
     case Setting::kReturnAction: return "ReturnAction";
     case Setting::kEmojiList: return "EmojiList";
     case Setting::kWheelScroll: return "WheelScroll";
+    case Setting::kCompositionLimit: return "CompositionLimit";
+    case Setting::kDigitPicks: return "DigitPicks";
     case Setting::kBoBan: return "BoBan";
     case Setting::kTypingCandidates: return "TypingCandidates";
     case Setting::kTraditionalChinese: return "TraditionalChinese";
@@ -1509,8 +1513,10 @@ bool Controller::handleComposing(const KeyEvent& event) {
   if (event.key != Key::kCharacter && event.key != Key::kBackspace && event.key != Key::kEscape) endRomaji();
   switch (event.key) {
     case Key::kSpace:
-      // Space accepts the sentence. The first tone is 1, and Down opens the candidates.
+      // Space accepts the sentence. The first tone is 1, and Down opens the candidates. With numbered
+      // words, it first goes through them one at a time.
       if (romanized() && !empty) {
+        if (pickHighlighted()) return true;
         composer_->endOpenSyllable();
         commitWithAssociated(composer_->text() + composer_->pendingReading());
         return true;
@@ -1539,7 +1545,10 @@ bool Controller::handleComposing(const KeyEvent& event) {
       return true;
     case Key::kDown:
       if (empty) return false;
-      if (composer_->pendingReading().empty()) startChoosingAt(openSegment().value_or(defaultSegment()));
+      if (!composer_->pendingReading().empty()) return true;
+      // A numbered column highlights its first word already, so Down moves on from it.
+      if (digitsPick() && rowSegment_ && env_.settings->flag(Setting::kVertical)) startChoosingAtNext();
+      else startChoosingAt(openSegment().value_or(defaultSegment()));
       return true;
     case Key::kTab: {
       // The sentence as the proof row has it: guesses for syllables still shown as Zhuyin. Shift+Tab
@@ -1579,6 +1588,7 @@ bool Controller::handleComposing(const KeyEvent& event) {
       return true;
     case Key::kBackspace:
       if (empty) return false;
+      if (undoChoice()) return true;
       if (!romaji_.empty()) romaji_.pop_back();  // the letter is the reading it takes out
       if (!roman_.keys.empty()) {
         roman_.keys.pop_back();
@@ -1586,7 +1596,7 @@ bool Controller::handleComposing(const KeyEvent& event) {
           composer_->clear();
           roman_.literal = false;
           for (char c : roman_.keys) {
-            if (!composer_->isReadingKey(c) || composer_->typeReadingKey(c) == Composer::KeyResult::kInvalid) {
+            if (composer_->typeReadingKey(c) == Composer::KeyResult::kInvalid) {
               composer_->clear();
               composer_->insertLiteral(roman_.keys);
               roman_.literal = true;
@@ -1610,11 +1620,7 @@ bool Controller::handleComposing(const KeyEvent& event) {
       // At the end, where the cursor has nowhere to go, Right opens the candidates and moves on to the
       // next one, as the highlighted guess in the row shown while typing is the one it moves on from.
       if (!empty && !extending && composer_->pendingReading().empty() && composer_->cursor() == composer_->readingCount()) {
-        startChoosingAt(openSegment().value_or(defaultSegment()), /*render=*/false);
-        if (choosing_) {
-          selection_ = std::min(static_cast<int>(candidates_.size()) - 1, selection_ + 1);
-          refresh();
-        }
+        startChoosingAtNext();
         return true;
       }
       [[fallthrough]];
@@ -1663,8 +1669,10 @@ bool Controller::handleComposing(const KeyEvent& event) {
   }
   cursorMoved_ = false;
   typed_ = true;
-  // The keypad's digits pick from the row shown while typing, as they say; typing goes on.
-  if (event.numpad && key >= '1' && key < '1' + columns() && rowSegment_ && env_.settings->flag(Setting::kKeypadPicks)) {
+  // The keypad's digits pick from the row shown while typing, as they say, and with a romanization the
+  // digit row's too when set to; typing goes on.
+  bool picks = event.numpad ? env_.settings->flag(Setting::kKeypadPicks) : !event.shift && digitsPick();
+  if (picks && key >= '1' && key < '1' + columns() && rowSegment_ && !composer_->isEmpty()) {
     pickFromTypingRow(key - '1');
     return true;
   }
@@ -1696,19 +1704,20 @@ bool Controller::handleComposing(const KeyEvent& event) {
       }
       if (run) {
         roman_.keys += key;
-        if (roman_.literal || !composer_->isReadingKey(key) ||
-            composer_->typeReadingKey(key) == Composer::KeyResult::kInvalid) {
+        if (roman_.literal || composer_->typeReadingKey(key) == Composer::KeyResult::kInvalid) {
           composer_->clear();
           composer_->insertLiteral(roman_.keys);
           roman_.literal = true;
         }
         updateRomanOffers();
+        commitOverflow();
         refresh();
         return true;
       }
       bool single = boBan();
       if (composer_->typeReadingKey(key, single) == Composer::KeyResult::kInvalid) client_.beep();
       else if (single && !composer_->hasPendingReading()) startChoosingAt(0, /*render=*/false);
+      commitOverflow();
       refresh();
       return true;
     }
@@ -1898,6 +1907,7 @@ bool Controller::handleChoosing(const KeyEvent& event) {
         excludeSelected();
         return true;
       }
+      if (symbolReading_.empty() && undoChoice()) return true;
       choosing_ = false;
       if (boBan() || !symbolReading_.empty()) composer_->backspace();
       break;
@@ -2450,7 +2460,9 @@ void Controller::pick(int index, bool moveOn) {
     startChoosingAt(*next);
   } else {
     choosing_ = false;
-    refresh();
+    // With numbered words, choosing the last one is the end of the sentence, as in other 拼音 IMEs.
+    if (digitsPick() && choosingPrefix() && !openSegment()) commitWithAssociated(composer_->text());
+    else refresh();
   }
 }
 
@@ -2792,6 +2804,63 @@ Composer& Controller::mandarin() {
 bool Controller::offersJapanese() const {
   return env_.settings->get(Setting::kJapanese) == 1 && env_.settings->flag(Setting::kEnglishMode) &&
          RomanizationOf(keyboardLayout_) == Romanization::kNone;
+}
+
+// The keys typed after the words sent, whose keys, tone digits and ' go; empty when they don't line up.
+// 雙拼 (`paired`) takes two keys a syllable and keeps no letters of them to compare.
+static std::string KeysAfter(const std::string& keys, const std::vector<std::string>& sent, bool paired) {
+  size_t at = 0;
+  for (const std::string& letters : sent) {
+    size_t length = paired ? 2 : letters.size();
+    if (length == 0 || at + length > keys.size() || (!paired && keys.compare(at, length, letters) != 0)) return {};
+    at += length;
+    while (at < keys.size() && (std::isdigit(static_cast<unsigned char>(keys[at])) || keys[at] == '\'')) at++;
+  }
+  return keys.substr(at);
+}
+
+void Controller::commitOverflow() {
+  int limit = env_.settings->get(Setting::kCompositionLimit);
+  if (limit <= 0 || !romanized() || choosing_ || selectAnchor_ || roman_.literal || roman_.preferred) return;
+  if (composer_->cursor() != composer_->readingCount()) return;  // the user is correcting an earlier word
+  composer_->refine();
+  size_t count = composer_->overflow(static_cast<size_t>(limit));
+  if (!count) return;
+  std::vector<std::string> sent;
+  for (size_t i = 0; i < count; i++) sent.push_back(composer_->typedLetters(i));
+  std::string text = composer_->popFront(count);
+  client_.insertText(text);
+  rememberCommitted(text);
+  learn(text);
+  roman_.keys = KeysAfter(roman_.keys, sent, RomanizationOf(keyboardLayout_) >= Romanization::kMicrosoft);
+  updateRomanOffers();
+  pinnedRow_.reset();
+}
+
+bool Controller::undoChoice() {
+  if (!choosingPrefix() || !openSegment()) return false;  // all chosen: it deletes, as before
+  std::optional<size_t> start = composer_->undoChoice();
+  if (!start) return false;
+  bool reopen = std::exchange(choosing_, false);
+  updateRomanOffers();
+  if (reopen) startChoosingAt(*start);
+  else refresh();
+  return true;
+}
+
+bool Controller::pickHighlighted() {
+  if (!digitsPick() || !rowSegment_ || !panel_) return false;
+  std::optional<Segment> word = composer_->segmentFrom(*rowSegment_);
+  if (!word || word->start + word->length >= composer_->readingCount()) return false;
+  pickFromTypingRow(panel_->selection);
+  return true;
+}
+
+void Controller::startChoosingAtNext() {
+  startChoosingAt(openSegment().value_or(defaultSegment()), /*render=*/false);
+  if (!choosing_) return;
+  selection_ = std::min(static_cast<int>(candidates_.size()) - 1, selection_ + 1);
+  refresh();
 }
 
 void Controller::commit() {
@@ -3136,7 +3205,7 @@ void Controller::refresh() {
     if (guesses.empty()) return;
     panel.rows = {guesses};
     panel.columns = columns();
-    panel.selectedRow = -1;
+    panel.selectedRow = digitsPick() ? 0 : -1;  // a selected row is numbered
     panel.selection = guessAt;
     panel.pageLabel = guessPage;
   };
