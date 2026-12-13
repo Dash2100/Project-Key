@@ -91,10 +91,10 @@ class CandidateWindow {
   float scale_ = 1;
   // The selection highlight slides from one rect to the other, relative to the rows.
   D2D1_RECT_F pillFrom_{}, pillTo_{};
-  // resizing_: the window changing shape, moving and resizing from frameFrom_ to frameTo_ while
+  // resizing_: the window changes size at the new caret position while
   // progress_ runs from 0 to 1: the rows move from oldRowTop_ and a proof row that comes, goes
   // or changes sides fades from its place in oldContent_ to its new one.
-  RECT frameFrom_{}, frameTo_{};
+  Metrics::PanelResize<LONG> resize_{};
   ULONGLONG slideStart_ = 0, resizeStart_ = 0;
   bool sliding_ = false, resizing_ = false;
   std::optional<PanelContent> oldContent_;

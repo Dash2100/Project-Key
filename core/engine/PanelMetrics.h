@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -137,6 +138,31 @@ inline int PanelY(bool above, int lineTop, int lineBottom, int gap, int height) 
 inline float PageLineWidth(float labelWidth) {
   return kCellSide + labelWidth + kCellSide;
 }
+
+// A caret correction takes effect immediately. Only the previous size survives
+// into the animation. Pin the edge facing the caret (AppKit's Y axis points up).
+template <typename T>
+struct PanelResize {
+  struct Bounds {
+    T x, y, width, height;
+  };
+  Bounds target;
+  T oldWidth, oldHeight;
+  bool pinMaxY;
+
+  bool changesSize() const { return oldWidth != target.width || oldHeight != target.height; }
+
+  Bounds at(double progress) const {
+    auto mix = [progress](T from, T to) -> T {
+      double value = from + (to - from) * progress;
+      if constexpr (std::is_integral_v<T>) return static_cast<T>(std::lround(value));
+      return static_cast<T>(value);
+    };
+    T height = mix(oldHeight, target.height);
+    T y = pinMaxY ? target.y + (target.height - height) : target.y;
+    return {target.x, y, mix(oldWidth, target.width), height};
+  }
+};
 
 // Height of the rows shown: each row's line, or a column's lines, apart by kCellGap, and the padding;
 // with pageLine, 直式's page line after them (its top is RowsHeight(rows) - kRowBottom).

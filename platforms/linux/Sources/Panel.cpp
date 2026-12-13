@@ -522,12 +522,9 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
     };
   }
   bool wasVisible = panel_->mapped && !panelFade_.hiding();
-  // One window changing shape: it moves and resizes to the new content, across the text when it
-  // changes sides, while the highlight slides, the rows move with it and the proof row fades
-  // between its places.
   bool animate = wasVisible && content_ && !ReducesMotion();
   Rect from = shownSelectionRect();
-  Frame frameFrom = panel_->frame;
+  const Frame current = panel_->frame;
   std::optional<PanelContent> old = content_;
   bool oldProofBelow = proofBelow_;
   float oldRowTop = content_ ? shownRowTop() : 0;
@@ -586,18 +583,11 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
   }
   pillTo_ = to;
 
-  Frame target{left, top, width, height};
-  if (animate && oldProofBelow != proofBelow_ && screen_->compositorPlaces()) {
-    // On Wayland the compositor has already moved the popup across the caret; interpolating y
-    // through 0 would drop the gap, shrink the surface, and bounce the compositor back.
-    frameFrom.y = PanelY(proofBelow_, caret.top(), caret.bottom(), gap, frameFrom.height);
-    panel_->place(frameFrom);
-  }
-  bool moved = frameFrom.x != left || frameFrom.y != top || frameFrom.width != width || frameFrom.height != height;
-  resizing_ = animate && (moved || oldRowTop != rowTop() || old->showsProof != content_->showsProof || oldProofBelow != proofBelow_);
+  resize_ = {{left, top, width, height}, current.width, current.height, proofBelow_};
+  resizing_ = animate && (resize_.changesSize() || oldRowTop != rowTop() || old->showsProof != content_->showsProof || oldProofBelow != proofBelow_);
   if (resizing_) {
-    frameFrom_ = frameFrom;
-    frameTo_ = target;
+    const auto start = resize_.at(0);
+    panel_->place({start.x, start.y, start.width, start.height});
     resizeStart_ = NowMs();
     oldContent_ = std::move(old);
     oldProofBelow_ = oldProofBelow;
@@ -606,7 +596,7 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
   } else {
     oldContent_.reset();
     progress_ = 1;
-    panel_->place(target);
+    panel_->place({left, top, width, height});
   }
   if (split) {
     proofContent_ = content;
@@ -695,11 +685,8 @@ bool Panel::tickPanel() {
   if (resizing_) {
     float t = std::min(1.f, static_cast<float>(now - resizeStart_) / kResizeMs);
     float e = Ease(t);
-    auto mix = [e](int a, int b) { return static_cast<int>(std::lround(a + (b - a) * e)); };
-    int left = mix(frameFrom_.x, frameTo_.x), top = mix(frameFrom_.y, frameTo_.y);
-    int right = mix(frameFrom_.x + frameFrom_.width, frameTo_.x + frameTo_.width);
-    int bottom = mix(frameFrom_.y + frameFrom_.height, frameTo_.y + frameTo_.height);
-    panel_->place({left, top, right - left, bottom - top});
+    const auto frame = resize_.at(e);
+    panel_->place({frame.x, frame.y, frame.width, frame.height});
     placeRows();
     progress_ = e;
     if (t >= 1) {
@@ -1187,7 +1174,8 @@ void Panel::avoidPanel() {
     if (x + b.width > screen_->width()) x = p.x - gap - b.width;
     badge_->place({x, b.y, b.width, b.height});
   };
-  avoid(resizing_ ? frameTo_ : panel_->frame);
+  const auto& target = resize_.target;
+  avoid({target.x, target.y, target.width, target.height});
   if (proofContent_) avoid(panel_->proofFrame);
 }
 

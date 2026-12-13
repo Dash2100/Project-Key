@@ -169,9 +169,9 @@ class Panel {
   bool proofBelow_ = false;  // window above the text: proof row last, next to the text
   bool rounded_ = false;     // a compositor shows the corners through
   Rect pillFrom_, pillTo_;  // the highlight slides from one to the other, relative to the rows
-  Frame frameFrom_, frameTo_;
+  Metrics::PanelResize<int> resize_{};
   uint64_t slideStart_ = 0, resizeStart_ = 0;
-  // resizing_: the window changing shape, moving and resizing from frameFrom_ to frameTo_ while
+  // resizing_: the window changes size at the new caret position while
   // progress_ runs from 0 to 1: the rows move from oldRowTop_ and a proof row that comes, goes
   // or changes sides fades from its place in oldContent_ to its new one.
   bool sliding_ = false, resizing_ = false;

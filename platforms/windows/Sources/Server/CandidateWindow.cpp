@@ -377,9 +377,6 @@ void CandidateWindow::show(const PanelContent& content, const RECT& anchor, HWND
   if (!ensureWindow()) return;
   useAppearance(appearance);
   bool wasVisible = visible();
-  // One window changing shape: it moves and resizes to the new content, across the text when it
-  // changes sides, while the highlight slides, the rows move with it and the proof row fades
-  // between its places.
   bool animate = wasVisible && content_ && !ReducesMotion();
   D2D1_RECT_F from = shownSelectionRect();
   std::optional<PanelContent> old = content_;
@@ -426,11 +423,11 @@ void CandidateWindow::show(const PanelContent& content, const RECT& anchor, HWND
   pillTo_ = to;
 
   RECT current = this->frame();
-  bool moved = !EqualRect(&current, &frame);
-  resizing_ = animate && (moved || oldRowTop != rowTop() || old->showsProof != content_->showsProof || oldProofBelow != proofBelow_);
+  resize_ = {{frame.left, frame.top, width, height}, current.right - current.left, current.bottom - current.top, proofBelow_};
+  resizing_ = animate && (resize_.changesSize() || oldRowTop != rowTop() || old->showsProof != content_->showsProof || oldProofBelow != proofBelow_);
   if (resizing_) {
-    frameFrom_ = current;
-    frameTo_ = frame;
+    const auto start = resize_.at(0);
+    SetWindowPos(hwnd_, HWND_TOPMOST, start.x, start.y, start.width, start.height, SWP_NOACTIVATE);
     resizeStart_ = GetTickCount64();
     oldContent_ = std::move(old);
     oldProofBelow_ = oldProofBelow;
@@ -585,10 +582,8 @@ void CandidateWindow::tick() {
   if (resizing_) {
     float t = std::min(1.f, static_cast<float>(now - resizeStart_) / kResizeMs);
     float e = Ease(t);
-    auto mix = [e](LONG a, LONG b) { return static_cast<int>(std::lround(a + (b - a) * e)); };
-    int left = mix(frameFrom_.left, frameTo_.left), top = mix(frameFrom_.top, frameTo_.top);
-    int right = mix(frameFrom_.right, frameTo_.right), bottom = mix(frameFrom_.bottom, frameTo_.bottom);
-    SetWindowPos(hwnd_, HWND_TOPMOST, left, top, right - left, bottom - top, SWP_NOACTIVATE);
+    const auto frame = resize_.at(e);
+    SetWindowPos(hwnd_, HWND_TOPMOST, frame.x, frame.y, frame.width, frame.height, SWP_NOACTIVATE);
     progress_ = e;
     if (t >= 1) {
       resizing_ = false;

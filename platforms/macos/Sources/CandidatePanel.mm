@@ -177,6 +177,7 @@ NSColor *PKThemePresetColor(NSInteger choice) {
 // Moves the selection highlight to the content's selection, sliding there when animated.
 - (void)moveSelectionAnimated:(BOOL)animated;
 // Where the rows start, as drawn now.
+- (CGFloat)rowTop;
 - (CGFloat)shownRowTop;
 // What a click at this point in the window lands on.
 - (PanelHit)hitAt:(NSPoint)location;
@@ -647,7 +648,7 @@ NSColor *PKThemePresetColor(NSInteger choice) {
   BOOL _aboveText;  // independent of the order of rows inside the window
   BOOL _hiding;     // fading out; a show before it ends fades back in
   NSUInteger _fades;  // counts fades, so a fade-out that ends after a show does not order the window out
-  NSTimer *_morphTimer;  // moves and resizes the window to _target, with the view's progress
+  NSTimer *_morphTimer;  // resizes the window at _target, with the view's progress
   NSString *_announced;  // what VoiceOver last read of the selection; nil while typing or hidden
   CGFloat _scale;  // the size the container's corners were made for
   CGFloat _wheelRest;  // what the wheel or swipe moved short of a row
@@ -866,7 +867,10 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
   [_view moveSelectionAnimated:animate];
   [_morphTimer invalidate];
   _morphTimer = nil;
-  if (animate) {
+  const PanelResize<CGFloat> resize{{NSMinX(frame), NSMinY(frame), size.width, size.height}, NSWidth(from), NSHeight(from), !_aboveText};
+  if (animate && (resize.changesSize() || oldRowTop != _view.rowTop || old.showsProof != content.showsProof || oldProofBelow != _view.proofBelow)) {
+    const auto initial = resize.at(0);
+    [_panel setFrame:NSMakeRect(initial.x, initial.y, initial.width, initial.height) display:NO];
     [_view morphFrom:old proofBelow:oldProofBelow rowTop:oldRowTop];
     NSTimeInterval start = NSDate.timeIntervalSinceReferenceDate;
     __weak PKCandidatePanel *weakSelf = self;
@@ -876,10 +880,8 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
       if (!panel || t >= 1) [timer invalidate];
       if (!panel) return;
       CGFloat e = Ease(t);
-      NSRect to = panel->_target;
-      [panel->_panel setFrame:NSMakeRect(NSMinX(from) + (NSMinX(to) - NSMinX(from)) * e, NSMinY(from) + (NSMinY(to) - NSMinY(from)) * e,
-                                         NSWidth(from) + (NSWidth(to) - NSWidth(from)) * e, NSHeight(from) + (NSHeight(to) - NSHeight(from)) * e)
-                      display:YES];
+      const auto bounds = resize.at(e);
+      [panel->_panel setFrame:NSMakeRect(bounds.x, bounds.y, bounds.width, bounds.height) display:YES];
       [panel->_panel invalidateShadow];
       panel->_view.progress = e;
       if (t >= 1) panel->_morphTimer = nil;
