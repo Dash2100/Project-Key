@@ -65,6 +65,11 @@ def run(command, stdin_text, env=None):
     return outputs
 
 
+def profile_of(row):
+    """chat or formal: the kind of app the row is typed in. The first sets have no profile column; their chat register is chat."""
+    return row.get("profile") or ("chat" if row["register"] == "chat" else "formal")
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("system", choices=["projectkey", "shanjie", "zeroc", "mac"])
@@ -76,8 +81,8 @@ def main():
     p.add_argument("--chat-bin", type=Path, help="mac: imedrive-chat.app from mac/build.sh; chat rows are typed through it, so an input "
                    "method that picks its settings by app sees them coming from a chat app (see README.md, section macOS 安裝版)")
     p.add_argument("--profile", choices=["register", "chat", "formal"], default="register",
-                   help="shanjie: 善解's profile; register (default) types chat rows with chat and news rows with formal, as its App "
-                        "does in a chat app and in other apps; chat or formal uses one profile for every row")
+                   help="shanjie: 善解's profile; register (default) types each row with its profile column (sets without one: chat rows "
+                        "with chat, the rest with formal), as its App does in a chat app and in other apps; chat or formal uses one profile for every row")
     p.add_argument("--models", type=Path)
     p.add_argument("--release", type=Path)
     p.add_argument("--python", type=Path)
@@ -102,7 +107,7 @@ def main():
         outputs = run([a.bin, files["data.txt"], files["bigram.bin"]], stdin, env)
     elif a.system == "shanjie":
         meta["profile"] = a.profile
-        profiles = [a.profile if a.profile != "register" else ("chat" if r["register"] == "chat" else "formal") for r in rows]
+        profiles = [a.profile if a.profile != "register" else profile_of(r) for r in rows]
         outputs = [None] * len(rows)
         with tempfile.TemporaryDirectory() as tmp:
             for profile in ("chat", "formal"):
@@ -132,10 +137,10 @@ def main():
                 sys.exit(f"{got} was written with other settings, or with no record of them; delete it to start over")
         else:
             settings_file.write_text(json.dumps(run_settings) + "\n", encoding="utf-8")
-        # Without --chat-bin every row goes through --bin; with it, chat rows go through --chat-bin and news rows through --bin.
+        # Without --chat-bin every row goes through --bin; with it, chat-profile rows go through --chat-bin and the rest through --bin.
         # Both write to the same partial file, which imedrive appends to and skips the ids already in.
-        runs = [(a.bin, rows)] if not a.chat_bin else [(a.chat_bin, [r for r in rows if r["register"] == "chat"]),
-                                                       (a.bin, [r for r in rows if r["register"] != "chat"])]
+        runs = [(a.bin, rows)] if not a.chat_bin else [(a.chat_bin, [r for r in rows if profile_of(r) == "chat"]),
+                                                       (a.bin, [r for r in rows if profile_of(r) != "chat"])]
         typed_before = dict(zip((r["id"] for r in rows), before))
         with tempfile.TemporaryDirectory() as tmp:
             for n, (driver, part) in enumerate(runs):

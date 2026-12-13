@@ -165,9 +165,10 @@ def concise_first(syls, sentence, revised, concised):
 
 def write_testset(path, rows, zhuyin):
     with path.open("w", encoding="utf-8", newline="\n") as f:
-        f.write("id\tregister\tsource\ttext_before\tsentence\tzhuyin\n")
+        extra = ["profile"] if rows and "profile" in rows[0] else []  # the first sets have no profile column and keep their hashes
+        f.write("\t".join(["id", "register", "source", "text_before", "sentence", "zhuyin"] + extra) + "\n")
         for r in rows:
-            f.write("\t".join([r["id"], r["register"], r["source"], r["text_before"], r["sentence"], " ".join(zhuyin[r["sentence"]])]) + "\n")
+            f.write("\t".join([r["id"], r["register"], r["source"], r["text_before"], r["sentence"], " ".join(zhuyin[r["sentence"]])] + [r[k] for k in extra]) + "\n")
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 

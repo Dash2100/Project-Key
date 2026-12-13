@@ -6,7 +6,7 @@
 
 | 檔案 | 用途 |
 |---|---|
-| `collect/` | 測試文字的來源：抓取政府新聞稿的腳本（`scrape.py` 產生上一層的 `news.jsonl`，快取存於 `raw/`；遵守 robots.txt，同一主機每次請求間隔至少 1.1 秒）、各機關的授權紀錄（`news-sources.md`）與口語文字的撰寫指示（`chat-brief.md`） |
+| `collect/` | 測試文字的來源：抓取政府新聞稿的腳本（`scrape.py` 產生上一層的 `news.jsonl`，快取存於 `raw/`；遵守 robots.txt，同一主機每次請求間隔至少 1.1 秒）、各機關的授權紀錄（`news-sources.md`）與口語文字的撰寫指示（`chat-brief.md`）；第三批另有開放資料介面的蒐集腳本（`opendata.py`）、生成類的撰寫指示與紀錄（`gen-brief.md`）及合併腳本（`written.py`） |
 | `make_testset.py` | 切分、篩選、去污染與抽樣，產生不含讀音的列 |
 | `moe.py` | 讀取教育部辭典的字頭與讀音 |
 | `ANNOTATION.md` | 讀音標註規範（校對者與判定者依此作業） |
@@ -97,4 +97,36 @@ python -I -X utf8 readings.py agree rows.tsv --proposal proposal.jsonl --v1 v1\*
 #    判定者對 disagreements.jsonl 逐一擇定讀音（adjudication.jsonl）
 python -I -X utf8 readings.py apply rows.tsv --proposal proposal.jsonl --v1 ... --v2 ... --adjudication adjudication.jsonl `
   --out ..\..\tests\fair\fresh-2026-12.tsv --typed ..\..\tests\fair\fresh-2026-12-typed.tsv --moe ...
+```
+
+## 第三批（十九個分類）
+
+分類、來源與規則見 [PROTOCOL.md](PROTOCOL.md) 第 7 節。生成類先行建置與凍結；真實類只收 2026 年 12 月 14 日以後發布的文字。
+
+```sh
+# 生成類：三個模型各依 collect/gen-brief.md 寫出 <gen>/<model>/<register>.txt，合併成 <gen>/<register>.jsonl
+python3 -I collect/written.py <gen>
+
+# 真實類（uv run --no-project --with requests --with beautifulsoup4 python -I ...）
+collect/scrape.py --dates=2026-12-14,2026-12-15 --out=<dir>           # news
+collect/opendata.py health --since=2026-12-14 --out=<dir>
+collect/opendata.py speech --since=2026-12-14 --out=<dir>
+collect/opendata.py travel --out=<dir>                                # <dir>/travel-baseline.json 為 12 月 13 日存下的清單
+collect/opendata.py wiki   --since=2026-12-14 --until=<日期> --out=<dir>   # --until 之後至少三日再執行
+
+# 建置：每個分類一組 --input <分類> <formal|chat> <檔案> 300；--corpora 可列多個資料夾
+uv run --no-project --with pyahocorasick --with openpyxl python -I make_testset.py \
+  --input legal formal <gen>/legal.jsonl 300 ... --input chat chat <gen>/chat.jsonl 300 ... \
+  --exclude ../../tests/fair/fresh-2026-12.tsv ../../tests/fair/fresh-2026-12-b.tsv --prefix c \
+  --corpora <訓練語料> ... --moe <修訂本.xlsx> <簡編本.xlsx> --out rows.tsv
+# 讀音：readings.py propose、agree、apply，同上方「測試集的建立」
+```
+
+macOS 上的正式執行（`PROTOCOL.md` 7.4）：善解對整份測試集各執行一次聊天設定與書面設定，不給 `--chat-bin`；其餘輸入法依每列的 `profile` 欄從對應的 App 輸入。
+
+```sh
+python3 -I run.py mac <測試集> out/bopomola-chat.tsv   --bin mac/imedrive-chat.app --source com.nyanako.inputmethod.shanjie.shanjie.zhuyin
+python3 -I run.py mac <測試集> out/bopomola-formal.tsv --bin mac/imedrive.app      --source com.nyanako.inputmethod.shanjie.shanjie.zhuyin
+python3 -I run.py mac <測試集> out/<系統>.tsv --bin mac/imedrive.app --chat-bin mac/imedrive-chat.app --source <輸入來源 id>
+python3 -I score.py <測試集> out    # 另列各類平均（全部／真實／生成）與依句長的結果
 ```

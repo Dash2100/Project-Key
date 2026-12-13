@@ -9,6 +9,7 @@
   - character error rate (CER): edit operations against the reference over reference characters;
   - with --adjudicated, accuracy that also counts outputs a blind judge accepted as correct.
 95% intervals: Wilson for one proportion; paired bootstrap (10,000 resamples of rows) for differences and error ratios.
+Also given: the mean of the registers' accuracies (各類平均), and accuracy by sentence length.
 Paired tests: exact McNemar on sentence correctness, Holm-adjusted over the system pairs.
 --sheet writes every distinct wrong (reference, output) pair, shuffled and without system names, for the blind judge.
 """
@@ -27,6 +28,7 @@ sys.dont_write_bytecode = True
 from evaluate import accept_variants, char_errors, mcnemar_exact_p  # noqa: E402
 
 SEED, RESAMPLES = 20261208, 10000
+LENGTHS = [(4, 8), (9, 16), (17, 40)]  # sentence length slices, in characters
 # Character folds of 善解's lenient judge, without its pronoun folds (他/她/它/牠, 你/妳 is a choice the context decides).
 FOLD = str.maketrans("嘗周臺裏", "嚐週台裡")
 NAMES = {"projectkey": "Project Key", "shanjie": "善解", "zeroc": "0c", "bopomola": "善解（BopoMola）",
@@ -121,11 +123,12 @@ def main():
         print(f"{len(pairs)} distinct wrong outputs -> {a.sheet}")
 
     rng = random.Random(SEED)
-    result = {"rows": len(rows), "chars": sum(chars), "registers": {}, "systems": {}, "pairs": []}
+    result = {"rows": len(rows), "chars": sum(chars), "registers": {}, "lengths": {}, "systems": {}, "pairs": []}
     groups = {"all": list(range(len(rows)))}
     for g in sorted(set(reg)):
         groups[g] = [i for i, x in enumerate(reg) if x == g]
-    for g, idx in groups.items():
+    lengths = {f"{lo}–{hi} 字": [i for i, n in enumerate(chars) if lo <= n <= hi] for lo, hi in LENGTHS}
+    for kind, g, idx in [("registers", g, idx) for g, idx in groups.items()] + [("lengths", g, idx) for g, idx in lengths.items() if idx]:
         n, nc = len(idx), sum(chars[i] for i in idx)
         block = {"rows": n, "chars": nc, "systems": {}}
         for s in systems:
@@ -134,7 +137,13 @@ def main():
             lo, hi = wilson(k, n)
             block["systems"][s] = {"right": k, "accuracy": k / n, "wilson95": [lo, hi], "strict": sum(strict[s][i] for i in idx),
                                    "char_errors": e, "cer": e / nc, "adjudicated": sum(adj[s][i] for i in idx)}
-        result["registers"][g] = block
+        result[kind][g] = block
+    # every register counts the same, however many rows it has
+    # and apart, the registers of collected text (their rows' source is a URL) and of text a language model wrote
+    kinds = {"all": [g for g in groups if g != "all"]}
+    for g in kinds["all"]:
+        kinds.setdefault("collected" if rows[groups[g][0]]["source"].startswith("http") else "written", []).append(g)
+    result["macro_accuracy"] = {k: {s: sum(result["registers"][g]["systems"][s]["accuracy"] for g in gs) / len(gs) for s in systems} for k, gs in kinds.items()}
 
     idx_all = groups["all"]
     pv = []
@@ -163,14 +172,17 @@ def main():
     (a.results / "scores.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     groups_order = list(result["registers"])
-    lines = ["| 系統 | " + " | ".join(f"{g}（{result['registers'][g]['rows']} 句）整句正確（95% CI） | {g} CER" for g in groups_order) + " | 嚴格 |",
-             "|---|" + "---|---|" * len(groups_order) + "---|"]
+    lines = ["| 系統 | " + " | ".join(f"{g}（{result['registers'][g]['rows']} 句）整句正確（95% CI） | {g} CER" for g in groups_order) + " | 各類平均（全部／真實／生成） | 嚴格 |",
+             "|---|" + "---|---|" * len(groups_order) + "---|---|"]
     for s in sorted(systems, key=lambda s: -result["registers"]["all"]["systems"][s]["right"]):
         cells = []
         for g in groups_order:
             m = result["registers"][g]["systems"][s]
             cells.append(f"{m['right']}（{m['accuracy']:.1%}，{m['wilson95'][0]:.1%}–{m['wilson95'][1]:.1%}） | {m['cer']:.2%}")
-        lines.append(f"| {name(s)} | " + " | ".join(cells) + f" | {result['registers']['all']['systems'][s]['strict']} |")
+        lines.append(f"| {name(s)} | " + " | ".join(cells) + " | " + "／".join(f"{result['macro_accuracy'][k][s]:.1%}" if k in result["macro_accuracy"] else "－" for k in ("all", "collected", "written")) + f" | {result['registers']['all']['systems'][s]['strict']} |")
+    lines += ["", "| 系統 | " + " | ".join(f"{g}（{b['rows']} 句）" for g, b in result["lengths"].items()) + " |", "|---|" + "---|" * len(result["lengths"])]
+    for s in sorted(systems, key=lambda s: -result["registers"]["all"]["systems"][s]["right"]):
+        lines.append(f"| {name(s)} | " + " | ".join(f"{b['systems'][s]['accuracy']:.1%}" for b in result["lengths"].values()) + " |")
     lines += ["", "| 比較 | 僅前者正確 | 僅後者正確 | 正確率差（95% CI） | 錯誤句數比（95% CI） | McNemar p（Holm） |", "|---|---|---|---|---|---|"]
     for q in result["pairs"]:
         lines.append(f"| {name(q['a'])} 對 {name(q['b'])} | {q['a_only']} | {q['b_only']} | {q['accuracy_diff']:+.1%}（{q['accuracy_diff95'][0]:+.1%}–{q['accuracy_diff95'][1]:+.1%}） "

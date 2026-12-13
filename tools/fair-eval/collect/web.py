@@ -10,6 +10,7 @@ _last, _robots, _sess = {}, {}, {}
 WARM = {"www.ey.gov.tw": ["https://www.ey.gov.tw/", "https://www.ey.gov.tw/Index"],
         "www.ndc.gov.tw": ["https://www.ndc.gov.tw/"]}
 _warmed = set()
+DELAY = {"v2.ly.govapi.tw": 3, "zh.wikipedia.org": 2}  # seconds between requests where robots.txt asks for more than 1.1 (Crawl-delay)
 
 
 def _session(host):
@@ -23,8 +24,9 @@ def _session(host):
 
 def _wait(host):
     dt = time.time() - _last.get(host, 0)
-    if dt < 1.1:
-        time.sleep(1.1 - dt)
+    gap = DELAY.get(host, 1.1)
+    if dt < gap:
+        time.sleep(gap - dt)
     _last[host] = time.time()
 
 
