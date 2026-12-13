@@ -24,6 +24,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
@@ -308,6 +309,7 @@ class WaylandWindow final : public Window {
   int surfaceWidth_ = 0, surfaceHeight_ = 0;  // as last painted, in the surface's coordinates
   std::array<int, 16> recentHeights_{};
   size_t recentHeightNext_ = 0;
+  std::optional<std::pair<int, int>> appCaret_;
   bool above_ = false;  // the compositor put the popup above the caret
   bool waiting_ = false;  // a paint found both buffers busy
 };
@@ -535,15 +537,27 @@ const zwp_input_popup_surface_v2_listener WaylandWindow::kPopupListener = {
           bool aboveInPopup =
               y > 0 && std::any_of(window->recentHeights_.begin(), window->recentHeights_.end(),
                                    [y](int h) { return h > 0 && std::abs(y - h) <= 1; });
-          if (window->screen_.popupCoords_ && !belowInPopup && !aboveInPopup && !(y == 0 && height == 0)) {
-            return;
-          }
           bool inPopup = belowInPopup || aboveInPopup || (y == 0 && height == 0);
+          // Smithay moves only the newest popup when the app lays out new
+          // preedit text. Its app-relative caret can change even though the
+          // popup-relative offset stays the same. Re-map the stack once per
+          // new origin, without treating app coordinates as drawing offsets.
+          bool follow = false;
+          if (!inPopup) {
+            const std::pair<int, int> origin{x, y};
+            follow = window->mapped && window->blurred && (window->proofFrame.height || window->hintFrame.height) &&
+                     window->appCaret_ != origin;
+            window->appCaret_ = origin;
+            if (window->screen_.popupCoords_) {
+              if (follow) window->moved_();
+              return;
+            }
+          }
           bool above = aboveInPopup;
           int caretHeight = inPopup || window->screen_.placesBelow_ ? 0 : height;
           int caretX = inPopup ? std::max(0, x) : 0;
           bool known = y != 0 || height != 0;
-          if (above == window->above_ && caretHeight == window->screen_.caretHeight_ && caretX == window->screen_.caretX_ &&
+          if (!follow && above == window->above_ && caretHeight == window->screen_.caretHeight_ && caretX == window->screen_.caretX_ &&
               known == window->screen_.caretKnown_) {
             return;
           }
@@ -595,6 +609,7 @@ void WaylandWindow::map(fcitx::InputContext& ic) {
 void WaylandWindow::unmap() {
   if (!mapped) return;
   mapped = false;
+  appCaret_.reset();
   waiting_ = false;
   if (!surface_) return;
   // Blur is surface state. Clear it with the buffer and restore it on the next paint,
@@ -630,6 +645,7 @@ void WaylandWindow::release() {
   surface_ = nullptr;
   scale_ = 1;  // a new surface is told its own
   surfaceWidth_ = surfaceHeight_ = 0;
+  appCaret_.reset();
   recentHeights_ = {};
   recentHeightNext_ = 0;
   im_ = nullptr;
