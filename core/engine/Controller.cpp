@@ -594,6 +594,8 @@ std::string SimplifiedClient::convert(const std::string& text) const {
 void SimplifiedClient::setComposition(const Composition& composition) {
   Composition converted = composition;
   converted.text = convert(composition.text);
+  converted.typed = convert(composition.typed);
+  converted.sentence = convert(composition.sentence);
   app_.setComposition(converted);
 }
 
@@ -3077,13 +3079,21 @@ void Controller::refresh() {
     content.segments = {roman_.offers.front()};
     content.doubtful = {false};
   }
+  composition.typed = composition.text;
+  composition.typedCaret = composition.caret;
+  std::u16string sentence;
+  for (const std::string& segment : content.segments) sentence += ToUtf16(segment);
+  // The proof row draws the reading still being typed at the cursor; an offered word has none.
+  if (!roman_.preferred) sentence.insert(std::min<size_t>(caret - reading.size() - openGrowth, sentence.size()), reading);
+  composition.sentence = ToUtf8(sentence);
+  Composition shownInApp = composition;
   if (env_.settings->flag(Setting::kInputWindow)) {
     // As Rime's windows without inline preedit: a full-width space holds the place, so the app
     // has a caret to put the panel at, and the text shows only in the proof row.
-    client_.setComposition(Composition{"\u3000", 0, 0, 0, composition.replaceBefore});
-  } else {
-    client_.setComposition(composition);
+    shownInApp.text = "\u3000";
+    shownInApp.caret = shownInApp.activeStart = shownInApp.activeLength = 0;
   }
+  client_.setComposition(shownInApp);
   replacing_ = 0;
 
   // The words there in a row without digits (selectedRow -1): those keys still type

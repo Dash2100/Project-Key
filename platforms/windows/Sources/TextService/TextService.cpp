@@ -298,6 +298,7 @@ STDMETHODIMP TextService::Deactivate() {
     candidateList_->shownChanged = nullptr;
   }
   SafeRelease(candidateList_);
+  if (composition_) publishPreedit({});  // the session that would have ended it may not have run yet
   SafeRelease(composition_);
   SafeRelease(compositionContext_);
   compositionTarget_ = 0;
@@ -349,6 +350,7 @@ STDMETHODIMP TextService::OnCompositionTerminated(TfEditCookie cookie, ITfCompos
     range->Release();
   }
   if (composition == composition_) {
+    publishPreedit({});
     SafeRelease(composition_);
     SafeRelease(compositionContext_);
     compositionTarget_ = 0;
@@ -1057,8 +1059,26 @@ void TextService::keepComposition(TfEditCookie cookie) {
   endComposition(cookie);
 }
 
+void TextService::publishPreedit(const std::wstring& value) {
+  ITfCompartmentMgr* compartments = nullptr;
+  if (!threadMgr_ || FAILED(threadMgr_->QueryInterface(IID_ITfCompartmentMgr, reinterpret_cast<void**>(&compartments)))) return;
+  ITfCompartment* compartment = nullptr;
+  if (SUCCEEDED(compartments->GetCompartment(kPreeditCompartment, &compartment))) {
+    VARIANT variant;
+    VariantInit(&variant);
+    variant.vt = VT_BSTR;
+    variant.bstrVal = SysAllocStringLen(value.data(), static_cast<UINT>(value.size()));
+    // Nothing to recover on failure: the app reads the previous value until the next key.
+    if (variant.bstrVal) compartment->SetValue(clientId_, &variant);
+    VariantClear(&variant);
+    compartment->Release();
+  }
+  compartments->Release();
+}
+
 void TextService::endComposition(TfEditCookie cookie) {
   if (!composition_) return;
+  publishPreedit({});
   composition_->EndComposition(cookie);
   SafeRelease(composition_);
   SafeRelease(compositionContext_);
@@ -1132,6 +1152,11 @@ void TextService::setComposition(TfEditCookie cookie, ITfContext* context, const
   if (target > 0 && IS_LOW_SURROGATE(text[target])) target--;
   compositionTarget_ = static_cast<LONG>(target);
   range->Release();
+  // A server from before the preedit fields sends only the composition's text.
+  bool older = composition.typed.empty() && composition.sentence.empty();
+  wchar_t separator = L'\x1F';
+  publishPreedit(std::to_wstring(older ? composition.caret : composition.typedCaret) + separator +
+                 (older ? text : Widen(composition.typed)) + separator + Widen(composition.sentence));
 }
 
 // Where the composition starts on one line, or the caret/active segment when it wrapped or there is none.

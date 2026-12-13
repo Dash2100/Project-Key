@@ -60,6 +60,8 @@ std::string ReadFileText(const std::string& path) {
 class FakeClient : public Client {
  public:
   std::string committed, marked;
+  std::string typed, sentence;  // Composition's, for an app that draws the input itself
+  uint32_t typedCaret = 0;
   bool panelVisible = false;
   PanelContent panel;
   std::string indicator;
@@ -75,6 +77,9 @@ class FakeClient : public Client {
     marked = composition.text;
     caret = composition.caret;
     activeLength = composition.activeLength;
+    typed = composition.typed;
+    typedCaret = composition.typedCaret;
+    sentence = composition.sentence;
   }
   void showPanel(const PanelContent& content) override {
     panel = content;
@@ -2156,6 +2161,12 @@ int main(int argc, char** argv) {
   std::string committedBefore = client.committed;
   assert(controller.handleKey(Special(ProjectKey::Key::kReturn)) && client.committed == committedBefore + nihao && client.marked.empty());
   client.committed = committedBefore;
+  // The reading still being typed is part of the sentence, as the proof row draws it.
+  settings.set(Setting::kAbbreviated, 0);
+  Type(controller, "su3c");
+  assert(client.sentence == Joined(client.panel.segments) + "ㄏ" && client.panel.pendingReading == "ㄏ");
+  EscapeAll(controller, client);
+  settings.set(Setting::kAbbreviated, abbreviated);
   settings.remove(Setting::kInputWindow);
   settings.set(Setting::kKeyboardLayout, 5);
   controller.toggleFullWidth();
@@ -2317,6 +2328,7 @@ int main(int argc, char** argv) {
   settings.set(Setting::kInputWindow, 1);
   Type(controller, "nihao");
   assert(client.marked == "　" && client.panel.spelling == "ni hao" && Joined(client.panel.segments).size() == nihao.size());
+  assert(client.typed == "ni hao" && client.typedCaret == 6 && client.sentence == Joined(client.panel.segments));
   assert(controller.handleKey(Special(ProjectKey::Key::kLeft)) && client.panel.spelling == "ni‸ hao");
   EscapeAll(controller, client);
   settings.remove(Setting::kInputWindow);

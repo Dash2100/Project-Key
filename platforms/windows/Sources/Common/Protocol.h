@@ -191,6 +191,14 @@ inline void WriteComposition(Writer& w, const Composition& c) {
   w.u32(c.replaceBefore);
 }
 
+// After the composition's fields, in framed replies only, whose older readers skip what follows them.
+inline void WritePreedit(Writer& w, const Composition& c) {
+  if (c.typed.empty() && c.sentence.empty()) return;
+  w.str(c.typed);
+  w.u32(c.typedCaret);
+  w.str(c.sentence);
+}
+
 inline Composition ReadComposition(Reader& r) {
   Composition c;
   c.text = r.str();
@@ -198,6 +206,11 @@ inline Composition ReadComposition(Reader& r) {
   c.activeStart = r.u32();
   c.activeLength = r.u32();
   c.replaceBefore = r.u32();
+  if (r.more()) {  // absent from a server from before the preedit compartment, and without a composition
+    c.typed = r.str();
+    c.typedCaret = r.u32();
+    c.sentence = r.str();
+  }
   return c;
 }
 
@@ -369,7 +382,10 @@ inline std::string WriteReply(const Reply& reply, uint32_t version = kVersion) {
     switch (o.op) {
       case Op::kInsertText:
       case Op::kIndicator: payload.str(o.text); break;
-      case Op::kSetComposition: WriteComposition(payload, o.composition); break;
+      case Op::kSetComposition:
+        WriteComposition(payload, o.composition);
+        if (version >= kFirstFramed) WritePreedit(payload, o.composition);
+        break;
       case Op::kShowPanel:
       case Op::kShowHint: WritePanel(payload, o.panel); break;
       case Op::kDictation: WriteDictation(payload, o.dictation); break;
