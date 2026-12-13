@@ -1898,6 +1898,20 @@ int main(int argc, char** argv) {
   TapShift(controller);
   assert(controller.handleKey(shiftSpace) && client.indicator == "ㄅ半");
   assert(!controller.handleKey(Special(ProjectKey::Key::kSpace)));
+  // #37: suppress the split without disabling width switching or changing typed output.
+  settings.set(Setting::kShowWidthFill, 0);
+  assert(controller.handleKey(shiftSpace) && env.fullWidth && client.indicator == "ㄅ");
+  assert(ModeGlyphOf(client.indicator)->fill == 0);
+  client.committed.clear();
+  assert(controller.handleKey(Shifted("A")) && client.committed == "Ａ");
+  TapShift(controller);
+  assert(client.indicator == "Ａ" && ModeGlyphOf(client.indicator)->fill == 0);
+  assert(controller.handleKey(shiftSpace) && !env.fullWidth && client.indicator == "Ａ");
+  TapShift(controller);
+  assert(client.indicator == "ㄅ" && ModeGlyphOf(client.indicator)->fill == 0);
+  settings.remove(Setting::kShowWidthFill);
+  assert(controller.handleKey(shiftSpace) && client.indicator == "ㄅ全");
+  assert(controller.handleKey(shiftSpace) && client.indicator == "ㄅ半");
   settings.set(Setting::kFullWidthToggle, 0);  // turned off, it is the plain space again
   assert(!controller.handleKey(shiftSpace) && client.indicator == "ㄅ半");
   TapShift(controller);

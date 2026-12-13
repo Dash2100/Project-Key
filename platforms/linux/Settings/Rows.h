@@ -648,6 +648,7 @@ inline const std::vector<Group>& Groups() {
            {Row::kThemeColor, "ThemeColor", "主題色", nullptr, {"青綠", "藍", "紫", "粉", "橘", "綠", "石墨", "跟隨系統", "自訂"}},
            {Row::kThemeColor, "BadgeColor", "切換提示色", "切換語言或全形時的浮動提示顏色",
             {"青綠", "藍", "紫", "粉", "橘", "綠", "石墨", "跟隨系統", "自訂", "跟隨主題色", "白"}},
+           {Row::kToggle, "ShowWidthFill", "顯示全半形底色", "關閉後，浮動提示只顯示語言圖示，仍可切換全半形", {}, {}, "FullWidthToggle"},
            {Row::kHeading, "", "整句預覽"},
            {Row::kChoice, "ProofPreview", "輸入時", "候選視窗上方列出整句，標出可疑字", proofModes},
            {Row::kChoice, "ChoosingProof", "選字時", nullptr, proofModes},

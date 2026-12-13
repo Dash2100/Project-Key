@@ -152,6 +152,7 @@ enum class Setting {
                         // off on Windows, which does not offer it yet
   kTypingCandidates,    // show a row of candidates before the user explicitly starts choosing
   kBoBan,               // ㄅ半: choose and commit one Zhuyin syllable at a time
+  kShowWidthFill,       // fill the floating mode badge according to character width
   kTraditionalChinese,  // 繁體中文: typed in 中; with 簡體中文 and 日文, at least one is on (TraditionalOn)
 };
 
@@ -345,7 +346,9 @@ inline std::string ModeLabel(const Environment& env) {
   const char* chinese = RomanizationOf(KeyboardLayoutInUse(env)) == Romanization::kNone ? "ㄅ" : "拼";
   bool japanese = JapaneseModeActive(env);
   std::string label = EnglishModeActive(env) ? "Ａ" : japanese ? "あ" : chinese;
-  if (env.fullWidth || env.settings->flag(Setting::kFullWidthToggle)) label += env.fullWidth ? "全" : "半";
+  if (env.settings->flag(Setting::kFullWidthToggle) && env.settings->flag(Setting::kShowWidthFill)) {
+    label += env.fullWidth ? "全" : "半";
+  }
   if (env.settings->flag(Setting::kSimplified) && !japanese) label += WritesSimplified(env) ? "簡" : "繁";
   return label;
 }

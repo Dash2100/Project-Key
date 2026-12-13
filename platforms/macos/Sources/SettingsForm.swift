@@ -46,6 +46,7 @@ struct SettingsForm: View {
   @AppStorage(PKFullWidthToggleKey) private var fullWidthToggle = true
   @AppStorage(PKModePerAppKey) private var modePerApp = false
   @AppStorage(PKShowModeOnFocusKey) private var showModeOnFocus = true
+  @AppStorage(PKShowWidthFillKey) private var showWidthFill = true
   @AppStorage(PKCapsLockToggleKey) private var capsLockToggle = false
   @AppStorage(PKJapaneseKey) private var japanese = 0
   @AppStorage(PKEnglishToZhuyinKey) private var englishToZhuyin = true
@@ -467,6 +468,11 @@ struct SettingsForm: View {
         }
         ThemeColors(title: "主題色", choiceKey: PKThemeColorKey, customKey: PKCustomThemeColorKey)
         ThemeColors(title: "切換提示色", detail: "切換語言或全形時的浮動提示顏色", choiceKey: PKBadgeColorKey, customKey: PKCustomBadgeColorKey, badge: true)
+        Toggle(isOn: $showWidthFill) {
+          Text("顯示全半形底色")
+          Text("關閉後，浮動提示只顯示語言圖示，仍可切換全半形")
+        }
+        .disabled(!fullWidthToggle)
       }
       Section("整句預覽") {
         Picker(selection: $proofPreview) {

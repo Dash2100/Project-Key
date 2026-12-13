@@ -79,6 +79,10 @@ int main() {
   assert(pages.at("CandidatePosition") == "選字" && pages.at("TypingCandidates") == "候選視窗");
   assert(!enabled("TraditionalChinese") && !enabled("ShiftToggle") && !enabled("CapsLockToggle"));
   assert(!enabled("ModePerApp"));
+  assert(pages.at("ShowWidthFill") == "候選視窗" && !enabled("ShowWidthFill"));
+  config["FullWidthToggle"] = "True";
+  assert(enabled("ShowWidthFill"));
+  config["FullWidthToggle"] = "False";
   config["Japanese"] = "羅馬字";
   assert(enabled("ModePerApp"));
   assert(enabled("TraditionalChinese") && enabled("ShiftToggle") && !enabled("CapsLockToggle"));

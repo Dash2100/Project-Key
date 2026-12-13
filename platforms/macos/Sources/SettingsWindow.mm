@@ -20,6 +20,7 @@ NSString *const PKShiftToggleKey = @"ShiftToggle";
 NSString *const PKFullWidthToggleKey = @"FullWidthToggle";
 NSString *const PKModePerAppKey = @"ModePerApp";
 NSString *const PKShowModeOnFocusKey = @"ShowModeOnFocus";
+NSString *const PKShowWidthFillKey = @"ShowWidthFill";
 NSString *const PKCapsLockToggleKey = @"CapsLockToggle";
 NSString *const PKJapaneseKey = @"Japanese";
 NSString *const PKEnglishToZhuyinKey = @"EnglishToZhuyin";
@@ -221,6 +222,7 @@ void PKRevealInputMethodInFinder(void) {
     PKFullWidthToggleKey : @YES,
     PKModePerAppKey : @NO,
     PKShowModeOnFocusKey : @YES,
+    PKShowWidthFillKey : @YES,
     PKCapsLockToggleKey : @NO,
     PKJapaneseKey : @0,
     PKEnglishToZhuyinKey : @YES,

@@ -250,6 +250,9 @@
                          Style="{StaticResource CaptionTextBlockStyle}" />
             </StackPanel>
           </tk:SettingsCard>
+          <tk:SettingsCard x:Name="ShowWidthFillCard" Header="顯示全半形底色" Description="關閉後，浮動提示只顯示語言圖示，仍可切換全半形">
+            <ToggleSwitch x:Name="ShowWidthFill" OffContent="關閉" OnContent="開啟" />
+          </tk:SettingsCard>
           <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="整句預覽" />
           <tk:SettingsCard x:Name="ProofPreviewCard" Header="輸入時" Description="候選視窗上方列出整句，標出可疑字">
             <ComboBox x:Name="ProofPreview" MinWidth="160">

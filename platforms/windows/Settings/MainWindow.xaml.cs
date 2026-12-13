@@ -98,6 +98,7 @@ public sealed partial class MainWindow : Window {
     Bind(FullWidthToggle, "FullWidthToggle");
     Bind(ModePerApp, "ModePerApp", false);
     Bind(ShowModeOnFocus, "ShowModeOnFocus", true);
+    Bind(ShowWidthFill, "ShowWidthFill", true);
     Bind(Japanese, "Japanese", 0);
     Bind(EnglishToZhuyin, "EnglishToZhuyin");
     Bind(ZhuyinToEnglish, "ZhuyinToEnglish");
@@ -156,6 +157,7 @@ public sealed partial class MainWindow : Window {
       SimplifiedToggleCard.IsEnabled = canSwitchScript;
       SimplifiedKeyCard.IsEnabled = SimplifiedToggleCard.IsEnabled && SimplifiedToggle.IsOn;
       ModePerAppCard.IsEnabled = canRemember;
+      ShowWidthFillCard.IsEnabled = fullWidthToggle;
       DictationKeyCard.IsEnabled = Dictation.IsOn;
       FuzzySoundsCard.IsEnabled = chinese;
       BoBanCard.IsEnabled = hasZhuyin;

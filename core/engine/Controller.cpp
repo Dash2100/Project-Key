@@ -281,6 +281,7 @@ const char* Settings::Name(Setting setting) {
     case Setting::kEnglishMode: return "EnglishMode";
     case Setting::kModePerApp: return "ModePerApp";
     case Setting::kShowModeOnFocus: return "ShowModeOnFocus";
+    case Setting::kShowWidthFill: return "ShowWidthFill";
     case Setting::kInputWindow: return "InputWindow";
     case Setting::kBadgeColor: return "BadgeColor";
     case Setting::kCustomBadgeColor: return "CustomBadgeColor";

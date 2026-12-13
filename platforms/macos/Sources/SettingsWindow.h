@@ -22,6 +22,7 @@ FOUNDATION_EXPORT NSString *const PKShiftToggleKey;      // a lone Shift switche
 FOUNDATION_EXPORT NSString *const PKFullWidthToggleKey;  // ⇧ Space switches full-width
 FOUNDATION_EXPORT NSString *const PKModePerAppKey;       // each app keeps its language, script and width
 FOUNDATION_EXPORT NSString *const PKShowModeOnFocusKey;
+FOUNDATION_EXPORT NSString *const PKShowWidthFillKey;
 FOUNDATION_EXPORT NSString *const PKCapsLockToggleKey;   // Caps Lock switches 中/英 and letters stay lowercase
 FOUNDATION_EXPORT NSString *const PKJapaneseKey;         // 日文輸入: 0 off; 1 romaji, 2 Zhuyin (Setting::kJapanese)
 FOUNDATION_EXPORT NSString *const PKEnglishToZhuyinKey;  // that Tab turns Zhuyin typed in 英 into a composition
