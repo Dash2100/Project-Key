@@ -550,7 +550,7 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
   if (!wasVisible) {
     rounded_ = screen_->composited();
     panel_->setBlur(blurs());
-    if (inlineRows()) {
+    if (!needsRowWindows()) {
       proof_.reset();
       hint_.reset();
     }
@@ -607,7 +607,7 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
   if (split) {
     proofContent_ = content;
     panel_->proofFrame = {0, 0, proofWindowWidth, proofWindowHeight};
-    if (!inlineRows()) {
+    if (needsRowWindows()) {
       if (!proof_) proof_ = screen_->createWindow([this] { paintProof(); }, [this] { paintProof(); });
       if (!proof_->mapped) proof_->setBlur(blurs());
     }
@@ -633,7 +633,6 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
     avoidPanel();
     paintBadge();
   }
-  if (hint_ && hint_->mapped) paintHint();
   if (sliding_ || resizing_ || panelFade_.start) startTimer(panelTimer_, &Panel::tickPanel);
   screen_->sync();
   ReleaseFontPages();
@@ -705,7 +704,6 @@ bool Panel::tickPanel() {
     }
   }
   paintPanel();
-  if (hint_ && hint_->mapped) paintHint();
   return sliding_ || resizing_ || panelFade_.start || hintFade_.start;
 }
 
@@ -758,7 +756,7 @@ void Panel::releaseFonts() {
 
 void Panel::showHint(fcitx::InputContext& ic, const PanelContent& hint) {
   if (!ok() || !panel_ || !panel_->mapped || &ic != owner_) return;
-  if (!inlineRows() && !hint_) hint_ = screen_->createWindow([this] { paintHint(); }, [this] { paintHint(); });
+  if (needsRowWindows() && !hint_) hint_ = screen_->createWindow([this] { paintHint(); }, [this] { paintHint(); });
   if (!hintContent_ || hintFade_.hiding()) {
     if (hint_) hint_->setBlur(blurs());
     startFade(hintFade_, 1);
@@ -768,8 +766,8 @@ void Panel::showHint(fcitx::InputContext& ic, const PanelContent& hint) {
   hintContent_ = hint;
   // Placed without room for a hint under it, the window may have to go above the text now.
   if (reflow) show(ic, givenContent(), anchor_);
-  else if (hint_) paintHint();
-  else paintPanel();
+  else if (screen_->compositorPlaces()) paintPanel();
+  else paintHint();
   if (hintFade_.start) startTimer(panelTimer_, &Panel::tickPanel);
   screen_->sync();
 }
@@ -783,7 +781,7 @@ void Panel::hideHint() {
     return;
   }
   finishHideHint();
-  if (!hint_) paintPanel();
+  if (screen_->compositorPlaces()) paintPanel();
 }
 
 void Panel::finishHideHint() {
@@ -812,7 +810,7 @@ void Panel::placeRows() {
 
   // Match the parent's actual surface during every animation frame, including
   // when a shrinking candidate row still exceeds the target width.
-  if (screen_->compositorPlaces() && !inlineRows()) {
+  if (screen_->compositorPlaces() && panel_->blurred) {
     auto [width, height] = panel_->surfaceExtent();
     for (Window* row : {proof_.get(), hint_.get()}) {
       if (!row) continue;
@@ -863,7 +861,9 @@ void Panel::paintPanel() {
   }
 
   cairo_restore(cr);
-  if (inlineRows()) {
+  // Smithay can move only the newest popup after a preedit change. Keep
+  // every visible pixel in that popup, even when blur needs separate regions.
+  if (screen_->compositorPlaces()) {
     auto drawRow = [&](const Frame& row, const PanelContent& content, float opacity) {
       cairo_save(cr);
       cairo_translate(cr, 0, row.y - panel_->frame.y);
@@ -884,6 +884,7 @@ void Panel::paintPanel() {
   PaintGroup(cr, panel_->setOpacity(alpha) ? 1 : alpha);
   panel_->endPaint(cr);
   if (proof_) paintProof();  // fades with the candidate window
+  if (hint_ && hint_->mapped) paintHint();
 }
 
 void Panel::paintProof() {
@@ -894,6 +895,15 @@ void Panel::paintProof() {
 void Panel::paintProofWindow(Window& window, const PanelContent& content, float alpha) {
   cairo_t* cr = window.beginPaint();
   if (!cr) return;
+  if (window.followsPanel) {
+    // Only the backdrop belongs to this surface. Clear recycled buffers so
+    // neither text nor the rounded tint can lag behind the candidate popup.
+    cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
+    cairo_paint(cr);
+    window.setOpacity(alpha);
+    window.endPaint(cr);
+    return;
+  }
   bool blurred = window.blurred;
   cairo_push_group(cr);
   setFontOptions(blurred);

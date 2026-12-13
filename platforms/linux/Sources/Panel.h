@@ -121,7 +121,7 @@ class Panel {
 
   // Tab hint, and the proof row.
   int hintHeight() const;
-  bool inlineRows() const { return screen_->compositorPlaces() && !panel_->blurred; }
+  bool needsRowWindows() const { return !screen_->compositorPlaces() || panel_->blurred; }
   void placeRows();
   void paintHint();
   void paintProof();
