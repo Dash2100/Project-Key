@@ -213,6 +213,7 @@ $reportObjects = @(Compile 'typingreport' @("$PSScriptRoot\Settings\TypingReport
 Invoke-Native link.exe @LinkFlags /DLL "/OUT:$Out\Settings\ProjectKeyStats.dll" "/IMPLIB:$Obj\ProjectKeyStats.lib" @reportObjects ole32.lib
 Copy-Item $Icon "$Out\Settings"
 Copy-Item "$PSScriptRoot\..\..\core\data\contributors" "$Out\Settings" -Recurse -Force
+Copy-Item "$PSScriptRoot\..\..\core\data\changelog.json" "$Out\Settings" -Force
 
 # The dictionary, McBopomofo's license, and from tools/bigram-trainer if it was
 # trained, the dictionary with the words McBopomofo lacks (replacing McBopomofo's)

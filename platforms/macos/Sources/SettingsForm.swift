@@ -317,6 +317,8 @@ struct SettingsForm: View {
   @State private var removeFailed = false
   @State private var recordingTarget: String?
   @State private var update = UpdateState.checking
+  @State private var releases: [ChangelogRelease] = loadBundledChangelog()
+  @State private var copiedBrewCommand = false
   @StateObject private var tabPermissions = TabPermissionState()
   @ObservedObject var models: ModelsUpdater
   // The speech models PKSpeechModelKey chooses between, in its order.
@@ -328,8 +330,8 @@ struct SettingsForm: View {
   private enum Page: String, CaseIterable {
     case method = "輸入方式", mode = "快捷鍵", typing = "打字", voice = "語音輸入"
     case window = "候選視窗", choose = "選字", words = "詞庫"
-    case stats = "打字統計", advanced = "進階", about = "關於"
-    static let runs: [[Page]] = [[.method, .mode, .typing, .voice], [.window, .choose, .words], [.stats, .advanced, .about]]
+    case stats = "打字統計", advanced = "進階", updates = "更新", about = "關於"
+    static let runs: [[Page]] = [[.method, .mode, .typing, .voice], [.window, .choose, .words], [.stats, .advanced], [.updates, .about]]
 
     var symbol: String {
       switch self {
@@ -342,6 +344,7 @@ struct SettingsForm: View {
       case .words: "books.vertical.fill"
       case .stats: "chart.bar.fill"
       case .advanced: "gearshape.2.fill"
+      case .updates: "arrow.down.circle.fill"
       case .about: "info.circle.fill"
       }
     }
@@ -356,6 +359,7 @@ struct SettingsForm: View {
       case .words: .brown
       case .stats: .teal
       case .advanced: .gray
+      case .updates: Color(red: 0.08, green: 0.5, blue: 0.44)
       case .about: .gray
       }
     }
@@ -418,6 +422,22 @@ struct SettingsForm: View {
   private var sentenceInput: Bool { chineseSentence || japaneseOn }
   private var canPickByKeypad: Bool { (sentenceInput && typingCandidates) || (chineseSentence && associatedPhrases) }
   // End generated rules
+  private var newerReleaseNotes: ChangelogRelease? {
+    let target: String
+    switch update {
+    case .available(let version, _), .installable(let version, _): target = version
+    default: return nil
+    }
+    return releases.first { $0.version == target }
+  }
+
+  private func runUpdateCheck() async {
+    update = .checking
+    let result = await checkForUpdate()
+    update = result.state
+    if !result.releases.isEmpty { releases = result.releases }
+  }
+
   private var englishLabel: Color { englishMode ? .primary : Color(nsColor: .disabledControlTextColor) }
   private var phraseFirstLabel: Color { zhuyinToEnglish ? .primary : Color(nsColor: .disabledControlTextColor) }
   private var shiftLabel: Color { canShift ? .primary : Color(nsColor: .disabledControlTextColor) }
@@ -455,7 +475,7 @@ struct SettingsForm: View {
         .navigationTitle(page.rawValue)
     }
     .frame(width: 700, height: 500)
-    .task { update = await checkForUpdate() }
+    .task { await runUpdateCheck() }
     .task { await models.check() }
     .task {
       if blackBear.supported {
@@ -873,28 +893,111 @@ struct SettingsForm: View {
           Text("今天、今年等日期也列出北韓紀年，如 主體115年")
         }
       }
-    case .about:
-      Section("版本與更新") {
-        LabeledContent("版本", value: currentVersion)
-        LabeledContent("更新") {
-          switch update {
-          case .checking: Text("檢查中…")
-          case .current: Text("已是最新版本")
-          case .available(let version, let page): Link("下載 \(version)", destination: page)
-          case .installable(let version, let file):
-            Button("更新到 \(version)") {
-              update = .installing(0)
-              Task { update = await installUpdate(file, progress: { update = .installing($0) }) ? .current : .installFailed }
+    case .updates:
+      Section {
+        VStack(alignment: .leading, spacing: 10) {
+          HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+              switch update {
+              case .checking:
+                Text("正在檢查更新…").font(.headline)
+                Text("目前版本 v\(currentVersion)").font(.caption).foregroundStyle(.secondary)
+              case .current:
+                Text("已是最新版本 v\(currentVersion)").font(.headline)
+                Text("目前沒有可用的更新").font(.caption).foregroundStyle(.secondary)
+              case .available(let version, _), .installable(let version, _):
+                Text("有新版本可更新 v\(version)").font(.headline)
+                Text("目前版本 v\(currentVersion) · \(isHomebrewCaskInstalled() ? "由 Homebrew 管理" : "直接安裝（pkg／zip）")")
+                  .font(.caption).foregroundStyle(.secondary)
+              case .installing(let fraction):
+                Text(fraction < 1 ? "正在下載更新…" : "正在安裝並重啟輸入法…").font(.headline)
+                Text(fraction < 1 ? "進度 \(Int(fraction * 100))%" : "驗證 SHA-256 並套用新版").font(.caption).foregroundStyle(.secondary)
+              case .installFailed:
+                Text("無法完成更新").font(.headline)
+                Text("請重試，或前往下載頁手動安裝").font(.caption).foregroundStyle(.secondary)
+              case .failed:
+                Text("無法檢查更新").font(.headline)
+                Text("無法連線至更新伺服器或達到查詢上限").font(.caption).foregroundStyle(.secondary)
+              }
             }
-          case .installing(let fraction): Text(fraction < 1 ? "下載中 \(Int(fraction * 100))%" : "安裝中…")
-          case .installFailed: Text("無法更新")
-          case .failed: Text("無法檢查")
+            Spacer()
+            switch update {
+            case .checking:
+              ProgressView().controlSize(.small)
+            case .current:
+              Button("檢查更新") { Task { await runUpdateCheck() } }
+            case .available(let version, let page):
+              Link("下載 \(version)", destination: page)
+            case .installable(let version, let file):
+              if isHomebrewCaskInstalled() {
+                Button(copiedBrewCommand ? "已複製 brew 指令" : "複製 brew 指令") {
+                  NSPasteboard.general.clearContents()
+                  NSPasteboard.general.setString("brew upgrade --cask project-key", forType: .string)
+                  copiedBrewCommand = true
+                }
+              }
+              Button("更新到 \(version)") {
+                update = .installing(0)
+                Task { update = await installUpdate(file, progress: { update = .installing($0) }) ? .current : .installFailed }
+              }
+              .buttonStyle(.borderedProminent)
+            case .installing:
+              EmptyView()
+            case .installFailed, .failed:
+              Button("重試") { Task { await runUpdateCheck() } }
+              Link("下載頁", destination: URL(string: "https://github.com/KoukeNeko/Project-Key/releases")!)
+            }
+          }
+          if case .installing(let fraction) = update {
+            ProgressView(value: fraction < 1 ? fraction : 1)
+          }
+          if let newer = newerReleaseNotes {
+            Divider()
+            VStack(alignment: .leading, spacing: 6) {
+              Text("v\(newer.version) 新版有什麼").font(.subheadline.bold())
+              ReleaseNotesBody(release: newer)
+            }
           }
         }
-        Toggle("自動檢查更新", isOn: $checkForUpdates)
+      }
+      Section("更新設定") {
+        Toggle(isOn: $checkForUpdates) {
+          Text("自動檢查更新")
+          Text("每日在背景檢查新版本，有更新時於輸入法選單提示")
+        }
         LabeledContent("選字模型") { ModelsState(updater: models) }
       }
+      if !releases.isEmpty {
+        Section("歷史更新紀錄") {
+          ForEach(releases) { release in
+            DisclosureGroup {
+              ReleaseNotesBody(release: release)
+                .padding(.top, 4)
+            } label: {
+              VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                  Text("v\(release.version)").font(.body.monospaced().bold())
+                  if release.version == currentVersion {
+                    Text("目前版本").font(.caption2.bold())
+                      .padding(.horizontal, 6).padding(.vertical, 1)
+                      .background(Color.accentColor.opacity(0.16), in: Capsule())
+                      .foregroundStyle(Color.accentColor)
+                  }
+                  if !release.date.isEmpty {
+                    Text(release.date).font(.caption).foregroundStyle(.secondary)
+                  }
+                }
+                if !release.summary.isEmpty {
+                  Text(release.summary).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+              }
+            }
+          }
+        }
+      }
+    case .about:
       Section("專案資訊") {
+        LabeledContent("版本", value: currentVersion)
         LabeledContent("歡迎視窗") {
           Button("開啟") { WelcomeWindow.show(models: models) }
         }
@@ -1384,47 +1487,136 @@ private final class ColorPanelTarget: NSObject {
   @objc func colorChanged(_ panel: NSColorPanel) { changed(panel.color) }
 }
 
-private func checkForUpdate() async -> UpdateState {
-  struct Release: Decodable {
-    let tag_name: String
-    let html_url: URL
-    let assets: [ModelsUpdater.File]
-  }
-  let api = URL(string: "https://api.github.com/repos/KoukeNeko/Project-Key/releases/latest")!
-  guard let (data, response) = try? await URLSession.shared.data(from: api),
-        (response as? HTTPURLResponse)?.statusCode == 200,
-        let release = try? JSONDecoder().decode(Release.self, from: data) else {
-    return .failed
-  }
-  let latest = release.tag_name.hasPrefix("v") ? String(release.tag_name.dropFirst()) : release.tag_name
-  guard latest.compare(currentVersion, options: .numeric) == .orderedDescending else { return .current }
-  if let zip = release.assets.first(where: { $0.name == "ProjectKey-\(latest)-macos.zip" && $0.digest != nil }) {
-    return .installable(latest, zip)
-  }
-  return .available(latest, release.html_url)
+private struct ChangelogSection: Decodable, Hashable {
+  let title: String
+  let items: [String]
 }
 
-// Downloads the release's macOS zip, checks it against GitHub's SHA-256, puts its ProjectKey.app in
-// place of the installed one, as the Homebrew cask installs it, and registers it. Then the running
-// input method quits and the new one opens; false when it could not be updated, and nothing was replaced.
-// shortcut: written without a Mac to run it on; check it on one before relying on it.
+private struct ChangelogRelease: Decodable, Identifiable {
+  var id: String { version }
+  let version: String
+  let date: String
+  let summary: String
+  let url: String
+  let sections: [ChangelogSection]
+}
+
+private struct ReleaseManifest: Decodable {
+  let tag_name: String?
+  let latest: String?
+  let html_url: URL?
+  let assets: [ModelsUpdater.File]?
+  let releases: [ChangelogRelease]?
+}
+
+private func loadBundledChangelog() -> [ChangelogRelease] {
+  let candidates = [
+    Bundle.main.url(forResource: "changelog", withExtension: "json"),
+    PKInputMethodBundle()?.url(forResource: "changelog", withExtension: "json"),
+  ]
+  for case let url? in candidates {
+    if let data = try? Data(contentsOf: url),
+       let manifest = try? JSONDecoder().decode(ReleaseManifest.self, from: data),
+       let list = manifest.releases {
+      return list
+    }
+  }
+  return []
+}
+
+private func isHomebrewCaskInstalled() -> Bool {
+  let fm = FileManager.default
+  return fm.fileExists(atPath: "/opt/homebrew/Caskroom/project-key") || fm.fileExists(atPath: "/usr/local/Caskroom/project-key")
+}
+
+private struct ReleaseNotesBody: View {
+  let release: ChangelogRelease
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      ForEach(release.sections, id: \.self) { sec in
+        if !sec.title.isEmpty {
+          Text(sec.title).font(.caption.bold()).padding(.top, 2)
+        }
+        ForEach(sec.items, id: \.self) { item in
+          HStack(alignment: .top, spacing: 5) {
+            Text("•").foregroundStyle(.secondary)
+            Text(item).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+          }
+        }
+      }
+      if let link = URL(string: release.url) {
+        Link("在 GitHub 查看完整發行說明", destination: link).font(.caption).padding(.top, 2)
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+}
+
+private func requestWithUserAgent(_ url: URL) -> URLRequest {
+  var req = URLRequest(url: url)
+  req.setValue("ProjectKey", forHTTPHeaderField: "User-Agent")  // GitHub rejects requests without an ASCII User-Agent
+  return req
+}
+
+private func checkForUpdate() async -> (state: UpdateState, releases: [ChangelogRelease]) {
+  let endpoints = [
+    URL(string: "https://koukeneko.github.io/Project-Key/releases.json")!,
+    URL(string: "https://api.github.com/repos/KoukeNeko/Project-Key/releases/latest")!,
+  ]
+  var decoded: ReleaseManifest?
+  for url in endpoints {
+    if let (data, response) = try? await URLSession.shared.data(for: requestWithUserAgent(url)),
+       (response as? HTTPURLResponse)?.statusCode == 200,
+       let manifest = try? JSONDecoder().decode(ReleaseManifest.self, from: data) {
+      decoded = manifest
+      break
+    }
+  }
+  guard let release = decoded else { return (.failed, []) }
+  let rawTag = release.tag_name ?? release.latest ?? ""
+  guard !rawTag.isEmpty else { return (.failed, release.releases ?? []) }
+  let latest = rawTag.hasPrefix("v") ? String(rawTag.dropFirst()) : rawTag
+  let history = release.releases ?? []
+  guard latest.compare(currentVersion, options: .numeric) == .orderedDescending else { return (.current, history) }
+  let assets = release.assets ?? []
+  // Prefer the notarized user-domain pkg (installed without admin password); fall back to the macOS zip.
+  if let pkg = assets.first(where: { $0.name == "ProjectKey-\(latest)-macos.pkg" && $0.digest != nil }) {
+    return (.installable(latest, pkg), history)
+  }
+  if let zip = assets.first(where: { $0.name == "ProjectKey-\(latest)-macos.zip" && $0.digest != nil }) {
+    return (.installable(latest, zip), history)
+  }
+  let page = release.html_url ?? URL(string: "https://github.com/KoukeNeko/Project-Key/releases/tag/v\(latest)")!
+  return (.available(latest, page), history)
+}
+
+// Downloads the release's notarized macOS pkg (preferred) or macOS zip, checks its SHA-256,
+// installs into the user's home domain (~/Library/Input Methods & ~/Applications, no admin password),
+// registers it, and restarts the input method.
 @MainActor
-private func installUpdate(_ zip: ModelsUpdater.File, progress: @escaping @MainActor (Double) -> Void) async -> Bool {
+private func installUpdate(_ file: ModelsUpdater.File, progress: @escaping @MainActor (Double) -> Void) async -> Bool {
   let fileManager = FileManager.default
   guard let bundle = PKInputMethodBundle()?.bundleURL else { return false }
   do {
     // On the bundle's volume, so the new one moves into place rather than being copied.
     let work = try fileManager.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: bundle, create: true)
     defer { try? fileManager.removeItem(at: work) }
-    let archive = work.appendingPathComponent(zip.name)
-    let response = try await fetch(zip.browser_download_url, to: archive) { received in
-      progress(min(0.99, Double(received) / Double(max(zip.size, 1))))
+    let archive = work.appendingPathComponent(file.name)
+    let response = try await fetch(file.browser_download_url, to: archive) { received in
+      progress(min(0.99, Double(received) / Double(max(file.size, 1))))
     }
     guard (response as? HTTPURLResponse)?.statusCode == 200,
-          try await Task.detached(operation: { try sha256(of: archive) }).value == zip.digest else {
+          try await Task.detached(operation: { try sha256(of: archive) }).value == file.digest else {
       throw URLError(.badServerResponse)
     }
     progress(1)
+    if file.name.hasSuffix(".pkg") {
+      // package.sh builds a CurrentUserHomeDirectory pkg whose postinstall stops, registers, and reopens ProjectKey.app.
+      try await run("/usr/sbin/installer", ["-pkg", archive.path, "-target", "CurrentUserHomeDirectory"])
+      try? fileManager.removeItem(at: work)
+      return true
+    }
     let app = work.appendingPathComponent("ProjectKey.app")
     try await run("/usr/bin/ditto", ["-x", "-k", archive.path, work.path])
     // Ad-hoc signed and not notarized: Gatekeeper refuses it while quarantined (as the cask's postflight says).
@@ -1588,7 +1780,7 @@ final class ModelsUpdater: ObservableObject {
       let assets: [File]
     }
     let api = URL(string: "https://api.github.com/repos/KoukeNeko/Project-Key/releases?per_page=30")!
-    guard let (data, response) = try? await URLSession.shared.data(from: api),
+    guard let (data, response) = try? await URLSession.shared.data(for: requestWithUserAgent(api)),
           (response as? HTTPURLResponse)?.statusCode == 200,
           let releases = try? JSONDecoder().decode([GitHubRelease].self, from: data) else {
       if kind != .models && version.isEmpty { state = .checkFailed }

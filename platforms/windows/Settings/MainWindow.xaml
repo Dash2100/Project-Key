@@ -58,6 +58,10 @@
         <NavigationViewItem Content="進階" Tag="AdvancedPage">
           <NavigationViewItem.Icon><FontIcon Glyph="&#xE713;" /></NavigationViewItem.Icon>
         </NavigationViewItem>
+        <NavigationViewItemSeparator />
+        <NavigationViewItem Content="更新" Tag="UpdatesPage">
+          <NavigationViewItem.Icon><FontIcon Glyph="&#xE896;" /></NavigationViewItem.Icon>
+        </NavigationViewItem>
         <NavigationViewItem Content="關於" Tag="AboutPage">
           <NavigationViewItem.Icon><FontIcon Glyph="&#xE946;" /></NavigationViewItem.Icon>
         </NavigationViewItem>
@@ -396,19 +400,26 @@
             <ToggleSwitch x:Name="Juche" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
         </StackPanel>
-        <StackPanel x:Name="AboutPage" Spacing="4" Visibility="Collapsed">
-          <TextBlock Margin="0,0,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="版本與更新" />
-          <tk:SettingsCard Header="版本">
-            <TextBlock x:Name="Version" IsTextSelectionEnabled="True" />
-          </tk:SettingsCard>
-          <tk:SettingsCard x:Name="Update" Header="更新">
+        <StackPanel x:Name="UpdatesPage" Spacing="4" Visibility="Collapsed">
+          <tk:SettingsCard x:Name="Update" Header="正在檢查更新…">
             <TextBlock Text="檢查中…" />
           </tk:SettingsCard>
-          <tk:SettingsCard Header="自動檢查更新">
+          <StackPanel x:Name="UpdateWhatsNew" Visibility="Collapsed" Spacing="6" Padding="16,14"
+                      Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                      BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="4" />
+          <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="更新設定" />
+          <tk:SettingsCard Header="自動檢查更新" Description="每日在背景檢查新版本，有更新時於輸入法選單提示">
             <ToggleSwitch x:Name="CheckForUpdates" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
           <tk:SettingsCard x:Name="Models" Header="選字模型" />
-          <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="專案資訊" />
+          <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="歷史更新紀錄" />
+          <StackPanel x:Name="ReleaseHistory" Spacing="4" />
+        </StackPanel>
+        <StackPanel x:Name="AboutPage" Spacing="4" Visibility="Collapsed">
+          <TextBlock Margin="0,0,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="專案資訊" />
+          <tk:SettingsCard Header="版本">
+            <TextBlock x:Name="Version" IsTextSelectionEnabled="True" />
+          </tk:SettingsCard>
           <tk:SettingsCard Header="GitHub">
             <HyperlinkButton Content="KoukeNeko/Project-Key" NavigateUri="https://github.com/KoukeNeko/Project-Key" />
           </tk:SettingsCard>

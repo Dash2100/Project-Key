@@ -250,89 +250,358 @@ gboolean Later(GtkLabel* label, const char*, gpointer) {
   return true;
 }
 
-// Runs the update (UpdateCommand in Rows.h); once it is done, restarts Fcitx5, which then loads
-// the new addon, and opens the new version's settings window in place of this one.
-void StartUpdate(GtkLabel* label) {
-  std::filesystem::path prefix = HomebrewPrefix();
-  std::string command = UpdateCommand(prefix);
+struct ChangelogSection {
+  std::string title;
+  std::vector<std::string> items;
+};
+
+struct ChangelogRelease {
+  std::string version, date, summary, url;
+  std::vector<ChangelogSection> sections;
+};
+
+struct ParsedManifest {
+  std::string latest;
+  std::string htmlUrl;
+  std::string installShUrl;
+  std::string installShDigest;
+  std::vector<ChangelogRelease> releases;
+};
+
+bool ParseManifestJson(const char* data, gsize size, ParsedManifest& out) {
+  JsonParser* parser = json_parser_new();
+  JsonNode* root = json_parser_load_from_data(parser, data, static_cast<gssize>(size), nullptr) ? json_parser_get_root(parser) : nullptr;
+  if (!root || !JSON_NODE_HOLDS_OBJECT(root)) {
+    g_object_unref(parser);
+    return false;
+  }
+  JsonObject* obj = json_node_get_object(root);
+  if (json_object_has_member(obj, "tag_name")) {
+    out.latest = json_object_get_string_member_with_default(obj, "tag_name", "");
+  } else if (json_object_has_member(obj, "latest")) {
+    out.latest = json_object_get_string_member_with_default(obj, "latest", "");
+  }
+  if (!out.latest.empty() && out.latest[0] == 'v') out.latest.erase(0, 1);
+  if (json_object_has_member(obj, "html_url")) out.htmlUrl = json_object_get_string_member_with_default(obj, "html_url", "");
+  if (json_object_has_member(obj, "assets") && JSON_NODE_HOLDS_ARRAY(json_object_get_member(obj, "assets"))) {
+    JsonArray* assets = json_object_get_array_member(obj, "assets");
+    for (guint i = 0; i < json_array_get_length(assets); ++i) {
+      JsonNode* elem = json_array_get_element(assets, i);
+      if (!JSON_NODE_HOLDS_OBJECT(elem)) continue;
+      JsonObject* asset = json_node_get_object(elem);
+      std::string name = json_object_get_string_member_with_default(asset, "name", "");
+      if (name == "install.sh") {
+        out.installShUrl = json_object_get_string_member_with_default(asset, "browser_download_url", "");
+        out.installShDigest = json_object_get_string_member_with_default(asset, "digest", "");
+      }
+    }
+  }
+  if (json_object_has_member(obj, "releases") && JSON_NODE_HOLDS_ARRAY(json_object_get_member(obj, "releases"))) {
+    JsonArray* rels = json_object_get_array_member(obj, "releases");
+    for (guint i = 0; i < json_array_get_length(rels); ++i) {
+      JsonNode* elem = json_array_get_element(rels, i);
+      if (!JSON_NODE_HOLDS_OBJECT(elem)) continue;
+      JsonObject* r = json_node_get_object(elem);
+      ChangelogRelease item;
+      item.version = json_object_get_string_member_with_default(r, "version", "");
+      item.date = json_object_get_string_member_with_default(r, "date", "");
+      item.summary = json_object_get_string_member_with_default(r, "summary", "");
+      item.url = json_object_get_string_member_with_default(r, "url", "");
+      if (json_object_has_member(r, "sections") && JSON_NODE_HOLDS_ARRAY(json_object_get_member(r, "sections"))) {
+        JsonArray* secs = json_object_get_array_member(r, "sections");
+        for (guint j = 0; j < json_array_get_length(secs); ++j) {
+          JsonNode* se = json_array_get_element(secs, j);
+          if (!JSON_NODE_HOLDS_OBJECT(se)) continue;
+          JsonObject* so = json_node_get_object(se);
+          ChangelogSection sec;
+          sec.title = json_object_get_string_member_with_default(so, "title", "");
+          if (json_object_has_member(so, "items") && JSON_NODE_HOLDS_ARRAY(json_object_get_member(so, "items"))) {
+            JsonArray* items = json_object_get_array_member(so, "items");
+            for (guint k = 0; k < json_array_get_length(items); ++k) {
+              const char* s = json_array_get_string_element(items, k);
+              if (s && *s) sec.items.emplace_back(s);
+            }
+          }
+          if (!sec.items.empty()) item.sections.push_back(std::move(sec));
+        }
+      }
+      if (!item.version.empty()) out.releases.push_back(std::move(item));
+    }
+  }
+  g_object_unref(parser);
+  return !out.latest.empty() || !out.releases.empty();
+}
+
+std::vector<ChangelogRelease> LoadBundledChangelog() {
+  std::filesystem::path path = BundledChangelogPath();
+  if (path.empty()) return {};
+  std::ifstream file(path);
+  if (!file) return {};
+  std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+  ParsedManifest manifest;
+  ParseManifestJson(content.data(), content.size(), manifest);
+  return manifest.releases;
+}
+
+GtkWidget* BuildReleaseBody(const ChangelogRelease& rel, bool padded = true) {
+  GtkWidget* box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+  if (padded) {
+    gtk_widget_set_margin_top(box, 12);
+    gtk_widget_set_margin_bottom(box, 12);
+    gtk_widget_set_margin_start(box, 14);
+    gtk_widget_set_margin_end(box, 14);
+  }
+  for (const auto& sec : rel.sections) {
+    if (!sec.title.empty()) {
+      GtkWidget* heading = gtk_label_new(sec.title.c_str());
+      gtk_label_set_xalign(GTK_LABEL(heading), 0);
+      gtk_widget_add_css_class(heading, "heading");
+      gtk_widget_set_margin_top(heading, 4);
+      gtk_box_append(GTK_BOX(box), heading);
+    }
+    for (const auto& item : sec.items) {
+      std::string bullet = "• " + item;
+      GtkWidget* line = gtk_label_new(bullet.c_str());
+      gtk_label_set_xalign(GTK_LABEL(line), 0);
+      gtk_label_set_wrap(GTK_LABEL(line), true);
+      gtk_widget_add_css_class(line, "dim-label");
+      gtk_box_append(GTK_BOX(box), line);
+    }
+  }
+  if (!rel.url.empty()) {
+    GtkWidget* link = gtk_link_button_new_with_label(rel.url.c_str(), "在 GitHub 查看完整發行說明");
+    gtk_widget_set_halign(link, GTK_ALIGN_START);
+    gtk_box_append(GTK_BOX(box), link);
+  }
+  return box;
+}
+
+struct UpdatePageState {
+  AdwActionRow* statusRow = nullptr;
+  GtkWidget* actionsBox = nullptr;
+  AdwPreferencesGroup* topGroup = nullptr;
+  GtkWidget* whatsNewRow = nullptr;
+  AdwPreferencesGroup* historyGroup = nullptr;
+  std::vector<GtkWidget*> historyRows;
+  std::string installShUrl;
+  std::string installShDigest;
+  bool checking = false;
+  bool updating = false;
+};
+
+void PopulateHistory(UpdatePageState* ui, const std::vector<ChangelogRelease>& releases) {
+  for (GtkWidget* row : ui->historyRows) adw_preferences_group_remove(ui->historyGroup, row);
+  ui->historyRows.clear();
+  for (const auto& rel : releases) {
+    GtkWidget* exp = adw_expander_row_new();
+    std::string title = "v" + rel.version;
+    if (rel.version == PROJECTKEY_VERSION) title += "（目前版本）";
+    if (!rel.date.empty()) title += "  ·  " + rel.date;
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(exp), title.c_str());
+    if (!rel.summary.empty()) adw_expander_row_set_subtitle(ADW_EXPANDER_ROW(exp), rel.summary.c_str());
+    GtkWidget* childRow = adw_preferences_row_new();
+    gtk_list_box_row_set_activatable(GTK_LIST_BOX_ROW(childRow), false);
+    gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(childRow), BuildReleaseBody(rel));
+    adw_expander_row_add_row(ADW_EXPANDER_ROW(exp), childRow);
+    adw_preferences_group_add(ui->historyGroup, exp);
+    ui->historyRows.push_back(exp);
+  }
+}
+
+void ClearActions(UpdatePageState* ui) {
+  while (GtkWidget* child = gtk_widget_get_first_child(ui->actionsBox)) {
+    gtk_box_remove(GTK_BOX(ui->actionsBox), child);
+  }
+  if (ui->whatsNewRow) {
+    adw_preferences_group_remove(ui->topGroup, ui->whatsNewRow);
+    ui->whatsNewRow = nullptr;
+  }
+}
+
+void CheckForUpdate(UpdatePageState* ui);
+
+void RunUpdateProcess(UpdatePageState* ui, const std::string& command, const std::string& statusNote, const std::string& updatedSettings) {
+  if (ui->updating) return;
   const char* argv[] = {"/bin/sh", "-c", command.c_str(), nullptr};
-  GSubprocess* update = prefix.empty() ? nullptr : g_subprocess_newv(argv, G_SUBPROCESS_FLAGS_NONE, nullptr);
-  if (!update) return gtk_label_set_text(label, "無法更新");
-  gtk_label_set_text(label, "更新中…（Homebrew 從原始碼建置，約需幾分鐘）");  // no link left to follow again
-  g_object_set_data_full(G_OBJECT(label), "settings", g_strdup(UpdatedSettings(prefix).c_str()), g_free);
-  g_object_ref(label);
+  GSubprocess* update = g_subprocess_newv(argv, G_SUBPROCESS_FLAGS_NONE, nullptr);
+  if (!update) {
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(ui->statusRow), "無法啟動更新");
+    return;
+  }
+  ui->updating = true;
+  ClearActions(ui);
+  adw_preferences_row_set_title(ADW_PREFERENCES_ROW(ui->statusRow), "正在更新…");
+  adw_action_row_set_subtitle(ui->statusRow, statusNote.c_str());
+  struct Context {
+    UpdatePageState* ui;
+    std::string settings;
+  };
+  auto* ctx = new Context{ui, updatedSettings};
+  g_object_ref(ui->statusRow);
   g_subprocess_wait_check_async(
       update, nullptr,
       +[](GObject* source, GAsyncResult* result, gpointer data) {
-        auto* label = GTK_LABEL(data);
+        std::unique_ptr<Context> ctx(static_cast<Context*>(data));
         bool done = g_subprocess_wait_check_finish(G_SUBPROCESS(source), result, nullptr);
         g_object_unref(source);
+        ctx->ui->updating = false;
         if (done) {
-          // Waited for: this window closes next, which would drop a call still being sent.
           GVariant* restarted = g_dbus_connection_call_sync(Bus(), kFcitx, "/controller", "org.fcitx.Fcitx.Controller1", "Restart",
                                                             nullptr, nullptr, G_DBUS_CALL_FLAGS_NONE, 3000, nullptr, nullptr);
           if (restarted) g_variant_unref(restarted);
-          const char* settings[] = {static_cast<const char*>(g_object_get_data(G_OBJECT(label), "settings")), nullptr};
-          done = g_spawn_async(nullptr, const_cast<char**>(settings), nullptr, G_SPAWN_DEFAULT, nullptr, nullptr, nullptr, nullptr);
-          if (done) gtk_window_destroy(GTK_WINDOW(gtk_widget_get_root(GTK_WIDGET(label))));
-          else gtk_label_set_text(label, "已更新，請重新開啟設定");
+          const char* bin = ctx->settings.empty() ? "projectkey-settings" : ctx->settings.c_str();
+          const char* settings[] = {bin, nullptr};
+          bool launched = g_spawn_async(nullptr, const_cast<char**>(settings), nullptr, G_SPAWN_SEARCH_PATH, nullptr, nullptr, nullptr, nullptr);
+          if (launched) {
+            gtk_window_destroy(GTK_WINDOW(gtk_widget_get_root(GTK_WIDGET(ctx->ui->statusRow))));
+          } else {
+            adw_preferences_row_set_title(ADW_PREFERENCES_ROW(ctx->ui->statusRow), "已更新完成");
+            adw_action_row_set_subtitle(ctx->ui->statusRow, "請重新開啟設定視窗");
+          }
         } else {
-          gtk_label_set_text(label, "無法更新（記錄在 ~/.cache/projectkey-update.log）");
+          adw_preferences_row_set_title(ADW_PREFERENCES_ROW(ctx->ui->statusRow), "無法更新");
+          adw_action_row_set_subtitle(ctx->ui->statusRow, "詳細記錄在 ~/.cache/projectkey-update.log");
+          GtkWidget* retry = gtk_button_new_with_label("重試");
+          gtk_widget_set_valign(retry, GTK_ALIGN_CENTER);
+          g_signal_connect(retry, "clicked", G_CALLBACK(+[](GtkButton*, gpointer p) { CheckForUpdate(static_cast<UpdatePageState*>(p)); }), ctx->ui);
+          gtk_box_append(GTK_BOX(ctx->ui->actionsBox), retry);
         }
-        g_object_unref(label);
+        g_object_unref(ctx->ui->statusRow);
       },
-      label);
+      ctx);
 }
 
-// Installed other than with Homebrew: the update is kInstallCommand, for the user to paste into a terminal.
-void CopyUpdateCommand(GtkLabel* label) {
-  gdk_clipboard_set_text(gtk_widget_get_clipboard(GTK_WIDGET(label)), kInstallCommand);
-  gtk_label_set_text(label, "已複製更新指令，請貼到終端機執行");
+void ApplyUpdateResult(UpdatePageState* ui, const ParsedManifest& manifest, bool ok) {
+  ui->checking = false;
+  ClearActions(ui);
+  if (!manifest.releases.empty()) PopulateHistory(ui, manifest.releases);
+  if (!ok || manifest.latest.empty()) {
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(ui->statusRow), "無法檢查更新");
+    adw_action_row_set_subtitle(ui->statusRow, "無法連線至更新伺服器或達到查詢上限");
+    GtkWidget* retry = gtk_button_new_with_label("重試");
+    gtk_widget_set_valign(retry, GTK_ALIGN_CENTER);
+    g_signal_connect(retry, "clicked", G_CALLBACK(+[](GtkButton*, gpointer p) { CheckForUpdate(static_cast<UpdatePageState*>(p)); }), ui);
+    gtk_box_append(GTK_BOX(ui->actionsBox), retry);
+    GtkWidget* dl = gtk_link_button_new_with_label(kReleasesPage, "下載頁");
+    gtk_widget_set_valign(dl, GTK_ALIGN_CENTER);
+    gtk_box_append(GTK_BOX(ui->actionsBox), dl);
+    return;
+  }
+  if (VersionParts(manifest.latest) > VersionParts(PROJECTKEY_VERSION)) {
+    std::string title = "有新版本可更新 v" + manifest.latest;
+    std::filesystem::path brew = HomebrewPrefix();
+    std::string sub = std::string("目前版本 v") + PROJECTKEY_VERSION + (brew.empty() ? " · 透過 install.sh（pkexec）升級" : " · 由 Homebrew 管理");
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(ui->statusRow), title.c_str());
+    adw_action_row_set_subtitle(ui->statusRow, sub.c_str());
+    ui->installShUrl = manifest.installShUrl;
+    ui->installShDigest = manifest.installShDigest;
+
+    GtkWidget* updateBtn = gtk_button_new_with_label(("更新到 " + manifest.latest).c_str());
+    gtk_widget_set_valign(updateBtn, GTK_ALIGN_CENTER);
+    gtk_widget_add_css_class(updateBtn, "suggested-action");
+    g_signal_connect(
+        updateBtn, "clicked",
+        G_CALLBACK(+[](GtkButton*, gpointer p) {
+          auto* ui = static_cast<UpdatePageState*>(p);
+          std::filesystem::path brew = HomebrewPrefix();
+          if (!brew.empty()) {
+            RunUpdateProcess(ui, UpdateCommand(brew), "Homebrew 從原始碼建置，約需幾分鐘…", UpdatedSettings(brew));
+          } else {
+            RunUpdateProcess(ui, ScriptUpdateCommand(ui->installShUrl, ui->installShDigest),
+                             "正在透過 install.sh 更新（可能需要輸入系統密碼）…", "");
+          }
+        }),
+        ui);
+    gtk_box_append(GTK_BOX(ui->actionsBox), updateBtn);
+
+    if (brew.empty()) {
+      GtkWidget* copyBtn = gtk_button_new_with_label("複製指令");
+      gtk_widget_set_valign(copyBtn, GTK_ALIGN_CENTER);
+      g_signal_connect(
+          copyBtn, "clicked",
+          G_CALLBACK(+[](GtkButton* btn, gpointer) {
+            gdk_clipboard_set_text(gtk_widget_get_clipboard(GTK_WIDGET(btn)), kInstallCommand);
+            gtk_button_set_label(btn, "已複製");
+          }),
+          nullptr);
+      gtk_box_append(GTK_BOX(ui->actionsBox), copyBtn);
+    }
+
+    // Show "新版有什麼" right beneath the update row if release notes are present
+    for (const auto& rel : manifest.releases) {
+      if (rel.version == manifest.latest) {
+        GtkWidget* row = adw_preferences_row_new();
+        gtk_list_box_row_set_activatable(GTK_LIST_BOX_ROW(row), false);
+        GtkWidget* box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+        gtk_widget_set_margin_top(box, 12);
+        gtk_widget_set_margin_bottom(box, 12);
+        gtk_widget_set_margin_start(box, 14);
+        gtk_widget_set_margin_end(box, 14);
+        GtkWidget* hdr = gtk_label_new(("v" + rel.version + " 新版有什麼").c_str());
+        gtk_label_set_xalign(GTK_LABEL(hdr), 0);
+        gtk_widget_add_css_class(hdr, "heading");
+        gtk_box_append(GTK_BOX(box), hdr);
+        gtk_box_append(GTK_BOX(box), BuildReleaseBody(rel, false));
+        gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), box);
+        adw_preferences_group_add(ui->topGroup, row);
+        ui->whatsNewRow = row;
+        break;
+      }
+    }
+  } else {
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(ui->statusRow), ("已是最新版本 v" + std::string(PROJECTKEY_VERSION)).c_str());
+    adw_action_row_set_subtitle(ui->statusRow, "目前沒有可用的更新");
+    GtkWidget* checkBtn = gtk_button_new_with_label("檢查更新");
+    gtk_widget_set_valign(checkBtn, GTK_ALIGN_CENTER);
+    g_signal_connect(checkBtn, "clicked", G_CALLBACK(+[](GtkButton*, gpointer p) { CheckForUpdate(static_cast<UpdatePageState*>(p)); }), ui);
+    gtk_box_append(GTK_BOX(ui->actionsBox), checkBtn);
+  }
 }
 
-// The newest GitHub release, which the other platforms' package managers install from, offered
-// as an update when newer.
-void CheckForUpdate(GtkLabel* label) {
-  SoupSession* session = soup_session_new_with_options("user-agent", "ProjectKey", nullptr);  // GitHub rejects requests without one
-  SoupMessage* message = soup_message_new("GET", kReleases);
-  g_object_ref(label);
+void FetchUpdateFrom(UpdatePageState* ui, const char* url, bool fallbackToGitHub) {
+  SoupSession* session = soup_session_new_with_options("user-agent", "ProjectKey", nullptr);
+  SoupMessage* message = soup_message_new("GET", url);
+  struct Req {
+    UpdatePageState* ui;
+    bool fallback;
+  };
+  auto* req = new Req{ui, fallbackToGitHub};
+  g_object_ref(ui->statusRow);
   soup_session_send_and_read_async(
       session, message, G_PRIORITY_DEFAULT, nullptr,
       +[](GObject* source, GAsyncResult* result, gpointer data) {
-        auto* label = GTK_LABEL(data);
+        std::unique_ptr<Req> req(static_cast<Req*>(data));
         SoupSession* session = SOUP_SESSION(source);
         GBytes* body = soup_session_send_and_read_finish(session, result, nullptr);
         SoupMessage* message = soup_session_get_async_result_message(session, result);
-        std::string latest;
+        ParsedManifest manifest;
+        bool ok = false;
         if (body && message && soup_message_get_status(message) == SOUP_STATUS_OK) {
-          JsonParser* parser = json_parser_new();
           gsize size = 0;
-          const char* data = static_cast<const char*>(g_bytes_get_data(body, &size));
-          JsonNode* root = json_parser_load_from_data(parser, data, static_cast<gssize>(size), nullptr) ? json_parser_get_root(parser) : nullptr;
-          if (root && JSON_NODE_HOLDS_OBJECT(root)) {
-            JsonObject* release = json_node_get_object(root);
-            if (json_object_has_member(release, "tag_name")) latest = json_object_get_string_member_with_default(release, "tag_name", "");
-          }
-          g_object_unref(parser);
-        }
-        if (!latest.empty() && latest[0] == 'v') latest.erase(0, 1);
-        if (latest.empty()) {
-          gtk_label_set_text(label, "無法檢查");
-        } else if (VersionParts(latest) > VersionParts(PROJECTKEY_VERSION)) {
-          char* markup = g_markup_printf_escaped("<a href=\"#\">更新到 %s</a>", latest.c_str());
-          gtk_label_set_markup(label, markup);
-          g_free(markup);
-          g_signal_connect(label, "activate-link",
-                           HomebrewPrefix().empty() ? G_CALLBACK(Later<CopyUpdateCommand>) : G_CALLBACK(Later<StartUpdate>), nullptr);
-        } else {
-          gtk_label_set_text(label, "已是最新版本");
+          const char* raw = static_cast<const char*>(g_bytes_get_data(body, &size));
+          ok = ParseManifestJson(raw, size, manifest) && !manifest.latest.empty();
         }
         if (body) g_bytes_unref(body);
-        g_object_unref(label);
         g_object_unref(session);
+        if (!ok && req->fallback) {
+          g_object_unref(req->ui->statusRow);
+          FetchUpdateFrom(req->ui, kReleases, false);
+          return;
+        }
+        ApplyUpdateResult(req->ui, manifest, ok);
+        g_object_unref(req->ui->statusRow);
       },
-      label);
+      req);
   g_object_unref(message);
+}
+
+void CheckForUpdate(UpdatePageState* ui) {
+  if (ui->checking || ui->updating) return;
+  ui->checking = true;
+  ClearActions(ui);
+  adw_preferences_row_set_title(ADW_PREFERENCES_ROW(ui->statusRow), "正在檢查更新…");
+  adw_action_row_set_subtitle(ui->statusRow, ("目前版本 v" + std::string(PROJECTKEY_VERSION)).c_str());
+  FetchUpdateFrom(ui, kReleasesManifest, true);
 }
 
 // The add-on (Rows.h) whose row the label is on, the 進階模型's or the 語音模型's; null on the
@@ -1156,24 +1425,51 @@ void Activate(GtkApplication* app) {
   g_object_set_data_full(G_OBJECT(stack), "gated", gated, +[](gpointer data) { delete static_cast<Gated*>(data); });
   if (available) RefreshEnabled(gated);
 
-  GtkWidget* about = adw_preferences_group_new();
-  adw_preferences_group_set_title(ADW_PREFERENCES_GROUP(about), "版本與更新");
-  GtkWidget* value = nullptr;
-  adw_preferences_group_add(ADW_PREFERENCES_GROUP(about), InfoRow("版本", &value, PROJECTKEY_VERSION));
-  adw_preferences_group_add(ADW_PREFERENCES_GROUP(about), InfoRow("更新", &value, "檢查中…"));
-  gtk_label_set_selectable(GTK_LABEL(value), false);  // it may become a link
-  CheckForUpdate(GTK_LABEL(value));
+  // Updates page (top: update check + What's New; middle: settings; bottom: collapsible Traditional Chinese history)
+  auto* updateState = new UpdatePageState;
+  GtkWidget* updatesPage = adw_preferences_page_new();
+  g_object_set_data_full(G_OBJECT(updatesPage), "updateState", updateState, +[](gpointer p) { delete static_cast<UpdatePageState*>(p); });
+
+  GtkWidget* updateTopGroup = adw_preferences_group_new();
+  GtkWidget* statusRow = adw_action_row_new();
+  GtkWidget* actionsBox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+  gtk_widget_set_valign(actionsBox, GTK_ALIGN_CENTER);
+  adw_action_row_add_suffix(ADW_ACTION_ROW(statusRow), actionsBox);
+  adw_preferences_group_add(ADW_PREFERENCES_GROUP(updateTopGroup), statusRow);
+  adw_preferences_page_add(ADW_PREFERENCES_PAGE(updatesPage), ADW_PREFERENCES_GROUP(updateTopGroup));
+
+  GtkWidget* updatePrefs = adw_preferences_group_new();
+  adw_preferences_group_set_title(ADW_PREFERENCES_GROUP(updatePrefs), "更新設定");
   GtkWidget* checkForUpdates = adw_switch_row_new();
   adw_preferences_row_set_title(ADW_PREFERENCES_ROW(checkForUpdates), kCheckForUpdatesRow.title);
+  adw_action_row_set_subtitle(ADW_ACTION_ROW(checkForUpdates), "每日在背景檢查新版本，有更新時於輸入法選單提示");
   adw_switch_row_set_active(ADW_SWITCH_ROW(checkForUpdates), text(kCheckForUpdatesRow.key) == "True");
   gtk_widget_set_sensitive(checkForUpdates, available);
   g_signal_connect(checkForUpdates, "notify::active", G_CALLBACK(ToggleChanged), const_cast<char*>(kCheckForUpdatesRow.key));
-  adw_preferences_group_add(ADW_PREFERENCES_GROUP(about), checkForUpdates);
-  adw_preferences_group_add(ADW_PREFERENCES_GROUP(about), InfoRow("選字模型", &value, InstalledModelsText().c_str()));
+  adw_preferences_group_add(ADW_PREFERENCES_GROUP(updatePrefs), checkForUpdates);
+  GtkWidget* value = nullptr;
+  adw_preferences_group_add(ADW_PREFERENCES_GROUP(updatePrefs), InfoRow("選字模型", &value, InstalledModelsText().c_str()));
   gtk_label_set_selectable(GTK_LABEL(value), false);  // it may become a link
   CheckForModels(GTK_LABEL(value));
+  adw_preferences_page_add(ADW_PREFERENCES_PAGE(updatesPage), ADW_PREFERENCES_GROUP(updatePrefs));
+
+  GtkWidget* historyGroup = adw_preferences_group_new();
+  adw_preferences_group_set_title(ADW_PREFERENCES_GROUP(historyGroup), "歷史更新紀錄");
+  adw_preferences_page_add(ADW_PREFERENCES_PAGE(updatesPage), ADW_PREFERENCES_GROUP(historyGroup));
+
+  updateState->statusRow = ADW_ACTION_ROW(statusRow);
+  updateState->actionsBox = actionsBox;
+  updateState->topGroup = ADW_PREFERENCES_GROUP(updateTopGroup);
+  updateState->historyGroup = ADW_PREFERENCES_GROUP(historyGroup);
+  PopulateHistory(updateState, LoadBundledChangelog());
+  CheckForUpdate(updateState);
+
+  gtk_stack_add_named(GTK_STACK(stack), updatesPage, "更新");
+  listed.push_back({"更新", "software-update-available-symbolic", true});
+
   GtkWidget* credits = adw_preferences_group_new();
   adw_preferences_group_set_title(ADW_PREFERENCES_GROUP(credits), "專案資訊");
+  adw_preferences_group_add(ADW_PREFERENCES_GROUP(credits), InfoRow("版本", &value, PROJECTKEY_VERSION));
   adw_preferences_group_add(ADW_PREFERENCES_GROUP(credits), InfoRow("授權", &value, "MIT"));
   GtkWidget* repo = adw_action_row_new();
   adw_preferences_row_set_title(ADW_PREFERENCES_ROW(repo), "GitHub");
@@ -1188,7 +1484,6 @@ void Activate(GtkApplication* app) {
   adw_action_row_add_suffix(ADW_ACTION_ROW(engine), link);
   adw_preferences_group_add(ADW_PREFERENCES_GROUP(credits), engine);
   GtkWidget* page = adw_preferences_page_new();
-  adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), ADW_PREFERENCES_GROUP(about));
   adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), ADW_PREFERENCES_GROUP(credits));
   auto people = Contributors();
   if (!people.empty()) {
@@ -1216,7 +1511,7 @@ void Activate(GtkApplication* app) {
   }
   if (reset) adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), ADW_PREFERENCES_GROUP(reset));
   gtk_stack_add_named(GTK_STACK(stack), page, "關於");
-  listed.push_back({"關於", resetSection ? resetSection->icon : "help-about-symbolic", true});
+  listed.push_back({"關於", resetSection ? resetSection->icon : "help-about-symbolic", false});
 
   // The page, under a header bar that names it.
   GtkWidget* view = adw_toolbar_view_new();

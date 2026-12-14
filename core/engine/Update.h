@@ -10,6 +10,9 @@
 
 namespace ProjectKey {
 
+// Static release manifest published to GitHub Pages by release.yml (no GitHub API 60/hr rate limit);
+// falls back to kLatestRelease when unavailable. Both carry "tag_name": "vX.Y.Z" for NewerRelease.
+inline constexpr char kReleasesManifest[] = "https://koukeneko.github.io/Project-Key/releases.json";
 inline constexpr char kLatestRelease[] = "https://api.github.com/repos/KoukeNeko/Project-Key/releases/latest";
 inline constexpr std::chrono::hours kUpdateCheckInterval{24};
 

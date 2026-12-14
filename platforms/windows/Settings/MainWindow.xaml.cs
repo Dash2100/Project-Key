@@ -213,6 +213,7 @@ public sealed partial class MainWindow : Window {
     CheckForReleases(AddOnReleases(BlackBearSpeech, BlackBearModel));
     CheckForReleases(AddOnReleases(QwenSpeech, QwenModel));
 #endif
+    LoadBundledChangelog();
     CheckForUpdate();
 
     Activated += (_, args) => {
@@ -226,7 +227,7 @@ public sealed partial class MainWindow : Window {
     stopRecording?.Invoke();
   }
 
-  private StackPanel[] AllPages => [MethodPage, ModePage, TypingPage, VoicePage, WindowPage, ChoosePage, WordsPage, StatsPage, AdvancedPage, AboutPage];
+  private StackPanel[] AllPages => [MethodPage, ModePage, TypingPage, VoicePage, WindowPage, ChoosePage, WordsPage, StatsPage, AdvancedPage, UpdatesPage, AboutPage];
 
   // Shows the page the pane's item names by its Tag, under the item's name.
   private void OnPage(NavigationView sender, NavigationViewSelectionChangedEventArgs args) {
@@ -1251,43 +1252,200 @@ public sealed partial class MainWindow : Window {
     ClearChoices.IsEnabled = false;
   }
 
-  // The newest GitHub release, which brew and scoop install from. A newer one is offered as an
-  // update: its Windows zip, checked against the SHA-256 GitHub lists, installed by its own install.ps1.
+  private record ChangelogSection(string Title, List<string> Items);
+  private record ChangelogRelease(string Version, string Date, string Summary, string Url, List<ChangelogSection> Sections);
+
+  private static bool IsScoopInstalled() {
+    string scoopDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "scoop", "apps", "project-key");
+    return Directory.Exists(scoopDir);
+  }
+
+  private static List<ChangelogRelease> ParseChangelogReleases(JsonElement root) {
+    var list = new List<ChangelogRelease>();
+    if (!root.TryGetProperty("releases", out JsonElement rels) || rels.ValueKind != JsonValueKind.Array) return list;
+    foreach (JsonElement r in rels.EnumerateArray()) {
+      string version = r.TryGetProperty("version", out JsonElement ve) ? ve.GetString() ?? "" : "";
+      if (string.IsNullOrEmpty(version)) continue;
+      string date = r.TryGetProperty("date", out JsonElement de) ? de.GetString() ?? "" : "";
+      string summary = r.TryGetProperty("summary", out JsonElement se) ? se.GetString() ?? "" : "";
+      string url = r.TryGetProperty("url", out JsonElement ue) ? ue.GetString() ?? "" : "";
+      var sections = new List<ChangelogSection>();
+      if (r.TryGetProperty("sections", out JsonElement secArr) && secArr.ValueKind == JsonValueKind.Array) {
+        foreach (JsonElement s in secArr.EnumerateArray()) {
+          string title = s.TryGetProperty("title", out JsonElement te) ? te.GetString() ?? "" : "";
+          var items = new List<string>();
+          if (s.TryGetProperty("items", out JsonElement itemArr) && itemArr.ValueKind == JsonValueKind.Array) {
+            foreach (JsonElement it in itemArr.EnumerateArray()) {
+              string? text = it.GetString();
+              if (!string.IsNullOrEmpty(text)) items.Add(text);
+            }
+          }
+          if (items.Count > 0) sections.Add(new ChangelogSection(title, items));
+        }
+      }
+      list.Add(new ChangelogRelease(version, date, summary, url, sections));
+    }
+    return list;
+  }
+
+  private void LoadBundledChangelog() {
+    try {
+      string path = Path.Combine(AppContext.BaseDirectory, "changelog.json");
+      if (!File.Exists(path)) return;
+      using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(path));
+      PopulateReleaseHistory(ParseChangelogReleases(doc.RootElement));
+    } catch (Exception ex) when (ex is IOException or JsonException) {
+    }
+  }
+
+  private static StackPanel BuildReleaseBody(ChangelogRelease rel) {
+    var panel = new StackPanel { Spacing = 6 };
+    foreach (ChangelogSection sec in rel.Sections) {
+      if (!string.IsNullOrEmpty(sec.Title)) {
+        panel.Children.Add(new TextBlock {
+          Text = sec.Title,
+          FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+          Margin = new Thickness(0, 4, 0, 0),
+        });
+      }
+      foreach (string item in sec.Items) {
+        panel.Children.Add(new TextBlock {
+          Text = "• " + item,
+          TextWrapping = TextWrapping.Wrap,
+          Opacity = 0.82,
+        });
+      }
+    }
+    if (Uri.TryCreate(rel.Url, UriKind.Absolute, out Uri? uri)) {
+      panel.Children.Add(new HyperlinkButton {
+        Content = "在 GitHub 查看完整發行說明",
+        NavigateUri = uri,
+        Padding = new Thickness(0, 4, 0, 0),
+      });
+    }
+    return panel;
+  }
+
+  private void PopulateReleaseHistory(List<ChangelogRelease> releases) {
+    if (releases.Count == 0) return;
+    ReleaseHistory.Children.Clear();
+    foreach (ChangelogRelease rel in releases) {
+      string header = $"v{rel.Version}";
+      if (rel.Version == Version.Text) header += "（目前版本）";
+      if (!string.IsNullOrEmpty(rel.Date)) header += $"  ·  {rel.Date}";
+      var expander = new CommunityToolkit.WinUI.Controls.SettingsExpander {
+        Header = header,
+        Description = rel.Summary,
+      };
+      expander.Items.Add(new CommunityToolkit.WinUI.Controls.SettingsCard {
+        Content = BuildReleaseBody(rel),
+        HorizontalContentAlignment = HorizontalAlignment.Stretch,
+      });
+      ReleaseHistory.Children.Add(expander);
+    }
+  }
+
+  // Checks the static GitHub Pages manifest first (no 60/hr API rate limit), falling back to
+  // GitHub's releases/latest API. Non-Scoop users update directly via install.ps1 -Zip -Digest -Update.
   private async void CheckForUpdate() {
+    Update.Header = "正在檢查更新…";
+    Update.Description = $"目前版本 v{Version.Text}";
+    Update.Content = new TextBlock { Text = "檢查中…" };
+    UpdateWhatsNew.Visibility = Visibility.Collapsed;
+    UpdateWhatsNew.Children.Clear();
     try {
       using var client = new HttpClient();
       client.DefaultRequestHeaders.UserAgent.ParseAdd("ProjectKey");  // GitHub rejects requests without one
-      using JsonDocument release = JsonDocument.Parse(
-          await client.GetStringAsync("https://api.github.com/repos/KoukeNeko/Project-Key/releases/latest"));
-      string latest = release.RootElement.GetProperty("tag_name").GetString()!.TrimStart('v');
-      // Version is the TextBlock here, hence System.Version.
+      string? payload = null;
+      foreach (string url in new[] {
+        "https://koukeneko.github.io/Project-Key/releases.json",
+        "https://api.github.com/repos/KoukeNeko/Project-Key/releases/latest",
+      }) {
+        try {
+          payload = await client.GetStringAsync(url);
+          break;
+        } catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) {
+        }
+      }
+      if (payload is null) throw new HttpRequestException("All update endpoints failed");
+      using JsonDocument release = JsonDocument.Parse(payload);
+      List<ChangelogRelease> history = ParseChangelogReleases(release.RootElement);
+      PopulateReleaseHistory(history);
+      string rawTag = release.RootElement.TryGetProperty("tag_name", out JsonElement tagEl)
+          ? tagEl.GetString() ?? ""
+          : (release.RootElement.TryGetProperty("latest", out JsonElement latEl) ? latEl.GetString() ?? "" : "");
+      string latest = rawTag.TrimStart('v');
+      if (string.IsNullOrEmpty(latest)) throw new FormatException("Empty release tag");
       if (System.Version.Parse(latest) <= System.Version.Parse(Version.Text)) {
-        Update.Content = new TextBlock { Text = "已是最新版本" };
+        Update.Header = $"已是最新版本 v{Version.Text}";
+        Update.Description = "目前沒有可用的更新";
+        var recheck = new Button { Content = "檢查更新" };
+        recheck.Click += (_, _) => CheckForUpdate();
+        Update.Content = recheck;
         return;
+      }
+      Update.Header = $"有新版本可更新 v{latest}";
+      bool scoop = IsScoopInstalled();
+      Update.Description = $"目前版本 v{Version.Text} · {(scoop ? "由 Scoop 管理" : "直接安裝（install.ps1 自動升級）")}";
+      ChangelogRelease? newer = history.Find(r => r.Version == latest);
+      if (newer is not null) {
+        UpdateWhatsNew.Children.Add(new TextBlock {
+          Text = $"v{newer.Version} 新版有什麼",
+          Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
+        });
+        UpdateWhatsNew.Children.Add(BuildReleaseBody(newer));
+        UpdateWhatsNew.Visibility = Visibility.Visible;
       }
       // The machine's, not this process's: an x64 copy on ARM64 moves to the native build.
       string arch = RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "arm64" : "x64";
       string name = $"ProjectKey-{latest}-windows-{arch}.zip";
       ModelsFile? zip = null;
-      foreach (JsonElement asset in release.RootElement.GetProperty("assets").EnumerateArray()) {
-        if (asset.GetProperty("name").GetString() == name && asset.TryGetProperty("digest", out JsonElement digest) &&
-            digest.ValueKind == JsonValueKind.String) {
-          zip = new ModelsFile(name, asset.GetProperty("size").GetInt64(), digest.GetString()!, asset.GetProperty("browser_download_url").GetString()!);
+      if (release.RootElement.TryGetProperty("assets", out JsonElement assetsEl) && assetsEl.ValueKind == JsonValueKind.Array) {
+        foreach (JsonElement asset in assetsEl.EnumerateArray()) {
+          if (asset.GetProperty("name").GetString() == name && asset.TryGetProperty("digest", out JsonElement digest) &&
+              digest.ValueKind == JsonValueKind.String) {
+            zip = new ModelsFile(name, asset.GetProperty("size").GetInt64(), digest.GetString()!, asset.GetProperty("browser_download_url").GetString()!);
+          }
         }
       }
-      if (zip is null) {  // a release without the zip, or without GitHub's digest for it: the page to download from
-        Update.Content = new HyperlinkButton {
-          Content = $"下載 {latest}",
-          NavigateUri = new Uri(release.RootElement.GetProperty("html_url").GetString()!),
+      var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+      if (scoop) {
+        var copyScoop = new Button { Content = "複製 scoop 指令" };
+        copyScoop.Click += (_, _) => {
+          var pkg = new Windows.ApplicationModel.DataTransfer.DataPackage();
+          pkg.SetText("scoop update project-key");
+          Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(pkg);
+          copyScoop.Content = "已複製";
         };
-        return;
+        actions.Children.Add(copyScoop);
       }
-      var button = new Button { Content = $"更新到 {latest}" };
-      button.Click += (_, _) => InstallUpdate(zip);
-      Update.Content = button;
+      if (zip is null) {  // a release without the zip, or without GitHub's digest for it: the page to download from
+        string htmlUrl = release.RootElement.TryGetProperty("html_url", out JsonElement urlEl) && urlEl.ValueKind == JsonValueKind.String
+            ? urlEl.GetString()!
+            : $"https://github.com/KoukeNeko/Project-Key/releases/tag/v{latest}";
+        actions.Children.Add(new HyperlinkButton {
+          Content = $"下載 {latest}",
+          NavigateUri = new Uri(htmlUrl),
+        });
+      } else {
+        var button = new Button { Content = $"更新到 {latest}" };
+        button.Click += (_, _) => InstallUpdate(zip);
+        actions.Children.Add(button);
+      }
+      Update.Content = actions;
     } catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException
                                     or KeyNotFoundException or ArgumentException or FormatException) {
-      Update.Content = new TextBlock { Text = "無法檢查" };
+      Update.Header = "無法檢查更新";
+      Update.Description = "無法連線至更新伺服器或達到查詢上限";
+      var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+      var retry = new Button { Content = "重試" };
+      retry.Click += (_, _) => CheckForUpdate();
+      actions.Children.Add(retry);
+      actions.Children.Add(new HyperlinkButton {
+        Content = "下載頁",
+        NavigateUri = new Uri("https://github.com/KoukeNeko/Project-Key/releases"),
+      });
+      Update.Content = actions;
     }
   }
 

@@ -27,9 +27,11 @@ namespace ProjectKey::SettingsRows {
 
 constexpr char kFcitx[] = "org.fcitx.Fcitx5";
 constexpr char kConfig[] = "fcitx://config/addon/projectkey";
+constexpr char kReleasesManifest[] = "https://koukeneko.github.io/Project-Key/releases.json";
 constexpr char kReleases[] = "https://api.github.com/repos/KoukeNeko/Project-Key/releases/latest";
 constexpr char kAllReleases[] = "https://api.github.com/repos/KoukeNeko/Project-Key/releases?per_page=30";
 constexpr char kRepository[] = "https://github.com/KoukeNeko/Project-Key";
+constexpr char kReleasesPage[] = "https://github.com/KoukeNeko/Project-Key/releases";
 
 struct Contributor {
   std::string name, profile, avatar;
@@ -337,6 +339,30 @@ inline std::string UpdateCommand(const std::filesystem::path& prefix) {
   return "mkdir -p " + ShellQuoted(log.string()) + " && { " + ShellQuoted((prefix / "bin/brew").string()) +
          " upgrade fcitx5-projectkey && " + ShellQuoted((prefix / "bin/projectkey-link").string()) + "; } > " +
          ShellQuoted((log / "projectkey-update.log").string()) + " 2>&1";
+}
+
+// The bundled Traditional Chinese changelog JSON (core/data/changelog.json), installed beside data.txt.
+inline std::filesystem::path BundledChangelogPath() {
+  std::error_code error;
+  std::filesystem::path installed = std::filesystem::path(PROJECTKEY_DATA_DIR) / "changelog.json";
+  if (std::filesystem::exists(installed, error)) return installed;
+  return {};
+}
+
+// Non-Homebrew Linux update: downloads install.sh, checks its SHA-256 when provided, and runs it
+// (install.sh automatically invokes pkexec when run without a terminal). Output goes to ~/.cache/projectkey-update.log.
+inline std::string ScriptUpdateCommand(const std::string& url, const std::string& sha256) {
+  const char* cache = std::getenv("XDG_CACHE_HOME");
+  const char* home = std::getenv("HOME");
+  std::filesystem::path log = cache && *cache ? std::filesystem::path(cache) : std::filesystem::path(home ? home : "/tmp") / ".cache";
+  std::string verify;
+  if (!sha256.empty()) {
+    std::string hex = sha256.rfind("sha256:", 0) == 0 ? sha256.substr(7) : sha256;
+    verify = " && printf '%s  %s\\n' " + ShellQuoted(hex) + " \"$tmp\" | sha256sum -c -";
+  }
+  return "mkdir -p " + ShellQuoted(log.string()) + " && { tmp=$(mktemp) && trap 'rm -f \"$tmp\"' EXIT && curl -fsSL " +
+         ShellQuoted(url.empty() ? "https://github.com/KoukeNeko/Project-Key/releases/latest/download/install.sh" : url) +
+         " -o \"$tmp\"" + verify + " && sh \"$tmp\"; } > " + ShellQuoted((log / "projectkey-update.log").string()) + " 2>&1";
 }
 
 // The settings window of the version just installed, to open once the update is done.
