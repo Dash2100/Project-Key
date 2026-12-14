@@ -1017,7 +1017,7 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
 
 - (void)drawRect:(NSRect)dirtyRect {
   NSRect bounds = self.bounds;
-  CGFloat size = [self.glyph isEqualToString:@"A"] ? 18 : 17.5;
+  CGFloat size = ([self.glyph isEqualToString:@"A"] || [self.glyph isEqualToString:@"a"]) ? 18 : 17.5;
   NSFont *font = [NSFont fontWithName:@"PingFang TC Semibold" size:size] ?: [NSFont boldSystemFontOfSize:size];
   // The glyph's outline, centered: text drawn with a knockout erases past the clip, a path does not.
   CTFontRef ctFont = (__bridge CTFontRef)font;

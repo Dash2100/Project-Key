@@ -1291,7 +1291,7 @@ void Panel::paintBadge() {
   } else if (std::optional<ModeGlyph> mode = ModeGlyphOf(badgeLabel_)) {
     // As the Windows badge: the fill knocks the glyph out so the backdrop shows through it; past the fill
     // the glyph is in the theme color.
-    PangoFontDescription* font = Font(kTextFont, mode->glyph == "A" ? 18 : 17.5f, PANGO_WEIGHT_BOLD);
+    PangoFontDescription* font = Font(kTextFont, (mode->glyph == "A" || mode->glyph == "a") ? 18 : 17.5f, PANGO_WEIGHT_BOLD);
     Line glyph(layout(mode->glyph, font));
     pango_font_description_free(font);  // the layout keeps a copy
     float x = (width - glyph.width) / 2, split = width * mode->fill;

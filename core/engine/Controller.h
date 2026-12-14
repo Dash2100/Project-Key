@@ -274,6 +274,7 @@ struct Environment {
   std::shared_ptr<const Bigram> japaneseBigram;  // null without the file: words are then ranked alone
   std::string japanesePath;
   bool fullWidth = false;    // Shift+Space: letters, digits, symbols and spaces typed outside a composition are full-width
+  bool capsLock = false;     // system Caps Lock state: distinguishes Ａ (uppercase) from ａ (lowercase) in English mode
   struct AppMode {
     InputMode language;
     bool fullWidth;
@@ -360,12 +361,17 @@ inline Romanization RomanizationOf(int keyboardLayout) {
   return keyboardLayout >= 5 && keyboardLayout <= 4 + kRomanizations ? static_cast<Romanization>(keyboardLayout - 4) : Romanization::kNone;
 }
 
-// The badge's text: the language, optional width and, with 簡體中文 on, the script: ㄅ半, Ａ全簡, ㄅ半繁, or
-// 拼半 with a romanization. Ａ is full-width so both letters are as wide.
+// Whether Caps Lock currently capitalizes English letters (on, and not repurposed as the 中/英 switch).
+inline bool CapsLockCapitalizes(const Environment& env) {
+  return env.capsLock && (!env.settings || !SwitchesMode(*env.settings, Setting::kCapsLockToggle));
+}
+
+// The badge's text: the language, optional width and, with 簡體中文 on, the script: ㄅ半, ａ半, Ａ全簡, ㄅ半繁, or
+// 拼半 with a romanization. Ａ/ａ are full-width so every character is 3 bytes in UTF-8 and equally wide.
 inline std::string ModeLabel(const Environment& env) {
   const char* chinese = RomanizationOf(KeyboardLayoutInUse(env)) == Romanization::kNone ? "ㄅ" : "拼";
   bool japanese = JapaneseModeActive(env);
-  std::string label = EnglishModeActive(env) ? "Ａ" : japanese ? "あ" : chinese;
+  std::string label = EnglishModeActive(env) ? (CapsLockCapitalizes(env) ? "Ａ" : "ａ") : japanese ? "あ" : chinese;
   if (env.settings->flag(Setting::kFullWidthToggle) && env.settings->flag(Setting::kShowWidthFill)) {
     label += env.fullWidth ? "全" : "半";
   }
@@ -373,7 +379,7 @@ inline std::string ModeLabel(const Environment& env) {
   return label;
 }
 
-// What the badge draws for a ModeLabel: 繁, 簡 or A over a fill of its left half (半形) or all of it (全形).
+// What the badge draws for a ModeLabel: 繁, 簡, a or A over a fill of its left half (半形) or all of it (全形).
 struct ModeGlyph {
   std::string glyph;
   float fill = 0;  // plain glyph, half fill or full fill
@@ -390,9 +396,9 @@ inline std::optional<ModeGlyph> ModeGlyphOf(const std::string& label) {
     suffix.erase(0, 3);
   }
   if (mode == "あ" && suffix.empty()) return ModeGlyph{"あ", fill};
-  if (mode != "Ａ" && mode != "ㄅ" && mode != "拼") return std::nullopt;
+  if (mode != "Ａ" && mode != "ａ" && mode != "ㄅ" && mode != "拼") return std::nullopt;
   if (!suffix.empty() && suffix != "簡" && suffix != "繁") return std::nullopt;
-  return ModeGlyph{mode == "Ａ" ? "A" : suffix == "簡" ? "簡" : "繁", fill};
+  return ModeGlyph{mode == "Ａ" ? "A" : mode == "ａ" ? "a" : suffix == "簡" ? "簡" : "繁", fill};
 }
 
 // Forgets what the user chose and typed, in memory and in the saved file.
@@ -492,8 +498,9 @@ class Controller {
   bool willHandleTab(bool shift) const;
   // Shift pressed or released: a press and release with no key in between switches 中/英.
   void handleShift(bool down);
-  // Caps Lock pressed: each press switches 中/英.
-  void handleCapsLock();
+  // Caps Lock pressed: switches 中/英 when Setting::kCapsLockToggle is on, or updates the A/a case indicator when off.
+  void setCapsLock(bool on) { env_.capsLock = on; }
+  void handleCapsLock(std::optional<bool> on = std::nullopt);
   // Another modifier (Control, Alt, Windows) pressed; it ends a lone Shift.
   void handleOtherModifier();
   // The dictation key (right Alt, or right Option on macOS) pressed or released, which the platform

@@ -844,9 +844,9 @@ int main(int argc, char** argv) {
   controller.showMode();  // focus only reports the mode
   assert(client.indicator == "ㄅ半" && !controller.englishMode());
   TapShift(controller);
-  assert(controller.englishMode() && client.indicator == "Ａ半");
+  assert(controller.englishMode() && client.indicator == "ａ半");
   controller.showMode();
-  assert(client.indicator == "Ａ半" && controller.englishMode());
+  assert(client.indicator == "ａ半" && controller.englishMode());
   assert(!controller.handleKey(Press("r")));
   TapShift(controller);
   assert(!controller.englishMode() && client.indicator == "ㄅ半");
@@ -881,7 +881,7 @@ int main(int argc, char** argv) {
     assert(!chat.englishMode() && chatClient.indicator == "ㄅ半");
     chat.toggleFullWidth();
     controller.showMode();
-    assert(controller.englishMode() && client.indicator == "Ａ半");
+    assert(controller.englishMode() && client.indicator == "ａ半");
     chat.showMode();
     assert(!chat.englishMode() && chatClient.indicator == "ㄅ全");
     // #31: suppress only the focus badge, not app mode restoration or explicit switches.
@@ -1369,7 +1369,7 @@ int main(int argc, char** argv) {
     assert(client.indicator == "ㄅ半");
     // Taps with no key between go on: to the mode left, then round to where they started.
     TapShift(controller);
-    assert(client.indicator == "Ａ半");
+    assert(client.indicator == "ａ半");
     TapShift(controller);
     assert(client.indicator == "あ半");
     TapShift(controller);
@@ -1379,23 +1379,23 @@ int main(int argc, char** argv) {
     EscapeAll(controller, client);
     TapShift(controller);
     TapShift(controller);
-    assert(client.indicator == "Ａ半");
+    assert(client.indicator == "ａ半");
     for (std::string key : {"h", "i"}) controller.handleKey(Press(key));  // the app types them
     TapShift(controller);
     assert(client.indicator == "ㄅ半");
     // Caps Lock switches between 英 and the other mode, 中 or 日; Shift then goes back to where they typed.
     controller.handleCapsLock();
-    assert(client.indicator == "Ａ半");
+    assert(client.indicator == "ａ半");
     controller.handleCapsLock();
     assert(client.indicator == "ㄅ半");
     TapShift(controller);
-    assert(client.indicator == "Ａ半");
+    assert(client.indicator == "ａ半");
     TapShift(controller);
     assert(client.indicator == "あ半");
     Type(controller, "ka");
     EscapeAll(controller, client);
     controller.handleCapsLock();
-    assert(client.indicator == "Ａ半");
+    assert(client.indicator == "ａ半");
     controller.handleCapsLock();
     assert(client.indicator == "あ半");
     controller.handleCapsLock();
@@ -1407,13 +1407,13 @@ int main(int argc, char** argv) {
     EscapeAll(controller, client);
     TapShift(controller);
     TapShift(controller);
-    assert(client.indicator == "Ａ半");
+    assert(client.indicator == "ａ半");
     controller.handleCapsLock();
     assert(client.indicator == "ㄅ半");
     // Without the Shift switch, Caps Lock is the only way to 日: 中, 英, 日 in turn.
     settings.set(Setting::kShiftToggle, 0);
     controller.handleCapsLock();
-    assert(client.indicator == "Ａ半");
+    assert(client.indicator == "ａ半");
     controller.handleCapsLock();
     assert(client.indicator == "あ半");
     controller.handleCapsLock();
@@ -1433,7 +1433,7 @@ int main(int argc, char** argv) {
     };
     client.committed.clear();
     // 英 to 日: romaji of 日's words, no English one, takes 日's place before the caret.
-    toMode("Ａ半");
+    toMode("ａ半");
     passThrough("hello ");
     assert(!client.panelVisible || client.panel.keyHint.empty());  // English stays
     passThrough("kitte");
@@ -1447,7 +1447,7 @@ int main(int argc, char** argv) {
     Type(controller, "hello");
     assert(client.panel.keyHint == "Tab" && client.panel.segments[0] == "hello");
     assert(controller.handleKey(Special(ProjectKey::Key::kTab)));
-    assert(client.committed == "hello" && client.marked.empty() && client.indicator == "Ａ半");
+    assert(client.committed == "hello" && client.marked.empty() && client.indicator == "ａ半");
     // 中 to 日: romaji of 日's words that are no Zhuyin syllables.
     client.committed.clear();
     toMode("ㄅ半");
@@ -1472,7 +1472,7 @@ int main(int argc, char** argv) {
     Type(controller, "kanji");
     assert(client.panel.replacedText.empty());
     EscapeAll(controller, client);
-    toMode("Ａ半");
+    toMode("ａ半");
     passThrough(" hello zzkk");
     assert(!controller.willHandleTab(false));
     client.committed += " X";  // a letter the run doesn't hold, as Shift cuts the O of Osaka
@@ -1494,11 +1494,11 @@ int main(int argc, char** argv) {
     controller.showMode();
     assert(client.indicator == "あ半" && typed("kitte") == "切手");
     TapShift(controller);
-    assert(client.indicator == "Ａ半");
+    assert(client.indicator == "ａ半");
     TapShift(controller);
     assert(client.indicator == "あ半");
     controller.handleCapsLock();  // with no 中, Caps Lock too goes between 日 and 英
-    assert(client.indicator == "Ａ半");
+    assert(client.indicator == "ａ半");
     controller.handleCapsLock();
     assert(client.indicator == "あ半");
     settings.remove(Setting::kTraditionalChinese);
@@ -1518,13 +1518,28 @@ int main(int argc, char** argv) {
   // Turning 英文模式 off while already in 英 immediately resets the mode and badge to ㄅ,
   // including when showing mode, toggling full-width/simplified, or switching apps under kModePerApp.
   TapShift(controller);
-  assert(controller.englishMode() && client.indicator == "Ａ半");
+  assert(controller.englishMode() && client.indicator == "ａ半");
   settings.set(Setting::kEnglishMode, 0);
   assert(!controller.englishMode() && ProjectKey::ModeLabel(env) == "ㄅ半");
   assert(ProjectKey::ModeGlyphOf("ㄅ半")->glyph == "繁" && ProjectKey::ModeGlyphOf("ㄅ半")->fill == 0.5f);
   assert(ProjectKey::ModeGlyphOf("Ａ全簡")->glyph == "A" && ProjectKey::ModeGlyphOf("Ａ全簡")->fill == 1.0f);
+  assert(ProjectKey::ModeGlyphOf("ａ全簡")->glyph == "a" && ProjectKey::ModeGlyphOf("ａ全簡")->fill == 1.0f);
   assert(ProjectKey::ModeGlyphOf("拼半簡")->glyph == "簡");
   assert(!ProjectKey::ModeGlyphOf("無法使用麥克風") && !ProjectKey::ModeGlyphOf("錄音中"));
+  // Caps Lock distinguishes uppercase (Ａ -> A) from lowercase (ａ -> a) in English mode when not switching 中/英.
+  settings.set(Setting::kCapsLockToggle, 0);
+  settings.set(Setting::kEnglishMode, 1);
+  env.englishMode = true;
+  controller.handleCapsLock(true);
+  assert(client.indicator == "Ａ半" && ProjectKey::ModeGlyphOf(client.indicator)->glyph == "A");
+  controller.handleCapsLock(false);
+  assert(client.indicator == "ａ半" && ProjectKey::ModeGlyphOf(client.indicator)->glyph == "a");
+  // When Caps Lock is repurposed as the 中/英 switch, letters stay lowercase so English mode shows ａ even with capsLock on.
+  settings.set(Setting::kCapsLockToggle, 1);
+  controller.setCapsLock(true);
+  assert(ProjectKey::ModeLabel(env) == "ａ半");
+  controller.setCapsLock(false);
+  settings.set(Setting::kEnglishMode, 0);
   controller.showMode();
   assert(!controller.englishMode() && client.indicator == "ㄅ半");
   controller.toggleFullWidth();
@@ -1545,7 +1560,7 @@ int main(int argc, char** argv) {
     other.setApp("com.example.chinese");
     controller.showMode();
     TapShift(controller);
-    assert(controller.englishMode() && client.indicator == "Ａ半");
+    assert(controller.englishMode() && client.indicator == "ａ半");
     other.showMode();
     assert(!other.englishMode() && otherClient.indicator == "ㄅ半");
     settings.set(Setting::kEnglishMode, 0);
@@ -1571,7 +1586,7 @@ int main(int argc, char** argv) {
   settings.remove(Setting::kEnglishMode);
   // willHandleTab in 英 mode: true only for plain Tab when Zhuyin with a tone is pending and enabled.
   TapShift(controller);
-  assert(controller.englishMode() && client.indicator == "Ａ半");
+  assert(controller.englishMode() && client.indicator == "ａ半");
   assert(!controller.willHandleTab(false) && !controller.willHandleTab(true));
   for (char c : std::string("hello")) {
     assert(!controller.handleKey(Press(std::string(1, c))));
@@ -2001,8 +2016,8 @@ int main(int argc, char** argv) {
   client.committed.clear();
   assert(controller.handleKey(Shifted("A")) && client.committed == "Ａ");
   TapShift(controller);
-  assert(client.indicator == "Ａ" && ModeGlyphOf(client.indicator)->fill == 0);
-  assert(controller.handleKey(shiftSpace) && !env.fullWidth && client.indicator == "Ａ");
+  assert(client.indicator == "ａ" && ModeGlyphOf(client.indicator)->fill == 0);
+  assert(controller.handleKey(shiftSpace) && !env.fullWidth && client.indicator == "ａ");
   TapShift(controller);
   assert(client.indicator == "ㄅ" && ModeGlyphOf(client.indicator)->fill == 0);
   settings.remove(Setting::kShowWidthFill);
@@ -2011,7 +2026,7 @@ int main(int argc, char** argv) {
   settings.set(Setting::kFullWidthToggle, 0);  // turned off, it is the plain space again
   assert(!controller.handleKey(shiftSpace) && client.indicator == "ㄅ半");
   TapShift(controller);
-  assert(client.indicator == "Ａ" && ModeGlyphOf(client.indicator)->fill == 0);
+  assert(client.indicator == "ａ" && ModeGlyphOf(client.indicator)->fill == 0);
   TapShift(controller);
   assert(client.indicator == "ㄅ" && ModeGlyphOf(client.indicator)->fill == 0);
   assert(ModeGlyphOf("拼簡")->glyph == "簡" && ModeGlyphOf("拼簡")->fill == 0);

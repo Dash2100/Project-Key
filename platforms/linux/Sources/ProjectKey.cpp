@@ -1084,10 +1084,16 @@ class Engine : public fcitx::InputMethodEngineV2 {
     switch (sym) {
       case FcitxKey_Shift_L:
       case FcitxKey_Shift_R:
+        controller.setCapsLock(key.states().test(fcitx::KeyState::CapsLock));
         controller.handleShift(!event.isRelease());
         return;
       case FcitxKey_Caps_Lock:
-        if (!event.isRelease()) controller.handleCapsLock();
+        if (!event.isRelease()) {
+          // On X11/Wayland, KeyPress carries the CapsLock modifier state before the toggle takes effect.
+          controller.handleCapsLock(!key.states().test(fcitx::KeyState::CapsLock));
+        } else {
+          controller.setCapsLock(key.states().test(fcitx::KeyState::CapsLock));
+        }
         return;
       case FcitxKey_Control_L:
       case FcitxKey_Control_R:

@@ -1105,6 +1105,7 @@ ProjectKey::Composer::Profile ProfileForBundle(NSString *bundleId) {
   NSString *bundleId = [self syncContextPolicy:sender];
   ProjectKey::DiagLog::Shared().record(ProjectKey::DiagEvent::kActivate, bundleId.UTF8String ?: "");
   _controller->setApp(bundleId.UTF8String ?: "");
+  _controller->setCapsLock(([NSEvent modifierFlags] & NSEventModifierFlagCapsLock) != 0);
   _controller->showMode();
   // Dictation turned on or off in the settings since. The tests run without a bundle and must not load the user's model.
   if (NSBundle.mainBundle.bundleIdentifier) {
@@ -1272,11 +1273,12 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
       lastAt = event.timestamp;
       // A press leaves the lock unlike the mode its light shows; the lock set to the mode does not.
       BOOL echo = gCapsLockShowsMode && (lock != 0) == ProjectKey::EnglishModeActive(SharedEnvironment());
-      if (!repeat && !echo) _controller->handleCapsLock();
+      if (!repeat && !echo) _controller->handleCapsLock(lock != 0);
       break;
     }
     case kVK_Shift:
     case kVK_RightShift:
+      _controller->setCapsLock((event.modifierFlags & NSEventModifierFlagCapsLock) != 0);
       if (event.modifierFlags & (NSEventModifierFlagControl | NSEventModifierFlagCommand | NSEventModifierFlagOption)) {
         _controller->handleOtherModifier();
       } else {

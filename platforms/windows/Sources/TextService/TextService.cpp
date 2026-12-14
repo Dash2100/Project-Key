@@ -323,7 +323,11 @@ STDMETHODIMP TextService::OnSetFocus(ITfDocumentMgr* focus, ITfDocumentMgr*) {
   // The badge tells which mode the field starts in.
   ITfContext* context = nullptr;
   if (focus && SUCCEEDED(focus->GetTop(&context)) && context) {
-    if (!keyboardDisabled(context)) request(context, {Protocol::Request::kShowMode});
+    if (!keyboardDisabled(context)) {
+      KeyEvent k;
+      k.capsLock = (GetKeyState(VK_CAPITAL) & 1) != 0;
+      request(context, {Protocol::Request::kShowMode, k});
+    }
     context->Release();
   }
   return S_OK;
@@ -537,8 +541,11 @@ void TextService::keyDown(ITfContext* context, WPARAM wParam, LPARAM lParam, BOO
         const auto mods = CurrentModifierKeys();
         if (mods.lctrl || mods.rctrl || mods.lalt || mods.ralt || mods.win)
           engine_.send({Protocol::Request::kOtherModifier});
-        else
-          request(context, {Protocol::Request::kShift, {}, true});
+        else {
+          KeyEvent k;
+          k.capsLock = (GetKeyState(VK_CAPITAL) & 1) != 0;
+          request(context, {Protocol::Request::kShift, k, true});
+        }
       }
       return;
     case VK_CAPITAL:
@@ -548,7 +555,9 @@ void TextService::keyDown(ITfContext* context, WPARAM wParam, LPARAM lParam, BOO
       }
       if (!repeat) {
         capsLockPressed_ = true;
-        request(context, {Protocol::Request::kCapsLock});
+        KeyEvent k;
+        k.capsLock = (GetKeyState(VK_CAPITAL) & 1) != 0;
+        request(context, {Protocol::Request::kCapsLock, k});
         capsLockPressed_ = false;
       }
       return;
@@ -600,7 +609,9 @@ void TextService::keyUp(ITfContext* context, WPARAM wParam, LPARAM lParam, BOOL*
     return;
   }
   if (wParam != VK_SHIFT || !context || keyboardDisabled(context)) return;
-  request(context, {Protocol::Request::kShift, {}, false});
+  KeyEvent k;
+  k.capsLock = (GetKeyState(VK_CAPITAL) & 1) != 0;
+  request(context, {Protocol::Request::kShift, k, false});
 }
 
 thread_local TextService* TextService::dictatingService_ = nullptr;

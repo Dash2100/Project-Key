@@ -495,8 +495,13 @@ void Serve(HANDLE pipe) {
       controller->setDeferredRerank(message.refines);
       switch (message.type) {
         case Protocol::Request::kKeyDown: recorder.reply.handled = controller->handleKey(message.key); break;
-        case Protocol::Request::kShift: controller->handleShift(message.down); break;
-        case Protocol::Request::kCapsLock: controller->handleCapsLock(); break;
+        case Protocol::Request::kShift:
+          controller->setCapsLock(message.key.capsLock);
+          controller->handleShift(message.down);
+          break;
+        case Protocol::Request::kCapsLock:
+          controller->handleCapsLock(message.key.capsLock);
+          break;
         case Protocol::Request::kOtherModifier: controller->handleOtherModifier(); break;
         case Protocol::Request::kDeactivate: controller->deactivate(); break;
         case Protocol::Request::kReset: controller->reset(); break;
@@ -556,6 +561,7 @@ void Serve(HANDLE pipe) {
         case Protocol::Request::kToggleGrid: controller->toggleGrid(); break;
         case Protocol::Request::kScrollCandidates: controller->scrollCandidates(message.row); break;
         case Protocol::Request::kShowMode:
+          controller->setCapsLock(message.key.capsLock);
           controller->showMode();
           Dictation::Shared().turn(gSettings.flag(Setting::kDictation));  // turned on or off in the settings since
           break;

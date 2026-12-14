@@ -810,10 +810,14 @@ bool Controller::typeFullWidth(char c) {
   return true;
 }
 
-void Controller::handleCapsLock() {
+void Controller::handleCapsLock(std::optional<bool> on) {
   shiftAlone_ = false;
   breakDictation();
-  if (!SwitchesMode(*env_.settings, Setting::kCapsLockToggle)) return;
+  if (on) env_.capsLock = *on;
+  if (!SwitchesMode(*env_.settings, Setting::kCapsLockToggle)) {
+    if (EnglishModeActive(env_)) client_.showIndicator(ModeLabel(env_));
+    return;
+  }
   commit();
   forgetEnglishRun();
   env_.shiftWalk.reset();
@@ -1123,6 +1127,7 @@ bool Controller::handleKeyEvent(const KeyEvent& original) {
   // With Caps Lock the switch, the lock it leaves on does not capitalize; and in 中 a lock left on
   // never does, so Caps Lock alone never turns 中 into English. The key acts as its lowercase
   // letter (Shift still capitalizes).
+  env_.capsLock = event.capsLock;
   std::string lowered = Lowercase(event.characters);
   bool capsLetter = event.capsLock && !event.shift && lowered != event.characters &&
                     (!env_.englishMode || SwitchesMode(*env_.settings, Setting::kCapsLockToggle));
