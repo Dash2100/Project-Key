@@ -598,7 +598,7 @@ struct SettingsForm: View {
         .disabled(!englishMode)
         Toggle(isOn: $zhuyinToEnglish) {
           Text("中文或日文轉英文")
-          Text("中文或日文（羅馬字）模式打的 hello 按 ⇥ 成英文")
+          Text("中文或日文（羅馬字）模式打的 hello 按 ⇥ 成英文，注音也列入候選")
         }
         Toggle(isOn: $tabIntercept) {
           Text("防止 Electron 等 App 誤觸 ⇥")
