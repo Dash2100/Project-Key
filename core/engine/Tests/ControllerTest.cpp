@@ -2489,7 +2489,9 @@ int main(int argc, char** argv) {
       std::getline(fields, word, '\t');
       std::getline(fields, sent, '\t');
       cases.emplace_back(keys, word, sent);
-      std::stringstream words(word);
+      std::string spaced = word;
+      std::replace(spaced.begin(), spaced.end(), '|', ' ');
+      std::stringstream words(spaced);
       for (std::string token; words >> token;) {
         if (std::all_of(token.begin(), token.end(), [](unsigned char c) { return std::isalpha(c); })) dictionary.insert(token);
       }
@@ -2532,30 +2534,40 @@ int main(int argc, char** argv) {
             if (!input.handleKey(event)) app.committed += c;  // what the app does with a key passed through
           }
         };
-        size_t bar = keys.find('|');
-        type(keys.substr(0, bar));
-        // Before a syllable closes (簡拼 off: email), the row has the offer alone.
-        const auto& rows = app.panel.rows;
-        bool alone = !zhuyin && rows.size() == 1 && rows[0] == std::vector<std::string>{word};
-        assert(zhuyin || alone || (rows.size() == 1 && rows[0].size() > 1 && rows[0][0] != word && rows[0][1] == word));
-        assert(input.handleKey(Special(ProjectKey::Key::kDown)));
-        const std::vector<std::string>& candidates = input.candidates();
-        if (zhuyin) {
-          assert(std::none_of(candidates.begin(), candidates.end(), [](const std::string& c) {
-            return !c.empty() && std::all_of(c.begin(), c.end(), [](unsigned char ch) { return std::isalpha(ch); });
-          }));
-          input.handleKey(Special(ProjectKey::Key::kEscape));
-          assert(input.handleKey(Special(ProjectKey::Key::kReturn)));
-        } else if (!app.marked.empty()) {  // the grid, the offer after the Zhuyin's guess
-          assert(candidates.size() > 1 && candidates[0] != word && candidates[1] == word);
-          assert(input.handleKey(Special(ProjectKey::Key::kRight)));
-          assert(input.handleKey(Special(ProjectKey::Key::kReturn)));
-        } else {
-          assert(alone);  // Down took the row's one word: no syllable to choose Zhuyin for
-        }
-        if (bar != std::string::npos) {
+        auto split = [](const std::string& text) {
+          std::vector<std::string> parts;
+          std::stringstream fields(text);
+          for (std::string part; std::getline(fields, part, '|');) parts.push_back(part);
+          return parts;
+        };
+        std::vector<std::string> runs = split(keys), offered = split(word);
+        assert(runs.size() == offered.size() || runs.size() == offered.size() + 1);
+        for (size_t pick = 0; pick < offered.size(); pick++) {
+          const std::string& word = offered[pick];
+          type(runs[pick]);
+          // Before a syllable closes (簡拼 off: email), the row has the offer alone.
+          const auto& rows = app.panel.rows;
+          bool alone = !zhuyin && rows.size() == 1 && rows[0] == std::vector<std::string>{word};
+          assert(zhuyin || alone || (rows.size() == 1 && rows[0].size() > 1 && rows[0][0] != word && rows[0][1] == word));
+          assert(input.handleKey(Special(ProjectKey::Key::kDown)));
+          const std::vector<std::string>& candidates = input.candidates();
+          if (zhuyin) {
+            assert(std::none_of(candidates.begin(), candidates.end(), [](const std::string& c) {
+              return !c.empty() && std::all_of(c.begin(), c.end(), [](unsigned char ch) { return std::isalpha(ch); });
+            }));
+            input.handleKey(Special(ProjectKey::Key::kEscape));
+            assert(input.handleKey(Special(ProjectKey::Key::kReturn)));
+          } else if (!app.marked.empty()) {  // the grid, the offer after the Zhuyin's guess
+            assert(candidates.size() > 1 && candidates[0] != word && candidates[1] == word);
+            assert(input.handleKey(Special(ProjectKey::Key::kRight)));
+            assert(input.handleKey(Special(ProjectKey::Key::kReturn)));
+          } else {
+            assert(alone);  // Down took the row's one word: no syllable to choose Zhuyin for
+          }
           assert(app.marked.empty());
-          type(keys.substr(bar + 1));
+        }
+        if (runs.size() > offered.size()) {
+          type(runs.back());
           assert(input.handleKey(Special(ProjectKey::Key::kReturn)));
         }
         assert(app.committed == sent && app.marked.empty() && !local.englishMode);
