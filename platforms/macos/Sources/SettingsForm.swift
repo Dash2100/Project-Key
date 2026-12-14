@@ -949,7 +949,11 @@ struct SettingsForm: View {
             }
           }
           if case .installing(let fraction) = update {
-            ProgressView(value: fraction < 1 ? fraction : 1)
+            if fraction < 1 {
+              ProgressView(value: fraction)
+            } else {
+              ProgressView().progressViewStyle(.linear)
+            }
           }
           if let newer = newerReleaseNotes {
             Divider()

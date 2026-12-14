@@ -411,12 +411,19 @@ struct UpdatePageState {
   GtkWidget* actionsBox = nullptr;
   AdwPreferencesGroup* topGroup = nullptr;
   GtkWidget* whatsNewRow = nullptr;
+  GtkWidget* progressRow = nullptr;
+  GtkProgressBar* progressBar = nullptr;
+  GtkLabel* progressLog = nullptr;
+  guint pulseTimer = 0;
   AdwPreferencesGroup* historyGroup = nullptr;
   std::vector<GtkWidget*> historyRows;
   std::string installShUrl;
   std::string installShDigest;
   bool checking = false;
   bool updating = false;
+  ~UpdatePageState() {
+    if (pulseTimer) g_source_remove(pulseTimer);
+  }
 };
 
 void PopulateHistory(UpdatePageState* ui, const std::vector<ChangelogRelease>& releases) {
@@ -438,6 +445,19 @@ void PopulateHistory(UpdatePageState* ui, const std::vector<ChangelogRelease>& r
   }
 }
 
+void StopProgressRow(UpdatePageState* ui) {
+  if (ui->pulseTimer) {
+    g_source_remove(ui->pulseTimer);
+    ui->pulseTimer = 0;
+  }
+  if (ui->progressRow) {
+    adw_preferences_group_remove(ui->topGroup, ui->progressRow);
+    ui->progressRow = nullptr;
+    ui->progressBar = nullptr;
+    ui->progressLog = nullptr;
+  }
+}
+
 void ClearActions(UpdatePageState* ui) {
   while (GtkWidget* child = gtk_widget_get_first_child(ui->actionsBox)) {
     gtk_box_remove(GTK_BOX(ui->actionsBox), child);
@@ -446,14 +466,53 @@ void ClearActions(UpdatePageState* ui) {
     adw_preferences_group_remove(ui->topGroup, ui->whatsNewRow);
     ui->whatsNewRow = nullptr;
   }
+  StopProgressRow(ui);
 }
 
 void CheckForUpdate(UpdatePageState* ui);
 
+struct UpdateStreamContext {
+  UpdatePageState* ui;
+  GDataInputStream* stream;
+  std::shared_ptr<std::ofstream> log;
+};
+
+void ReadNextUpdateLine(UpdateStreamContext* sc) {
+  g_data_input_stream_read_line_async(
+      sc->stream, G_PRIORITY_DEFAULT, nullptr,
+      +[](GObject* source, GAsyncResult* result, gpointer data) {
+        auto* sc = static_cast<UpdateStreamContext*>(data);
+        gsize len = 0;
+        char* raw = g_data_input_stream_read_line_finish_utf8(G_DATA_INPUT_STREAM(source), result, &len, nullptr);
+        if (!raw) {
+          g_object_unref(sc->ui->statusRow);
+          g_object_unref(sc->stream);
+          delete sc;
+          return;
+        }
+        if (sc->log && sc->log->is_open()) {
+          (*sc->log) << raw << '\n';
+          sc->log->flush();
+        }
+        std::string line = StripAnsiAndTrim(raw);
+        g_free(raw);
+        if (!line.empty() && sc->ui->updating) {
+          if (line.rfind("==> ", 0) == 0) {
+            std::string step = TrimSpaces(line.substr(4));
+            if (!step.empty()) adw_action_row_set_subtitle(sc->ui->statusRow, step.c_str());
+          }
+          if (sc->ui->progressLog) gtk_label_set_text(sc->ui->progressLog, line.c_str());
+        }
+        ReadNextUpdateLine(sc);
+      },
+      sc);
+}
+
 void RunUpdateProcess(UpdatePageState* ui, const std::string& command, const std::string& statusNote, const std::string& updatedSettings) {
   if (ui->updating) return;
   const char* argv[] = {"/bin/sh", "-c", command.c_str(), nullptr};
-  GSubprocess* update = g_subprocess_newv(argv, G_SUBPROCESS_FLAGS_NONE, nullptr);
+  GSubprocessFlags flags = static_cast<GSubprocessFlags>(G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_MERGE);
+  GSubprocess* update = g_subprocess_newv(argv, flags, nullptr);
   if (!update) {
     adw_preferences_row_set_title(ADW_PREFERENCES_ROW(ui->statusRow), "無法啟動更新");
     return;
@@ -462,6 +521,53 @@ void RunUpdateProcess(UpdatePageState* ui, const std::string& command, const std
   ClearActions(ui);
   adw_preferences_row_set_title(ADW_PREFERENCES_ROW(ui->statusRow), "正在更新…");
   adw_action_row_set_subtitle(ui->statusRow, statusNote.c_str());
+
+  // Native progress row inside the top card with pulsing bar + live log caption
+  GtkWidget* row = adw_preferences_row_new();
+  gtk_list_box_row_set_activatable(GTK_LIST_BOX_ROW(row), false);
+  GtkWidget* box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+  gtk_widget_set_margin_top(box, 12);
+  gtk_widget_set_margin_bottom(box, 12);
+  gtk_widget_set_margin_start(box, 14);
+  gtk_widget_set_margin_end(box, 14);
+  GtkWidget* bar = gtk_progress_bar_new();
+  gtk_progress_bar_set_pulse_step(GTK_PROGRESS_BAR(bar), 0.12);
+  gtk_box_append(GTK_BOX(box), bar);
+  GtkWidget* caption = gtk_label_new("準備開始更新…");
+  gtk_label_set_xalign(GTK_LABEL(caption), 0);
+  gtk_label_set_ellipsize(GTK_LABEL(caption), PANGO_ELLIPSIZE_END);
+  gtk_widget_add_css_class(caption, "caption");
+  gtk_widget_add_css_class(caption, "dim-label");
+  gtk_box_append(GTK_BOX(box), caption);
+  gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), box);
+  adw_preferences_group_add(ui->topGroup, row);
+  ui->progressRow = row;
+  ui->progressBar = GTK_PROGRESS_BAR(bar);
+  ui->progressLog = GTK_LABEL(caption);
+  ui->pulseTimer = g_timeout_add(
+      120,
+      +[](gpointer data) -> gboolean {
+        auto* ui = static_cast<UpdatePageState*>(data);
+        if (!ui->updating || !ui->progressBar) {
+          ui->pulseTimer = 0;
+          return G_SOURCE_REMOVE;
+        }
+        gtk_progress_bar_pulse(ui->progressBar);
+        return G_SOURCE_CONTINUE;
+      },
+      ui);
+
+  // Mirror stdout+stderr to ~/.cache/projectkey-update.log and stream lines to the UI
+  std::filesystem::path logPath = UpdateLogPath();
+  std::error_code ec;
+  std::filesystem::create_directories(logPath.parent_path(), ec);
+  auto logFile = std::make_shared<std::ofstream>(logPath, std::ios::trunc);
+  if (GInputStream* pipe = g_subprocess_get_stdout_pipe(update)) {
+    GDataInputStream* dataStream = g_data_input_stream_new(pipe);
+    g_object_ref(ui->statusRow);
+    ReadNextUpdateLine(new UpdateStreamContext{ui, dataStream, logFile});
+  }
+
   struct Context {
     UpdatePageState* ui;
     std::string settings;
@@ -476,6 +582,12 @@ void RunUpdateProcess(UpdatePageState* ui, const std::string& command, const std
         g_object_unref(source);
         ctx->ui->updating = false;
         if (done) {
+          if (ctx->ui->pulseTimer) {
+            g_source_remove(ctx->ui->pulseTimer);
+            ctx->ui->pulseTimer = 0;
+          }
+          if (ctx->ui->progressBar) gtk_progress_bar_set_fraction(ctx->ui->progressBar, 1.0);
+          if (ctx->ui->progressLog) gtk_label_set_text(ctx->ui->progressLog, "更新完成，正在重新啟動 Fcitx5…");
           GVariant* restarted = g_dbus_connection_call_sync(Bus(), kFcitx, "/controller", "org.fcitx.Fcitx.Controller1", "Restart",
                                                             nullptr, nullptr, G_DBUS_CALL_FLAGS_NONE, 3000, nullptr, nullptr);
           if (restarted) g_variant_unref(restarted);
@@ -489,6 +601,7 @@ void RunUpdateProcess(UpdatePageState* ui, const std::string& command, const std
             adw_action_row_set_subtitle(ctx->ui->statusRow, "請重新開啟設定視窗");
           }
         } else {
+          StopProgressRow(ctx->ui);
           adw_preferences_row_set_title(ADW_PREFERENCES_ROW(ctx->ui->statusRow), "無法更新");
           adw_action_row_set_subtitle(ctx->ui->statusRow, "詳細記錄在 ~/.cache/projectkey-update.log");
           GtkWidget* retry = gtk_button_new_with_label("重試");

@@ -1509,12 +1509,24 @@ public sealed partial class MainWindow : Window {
   // installs, and starts both again.
   private async void InstallUpdate(ModelsFile zip) {
     var status = new TextBlock { Text = "下載中 0%" };
+    Update.Header = "正在更新…";
+    Update.Description = "正在下載更新檔案…";
     Update.Content = status;
-    var progress = new Progress<long>(done => status.Text = $"下載中 {done * 100 / zip.Size}%");
+    UpdateWhatsNew.Visibility = Visibility.Collapsed;
+    UpdateProgress.IsIndeterminate = false;
+    UpdateProgress.Value = 0;
+    UpdateProgress.Visibility = Visibility.Visible;
+    var progress = new Progress<long>(done => {
+      long pct = zip.Size > 0 ? Math.Min(100, done * 100 / zip.Size) : 0;
+      status.Text = $"下載中 {pct}%";
+      UpdateProgress.Value = pct;
+    });
     try {
       if (Directory.Exists(UpdateFolder)) Directory.Delete(UpdateFolder, true);
       await Task.Run(() => Download([zip], UpdateFolder, progress));
       status.Text = "安裝中…";
+      Update.Description = "正在驗證 SHA-256 並安裝更新（可能需要系統管理員權限）…";
+      UpdateProgress.IsIndeterminate = true;
       // Program Files, which build.ps1 and install.ps1 put this app under; only administrators change it.
       string installer = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "install.ps1"));
       var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe")) {
@@ -1527,9 +1539,15 @@ public sealed partial class MainWindow : Window {
       using Process install = Process.Start(start)!;
       await install.WaitForExitAsync();
       // Still running: install.ps1 stopped before it replaced anything, as when the administrator prompt is declined.
+      UpdateProgress.Visibility = Visibility.Collapsed;
+      Update.Header = "無法完成更新";
+      Update.Description = "安裝已取消或失敗，請重試";
       Update.Content = new TextBlock { Text = "無法更新" };
     } catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException
                                     or InvalidDataException or System.ComponentModel.Win32Exception) {
+      UpdateProgress.Visibility = Visibility.Collapsed;
+      Update.Header = "無法完成更新";
+      Update.Description = "下載或安裝失敗，請重試";
       Update.Content = new TextBlock { Text = "無法更新" };
     }
   }

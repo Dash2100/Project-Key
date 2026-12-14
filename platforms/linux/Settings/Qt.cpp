@@ -476,12 +476,51 @@ void RunQtUpdate(QtUpdateUI* ui, const std::string& command, const QString& note
   ClearLayout(ui->whatsNewBox);
   ui->title->setText("正在更新…");
   ui->subtitle->setText(note);
+
+  auto* bar = new QProgressBar;
+  bar->setRange(0, 0);  // indeterminate pulse while install.sh / brew runs
+  bar->setTextVisible(false);
+  bar->setMaximumHeight(6);
+  auto* logLine = new QLabel("準備開始更新…");
+  QPalette pal = logLine->palette();
+  pal.setColor(QPalette::WindowText, pal.color(QPalette::PlaceholderText));
+  logLine->setPalette(pal);
+  QFont cf = logLine->font();
+  cf.setPointSizeF(cf.pointSizeF() * 0.9);
+  logLine->setFont(cf);
+  ui->whatsNewBox->addWidget(bar);
+  ui->whatsNewBox->addWidget(logLine);
+
+  std::filesystem::path logPath = UpdateLogPath();
+  std::error_code ec;
+  std::filesystem::create_directories(logPath.parent_path(), ec);
+  auto logFile = std::make_shared<std::ofstream>(logPath, std::ios::trunc);
+
   auto* update = new QProcess(ui->title);
+  update->setProcessChannelMode(QProcess::MergedChannels);
+  QObject::connect(update, &QProcess::readyReadStandardOutput, ui->title, [update, ui, logLine, logFile] {
+    while (update->canReadLine()) {
+      QByteArray raw = update->readLine();
+      if (logFile && logFile->is_open()) {
+        logFile->write(raw.constData(), raw.size());
+        logFile->flush();
+      }
+      std::string line = StripAnsiAndTrim(std::string_view(raw.constData(), static_cast<size_t>(raw.size())));
+      if (!line.empty() && ui->updating) {
+        if (line.rfind("==> ", 0) == 0) {
+          std::string step = TrimSpaces(line.substr(4));
+          if (!step.empty()) ui->subtitle->setText(QString::fromStdString(step));
+        }
+        logLine->setText(logLine->fontMetrics().elidedText(QString::fromStdString(line), Qt::ElideRight, 420));
+      }
+    }
+  });
   QObject::connect(update, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), ui->title,
-                   [update, ui, updatedSettings](int code, QProcess::ExitStatus status) {
+                   [update, ui, bar, logLine, updatedSettings](int code, QProcess::ExitStatus status) {
     update->deleteLater();
     ui->updating = false;
     if (status != QProcess::NormalExit || code != 0) {
+      ClearLayout(ui->whatsNewBox);
       ui->title->setText("無法更新");
       ui->subtitle->setText("詳細記錄在 ~/.cache/projectkey-update.log");
       auto* retry = new QPushButton("重試");
@@ -489,6 +528,9 @@ void RunQtUpdate(QtUpdateUI* ui, const std::string& command, const QString& note
       ui->actions->addWidget(retry);
       return;
     }
+    bar->setRange(0, 100);
+    bar->setValue(100);
+    logLine->setText("更新完成，正在重新啟動 Fcitx5…");
     QDBusInterface(kFcitx, "/controller", "org.fcitx.Fcitx.Controller1").call("Restart");
     QString bin = updatedSettings.isEmpty() ? QString("projectkey-settings") : updatedSettings;
     if (!QProcess::startDetached(bin, {})) {
@@ -502,6 +544,7 @@ void RunQtUpdate(QtUpdateUI* ui, const std::string& command, const QString& note
     if (error == QProcess::FailedToStart) {
       update->deleteLater();
       ui->updating = false;
+      ClearLayout(ui->whatsNewBox);
       ui->title->setText("無法啟動更新");
     }
   });

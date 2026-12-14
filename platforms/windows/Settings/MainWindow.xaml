@@ -404,6 +404,7 @@
           <tk:SettingsCard x:Name="Update" Header="正在檢查更新…">
             <TextBlock Text="檢查中…" />
           </tk:SettingsCard>
+          <ProgressBar x:Name="UpdateProgress" Visibility="Collapsed" Minimum="0" Maximum="100" Margin="2,4,2,2" />
           <StackPanel x:Name="UpdateWhatsNew" Visibility="Collapsed" Spacing="6" Padding="16,14"
                       Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
                       BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="4" />

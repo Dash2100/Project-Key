@@ -328,16 +328,37 @@ inline std::string ShellQuoted(const std::string& text) {
   return quoted + "'";
 }
 
-// The update as a shell command: Homebrew builds the newest release from source (a few minutes)
-// and projectkey-link links its files where Fcitx5 and GNOME read them. What they print goes to
-// ~/.cache/projectkey-update.log, for when it fails.
-inline std::string UpdateCommand(const std::filesystem::path& prefix) {
+inline std::filesystem::path UpdateLogPath() {
   const char* cache = std::getenv("XDG_CACHE_HOME");
   const char* home = std::getenv("HOME");
-  std::filesystem::path log = cache && *cache ? std::filesystem::path(cache) : std::filesystem::path(home ? home : "/tmp") / ".cache";
-  return "mkdir -p " + ShellQuoted(log.string()) + " && { " + ShellQuoted((prefix / "bin/brew").string()) +
-         " upgrade fcitx5-projectkey && " + ShellQuoted((prefix / "bin/projectkey-link").string()) + "; } > " +
-         ShellQuoted((log / "projectkey-update.log").string()) + " 2>&1";
+  std::filesystem::path dir = cache && *cache ? std::filesystem::path(cache) : std::filesystem::path(home ? home : "/tmp") / ".cache";
+  return dir / "projectkey-update.log";
+}
+
+// Strips ANSI escape sequences and surrounding whitespace from a subprocess log line.
+inline std::string StripAnsiAndTrim(std::string_view input) {
+  std::string out;
+  out.reserve(input.size());
+  for (size_t i = 0; i < input.size();) {
+    if (input[i] == '\x1b' && i + 1 < input.size() && input[i + 1] == '[') {
+      i += 2;
+      while (i < input.size() && !(input[i] >= '@' && input[i] <= '~')) ++i;
+      if (i < input.size()) ++i;
+      continue;
+    }
+    out.push_back(input[i++]);
+  }
+  while (!out.empty() && (out.front() == ' ' || out.front() == '\t' || out.front() == '\r' || out.front() == '\n')) out.erase(out.begin());
+  while (!out.empty() && (out.back() == ' ' || out.back() == '\t' || out.back() == '\r' || out.back() == '\n')) out.pop_back();
+  return out;
+}
+
+// The update as a shell command: Homebrew builds the newest release from source (a few minutes)
+// and projectkey-link links its files where Fcitx5 and GNOME read them. Output is piped to the UI
+// and mirrored to UpdateLogPath().
+inline std::string UpdateCommand(const std::filesystem::path& prefix) {
+  return ShellQuoted((prefix / "bin/brew").string()) + " upgrade fcitx5-projectkey && " +
+         ShellQuoted((prefix / "bin/projectkey-link").string());
 }
 
 // The bundled Traditional Chinese changelog JSON (core/data/changelog.json), installed beside data.txt.
@@ -482,19 +503,17 @@ inline bool ParseZhHantReleaseBody(const std::string& body, std::string& summary
 }
 
 // Non-Homebrew Linux update: downloads install.sh, checks its SHA-256 when provided, and runs it
-// (install.sh automatically invokes pkexec when run without a terminal). Output goes to ~/.cache/projectkey-update.log.
+// (install.sh automatically invokes pkexec when run without a terminal). Output is piped to the UI
+// and mirrored to UpdateLogPath().
 inline std::string ScriptUpdateCommand(const std::string& url, const std::string& sha256) {
-  const char* cache = std::getenv("XDG_CACHE_HOME");
-  const char* home = std::getenv("HOME");
-  std::filesystem::path log = cache && *cache ? std::filesystem::path(cache) : std::filesystem::path(home ? home : "/tmp") / ".cache";
   std::string verify;
   if (!sha256.empty()) {
     std::string hex = sha256.rfind("sha256:", 0) == 0 ? sha256.substr(7) : sha256;
     verify = " && printf '%s  %s\\n' " + ShellQuoted(hex) + " \"$tmp\" | sha256sum -c -";
   }
-  return "mkdir -p " + ShellQuoted(log.string()) + " && { tmp=$(mktemp) && trap 'rm -f \"$tmp\"' EXIT && curl -fsSL " +
+  return "tmp=$(mktemp) && trap 'rm -f \"$tmp\"' EXIT && echo '==> 下載更新腳本…' && curl -fsSL " +
          ShellQuoted(url.empty() ? "https://github.com/KoukeNeko/Project-Key/releases/latest/download/install.sh" : url) +
-         " -o \"$tmp\"" + verify + " && sh \"$tmp\"; } > " + ShellQuoted((log / "projectkey-update.log").string()) + " 2>&1";
+         " -o \"$tmp\"" + verify + " && sh \"$tmp\"";
 }
 
 // The settings window of the version just installed, to open once the update is done.
