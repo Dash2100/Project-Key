@@ -13,6 +13,7 @@
 #include <map>
 #include <exception>
 #include <set>
+#include <sstream>
 #include <tuple>
 #include <vector>
 
@@ -2369,7 +2370,7 @@ int main(int argc, char** argv) {
     local.settings = &prefs;
     local.lm = env.lm;
     local.mixedWords = std::make_shared<MixedWords>();
-    local.isEnglish = [](const std::string& text) { return text == "hello"; };
+    local.isEnglish = [](const std::string& text) { return text == "hello" || text == "email"; };
     FakeClient app;
     Controller input(local, app);
     auto press = [&](ProjectKey::Key key) { assert(input.handleKey(Special(key))); };
@@ -2403,6 +2404,18 @@ int main(int argc, char** argv) {
       assert(app.committed == word && app.marked.empty() && !local.englishMode);
       app.committed.clear();
     }
+    // Letters that close no syllable (ㄇㄩㄠ for email, 簡拼 off) have the row to themselves, clicked or taken with Down.
+    Type(input, "email");
+    assert(app.panel.rows.size() == 1 && app.panel.rows[0] == std::vector<std::string>{"email"});
+    input.clickCandidate(0, 0);
+    assert(app.committed == "email" && app.marked.empty() && !local.englishMode);
+    Type(input, "email");
+    press(ProjectKey::Key::kDown);
+    assert(app.committed == "emailemail" && app.marked.empty() && !local.englishMode);
+    Type(input, "ji3");
+    assert(app.marked == "我");
+    EscapeAll(input, app);
+    app.committed.clear();
     // The row is clicked as well; a Chinese word picked instead keeps the composition.
     Type(input, "ji3m/4github");
     input.clickCandidate(0, 1);
@@ -2421,6 +2434,97 @@ int main(int argc, char** argv) {
     assert(std::find(app.panel.rows[0].begin(), app.panel.rows[0].end(), "GitHub") == app.panel.rows[0].end());
     EscapeAll(input, app);
     assert(app.committed.empty());
+  }
+  // #40 over hundreds of sentences (MixedInput.tsv): each offer comes right after the Zhuyin's guess and is
+  // picked with the keyboard, the words before it going too, and typing goes on in Zhuyin; Zhuyin the letters
+  // spell keeps its candidates, with no English among them.
+  {
+    std::filesystem::path here = std::filesystem::path(__FILE__).parent_path();
+    std::ifstream file(here / "MixedInput.tsv");
+    std::vector<std::tuple<std::string, std::string, std::string>> cases;
+    // A spelling checker's words: the cases' English, names capitalized only (Taiwan), and single letters.
+    std::set<std::string> dictionary;
+    for (char c = 'a'; c <= 'z'; c++) dictionary.insert(std::string(1, c));
+    for (std::string line; std::getline(file, line);) {
+      if (line.empty() || line[0] == '#') continue;
+      std::stringstream fields(line);
+      std::string keys, word, sent;
+      std::getline(fields, keys, '\t');
+      std::getline(fields, word, '\t');
+      std::getline(fields, sent, '\t');
+      cases.emplace_back(keys, word, sent);
+      std::stringstream words(word);
+      for (std::string token; words >> token;) {
+        if (std::all_of(token.begin(), token.end(), [](unsigned char c) { return std::isalpha(c); })) dictionary.insert(token);
+      }
+    }
+    assert(cases.size() >= 300);
+    auto mixedWords = std::make_shared<MixedWords>();
+    assert(mixedWords->load((here / "../../data/mixed-words.txt").string()));
+    auto latin = [](const std::string& text) {
+      return std::any_of(text.begin(), text.end(), [](unsigned char c) { return std::isalnum(c); });
+    };
+    for (int abbreviated : {0, 1}) {
+      MemorySettings prefs;
+      prefs.set(Setting::kTypingCandidates, 1);
+      prefs.set(Setting::kAbbreviated, abbreviated);
+      Environment local;
+      local.settings = &prefs;
+      local.lm = env.lm;
+      local.mixedWords = mixedWords;
+      // Each word as Hunspell knows it, or in capitals (OK), as the Linux checker asks.
+      local.isEnglish = [&](const std::string& text) {
+        std::stringstream words(text);
+        bool any = false;
+        for (std::string word; words >> word; any = true) {
+          std::string upper = word;
+          for (char& c : upper) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+          if (!dictionary.count(word) && !dictionary.count(upper)) return false;
+        }
+        return any;
+      };
+      FakeClient app;
+      Controller input(local, app);
+      for (const auto& [keys, word, sent] : cases) {
+        bool zhuyin = !latin(word);
+        app.committed.clear();
+        auto type = [&](const std::string& typed) {
+          for (char c : typed) {
+            KeyEvent event = c == ' ' ? Special(ProjectKey::Key::kSpace)
+                             : std::isupper(static_cast<unsigned char>(c)) ? Shifted(std::string(1, c))
+                                                                            : Press(std::string(1, c));
+            if (!input.handleKey(event)) app.committed += c;  // what the app does with a key passed through
+          }
+        };
+        size_t bar = keys.find('|');
+        type(keys.substr(0, bar));
+        // Before a syllable closes (簡拼 off: email), the row has the offer alone.
+        const auto& rows = app.panel.rows;
+        bool alone = !zhuyin && rows.size() == 1 && rows[0] == std::vector<std::string>{word};
+        assert(zhuyin || alone || (rows.size() == 1 && rows[0].size() > 1 && rows[0][0] != word && rows[0][1] == word));
+        assert(input.handleKey(Special(ProjectKey::Key::kDown)));
+        const std::vector<std::string>& candidates = input.candidates();
+        if (zhuyin) {
+          assert(std::none_of(candidates.begin(), candidates.end(), [](const std::string& c) {
+            return !c.empty() && std::all_of(c.begin(), c.end(), [](unsigned char ch) { return std::isalpha(ch); });
+          }));
+          input.handleKey(Special(ProjectKey::Key::kEscape));
+          assert(input.handleKey(Special(ProjectKey::Key::kReturn)));
+        } else if (!app.marked.empty()) {  // the grid, the offer after the Zhuyin's guess
+          assert(candidates.size() > 1 && candidates[0] != word && candidates[1] == word);
+          assert(input.handleKey(Special(ProjectKey::Key::kRight)));
+          assert(input.handleKey(Special(ProjectKey::Key::kReturn)));
+        } else {
+          assert(alone);  // Down took the row's one word: no syllable to choose Zhuyin for
+        }
+        if (bar != std::string::npos) {
+          assert(app.marked.empty());
+          type(keys.substr(bar + 1));
+          assert(input.handleKey(Special(ProjectKey::Key::kReturn)));
+        }
+        assert(app.committed == sent && app.marked.empty() && !local.englishMode);
+      }
+    }
   }
   // #30: the tail can grow without moving the candidate row past unconfirmed Pinyin.
   {
