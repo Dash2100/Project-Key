@@ -250,6 +250,9 @@ class Composer {
   std::string pendingReading() const { return readingShown_ ? "" : reading_.composedString(); }
   // The open syllable's symbols while its word is in the text, just before the cursor.
   std::string shownReading() const { return readingShown_ ? reading_.composedString() : ""; }
+  // The open syllable as a composition of letters spells it: as typed, but 雙拼's keys in 漢語拼音 (ug as
+  // sheng, a lone u as sh), or as typed while they spell nothing yet (微軟's o before its final).
+  std::string openSpelling() const;
   std::string text() const;
   // The letters a romanization's syllable at `index` was typed as: r for the ㄖ it went in as, tia for
   // the syllables it begins. Empty for one typed otherwise (雙拼 shows 漢語拼音), picked or punctuation.

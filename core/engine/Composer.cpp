@@ -1313,6 +1313,14 @@ std::string Composer::lettersOf(const Reading& reading) const {
   return reading.romanized() && reading.romanization() < Romanization::kMicrosoft ? reading.composedString() : "";
 }
 
+std::string Composer::openSpelling() const {
+  std::string letters = reading_.composedString();
+  if (reading_.romanization() < Romanization::kMicrosoft || letters.empty()) return letters;
+  // A lone initial's symbols (ㄕ) would spell its whole syllable (shi) without the suffix.
+  std::string spelled = Reading::Spell(reading_.romanization(), reading_.symbols() + (reading_.isWhole() ? "" : Reading::kInitialSuffix));
+  return spelled.empty() ? letters : spelled;
+}
+
 // Takes the open syllable out of the grid, to change it.
 void Composer::hideReading() {
   if (readingShown_) deleteReadingBeforeCursor();
@@ -1475,7 +1483,23 @@ bool Composer::backspace() {
     auto segment = std::find_if(segments_.begin(), segments_.end(),
                                 [&](const Segment& s) { return before >= s.start && before < s.start + s.length; });
     if (segment != segments_.end() && !segment->chosen && segment->reading[0] != '_') {
-      letters = typed_[before].empty() ? Reading::Spell(reading_.romanization(), grid_.readings()[before]) : typed_[before];
+      const std::string& reading = grid_.readings()[before];
+      Romanization romanization = reading_.romanization();
+      if (!typed_[before].empty()) {
+        letters = typed_[before];
+      } else if (romanization < Romanization::kMicrosoft) {
+        letters = Reading::Spell(romanization, reading);
+      } else if (!reading.ends_with(Reading::kInitialSuffix)) {  // a lone initial was one key, and goes whole
+        // 雙拼's spelling is 漢語拼音's, which its keys do not type: its own keys, then the tone typed, 1 for
+        // a syllable with neither a mark nor kAnyTone. The keys of the first syllable they stand for (lr:
+        // ㄌㄨㄢ/ㄌㄩㄢ) are those of all. shortcut: of a syllable's several keys (微軟's oa and aa for a), the
+        // first, not necessarily those typed; keep the typed keys in typed_ if that matters.
+        bool anyTone = reading.ends_with(kAnyTone);
+        std::string spelled = Reading::Spell(romanization, reading);
+        std::string first = reading.substr(0, anyTone ? reading.size() - 1 : reading.size());
+        letters = Reading::inputSpelling(romanization, first.substr(0, first.find(Reading::kOr)));
+        if (!letters.empty() && !anyTone) letters += !spelled.empty() && Reading::ToneOf(spelled.back()) ? spelled.back() : '1';
+      }
     }
   }
   deleteReadingBeforeCursor();

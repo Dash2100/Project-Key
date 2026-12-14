@@ -2855,6 +2855,17 @@ int main(int argc, char** argv) {
   assert(std::count(client.panel.doubtful.begin(), client.panel.doubtful.end(), true) == 0);
   assert(client.marked.starts_with("bei jing ") && Joined(client.panel.segments).starts_with("北京"));
   EscapeAll(controller, client);
+  // The syllable still open is spelled so too, a lone initial as its initial: u for sh (#45).
+  Type(controller, "lqxmu");
+  assert(client.marked == "liu xian sh");
+  Type(controller, "g");
+  assert(client.marked == "liu xian sheng");
+  // Backspace takes back a key, not a letter of the 漢語拼音 shown, a typed tone first.
+  Type(controller, "4");
+  for (const char* left : {"liu xian sheng", "liu xian sh", "liu xian", "liu x", "liu", "l"}) {
+    assert(controller.handleKey(Special(ProjectKey::Key::kBackspace)) && client.marked == left);
+  }
+  EscapeAll(controller, client);
   client.committed.clear();
   Type(controller, "bzj;;");
   assert(client.committed == "北京；" && client.marked.empty());

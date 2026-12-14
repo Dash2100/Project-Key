@@ -3133,7 +3133,7 @@ void Controller::spell(Composition& composition) const {
   std::u16string text;
   std::vector<uint32_t> starts(count), ends(count);  // each syllable's place in the text
   std::vector<bool> spelled(count);
-  std::string open = composer_->shownReading();
+  std::string open = composer_->shownReading().empty() ? "" : composer_->openSpelling();
   for (const Segment& segment : composer_->segments()) {
     std::vector<std::string> letters;
     if (!segment.chosen && segment.reading[0] != '_') {
@@ -3177,7 +3177,7 @@ void Controller::spell(Composition& composition) const {
     }
   }
   uint32_t caret = cursor > 0 ? ends[cursor - 1] : 0;
-  if (std::u16string pending = ToUtf16(composer_->pendingReading()); !pending.empty()) {
+  if (std::u16string pending = ToUtf16(composer_->pendingReading().empty() ? "" : composer_->openSpelling()); !pending.empty()) {
     // Spaced from the letters either side, as a syllable of its own.
     bool before = cursor > 0 && spelled[cursor - 1], after = !before && cursor < count && spelled[cursor];
     std::u16string inserted = (before ? u" " : u"") + pending + (after ? u" " : u"");
