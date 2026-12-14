@@ -1,10 +1,31 @@
 {
-  "latest": "0.18.1",
-  "tag_name": "v0.18.1",
-  "html_url": "https://github.com/KoukeNeko/Project-Key/releases/tag/v0.18.1",
-  "published_at": "2026-12-14",
+  "latest": "0.18.2",
+  "tag_name": "v0.18.2",
+  "html_url": "https://github.com/KoukeNeko/Project-Key/releases/tag/v0.18.2",
+  "published_at": "",
   "assets": [],
   "releases": [
+    {
+      "version": "0.18.2",
+      "tag": "v0.18.2",
+      "date": "",
+      "summary": "本次更新在三大平台的「設定 → 更新」加入即時更新進度顯示，並讓 CI 建置時自動同步最新貢獻者名單與頭像。",
+      "url": "https://github.com/KoukeNeko/Project-Key/releases/tag/v0.18.2",
+      "sections": [
+        {
+          "title": "新增功能",
+          "items": [
+            "即時更新進度顯示 — 在「設定 → 更新」執行更新時，畫面會即時顯示進度條與目前階段，不再只停留在靜態文字。"
+          ]
+        },
+        {
+          "title": "建置與專案維護",
+          "items": [
+            "自動同步貢獻者名單 — CI 與 Release 工作流程在建置各平台版本前，會自動透過 GitHub API 更新「設定 → 關於」中的貢獻者名單與頭像（本次同步加入 @MaoliWolf）；離線建置時則保留既有檔案不中斷建置。"
+          ]
+        }
+      ]
+    },
     {
       "version": "0.18.1",
       "tag": "v0.18.1",
@@ -587,21 +608,6 @@
           "items": [
             "簡體中文為逐字轉換，少數詞語可能轉換錯誤；轉為同一簡體字的兩個繁體候選字會同時列出。",
             "語音輸入於 CPU 執行；在較慢的電腦上，放開按鍵後可能需要數秒才會輸入文字。"
-          ]
-        }
-      ]
-    },
-    {
-      "version": "0.9.3",
-      "tag": "v0.9.3",
-      "date": "2026-11-15",
-      "summary": "GNOME Shell 穩定性：GNOME 上，選字窗的畫面改為直接載入原生記憶體，不再經由 GNOME Shell 的 JavaScript…",
-      "url": "https://github.com/KoukeNeko/Project-Key/releases/tag/v0.9.3",
-      "sections": [
-        {
-          "title": "錯誤修正",
-          "items": [
-            "GNOME Shell 穩定性：GNOME 上，選字窗的畫面改為直接載入原生記憶體，不再經由 GNOME Shell 的 JavaScript 記憶體複製。此變更可減輕記憶體回收的負擔，降低 GNOME Shell 輸入法處理中一項已知錯誤導致當機的機率。該錯誤源自 GNOME Shell，此變更並未修正。"
           ]
         }
       ]
