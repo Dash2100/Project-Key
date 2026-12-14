@@ -176,6 +176,7 @@ FCITX_CONFIGURATION(
         this, "SwitchLife", "單鍵敲擊提醒", Settings::DefaultValue(Setting::kSwitchLife), fcitx::IntConstrain(0)};
     fcitx::Option<bool> digitPicks{this, "DigitPicks", "拼音數字鍵選字", DefaultFlag(Setting::kDigitPicks)};
     fcitx::Option<bool> juche{this, "Juche", "主體紀元", DefaultFlag(Setting::kJuche)};
+    fcitx::Option<bool> englishPhraseFirst{this, "EnglishPhraseFirst", "整段英文優先", DefaultFlag(Setting::kEnglishPhraseFirst)};
     fcitx::Option<int, fcitx::IntConstrain> compositionLimit{
         this, "CompositionLimit", "拼音組字音節上限（0 為不限）", Settings::DefaultValue(Setting::kCompositionLimit), fcitx::IntConstrain(0)};
     fcitx::Option<bool> boBan{this, "BoBan", "ㄅ半模式", DefaultFlag(Setting::kBoBan)};
@@ -252,6 +253,7 @@ class ConfigSettings : public Settings {
       case Setting::kSwitchLife: return *config_.switchLife;
       case Setting::kDigitPicks: return *config_.digitPicks;
       case Setting::kJuche: return *config_.juche;
+      case Setting::kEnglishPhraseFirst: return *config_.englishPhraseFirst;
       case Setting::kCompositionLimit: return *config_.compositionLimit;
       case Setting::kBoBan: return *config_.boBan;
       case Setting::kOmitTones: return *config_.omitTones;

@@ -118,6 +118,7 @@ public sealed partial class MainWindow : Window {
     Bind(Japanese, "Japanese", 0);
     Bind(EnglishToZhuyin, "EnglishToZhuyin");
     Bind(ZhuyinToEnglish, "ZhuyinToEnglish");
+    Bind(EnglishPhraseFirst, "EnglishPhraseFirst", false);
     Bind(Dictation, "Dictation", false);
     Bind(TraditionalChinese, "TraditionalChinese");
     Bind(Simplified, "Simplified", false);
@@ -177,6 +178,7 @@ public sealed partial class MainWindow : Window {
       ShowWidthFillCard.IsEnabled = fullWidthToggle;
       DictationKeyCard.IsEnabled = Dictation.IsOn;
       FuzzySoundsCard.IsEnabled = chinese;
+      EnglishPhraseFirstCard.IsEnabled = ZhuyinToEnglish.IsOn;
       DigitPicksCard.IsEnabled = hasPinyin && typingCandidates;
       CompositionLimitCard.IsEnabled = hasPinyin;
       BoBanCard.IsEnabled = hasZhuyin;
@@ -190,7 +192,7 @@ public sealed partial class MainWindow : Window {
       RowWidthCard.IsEnabled = Vertical.SelectedIndex == 0;
     }
     foreach (var toggle in new[] { TraditionalChinese, Simplified, SimplifiedToggle, EnglishMode, BoBan, Abbreviated, FullWidthToggle,
-                                 Dictation, TypingCandidates, AssociatedPhrases, InputWindow })
+                                 Dictation, TypingCandidates, AssociatedPhrases, InputWindow, ZhuyinToEnglish })
       toggle.Toggled += (_, _) => UpdateAvailability();
     foreach (var box in new[] { Japanese, InputMethod, SimplifiedInputMethod, Vertical })
       box.SelectionChanged += (_, _) => UpdateAvailability();

@@ -164,6 +164,10 @@
           <tk:SettingsCard Header="中文或日文轉英文" Description="中文或日文（羅馬字）模式打的 hello 按 Tab 成英文，注音也列入候選">
             <ToggleSwitch x:Name="ZhuyinToEnglish" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
+          <!-- Enabled while 中文或日文轉英文 is on. -->
+          <tk:SettingsCard x:Name="EnglishPhraseFirstCard" Header="整段英文優先" Description="開頭可當注音時，「up next」列在「next」前">
+            <ToggleSwitch x:Name="EnglishPhraseFirst" OffContent="關閉" OnContent="開啟" />
+          </tk:SettingsCard>
         </StackPanel>
         <!-- Listed when build.ps1 built the server with llama.cpp (ADVANCED_MODEL). -->
         <StackPanel x:Name="VoicePage" Spacing="4" Visibility="Collapsed">

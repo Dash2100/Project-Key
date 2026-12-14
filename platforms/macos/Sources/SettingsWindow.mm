@@ -59,6 +59,7 @@ NSString *const PKSwitchLifeKey = @"SwitchLife";
 NSString *const PKTypingCandidatesKey = @"TypingCandidates";
 NSString *const PKDigitPicksKey = @"DigitPicks";
 NSString *const PKJucheKey = @"Juche";
+NSString *const PKEnglishPhraseFirstKey = @"EnglishPhraseFirst";
 NSString *const PKCompositionLimitKey = @"CompositionLimit";
 NSString *const PKBoBanKey = @"BoBan";
 NSString *const PKVerticalKey = @"Vertical";
@@ -274,6 +275,7 @@ void PKRevealInputMethodInFinder(void) {
     PKTypingCandidatesKey : @YES,
     PKDigitPicksKey : @NO,
     PKJucheKey : @NO,
+    PKEnglishPhraseFirstKey : @NO,
     PKCompositionLimitKey : @0,
     PKBoBanKey : @NO,
     PKVerticalKey : @0,

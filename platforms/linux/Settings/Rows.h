@@ -652,6 +652,7 @@ inline const std::vector<Group>& Groups() {
            {Row::kHeading, "", "Tab 轉換"},
            {Row::kToggle, "EnglishToZhuyin", "英文轉中文或日文", "用英文輸入 ji3，按 Tab 成「我」，開日文時 kitte 成「切手」", {}, {}, "EnglishMode"},
            {Row::kToggle, "ZhuyinToEnglish", "中文或日文轉英文", "中文或日文（羅馬字）模式打的 hello 按 Tab 成英文，注音也列入候選"},
+           {Row::kToggle, "EnglishPhraseFirst", "整段英文優先", "開頭可當注音時，「up next」列在「next」前", {}, {}, "ZhuyinToEnglish"},
        }},
 #ifdef PROJECTKEY_ADVANCED_MODEL
       {"語音輸入", "audio-input-microphone-symbolic",

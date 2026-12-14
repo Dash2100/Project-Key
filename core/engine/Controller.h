@@ -165,6 +165,8 @@ enum class Setting {
   kCompositionLimit,
   kDigitPicks,  // 拼音: the digit row picks from the row shown while typing, instead of typing tones
   kJuche,       // 主體紀元: dates and years also offer North Korea's era (Lexicon::setJuche)
+  kEnglishPhraseFirst,  // 整段英文優先: English whose first word also spells a first-tone syllable (up next) is offered
+                        // whole before the reading of that word as Chinese (因next); off, after it
   kTypingStats,         // local aggregates only, off by default
   kStatsShape,          // ANSI, ISO or JIS
   kStatsLegends,        // default, US, German, French, Japanese or blank

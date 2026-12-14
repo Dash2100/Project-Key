@@ -233,6 +233,7 @@ int Settings::DefaultValue(Setting setting) {
     case Setting::kCompositionLimit:
     case Setting::kDigitPicks:
     case Setting::kJuche:
+    case Setting::kEnglishPhraseFirst:
       return 0;
     case Setting::kSwitchLife: return 50000000;
     case Setting::kSimplifiedKeyboardLayout:
@@ -306,6 +307,7 @@ const char* Settings::Name(Setting setting) {
     case Setting::kTypingStats: return "TypingStats";
     case Setting::kSwitchLife: return "SwitchLife";
     case Setting::kDigitPicks: return "DigitPicks";
+    case Setting::kEnglishPhraseFirst: return "EnglishPhraseFirst";
     case Setting::kJuche: return "Juche";
     case Setting::kBoBan: return "BoBan";
     case Setting::kTypingCandidates: return "TypingCandidates";
@@ -1309,7 +1311,8 @@ void Controller::trackZhuyin(const KeyEvent& event) {
 // The keys behind the composition as English when they spell words that are not all Zhuyin syllables: all
 // of them, or the first letters after a syllable a tone ended that do, the words before going first
 // (ㄧˋ ㄉㄧㄢˇ then blur: 一點blur; ㄕㄨㄛ then hello world: 說hello world). A first word that is also a
-// syllable a space ended reads either way, Chinese first: 吃 then cereal, and "t cereal"; 因 then next, and "up next".
+// syllable a space ended reads either way, Chinese first unless Setting::kEnglishPhraseFirst: 吃 then cereal, and
+// "t cereal"; 因 then next, and "up next".
 std::vector<std::pair<std::string, std::string>> Controller::englishTyped() {
   std::vector<std::pair<std::string, std::string>> found;
   if (zhuyinEdited_ || japanese_ || !env_.settings->flag(Setting::kZhuyinToEnglish)) return found;
@@ -1335,7 +1338,8 @@ std::vector<std::pair<std::string, std::string>> Controller::englishTyped() {
       std::optional<std::string> shorter = Syllables(*composer_, rest) ? std::nullopt : englishOf(rest);
       if (shorter) found.emplace_back(wordsOf(zhuyinKeys_.substr(0, run + space + 1)), *shorter);
     }
-    found.emplace_back(wordsOf(zhuyinKeys_.substr(0, run)), *english);
+    found.emplace(env_.settings->flag(Setting::kEnglishPhraseFirst) ? found.begin() : found.end(),
+                  wordsOf(zhuyinKeys_.substr(0, run)), *english);
   }
   return found;
 }

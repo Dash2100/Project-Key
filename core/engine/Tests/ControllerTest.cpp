@@ -2435,6 +2435,14 @@ int main(int argc, char** argv) {
     input.clickCandidate(0, 2);
     assert(app.committed == "吃cereal我up next" && app.marked.empty() && !local.englishMode);
     app.committed.clear();
+    // 整段英文優先 puts the English first.
+    prefs.set(Setting::kEnglishPhraseFirst, 1);
+    Type(input, "ji3up next");
+    assert(app.panel.rows.at(0).size() > 2 && app.panel.rows[0][1] == "up next" && app.panel.rows[0][2] == "next");
+    input.clickCandidate(0, 1);
+    assert(app.committed == "我up next" && app.marked.empty());
+    app.committed.clear();
+    prefs.remove(Setting::kEnglishPhraseFirst);
     // An offer too wide to share the row with the guess still comes right after it, before the Zhuyin.
     local.columnsSpannedBy = [](const std::string& candidate) { return candidate.size() > 8 ? kMaxGridColumns : 1; };
     prefs.set(Setting::kAbbreviated, 1);  // the letters a phrase of initials, whose Zhuyin the grid would put first: ㄍㄇㄎ

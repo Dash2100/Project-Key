@@ -287,6 +287,7 @@ struct SettingsForm: View {
   @AppStorage(PKJapaneseKey) private var japanese = 0
   @AppStorage(PKEnglishToZhuyinKey) private var englishToZhuyin = true
   @AppStorage(PKZhuyinToEnglishKey) private var zhuyinToEnglish = true
+  @AppStorage(PKEnglishPhraseFirstKey) private var englishPhraseFirst = false
   @AppStorage(PKTabInterceptKey) private var tabIntercept = false
   @AppStorage(PKDictationKey) private var dictation = false
   @AppStorage(PKDictationKeyCodeKey) private var dictationKeyCode = Int(kVK_RightOption)
@@ -418,6 +419,7 @@ struct SettingsForm: View {
   private var canPickByKeypad: Bool { (sentenceInput && typingCandidates) || (chineseSentence && associatedPhrases) }
   // End generated rules
   private var englishLabel: Color { englishMode ? .primary : Color(nsColor: .disabledControlTextColor) }
+  private var phraseFirstLabel: Color { zhuyinToEnglish ? .primary : Color(nsColor: .disabledControlTextColor) }
   private var shiftLabel: Color { canShift ? .primary : Color(nsColor: .disabledControlTextColor) }
   private var scriptKeyLabel: Color { canSwitchScript && simplifiedToggle ? .primary : Color(nsColor: .disabledControlTextColor) }
   private var sentenceLabel: Color { !sentenceInput ? Color(nsColor: .disabledControlTextColor) : .primary }
@@ -600,6 +602,11 @@ struct SettingsForm: View {
           Text("中文或日文轉英文")
           Text("中文或日文（羅馬字）模式打的 hello 按 ⇥ 成英文，注音也列入候選")
         }
+        Toggle(isOn: $englishPhraseFirst) {
+          Text("整段英文優先").foregroundStyle(phraseFirstLabel)
+          Text("開頭可當注音時，「up next」列在「next」前")
+        }
+        .disabled(!zhuyinToEnglish)
         Toggle(isOn: $tabIntercept) {
           Text("防止 Electron 等 App 誤觸 ⇥")
           Text("在系統層級攔截 ⇥，避免轉換或送出時同時觸發 App 的 Tab 動作；需授予「輔助使用」權限")
