@@ -596,7 +596,8 @@ class Controller {
   std::optional<RunOffer> englishRunOffer();
   void showEnglishHint();
   void trackZhuyin(const KeyEvent& event);
-  std::optional<std::string> englishTyped();
+  // The words typed before the English, and the English.
+  std::optional<std::pair<std::string, std::string>> englishTyped();
   std::optional<std::string> englishOf(const std::string& typed) const;
   std::optional<std::pair<InputMode, std::string>> compositionOffer();
   bool convertComposition();
@@ -804,9 +805,15 @@ class Controller {
     bool literal = false;
     bool preferred = false;
     bool known = false;
+    std::string before;  // Zhuyin's: the words typed before the letters, sent with the offer picked
+    bool capital = false;  // Zhuyin's offer begins with the capital the app typed (Controller::capital_)
   } roman_;
   bool romanCandidate(int index) const;
+  // Whether the offers are candidates of `segment`: 拼音's of the first word, Zhuyin's of the last, where the letters end.
+  bool offersAt(const Segment& segment) const;
   void updateRomanOffers();
+  // Zhuyin's keys as English or a mixed word (cp then ㄓˊ: CP值), offered beside the Zhuyin's own words.
+  void updateZhuyinOffers();
   // Sends a romanization's words beyond Setting::kCompositionLimit, as McBopomofo does when its buffer fills.
   void commitOverflow();
   // 拼音's Backspace right after choosing, with letters still to choose for: the word goes back to its

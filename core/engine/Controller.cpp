@@ -1309,11 +1309,11 @@ void Controller::trackZhuyin(const KeyEvent& event) {
 // The keys behind the composition as English when they spell words that are not themselves Zhuyin
 // syllables: all of them, or the letters after the last syllable a tone ended, the words before
 // going first (ㄧˋ ㄉㄧㄢˇ then blur: 一點blur); empty otherwise.
-std::optional<std::string> Controller::englishTyped() {
+std::optional<std::pair<std::string, std::string>> Controller::englishTyped() {
   if (zhuyinEdited_ || japanese_ || !env_.settings->flag(Setting::kZhuyinToEnglish)) return std::nullopt;
   std::string keys = capital_ ? static_cast<char>(capital_ - 'A' + 'a') + zhuyinKeys_ : zhuyinKeys_;
   if (!Syllables(*composer_, keys)) {
-    if (std::optional<std::string> english = englishOf(zhuyinKeys_)) return english;
+    if (std::optional<std::string> english = englishOf(zhuyinKeys_)) return std::pair{std::string(), *english};
   }
   // A capital the app typed begins the composition, not the letters. A layout's tone letter (許氏's d) ends
   // no run, as it spells too.
@@ -1327,7 +1327,7 @@ std::optional<std::string> Controller::englishTyped() {
   TypeKeys(words, zhuyinKeys_.substr(0, run));
   std::string text = words.text();
   words.clear();
-  return text + *english;
+  return std::pair{text, *english};
 }
 
 // The keys, after the capital the app typed before them, as English when they spell it; empty otherwise.
@@ -1352,7 +1352,7 @@ std::optional<std::string> Controller::englishOf(const std::string& typed) const
 std::optional<std::pair<InputMode, std::string>> Controller::compositionOffer() {
   if (choosing_ || composer_->isEmpty() || romanized() || zhuyinEdited_) return std::nullopt;
   if (!japanese_) {
-    if (std::optional<std::string> english = englishTyped()) return std::pair{InputMode::kEnglish, *english};
+    if (auto english = englishTyped()) return std::pair{InputMode::kEnglish, english->first + english->second};
     if (capital_ || !offersJapanese() || Syllables(*composer_, zhuyinKeys_)) return std::nullopt;
     std::optional<std::string> kana = romajiKana(zhuyinKeys_);
     if (!kana || !japaneseWords(*kana)) return std::nullopt;
@@ -1454,8 +1454,57 @@ bool Controller::willHandleTab(bool shift) const {
 }
 
 bool Controller::romanCandidate(int index) const {
-  return symbolReading_.empty() && !activeStart_ && !roman_.offers.empty() &&
+  if (!symbolReading_.empty() || roman_.offers.empty()) return false;
+  std::optional<Segment> segment = activeSegment();
+  return segment && offersAt(*segment) &&
          std::find(roman_.offers.begin(), roman_.offers.end(), candidates_[index]) != roman_.offers.end();
+}
+
+bool Controller::offersAt(const Segment& segment) const {
+  return !roman_.offers.empty() && (romanized() ? segment.start == 0 : segment.start + segment.length == composer_->readingCount());
+}
+
+void Controller::updateZhuyinOffers() {
+  if (romanized()) return;  // 拼音's run is updateRomanOffers'
+  roman_ = {};
+  if (japanese_ || zhuyinEdited_) return;
+  if (auto english = englishTyped()) {
+    roman_.before = english->first;
+    roman_.offers = {english->second};
+    roman_.capital = capital_;
+    return;
+  }
+  if (!env_.mixedWords || capital_) return;
+  const std::string& keys = zhuyinKeys_;
+  const auto* layout = KeyboardLayout(keyboardLayout_);
+  // Letters where a syllable may begin, then whole syllables to the end: cp, then ㄓˊ.
+  for (size_t start = 0; start < keys.size(); start++) {
+    if (start > 0 && keys[start - 1] != ' ' && !composer_->isToneKey(keys[start - 1])) continue;
+    for (size_t split = start + 1; split < keys.size() && keys[split - 1] >= 'a' && keys[split - 1] <= 'z'; split++) {
+      std::string prefix = keys.substr(start, split - start);
+      std::string rest = keys.substr(split);
+      if (!env_.mixedWords->hasPrefix(prefix) || ZhuyinAtEnd(*composer_, rest, nullptr) != rest.substr(0, rest.find_last_not_of(' ') + 1)) continue;
+      // Each syllable ends at its tone key, or at a space for the first tone, as the grid joins them: ㄇㄛˊ-ㄒㄧㄥˊ.
+      std::string reading, syllable;
+      for (char key : rest) {
+        if (key != ' ') syllable += key;
+        if ((key == ' ' || composer_->isToneKey(key)) && !syllable.empty()) {
+          reading += (reading.empty() ? "" : "-") + layout->syllableFromKeySequence(syllable).composedString();
+          syllable.clear();
+        }
+      }
+      if (!syllable.empty()) reading += (reading.empty() ? "" : "-") + layout->syllableFromKeySequence(syllable).composedString();
+      roman_.offers = env_.mixedWords->matches(prefix, reading);
+      if (roman_.offers.empty()) continue;
+      if (start > 0) {
+        Composer& words = mandarin();
+        TypeKeys(words, keys.substr(0, start));
+        roman_.before = words.text();
+        words.clear();
+      }
+      return;
+    }
+  }
 }
 
 void Controller::updateRomanOffers() {
@@ -1528,7 +1577,8 @@ void Controller::sendRoman(std::string word, bool learn) {
     env_.userChoicesDirty = true;
     SaveUserChoices(env_, false);
   }
-  insertText(word);
+  word = roman_.before + word;
+  insertText(roman_.capital ? word.substr(1) : word);  // the capital is in the app already
   rememberCommitted(word);
   composer_->clear();
   roman_ = {};
@@ -1567,6 +1617,7 @@ bool Controller::handleComposing(const KeyEvent& event) {
         typed_ = true;
         if (composer_->completeWithFirstTone() == Composer::KeyResult::kInvalid) client_.beep();
         else if (boBan()) startChoosingAt(0, /*render=*/false);
+        else updateZhuyinOffers();
         refresh();
         return true;
       }
@@ -1587,7 +1638,13 @@ bool Controller::handleComposing(const KeyEvent& event) {
       return true;
     case Key::kDown:
       if (empty) return false;
-      if (!composer_->pendingReading().empty()) return true;
+      {
+        // Zhuyin's offers are candidates of the word the letters end in, which the syllable left open is part of;
+        // symbols that make no syllable stay open, as when the row is clicked.
+        bool offers = !romanized() && !roman_.offers.empty();
+        if (offers) composer_->endOpenSyllable();
+        if (!composer_->pendingReading().empty() && !(offers && composer_->readingCount())) return true;
+      }
       // A numbered column highlights its first word already, so Down moves on from it.
       if (digitsPick() && rowSegment_ && env_.settings->flag(Setting::kVertical)) startChoosingAtNext();
       else startChoosingAt(openSegment().value_or(defaultSegment()));
@@ -1647,7 +1704,10 @@ bool Controller::handleComposing(const KeyEvent& event) {
           }
         } else composer_->backspace();
         updateRomanOffers();
-      } else composer_->backspace();
+      } else {
+        composer_->backspace();
+        updateZhuyinOffers();
+      }
       typed_ = !cursorMoved_;
       refresh();
       return true;
@@ -1656,6 +1716,7 @@ bool Controller::handleComposing(const KeyEvent& event) {
       if (!romanized() && composer_->hasPendingReading()) composer_->clearPendingReading();
       else composer_->clear();
       romaji_.clear();
+      updateZhuyinOffers();
       refresh();
       return true;
     case Key::kRight:
@@ -1759,6 +1820,7 @@ bool Controller::handleComposing(const KeyEvent& event) {
       bool single = boBan();
       if (composer_->typeReadingKey(key, single) == Composer::KeyResult::kInvalid) client_.beep();
       else if (single && !composer_->hasPendingReading()) startChoosingAt(0, /*render=*/false);
+      if (!single) updateZhuyinOffers();
       commitOverflow();
       refresh();
       return true;
@@ -2006,7 +2068,7 @@ size_t Controller::defaultSegment() const {
   }
   if (cursorMoved_) return composer_->readingCount() - 1;
   for (const Segment& segment : composer_->segments()) {
-    if (!romanized() && segment.doubtful) return segment.start;
+    if (!romanized() && roman_.offers.empty() && segment.doubtful) return segment.start;
   }
   return composer_->segments().back().start;
 }
@@ -2080,7 +2142,7 @@ bool Controller::choosesFromEnd() const {
 }
 
 bool Controller::keepPinnedRow(const Segment& segment) const {
-  if (!roman_.keys.empty()) return false;
+  if (!roman_.keys.empty() || !roman_.offers.empty()) return false;
   if (env_.candidatesAlwaysOpen || !pinnedRow_ || pinnedRow_->start != segment.start ||
       pinnedRow_->length != segment.length || pinnedRow_->columns != columns() || pinnedRow_->reading != segment.reading) {
     return false;
@@ -2116,11 +2178,12 @@ std::vector<std::string> Controller::choicesFor(const Segment& segment, int* rea
   // every column holds one candidate each (iOS) and it fits that column, otherwise right after
   // the first row, which keeps the candidates' digits and leaves no column empty.
   *readingIndex = -1;
-  if (!segment.start && !roman_.offers.empty()) {
+  if (offersAt(segment)) {
     for (const auto& word : roman_.offers) std::erase(candidates, word);
-    size_t at = roman_.preferred ? 0 : std::min<size_t>(roman_.known ? 1 : 3, candidates.size());
+    // Zhuyin's go right after its guess: the keys are Zhuyin too, which keeps Space and the guess as they were.
+    size_t at = roman_.preferred ? 0 : std::min<size_t>(roman_.known || !romanized() ? 1 : 3, candidates.size());
     candidates.insert(candidates.begin() + at, roman_.offers.begin(), roman_.offers.end());
-    return candidates;
+    if (romanized()) return candidates;
   }
   // Punctuation readings start with _; one spelling of several syllables has no one Zhuyin.
   if (candidates.empty() || segment.reading.rfind("_", 0) == 0 || segment.reading.find(Reading::kOr) != std::string::npos) {
@@ -3233,7 +3296,7 @@ void Controller::refresh() {
       auto at = std::find(guesses.begin(), guesses.end(), segment->text);
       if (roman_.preferred) guessAt = 0;
       else if (at != guesses.end()) guessAt = static_cast<int>(at - guesses.begin());
-      if (!env_.candidatesAlwaysOpen && !keepPinned && !guesses.empty()) {
+      if (!env_.candidatesAlwaysOpen && !keepPinned && !guesses.empty() && roman_.offers.empty()) {
         pinnedRow_ = PinnedRow{segment->start, segment->length, columns(), segment->reading, guesses, guessPage};
       }
     } else {

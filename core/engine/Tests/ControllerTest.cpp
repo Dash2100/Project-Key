@@ -2360,6 +2360,68 @@ int main(int argc, char** argv) {
       app.committed.clear();
     }
   }
+  // #40: Zhuyin's English and mixed words come right after the Zhuyin's guess, which Space leaves alone;
+  // picked, they go with the words typed before them, and typing goes on in Zhuyin.
+  {
+    MemorySettings prefs;
+    prefs.set(Setting::kTypingCandidates, 1);
+    Environment local;
+    local.settings = &prefs;
+    local.lm = env.lm;
+    local.mixedWords = std::make_shared<MixedWords>();
+    local.isEnglish = [](const std::string& text) { return text == "hello"; };
+    FakeClient app;
+    Controller input(local, app);
+    auto press = [&](ProjectKey::Key key) { assert(input.handleKey(Special(key))); };
+    for (auto [keys, word, sent] : std::vector<std::tuple<std::string, std::string, std::string>>{
+             {"github", "GitHub", "GitHub"}, {"ji3m/4github", "GitHub", "我用GitHub"}, {"linux", "Linux", "Linux"},
+             {"cp56", "CP值", "CP值"}, {"su3cp56", "CP值", "你CP值"}, {"aiai6vu/6", "AI模型", "AI模型"},
+             {"kgj ", "K書", "K書"}, {"ji3hello", "hello", "我hello"}}) {
+      Type(input, keys);
+      assert(app.committed.empty() && !app.panel.rows.empty() && app.panel.rows[0].size() > 1);
+      assert(app.panel.rows[0][0] != word && app.panel.rows[0][1] == word);
+      press(ProjectKey::Key::kDown);
+      assert(input.candidates()[1] == word);
+      press(ProjectKey::Key::kRight);
+      press(ProjectKey::Key::kReturn);
+      assert(app.committed == sent && app.marked.empty() && !local.englishMode);
+      Type(input, "ji3");
+      assert(app.marked == "我");
+      EscapeAll(input, app);
+      app.committed.clear();
+    }
+    // A capital typed with Shift is in the app already: the rest of the word follows it.
+    for (auto [capital, keys, word] : std::vector<std::tuple<std::string, std::string, std::string>>{
+             {"H", "ello", "Hello"}, {"G", "ithub", "GitHub"}}) {
+      assert(!input.handleKey(Shifted(capital)));
+      app.committed += capital;  // what the app does with a key passed through
+      Type(input, keys);
+      press(ProjectKey::Key::kDown);
+      assert(input.candidates()[1] == word);
+      press(ProjectKey::Key::kRight);
+      press(ProjectKey::Key::kReturn);
+      assert(app.committed == word && app.marked.empty() && !local.englishMode);
+      app.committed.clear();
+    }
+    // The row is clicked as well; a Chinese word picked instead keeps the composition.
+    Type(input, "ji3m/4github");
+    input.clickCandidate(0, 1);
+    assert(app.committed == "我用GitHub");
+    app.committed.clear();
+    Type(input, "cp56");
+    input.clickCandidate(0, 0);
+    assert(app.committed.empty() && app.marked == "很直");
+    EscapeAll(input, app);
+    // Real Zhuyin offers nothing, and an edit takes the offer away, as it does Tab's.
+    Type(input, "su3");
+    assert(std::find(app.panel.rows[0].begin(), app.panel.rows[0].end(), "CP值") == app.panel.rows[0].end());
+    EscapeAll(input, app);
+    Type(input, "githubx");
+    press(ProjectKey::Key::kBackspace);
+    assert(std::find(app.panel.rows[0].begin(), app.panel.rows[0].end(), "GitHub") == app.panel.rows[0].end());
+    EscapeAll(input, app);
+    assert(app.committed.empty());
+  }
   // #30: the tail can grow without moving the candidate row past unconfirmed Pinyin.
   {
     auto before = client.committed;
