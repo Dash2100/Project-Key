@@ -626,9 +626,9 @@ int main() {
     Type(pinyin, pinyinClient, @"shi");
     PKPanelContent *numbered = PKCandidatePanel.shared.content;
     assert(numbered.selectedRow == 0 && numbered.rows.firstObject.count > 1);
-    NSString *second = numbered.rows.firstObject[1];
+    NSString *picked = numbered.rows.firstObject[1];
     assert([pinyin handleEvent:Key(@"2", kVK_ANSI_2) client:pinyinClient]);
-    assert([pinyinClient.committed isEqualToString:second] && !pinyinClient.marked.length);
+    assert([pinyinClient.committed isEqualToString:picked] && !pinyinClient.marked.length);
     [prefs setBool:NO forKey:PKDigitPicksKey];
     [prefs setInteger:2 forKey:PKCompositionLimitKey];
     [pinyinClient.committed setString:@""];
