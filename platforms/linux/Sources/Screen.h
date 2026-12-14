@@ -73,6 +73,8 @@ class Window {
   // The parent draws the row. Only its rounded backdrop belongs to this window.
   Window* backdropParent = nullptr;
   virtual bool commitBackdrop(float) { return false; }
+  // Some compositors move only the last IM popup when the app lays out preedit.
+  virtual void afterPreedit(std::function<void()>) {}
 
   Frame proofFrame, hintFrame;
 
@@ -110,6 +112,9 @@ class Screen {
   // Whether the compositor moves popups across the caret itself (Wayland),
   // rather than Panel placing windows in screen coordinates.
   virtual bool compositorPlaces() const { return false; }
+  // Subsurfaces need their parent mapped first and committed last. Independent
+  // blur popups need the opposite order to stay behind the candidate content.
+  virtual bool synchronizedBackdrops(const fcitx::InputContext&) const { return false; }
   // Whether a window's corners and alpha show through.
   virtual bool composited() = 0;
   // Whether the compositor blurs behind a window that asks.

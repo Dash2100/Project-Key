@@ -154,6 +154,10 @@ class WaylandScreen final : public Screen {
   // Frames are in surface coordinates; each window scales its buffers.
   float scale() const override { return 1; }
   bool compositorPlaces() const override { return true; }
+  bool synchronizedBackdrops(const fcitx::InputContext& ic) const override {
+    auto* g = globals(ic);
+    return !popupBackdrops_ && g && g->subcompositor && g->viewporter && g->blur;
+  }
   bool composited() override { return true; }
   bool blurs() override {
     return std::any_of(connections_.begin(), connections_.end(), [](const auto& connection) { return connection.second.blur; }) ||
@@ -204,6 +208,7 @@ class WaylandScreen final : public Screen {
   // shortcut: niri told by XDG_CURRENT_DESKTOP; add any other smithay compositor that moves its popups.
   bool placesBelow_ = false;
   bool popupCoords_ = false;
+  bool popupBackdrops_ = false;
   // Chromium enables text input with an empty caret, (0, 0, 0, 0), and tells the real one only
   // as it moves; until then the compositor puts popups at the window's corner.
   bool caretKnown_ = true;
@@ -237,6 +242,8 @@ class WaylandWindow final : public Window {
   void setBlur(bool on) override { blurred = on; }
   bool setOpacity(float alpha) override;
   bool commitBackdrop(float alpha) override;
+  void afterPreedit(std::function<void()> sync) override;
+  void cancelPreeditSync();
   cairo_t* beginPaint() override;
   void endPaint(cairo_t* cr) override;
   bool above() const override { return above_; }
@@ -296,6 +303,8 @@ class WaylandWindow final : public Window {
   const Globals* globals_ = nullptr;
   wl_surface* surface_ = nullptr;
   wl_subsurface* backdrop_ = nullptr;
+  wl_callback* preeditFrame_ = nullptr;
+  std::function<void()> syncBackdrops_;
   SurfaceData surfaceData_;
   zwp_input_method_v2* im_ = nullptr;
   zwp_input_popup_surface_v2* popup_ = nullptr;
@@ -435,6 +444,9 @@ const wl_pointer_listener WaylandScreen::kPointerListener = {
 WaylandScreen::WaylandScreen(fcitx::AddonInstance* wayland, fcitx::AddonInstance* waylandim) : waylandim_(waylandim) {
   const char* desktop = std::getenv("XDG_CURRENT_DESKTOP");
   placesBelow_ = desktop && std::strstr(desktop, "niri");
+  // Nekoland advertises background effects but applies them to IM popup
+  // surfaces only. A transparent subsurface leaves just the translucent tint.
+  popupBackdrops_ = desktop && std::strstr(desktop, "Nekoland");
   // Called at once for the connections Fcitx5 already has.
   created_ = wayland->call<fcitx::IWaylandModule::addConnectionCreatedCallback>(
       [this](const std::string&, wl_display* display, fcitx::FocusGroup* group) { connect(display, group); });
@@ -581,7 +593,7 @@ void WaylandWindow::map(fcitx::InputContext& ic) {
   zwp_input_panel_v1* panel = globals && !im ? WaylandScreen::inputPanel(ic, *globals) : nullptr;
   if (!globals || (!im && !panel)) return;
   auto* parent = static_cast<WaylandWindow*>(backdropParent);
-  bool child = parent && globals->subcompositor && globals->viewporter && globals->blur;
+  bool child = parent && screen_.synchronizedBackdrops(ic);
   if (child && (!parent->surface_ || parent->globals_ != globals)) return;
   if (globals != globals_ || child != (backdrop_ != nullptr)) {
     release();
@@ -621,6 +633,9 @@ void WaylandWindow::map(fcitx::InputContext& ic) {
     // Fcitx5 has one input method object for each seat; the popup goes with it.
     if (popup_) zwp_input_popup_surface_v2_destroy(popup_);
     popup_ = zwp_input_method_v2_get_input_popup_surface(im, surface_);
+    // A new popup role can discard the compositor's previous effect even
+    // when the surface and its rectangle have not changed.
+    if (screen_.popupBackdrops_ && effect_) blurRegion_[1] = -1;
     zwp_input_popup_surface_v2_add_listener(popup_, &kPopupListener, this);
     im_ = im;
     screen_.newestPopup_ = this;
@@ -643,7 +658,32 @@ bool WaylandWindow::commitBackdrop(float alpha) {
   return true;
 }
 
+// Request one frame on the main popup, not a timer or a round trip. A caret
+// move can leave text_input_rectangle unchanged in popup coordinates. Rebind
+// the backdrop roles once after presentation, without restarting animations.
+void WaylandWindow::afterPreedit(std::function<void()> sync) {
+  if (!screen_.popupBackdrops_ || !popup_ || !mapped || preeditFrame_) return;
+  static const wl_callback_listener listener = {
+      .done = [](void* data, wl_callback* callback, uint32_t) {
+        auto* window = static_cast<WaylandWindow*>(data);
+        wl_callback_destroy(callback);
+        window->preeditFrame_ = nullptr;
+        auto sync = std::move(window->syncBackdrops_);
+        if (window->mapped && sync) sync();
+      }};
+  syncBackdrops_ = std::move(sync);
+  preeditFrame_ = wl_surface_frame(surface_);
+  wl_callback_add_listener(preeditFrame_, &listener, this);
+}
+
+void WaylandWindow::cancelPreeditSync() {
+  if (preeditFrame_) wl_callback_destroy(preeditFrame_);
+  preeditFrame_ = nullptr;
+  syncBackdrops_ = {};
+}
+
 void WaylandWindow::unmap() {
+  cancelPreeditSync();
   if (!mapped) return;
   mapped = false;
   appCaret_.reset();
@@ -661,6 +701,7 @@ void WaylandWindow::unmap() {
 }
 
 void WaylandWindow::release() {
+  cancelPreeditSync();
   for (Buffer& buffer : buffers_) buffer.clear();
   if (effect_) ext_background_effect_surface_v1_destroy(effect_);
   effect_ = nullptr;

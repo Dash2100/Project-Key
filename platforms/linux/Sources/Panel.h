@@ -44,7 +44,7 @@ class Panel {
 
   // anchor is the caret in ic's coordinates. ic is the context showing the panel,
   // so one context hiding does not hide another's.
-  void show(fcitx::InputContext& ic, const PanelContent& content, const fcitx::Rect& anchor);
+  void show(fcitx::InputContext& ic, const PanelContent& content, const fcitx::Rect& anchor, bool preedit = false);
   void hide(const fcitx::InputContext& ic);
   // Moves what ic shows to a new caret, without restarting the badge's fade.
   void follow(fcitx::InputContext& ic, const fcitx::Rect& anchor);
@@ -164,6 +164,7 @@ class Panel {
   float columnWidth_ = 0;
 
   std::unique_ptr<Window> panel_;
+  bool synchronizedBackdrops_ = false;
   fcitx::InputContext* owner_ = nullptr;
   fcitx::Rect anchor_;  // owner_'s, for placing the window again
   std::optional<PanelContent> content_;

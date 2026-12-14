@@ -489,7 +489,7 @@ class Session : public fcitx::InputContextProperty, public Client {
   // expanded grid's rows as lines of text.
   void showPanel(const PanelContent& content) override {
     if (ownPanel()) {
-      panel_.show(ic_, content, anchor());
+      panel_.show(ic_, content, anchor(), /*preedit=*/true);
       return;
     }
     shown_ = content;
