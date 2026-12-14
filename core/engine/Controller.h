@@ -596,8 +596,8 @@ class Controller {
   std::optional<RunOffer> englishRunOffer();
   void showEnglishHint();
   void trackZhuyin(const KeyEvent& event);
-  // The words typed before the English, and the English.
-  std::optional<std::pair<std::string, std::string>> englishTyped();
+  // The words typed before the English, and the English, for each reading of the keys.
+  std::vector<std::pair<std::string, std::string>> englishTyped();
   std::optional<std::string> englishOf(const std::string& typed) const;
   std::optional<std::pair<InputMode, std::string>> compositionOffer();
   bool convertComposition();
@@ -805,7 +805,7 @@ class Controller {
     bool literal = false;
     bool preferred = false;
     bool known = false;
-    std::string before;  // Zhuyin's: the words typed before the letters, sent with the offer picked
+    std::vector<std::string> befores;  // Zhuyin's: the words typed before each offer's letters, sent with it
     bool capital = false;  // Zhuyin's offer begins with the capital the app typed (Controller::capital_)
   } roman_;
   bool romanCandidate(int index) const;

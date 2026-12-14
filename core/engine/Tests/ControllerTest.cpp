@@ -2370,7 +2370,15 @@ int main(int argc, char** argv) {
     local.settings = &prefs;
     local.lm = env.lm;
     local.mixedWords = std::make_shared<MixedWords>();
-    local.isEnglish = [](const std::string& text) { return text == "hello" || text == "email"; };
+    local.isEnglish = [](const std::string& text) {
+      static const std::set<std::string> known = {"hello", "email", "t", "cereal", "up", "next", "whole", "wheat", "bread"};
+      std::stringstream words(text);
+      bool any = false;
+      for (std::string word; words >> word; any = true) {
+        if (!known.count(word)) return false;
+      }
+      return any;
+    };
     FakeClient app;
     Controller input(local, app);
     auto press = [&](ProjectKey::Key key) { assert(input.handleKey(Special(key))); };
@@ -2397,10 +2405,10 @@ int main(int argc, char** argv) {
       assert(!input.handleKey(Shifted(capital)));
       app.committed += capital;  // what the app does with a key passed through
       Type(input, keys);
-      press(ProjectKey::Key::kDown);
-      assert(input.candidates()[1] == word);
-      press(ProjectKey::Key::kRight);
-      press(ProjectKey::Key::kReturn);
+      const std::vector<std::string>& row = app.panel.rows.at(0);
+      auto at = std::find(row.begin(), row.end(), word);
+      assert(at != row.end());
+      input.clickCandidate(0, static_cast<int>(at - row.begin()));
       assert(app.committed == word && app.marked.empty() && !local.englishMode);
       app.committed.clear();
     }
@@ -2416,6 +2424,26 @@ int main(int argc, char** argv) {
     assert(app.marked == "我");
     EscapeAll(input, app);
     app.committed.clear();
+    // A first word that is also a syllable a space ended reads either way, Chinese first, as Space typed it:
+    // 吃 then cereal, and "t cereal"; 因 then next, and "up next".
+    Type(input, "t cereal");
+    assert(app.panel.rows.at(0).size() > 2 && app.panel.rows[0][1] == "cereal" && app.panel.rows[0][2] == "t cereal");
+    input.clickCandidate(0, 1);
+    assert(app.committed == "吃cereal" && app.marked.empty());
+    Type(input, "ji3up next");
+    assert(app.panel.rows.at(0).size() > 2 && app.panel.rows[0][1] == "next" && app.panel.rows[0][2] == "up next");
+    input.clickCandidate(0, 2);
+    assert(app.committed == "吃cereal我up next" && app.marked.empty() && !local.englishMode);
+    app.committed.clear();
+    // An offer too wide to share the row with the guess still comes right after it, before the Zhuyin.
+    local.columnsSpannedBy = [](const std::string& candidate) { return candidate.size() > 8 ? kMaxGridColumns : 1; };
+    prefs.set(Setting::kAbbreviated, 1);  // the letters a phrase of initials, whose Zhuyin the grid would put first: ㄍㄇㄎ
+    Type(input, "ji3whole wheat bread");
+    press(ProjectKey::Key::kDown);
+    assert(input.candidates().at(1) == "whole wheat bread");
+    EscapeAll(input, app);
+    prefs.remove(Setting::kAbbreviated);
+    local.columnsSpannedBy = nullptr;
     // The row is clicked as well; a Chinese word picked instead keeps the composition.
     Type(input, "ji3m/4github");
     input.clickCandidate(0, 1);

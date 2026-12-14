@@ -1306,33 +1306,38 @@ void Controller::trackZhuyin(const KeyEvent& event) {
   }
 }
 
-// The keys behind the composition as English when they spell words that are not themselves Zhuyin
-// syllables: all of them, or the first letters after a syllable a tone ended that do, the words before
-// going first (ㄧˋ ㄉㄧㄢˇ then blur: 一點blur; ㄕㄨㄛ then hello world: 說hello world); empty otherwise.
-std::optional<std::pair<std::string, std::string>> Controller::englishTyped() {
-  if (zhuyinEdited_ || japanese_ || !env_.settings->flag(Setting::kZhuyinToEnglish)) return std::nullopt;
-  std::string keys = capital_ ? static_cast<char>(capital_ - 'A' + 'a') + zhuyinKeys_ : zhuyinKeys_;
-  if (!Syllables(*composer_, keys)) {
-    if (std::optional<std::string> english = englishOf(zhuyinKeys_)) return std::pair{std::string(), *english};
-  }
-  // A capital the app typed begins the composition, not the letters.
-  if (capital_) return std::nullopt;
-  for (size_t run = 1; run < zhuyinKeys_.size(); run++) {
-    // A layout's tone letter (許氏's d) ends no run, as it spells too.
-    char end = zhuyinKeys_[run - 1];
-    if (end != ' ' && (!composer_->isToneKey(end) || (end >= 'a' && end <= 'z'))) continue;
-    // Nor does a syllable a space ended for the first tone begin it: ㄔ then lunch, not "t lunch".
-    std::string letters = zhuyinKeys_.substr(run);
-    if (Syllables(*composer_, letters.substr(0, letters.find(' ')))) continue;
-    std::optional<std::string> english = englishOf(letters);
-    if (!english) continue;
+// The keys behind the composition as English when they spell words that are not all Zhuyin syllables: all
+// of them, or the first letters after a syllable a tone ended that do, the words before going first
+// (ㄧˋ ㄉㄧㄢˇ then blur: 一點blur; ㄕㄨㄛ then hello world: 說hello world). A first word that is also a
+// syllable a space ended reads either way, Chinese first: 吃 then cereal, and "t cereal"; 因 then next, and "up next".
+std::vector<std::pair<std::string, std::string>> Controller::englishTyped() {
+  std::vector<std::pair<std::string, std::string>> found;
+  if (zhuyinEdited_ || japanese_ || !env_.settings->flag(Setting::kZhuyinToEnglish)) return found;
+  auto wordsOf = [&](const std::string& keys) {
     Composer& words = mandarin();
-    TypeKeys(words, zhuyinKeys_.substr(0, run));
+    TypeKeys(words, keys);
     std::string text = words.text();
     words.clear();
-    return std::pair{text, *english};
+    return text;
+  };
+  // A capital the app typed begins the composition, not the letters.
+  for (size_t run = 0; run < zhuyinKeys_.size() && found.empty() && !(capital_ && run > 0); run++) {
+    // A layout's tone letter (許氏's d) ends no run, as it spells too.
+    char end = run ? zhuyinKeys_[run - 1] : ' ';
+    if (end != ' ' && (!composer_->isToneKey(end) || (end >= 'a' && end <= 'z'))) continue;
+    std::string letters = zhuyinKeys_.substr(run);
+    if (Syllables(*composer_, capital_ ? static_cast<char>(capital_ - 'A' + 'a') + letters : letters)) continue;
+    std::optional<std::string> english = englishOf(letters);
+    if (!english) continue;
+    size_t space = letters.find(' ');
+    if (!capital_ && space != std::string::npos && Syllables(*composer_, letters.substr(0, space))) {
+      std::string rest = letters.substr(space + 1);
+      std::optional<std::string> shorter = Syllables(*composer_, rest) ? std::nullopt : englishOf(rest);
+      if (shorter) found.emplace_back(wordsOf(zhuyinKeys_.substr(0, run + space + 1)), *shorter);
+    }
+    found.emplace_back(wordsOf(zhuyinKeys_.substr(0, run)), *english);
   }
-  return std::nullopt;
+  return found;
 }
 
 // The keys, after the capital the app typed before them, as English when they spell it; empty otherwise.
@@ -1363,7 +1368,8 @@ std::optional<std::string> Controller::englishOf(const std::string& typed) const
 std::optional<std::pair<InputMode, std::string>> Controller::compositionOffer() {
   if (choosing_ || composer_->isEmpty() || romanized() || zhuyinEdited_) return std::nullopt;
   if (!japanese_) {
-    if (auto english = englishTyped()) return std::pair{InputMode::kEnglish, english->first + english->second};
+    auto english = englishTyped();
+    if (!english.empty()) return std::pair{InputMode::kEnglish, english.front().first + english.front().second};
     if (capital_ || !offersJapanese() || Syllables(*composer_, zhuyinKeys_)) return std::nullopt;
     std::optional<std::string> kana = romajiKana(zhuyinKeys_);
     if (!kana || !japaneseWords(*kana)) return std::nullopt;
@@ -1483,12 +1489,12 @@ void Controller::updateZhuyinOffers() {
   if (romanized()) return;  // 拼音's run is updateRomanOffers'
   roman_ = {};
   if (japanese_ || zhuyinEdited_) return;
-  if (auto english = englishTyped()) {
-    roman_.before = english->first;
-    roman_.offers = {english->second};
+  for (auto& [before, english] : englishTyped()) {
+    roman_.befores.push_back(before);
+    roman_.offers.push_back(english);
     roman_.capital = capital_;
-    return;
   }
+  if (!roman_.offers.empty()) return;
   if (!env_.mixedWords) return;
   // A capital the app typed begins the word: Shift+C then ㄓˊ for CP值.
   std::string keys = capital_ ? static_cast<char>(capital_ - 'A' + 'a') + zhuyinKeys_ : zhuyinKeys_;
@@ -1519,7 +1525,7 @@ void Controller::updateZhuyinOffers() {
       if (start > 0) {
         Composer& words = mandarin();
         TypeKeys(words, keys.substr(0, start));
-        roman_.before = words.text();
+        roman_.befores.assign(roman_.offers.size(), words.text());
         words.clear();
       }
       return;
@@ -1597,7 +1603,10 @@ void Controller::sendRoman(std::string word, bool learn) {
     env_.userChoicesDirty = true;
     SaveUserChoices(env_, false);
   }
-  word = roman_.before + word;
+  auto offer = std::find(roman_.offers.begin(), roman_.offers.end(), word);
+  if (offer != roman_.offers.end() && static_cast<size_t>(offer - roman_.offers.begin()) < roman_.befores.size()) {
+    word = roman_.befores[offer - roman_.offers.begin()] + word;
+  }
   insertText(roman_.capital ? word.substr(1) : word);  // the capital is in the app already
   rememberCommitted(word);
   composer_->clear();
@@ -1661,12 +1670,12 @@ bool Controller::handleComposing(const KeyEvent& event) {
       {
         // Zhuyin's offers are candidates of the word the letters end in, which the syllable left open is part of;
         // symbols that make no syllable stay open, as when the row is clicked.
-        bool offers = !romanized() && !roman_.offers.empty();
-        if (offers) composer_->endOpenSyllable();
-        if (offersAlone()) {  // the row's one word, with no Zhuyin to choose among
+        if (offersAlone()) {  // the row's word, alone there: no syllable has closed for Zhuyin to choose among
           sendRoman(roman_.offers.front(), true);
           return true;
         }
+        bool offers = !romanized() && !roman_.offers.empty();
+        if (offers) composer_->endOpenSyllable();
         if (!composer_->pendingReading().empty() && !(offers && composer_->readingCount())) return true;
       }
       // A numbered column highlights its first word already, so Down moves on from it.
@@ -2202,12 +2211,14 @@ std::vector<std::string> Controller::choicesFor(const Segment& segment, int* rea
   // every column holds one candidate each (iOS) and it fits that column, otherwise right after
   // the first row, which keeps the candidates' digits and leaves no column empty.
   *readingIndex = -1;
+  int offersEnd = 0;  // the Zhuyin goes after them, which a row too narrow for both the guess and an offer would not keep
   if (offersAt(segment)) {
     for (const auto& word : roman_.offers) std::erase(candidates, word);
     // Zhuyin's go right after its guess: the keys are Zhuyin too, which keeps Space and the guess as they were.
     size_t at = roman_.preferred ? 0 : std::min<size_t>(roman_.known || !romanized() ? 1 : 3, candidates.size());
     candidates.insert(candidates.begin() + at, roman_.offers.begin(), roman_.offers.end());
     if (romanized()) return candidates;
+    offersEnd = static_cast<int>(at + roman_.offers.size());
   }
   // Punctuation readings start with _; one spelling of several syllables has no one Zhuyin.
   if (candidates.empty() || segment.reading.rfind("_", 0) == 0 || segment.reading.find(Reading::kOr) != std::string::npos) {
@@ -2220,7 +2231,7 @@ std::vector<std::string> Controller::choicesFor(const Segment& segment, int* rea
   if (std::find(candidates.begin(), candidates.end(), zhuyin) == candidates.end()) {
     int firstRow = static_cast<int>(firstRowSize(candidates));
     int limit = columns();
-    *readingIndex = firstRow < limit || span(zhuyin, limit) > 1 ? firstRow : limit - 1;
+    *readingIndex = std::max(firstRow < limit || span(zhuyin, limit) > 1 ? firstRow : limit - 1, offersEnd);
     candidates.insert(candidates.begin() + *readingIndex, zhuyin);
   }
   return candidates;
