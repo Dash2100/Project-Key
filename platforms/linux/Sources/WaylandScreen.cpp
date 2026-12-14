@@ -215,6 +215,9 @@ class WaylandScreen final : public Screen {
   // Smithay keeps one popup per input method, the newest: only it follows the caret and moves
   // to the window typed in. The window showing makes its popup the newest again (WaylandWindow::map).
   WaylandWindow* newestPopup_ = nullptr;
+  // KWin (6.5+) keeps one input panel per input method, the newest, and drops the others' windows,
+  // Fcitx5's own panel making one each time it shows: so a window makes a new one as it shows.
+  WaylandWindow* newestPanel_ = nullptr;
   int caretHeight_ = 0;
   int caretX_ = 0;
   std::unordered_map<wl_display*, Globals> connections_;
@@ -625,9 +628,11 @@ void WaylandWindow::map(fcitx::InputContext& ic) {
       wl_surface_attach(surface_, buffers_[0].buffer, 0, 0);
     }
   } else if (panel) {
-    if (!panelSurface_) {
+    if (!mapped || screen_.newestPanel_ != this) {
+      if (panelSurface_) zwp_input_panel_surface_v1_destroy(panelSurface_);
       panelSurface_ = zwp_input_panel_v1_get_input_panel_surface(panel, surface_);
       zwp_input_panel_surface_v1_set_overlay_panel(panelSurface_);
+      screen_.newestPanel_ = this;
     }
   } else if (im != im_ || screen_.newestPopup_ != this) {
     // Fcitx5 has one input method object for each seat; the popup goes with it.
@@ -714,6 +719,7 @@ void WaylandWindow::release() {
   if (popup_) zwp_input_popup_surface_v2_destroy(popup_);
   if (panelSurface_) zwp_input_panel_surface_v1_destroy(panelSurface_);
   panelSurface_ = nullptr;
+  if (screen_.newestPanel_ == this) screen_.newestPanel_ = nullptr;
   if (screen_.newestPopup_ == this) screen_.newestPopup_ = nullptr;
   if (fractionalScale_) wp_fractional_scale_v1_destroy(fractionalScale_);
   if (viewport_) wp_viewport_destroy(viewport_);
