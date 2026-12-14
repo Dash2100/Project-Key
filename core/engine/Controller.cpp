@@ -1307,41 +1307,52 @@ void Controller::trackZhuyin(const KeyEvent& event) {
 }
 
 // The keys behind the composition as English when they spell words that are not themselves Zhuyin
-// syllables: all of them, or the letters after the last syllable a tone ended, the words before
-// going first (ㄧˋ ㄉㄧㄢˇ then blur: 一點blur); empty otherwise.
+// syllables: all of them, or the first letters after a syllable a tone ended that do, the words before
+// going first (ㄧˋ ㄉㄧㄢˇ then blur: 一點blur; ㄕㄨㄛ then hello world: 說hello world); empty otherwise.
 std::optional<std::pair<std::string, std::string>> Controller::englishTyped() {
   if (zhuyinEdited_ || japanese_ || !env_.settings->flag(Setting::kZhuyinToEnglish)) return std::nullopt;
   std::string keys = capital_ ? static_cast<char>(capital_ - 'A' + 'a') + zhuyinKeys_ : zhuyinKeys_;
   if (!Syllables(*composer_, keys)) {
     if (std::optional<std::string> english = englishOf(zhuyinKeys_)) return std::pair{std::string(), *english};
   }
-  // A capital the app typed begins the composition, not the letters. A layout's tone letter (許氏's d) ends
-  // no run, as it spells too.
-  size_t run = zhuyinKeys_.find_last_not_of("abcdefghijklmnopqrstuvwxyz") + 1;
-  if (capital_ || run == 0 || run == zhuyinKeys_.size()) return std::nullopt;
-  if (zhuyinKeys_[run - 1] != ' ' && !composer_->isToneKey(zhuyinKeys_[run - 1])) return std::nullopt;
-  std::string letters = zhuyinKeys_.substr(run);
-  std::optional<std::string> english = Syllables(*composer_, letters) ? std::nullopt : englishOf(letters);
-  if (!english) return std::nullopt;
-  Composer& words = mandarin();
-  TypeKeys(words, zhuyinKeys_.substr(0, run));
-  std::string text = words.text();
-  words.clear();
-  return std::pair{text, *english};
+  // A capital the app typed begins the composition, not the letters.
+  if (capital_) return std::nullopt;
+  for (size_t run = 1; run < zhuyinKeys_.size(); run++) {
+    // A layout's tone letter (許氏's d) ends no run, as it spells too.
+    char end = zhuyinKeys_[run - 1];
+    if (end != ' ' && (!composer_->isToneKey(end) || (end >= 'a' && end <= 'z'))) continue;
+    // Nor does a syllable a space ended for the first tone begin it: ㄔ then lunch, not "t lunch".
+    std::string letters = zhuyinKeys_.substr(run);
+    if (Syllables(*composer_, letters.substr(0, letters.find(' ')))) continue;
+    std::optional<std::string> english = englishOf(letters);
+    if (!english) continue;
+    Composer& words = mandarin();
+    TypeKeys(words, zhuyinKeys_.substr(0, run));
+    std::string text = words.text();
+    words.clear();
+    return std::pair{text, *english};
+  }
+  return std::nullopt;
 }
 
 // The keys, after the capital the app typed before them, as English when they spell it; empty otherwise.
 std::optional<std::string> Controller::englishOf(const std::string& typed) const {
   std::string keys = capital_ ? static_cast<char>(capital_ - 'A' + 'a') + typed : typed;
+  bool digits = false;  // only names with them, as fcitx5: 大千's digits are Zhuyin and tones
   for (char c : keys) {
-    if (c != ' ' && (c < 'a' || c > 'z')) return std::nullopt;
+    digits = digits || (c >= '0' && c <= '9');
+    if (c != ' ' && (c < 'a' || c > 'z') && (c < '0' || c > '9')) return std::nullopt;
   }
   size_t first = keys.find_first_not_of(' '), last = keys.find_last_not_of(' ');
   if (first == std::string::npos || last - first + 1 < 2) return std::nullopt;
   std::optional<std::string> english;
   if (env_.mixedWords) english = env_.mixedWords->officialCase(keys);
-  // Allow official brand/tech tokens (e.g. chatgpt -> ChatGPT, macos -> macOS) even if spellchecker misses them.
-  if (!english && env_.isEnglish && env_.isEnglish(keys)) english = keys;
+  // Allow official brand/tech tokens (e.g. chatgpt -> ChatGPT, macos -> macOS) even if spellchecker misses them;
+  // names a checker knows only capitalized (Taiwan, Monday) as the capital typed them.
+  if (!english && !digits && env_.isEnglish &&
+      (env_.isEnglish(keys) || (capital_ && env_.isEnglish(std::string(1, capital_) + typed)))) {
+    english = keys;
+  }
   // The capital is in the app already and stays as typed.
   if (english && capital_) (*english)[0] = capital_;
   return english;
@@ -1464,6 +1475,10 @@ bool Controller::offersAt(const Segment& segment) const {
   return !roman_.offers.empty() && (romanized() ? segment.start == 0 : segment.start + segment.length == composer_->readingCount());
 }
 
+bool Controller::offersAlone() const {
+  return !romanized() && !roman_.offers.empty() && composer_->readingCount() == 0;
+}
+
 void Controller::updateZhuyinOffers() {
   if (romanized()) return;  // 拼音's run is updateRomanOffers'
   roman_ = {};
@@ -1474,28 +1489,33 @@ void Controller::updateZhuyinOffers() {
     roman_.capital = capital_;
     return;
   }
-  if (!env_.mixedWords || capital_) return;
-  const std::string& keys = zhuyinKeys_;
+  if (!env_.mixedWords) return;
+  // A capital the app typed begins the word: Shift+C then ㄓˊ for CP值.
+  std::string keys = capital_ ? static_cast<char>(capital_ - 'A' + 'a') + zhuyinKeys_ : zhuyinKeys_;
   const auto* layout = KeyboardLayout(keyboardLayout_);
-  // Letters where a syllable may begin, then whole syllables to the end: cp, then ㄓˊ.
-  for (size_t start = 0; start < keys.size(); start++) {
+  // Letters (or digits, as in 5G) where a syllable may begin, then whole syllables to the end: cp, then ㄓˊ.
+  for (size_t start = 0; start < keys.size() && !(capital_ && start > 0); start++) {
     if (start > 0 && keys[start - 1] != ' ' && !composer_->isToneKey(keys[start - 1])) continue;
-    for (size_t split = start + 1; split < keys.size() && keys[split - 1] >= 'a' && keys[split - 1] <= 'z'; split++) {
+    for (size_t split = start + 1; split < keys.size() && std::isalnum(static_cast<unsigned char>(keys[split - 1])); split++) {
       std::string prefix = keys.substr(start, split - start);
-      std::string rest = keys.substr(split);
-      if (!env_.mixedWords->hasPrefix(prefix) || ZhuyinAtEnd(*composer_, rest, nullptr) != rest.substr(0, rest.find_last_not_of(' ') + 1)) continue;
+      if (!env_.mixedWords->hasPrefix(prefix)) continue;
       // Each syllable ends at its tone key, or at a space for the first tone, as the grid joins them: ㄇㄛˊ-ㄒㄧㄥˊ.
       std::string reading, syllable;
-      for (char key : rest) {
+      bool whole = true;
+      auto add = [&](const std::string& typed) {
+        whole = whole && composer_->isSyllableKeys(typed);
+        reading += (reading.empty() ? "" : "-") + layout->syllableFromKeySequence(syllable).composedString();
+        syllable.clear();
+      };
+      for (char key : keys.substr(split)) {
         if (key != ' ') syllable += key;
-        if ((key == ' ' || composer_->isToneKey(key)) && !syllable.empty()) {
-          reading += (reading.empty() ? "" : "-") + layout->syllableFromKeySequence(syllable).composedString();
-          syllable.clear();
-        }
+        if ((key == ' ' || composer_->isToneKey(key)) && !syllable.empty()) add(key == ' ' ? syllable + ' ' : syllable);
       }
-      if (!syllable.empty()) reading += (reading.empty() ? "" : "-") + layout->syllableFromKeySequence(syllable).composedString();
+      if (!syllable.empty()) add(syllable);
+      if (!whole || reading.empty()) continue;
       roman_.offers = env_.mixedWords->matches(prefix, reading);
       if (roman_.offers.empty()) continue;
+      roman_.capital = capital_;
       if (start > 0) {
         Composer& words = mandarin();
         TypeKeys(words, keys.substr(0, start));
@@ -1643,6 +1663,10 @@ bool Controller::handleComposing(const KeyEvent& event) {
         // symbols that make no syllable stay open, as when the row is clicked.
         bool offers = !romanized() && !roman_.offers.empty();
         if (offers) composer_->endOpenSyllable();
+        if (offersAlone()) {  // the row's one word, with no Zhuyin to choose among
+          sendRoman(roman_.offers.front(), true);
+          return true;
+        }
         if (!composer_->pendingReading().empty() && !(offers && composer_->readingCount())) return true;
       }
       // A numbered column highlights its first word already, so Down moves on from it.
@@ -1775,7 +1799,7 @@ bool Controller::handleComposing(const KeyEvent& event) {
   // The keypad's digits pick from the row shown while typing, as they say, and with a romanization the
   // digit row's too when set to; typing goes on.
   bool picks = event.numpad ? env_.settings->flag(Setting::kKeypadPicks) : !event.shift && digitsPick();
-  if (picks && key >= '1' && key < '1' + columns() && rowSegment_ && !composer_->isEmpty()) {
+  if (picks && key >= '1' && key < '1' + columns() && (rowSegment_ || offersAlone()) && !composer_->isEmpty()) {
     pickFromTypingRow(key - '1');
     return true;
   }
@@ -2439,6 +2463,11 @@ void Controller::undoLastLine(const std::string& path, const std::string& line) 
 }
 
 void Controller::pickFromTypingRow(int index) {
+  if (!rowSegment_) {  // offersAlone
+    if (index < static_cast<int>(roman_.offers.size())) sendRoman(roman_.offers[index], true);
+    else client_.beep();
+    return;
+  }
   startChoosingAt(*rowSegment_, /*render=*/false);
   if (choosing_ && index >= 0 && index < rowEnd(0)) {
     pick(index, /*moveOn=*/false);
@@ -2459,7 +2488,7 @@ void Controller::clickCandidate(int row, int index) {
   // The row shown while typing is not candidates_, which holds the last word chosen, if any:
   // pickFromTypingRow checks the index against the row it opens.
   if (!choosing_) {
-    if (row == 0 && rowSegment_) pickFromTypingRow(index);
+    if (row == 0 && (rowSegment_ || offersAlone())) pickFromTypingRow(index);
     return;
   }
   if (index >= static_cast<int>(candidates_.size()) || row >= static_cast<int>(candidates_.size())) return;
@@ -3304,6 +3333,9 @@ void Controller::refresh() {
     }
   } else if (!choosing_) {
     pinnedRow_.reset();
+    if (offersAlone() && !boBan() && (env_.candidatesAlwaysOpen || env_.settings->flag(Setting::kTypingCandidates))) {
+      guesses = roman_.offers;
+    }
   }
   rowSegment_ = guesses.empty() ? std::nullopt : typing;
   auto showRow = [&](PanelContent& panel) {

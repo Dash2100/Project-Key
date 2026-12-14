@@ -811,6 +811,8 @@ class Controller {
   bool romanCandidate(int index) const;
   // Whether the offers are candidates of `segment`: 拼音's of the first word, Zhuyin's of the last, where the letters end.
   bool offersAt(const Segment& segment) const;
+  // Zhuyin's offers before any syllable closes (email, its keys none): the row shown while typing has them alone.
+  bool offersAlone() const;
   void updateRomanOffers();
   // Zhuyin's keys as English or a mixed word (cp then ㄓˊ: CP值), offered beside the Zhuyin's own words.
   void updateZhuyinOffers();
