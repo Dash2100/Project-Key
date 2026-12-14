@@ -1345,8 +1345,59 @@ public sealed partial class MainWindow : Window {
     }
   }
 
-  // Checks the static GitHub Pages manifest first (no 60/hr API rate limit), falling back to
-  // GitHub's releases/latest API. Non-Scoop users update directly via install.ps1 -Zip -Digest -Update.
+  private static string CleanMarkdownInline(string input) {
+    string text = System.Text.RegularExpressions.Regex.Replace(input, @"\[`[0-9a-f]{7,40}`\]\([^)]+\)", "");
+    text = System.Text.RegularExpressions.Regex.Replace(text, @"\[([^\]]+)\]\([^)]+\)", "$1");
+    text = text.Replace("**", "").Replace("`", "");
+    text = System.Text.RegularExpressions.Regex.Replace(text, @"(\s*·\s*)+$", "");
+    return text.Trim();
+  }
+
+  private static ChangelogRelease? ParseZhHantReleaseBody(string body, string version, string date, string url) {
+    string[] lines = body.Replace("\r\n", "\n").Split('\n');
+    int start = Array.FindIndex(lines, l => l.Trim() == "## 繁體中文");
+    if (start < 0) return null;
+    string intro = "", subHeading = "", currentTitle = "更新內容";
+    var sections = new List<ChangelogSection>();
+    void AddItem(string item) {
+      if (sections.Count > 0 && sections[^1].Title == currentTitle) sections[^1].Items.Add(item);
+      else sections.Add(new ChangelogSection(currentTitle, [item]));
+    }
+    for (int i = start + 1; i < lines.Length; i++) {
+      string s = lines[i].Trim();
+      if (s.Length == 0) continue;
+      if (s == "---" || s.StartsWith("## English") || s.StartsWith("## 貢獻者") || s.StartsWith("## ❤️") || s.StartsWith("## Files")) break;
+      if (s.StartsWith('|') || s.StartsWith('>') || s.StartsWith("**完整變更紀錄**") || s.StartsWith("完整變更紀錄")) continue;
+      if (s.StartsWith("####")) { subHeading = CleanMarkdownInline(s.TrimStart('#')); continue; }
+      if (s.StartsWith("##")) {
+        string t = CleanMarkdownInline(s.TrimStart('#'));
+        if (t.Length > 0) currentTitle = t;
+        subHeading = "";
+        continue;
+      }
+      if (s.StartsWith("- ") || s.StartsWith("* ")) {
+        string text = CleanMarkdownInline(s[2..]);
+        if (text.Length == 0) continue;
+        if (subHeading.Length > 0 && !text.StartsWith(subHeading)) text = $"{subHeading}：{text}";
+        AddItem(text);
+        continue;
+      }
+      string plain = CleanMarkdownInline(s);
+      if (plain.Length == 0) continue;
+      if (sections.Count == 0 && currentTitle == "更新內容") {
+        if (intro.Length == 0) intro = plain;
+      } else {
+        if (subHeading.Length > 0) { plain = $"{subHeading} — {plain}"; subHeading = ""; }
+        AddItem(plain);
+      }
+    }
+    if (sections.Count == 0 && intro.Length > 0) sections.Add(new ChangelogSection("更新內容", [intro]));
+    if (sections.Count == 0) return null;
+    return new ChangelogRelease(version, date, intro.Length > 0 ? intro : sections[0].Items[0], url, sections);
+  }
+
+  // Checks GitHub releases directly (with User-Agent: ProjectKey) for both the latest release
+  // and Traditional Chinese release notes. Non-Scoop users update via install.ps1 -Zip -Digest -Update.
   private async void CheckForUpdate() {
     Update.Header = "正在檢查更新…";
     Update.Description = $"目前版本 v{Version.Text}";
@@ -1356,26 +1407,27 @@ public sealed partial class MainWindow : Window {
     try {
       using var client = new HttpClient();
       client.DefaultRequestHeaders.UserAgent.ParseAdd("ProjectKey");  // GitHub rejects requests without one
-      string? payload = null;
-      foreach (string url in new[] {
-        "https://koukeneko.github.io/Project-Key/releases.json",
-        "https://api.github.com/repos/KoukeNeko/Project-Key/releases/latest",
-      }) {
-        try {
-          payload = await client.GetStringAsync(url);
-          break;
-        } catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) {
-        }
+      string payload = await client.GetStringAsync("https://api.github.com/repos/KoukeNeko/Project-Key/releases?per_page=30");
+      using JsonDocument doc = JsonDocument.Parse(payload);
+      JsonElement? newestEl = null;
+      string latest = "";
+      var history = new List<ChangelogRelease>();
+      foreach (JsonElement r in doc.RootElement.EnumerateArray()) {
+        if (r.TryGetProperty("draft", out JsonElement dr) && dr.GetBoolean()) continue;
+        if (r.TryGetProperty("prerelease", out JsonElement pr) && pr.GetBoolean()) continue;
+        string tag = r.TryGetProperty("tag_name", out JsonElement tg) ? tg.GetString() ?? "" : "";
+        if (!tag.StartsWith('v') || tag.Contains('-')) continue;
+        string ver = tag[1..];
+        if (!System.Version.TryParse(ver, out _)) continue;
+        if (newestEl is null) { newestEl = r; latest = ver; }
+        string date = r.TryGetProperty("published_at", out JsonElement pe) && pe.GetString() is string ps && ps.Length >= 10 ? ps[..10] : "";
+        string url = r.TryGetProperty("html_url", out JsonElement ue) ? ue.GetString() ?? "" : "";
+        string body = r.TryGetProperty("body", out JsonElement be) ? be.GetString() ?? "" : "";
+        ChangelogRelease? parsed = ParseZhHantReleaseBody(body, ver, date, url);
+        if (parsed is not null) history.Add(parsed);
       }
-      if (payload is null) throw new HttpRequestException("All update endpoints failed");
-      using JsonDocument release = JsonDocument.Parse(payload);
-      List<ChangelogRelease> history = ParseChangelogReleases(release.RootElement);
+      if (newestEl is null || string.IsNullOrEmpty(latest)) throw new FormatException("No release found");
       PopulateReleaseHistory(history);
-      string rawTag = release.RootElement.TryGetProperty("tag_name", out JsonElement tagEl)
-          ? tagEl.GetString() ?? ""
-          : (release.RootElement.TryGetProperty("latest", out JsonElement latEl) ? latEl.GetString() ?? "" : "");
-      string latest = rawTag.TrimStart('v');
-      if (string.IsNullOrEmpty(latest)) throw new FormatException("Empty release tag");
       if (System.Version.Parse(latest) <= System.Version.Parse(Version.Text)) {
         Update.Header = $"已是最新版本 v{Version.Text}";
         Update.Description = "目前沒有可用的更新";
@@ -1400,7 +1452,7 @@ public sealed partial class MainWindow : Window {
       string arch = RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "arm64" : "x64";
       string name = $"ProjectKey-{latest}-windows-{arch}.zip";
       ModelsFile? zip = null;
-      if (release.RootElement.TryGetProperty("assets", out JsonElement assetsEl) && assetsEl.ValueKind == JsonValueKind.Array) {
+      if (newestEl.Value.TryGetProperty("assets", out JsonElement assetsEl) && assetsEl.ValueKind == JsonValueKind.Array) {
         foreach (JsonElement asset in assetsEl.EnumerateArray()) {
           if (asset.GetProperty("name").GetString() == name && asset.TryGetProperty("digest", out JsonElement digest) &&
               digest.ValueKind == JsonValueKind.String) {
@@ -1420,7 +1472,7 @@ public sealed partial class MainWindow : Window {
         actions.Children.Add(copyScoop);
       }
       if (zip is null) {  // a release without the zip, or without GitHub's digest for it: the page to download from
-        string htmlUrl = release.RootElement.TryGetProperty("html_url", out JsonElement urlEl) && urlEl.ValueKind == JsonValueKind.String
+        string htmlUrl = newestEl.Value.TryGetProperty("html_url", out JsonElement urlEl) && urlEl.ValueKind == JsonValueKind.String
             ? urlEl.GetString()!
             : $"https://github.com/KoukeNeko/Project-Key/releases/tag/v{latest}";
         actions.Children.Add(new HyperlinkButton {

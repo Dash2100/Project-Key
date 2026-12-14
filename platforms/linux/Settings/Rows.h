@@ -27,7 +27,6 @@ namespace ProjectKey::SettingsRows {
 
 constexpr char kFcitx[] = "org.fcitx.Fcitx5";
 constexpr char kConfig[] = "fcitx://config/addon/projectkey";
-constexpr char kReleasesManifest[] = "https://koukeneko.github.io/Project-Key/releases.json";
 constexpr char kReleases[] = "https://api.github.com/repos/KoukeNeko/Project-Key/releases/latest";
 constexpr char kAllReleases[] = "https://api.github.com/repos/KoukeNeko/Project-Key/releases?per_page=30";
 constexpr char kRepository[] = "https://github.com/KoukeNeko/Project-Key";
@@ -347,6 +346,139 @@ inline std::filesystem::path BundledChangelogPath() {
   std::filesystem::path installed = std::filesystem::path(PROJECTKEY_DATA_DIR) / "changelog.json";
   if (std::filesystem::exists(installed, error)) return installed;
   return {};
+}
+
+struct ChangelogSection {
+  std::string title;
+  std::vector<std::string> items;
+};
+
+struct ChangelogRelease {
+  std::string version, date, summary, url;
+  std::vector<ChangelogSection> sections;
+};
+
+inline std::string TrimSpaces(std::string_view s) {
+  while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r' || s.front() == '\n')) s.remove_prefix(1);
+  while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r' || s.back() == '\n')) s.remove_suffix(1);
+  return std::string(s);
+}
+
+// Strips basic Markdown inline formatting ([label](url), **bold**, `code`, commit links) for native labels.
+inline std::string CleanMarkdownInline(const std::string& input) {
+  std::string out;
+  out.reserve(input.size());
+  for (size_t i = 0; i < input.size();) {
+    if (input[i] == '[') {
+      size_t close = input.find("](", i + 1);
+      if (close != std::string::npos) {
+        size_t end = input.find(')', close + 2);
+        if (end != std::string::npos) {
+          std::string label = input.substr(i + 1, close - i - 1);
+          // Drop bare commit links like [`abc1234`](...)
+          bool isCommit = label.size() >= 9 && label.front() == '`' && label.back() == '`';
+          if (isCommit) {
+            for (size_t k = 1; k + 1 < label.size(); ++k) {
+              char c = label[k];
+              if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) { isCommit = false; break; }
+            }
+          }
+          if (!isCommit) out += label;
+          i = end + 1;
+          continue;
+        }
+      }
+    }
+    if (i + 1 < input.size() && input[i] == '*' && input[i + 1] == '*') {
+      i += 2;
+      continue;
+    }
+    if (input[i] == '`') {
+      ++i;
+      continue;
+    }
+    out.push_back(input[i++]);
+  }
+  // Collapse trailing " · " artifacts left after stripping commit links
+  std::string res = TrimSpaces(out);
+  while (res.size() >= 2 && res.substr(res.size() - 2) == "\xc2\xb7") {
+    res = TrimSpaces(res.substr(0, res.size() - 2));
+  }
+  return res;
+}
+
+// Extracts the `## 繁體中文` section from a GitHub Release Markdown body into structured sections + summary.
+inline bool ParseZhHantReleaseBody(const std::string& body, std::string& summary, std::vector<ChangelogSection>& sections) {
+  sections.clear();
+  summary.clear();
+  std::vector<std::string> lines;
+  for (size_t pos = 0; pos <= body.size();) {
+    size_t nl = body.find('\n', pos);
+    if (nl == std::string::npos) { lines.push_back(body.substr(pos)); break; }
+    lines.push_back(body.substr(pos, nl - pos));
+    pos = nl + 1;
+  }
+  size_t start = lines.size();
+  for (size_t i = 0; i < lines.size(); ++i) {
+    std::string t = TrimSpaces(lines[i]);
+    if (t == "## 繁體中文") { start = i + 1; break; }
+  }
+  if (start >= lines.size()) return false;
+
+  std::string intro;
+  std::string subHeading;
+  auto ensureSection = [&](const std::string& title) -> ChangelogSection& {
+    if (!sections.empty() && sections.back().title == title) return sections.back();
+    sections.push_back({title, {}});
+    return sections.back();
+  };
+
+  for (size_t i = start; i < lines.size(); ++i) {
+    std::string s = TrimSpaces(lines[i]);
+    if (s.empty()) continue;
+    if (s == "---" || s.rfind("## English", 0) == 0 || s.rfind("## 貢獻者", 0) == 0 ||
+        s.rfind("## ❤️", 0) == 0 || s.rfind("## Files", 0) == 0) {
+      break;
+    }
+    if (s.front() == '|' || s.front() == '>' || s.rfind("**完整變更紀錄**", 0) == 0 || s.rfind("完整變更紀錄", 0) == 0) continue;
+
+    if (s.rfind("####", 0) == 0) {
+      size_t p = s.find_first_not_of('#');
+      subHeading = CleanMarkdownInline(p == std::string::npos ? "" : s.substr(p));
+      continue;
+    }
+    if (s.rfind("##", 0) == 0) {
+      size_t p = s.find_first_not_of('#');
+      std::string title = CleanMarkdownInline(p == std::string::npos ? "" : s.substr(p));
+      if (!title.empty()) ensureSection(title);
+      subHeading.clear();
+      continue;
+    }
+    if ((s.rfind("- ", 0) == 0 || s.rfind("* ", 0) == 0)) {
+      std::string text = CleanMarkdownInline(s.substr(2));
+      if (text.empty()) continue;
+      auto& sec = sections.empty() ? ensureSection("更新內容") : sections.back();
+      if (!subHeading.empty() && text.rfind(subHeading, 0) != 0) text = subHeading + "：" + text;
+      sec.items.push_back(std::move(text));
+      continue;
+    }
+    std::string text = CleanMarkdownInline(s);
+    if (text.empty()) continue;
+    if (sections.empty()) {
+      if (intro.empty()) intro = text;
+    } else {
+      if (!subHeading.empty()) {
+        text = subHeading + " — " + text;
+        subHeading.clear();
+      }
+      sections.back().items.push_back(std::move(text));
+    }
+  }
+  sections.erase(std::remove_if(sections.begin(), sections.end(), [](const ChangelogSection& s) { return s.items.empty(); }), sections.end());
+  if (sections.empty() && !intro.empty()) sections.push_back({"更新內容", {intro}});
+  if (sections.empty()) return false;
+  summary = !intro.empty() ? intro : sections.front().items.front();
+  return true;
 }
 
 // Non-Homebrew Linux update: downloads install.sh, checks its SHA-256 when provided, and runs it

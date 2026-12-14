@@ -250,16 +250,6 @@ gboolean Later(GtkLabel* label, const char*, gpointer) {
   return true;
 }
 
-struct ChangelogSection {
-  std::string title;
-  std::vector<std::string> items;
-};
-
-struct ChangelogRelease {
-  std::string version, date, summary, url;
-  std::vector<ChangelogSection> sections;
-};
-
 struct ParsedManifest {
   std::string latest;
   std::string htmlUrl;
@@ -268,10 +258,63 @@ struct ParsedManifest {
   std::vector<ChangelogRelease> releases;
 };
 
+bool ParseGitHubReleasesArray(JsonArray* array, ParsedManifest& out) {
+  for (guint i = 0; i < json_array_get_length(array); ++i) {
+    JsonNode* elem = json_array_get_element(array, i);
+    if (!JSON_NODE_HOLDS_OBJECT(elem)) continue;
+    JsonObject* r = json_node_get_object(elem);
+    if (json_object_has_member(r, "draft") && json_object_get_boolean_member(r, "draft")) continue;
+    if (json_object_has_member(r, "prerelease") && json_object_get_boolean_member(r, "prerelease")) continue;
+    std::string tag = json_object_has_member(r, "tag_name") ? json_object_get_string_member_with_default(r, "tag_name", "") : "";
+    if (tag.size() < 2 || tag[0] != 'v' || tag.find('-') != std::string::npos) continue;
+    std::string ver = tag.substr(1);
+    if (VersionParts(ver).empty()) continue;
+
+    if (out.latest.empty()) {
+      out.latest = ver;
+      if (json_object_has_member(r, "html_url")) out.htmlUrl = json_object_get_string_member_with_default(r, "html_url", "");
+      if (json_object_has_member(r, "assets") && JSON_NODE_HOLDS_ARRAY(json_object_get_member(r, "assets"))) {
+        JsonArray* assets = json_object_get_array_member(r, "assets");
+        for (guint a = 0; a < json_array_get_length(assets); ++a) {
+          JsonNode* ae = json_array_get_element(assets, a);
+          if (!JSON_NODE_HOLDS_OBJECT(ae)) continue;
+          JsonObject* ao = json_node_get_object(ae);
+          if (std::string(json_object_get_string_member_with_default(ao, "name", "")) == "install.sh") {
+            out.installShUrl = json_object_get_string_member_with_default(ao, "browser_download_url", "");
+            out.installShDigest = json_object_get_string_member_with_default(ao, "digest", "");
+          }
+        }
+      }
+    }
+
+    ChangelogRelease item;
+    item.version = ver;
+    if (json_object_has_member(r, "published_at")) {
+      std::string pub = json_object_get_string_member_with_default(r, "published_at", "");
+      if (pub.size() >= 10) item.date = pub.substr(0, 10);
+    }
+    if (json_object_has_member(r, "html_url")) item.url = json_object_get_string_member_with_default(r, "html_url", "");
+    std::string body = json_object_has_member(r, "body") ? json_object_get_string_member_with_default(r, "body", "") : "";
+    if (ParseZhHantReleaseBody(body, item.summary, item.sections)) {
+      out.releases.push_back(std::move(item));
+    }
+  }
+  return !out.latest.empty();
+}
+
 bool ParseManifestJson(const char* data, gsize size, ParsedManifest& out) {
   JsonParser* parser = json_parser_new();
   JsonNode* root = json_parser_load_from_data(parser, data, static_cast<gssize>(size), nullptr) ? json_parser_get_root(parser) : nullptr;
-  if (!root || !JSON_NODE_HOLDS_OBJECT(root)) {
+  if (!root) {
+    g_object_unref(parser);
+    return false;
+  }
+  if (JSON_NODE_HOLDS_ARRAY(root)) {
+    bool ok = ParseGitHubReleasesArray(json_node_get_array(root), out);
+    g_object_unref(parser);
+    return ok;
+  }
+  if (!JSON_NODE_HOLDS_OBJECT(root)) {
     g_object_unref(parser);
     return false;
   }
@@ -283,19 +326,6 @@ bool ParseManifestJson(const char* data, gsize size, ParsedManifest& out) {
   }
   if (!out.latest.empty() && out.latest[0] == 'v') out.latest.erase(0, 1);
   if (json_object_has_member(obj, "html_url")) out.htmlUrl = json_object_get_string_member_with_default(obj, "html_url", "");
-  if (json_object_has_member(obj, "assets") && JSON_NODE_HOLDS_ARRAY(json_object_get_member(obj, "assets"))) {
-    JsonArray* assets = json_object_get_array_member(obj, "assets");
-    for (guint i = 0; i < json_array_get_length(assets); ++i) {
-      JsonNode* elem = json_array_get_element(assets, i);
-      if (!JSON_NODE_HOLDS_OBJECT(elem)) continue;
-      JsonObject* asset = json_node_get_object(elem);
-      std::string name = json_object_get_string_member_with_default(asset, "name", "");
-      if (name == "install.sh") {
-        out.installShUrl = json_object_get_string_member_with_default(asset, "browser_download_url", "");
-        out.installShDigest = json_object_get_string_member_with_default(asset, "digest", "");
-      }
-    }
-  }
   if (json_object_has_member(obj, "releases") && JSON_NODE_HOLDS_ARRAY(json_object_get_member(obj, "releases"))) {
     JsonArray* rels = json_object_get_array_member(obj, "releases");
     for (guint i = 0; i < json_array_get_length(rels); ++i) {
@@ -601,7 +631,7 @@ void CheckForUpdate(UpdatePageState* ui) {
   ClearActions(ui);
   adw_preferences_row_set_title(ADW_PREFERENCES_ROW(ui->statusRow), "正在檢查更新…");
   adw_action_row_set_subtitle(ui->statusRow, ("目前版本 v" + std::string(PROJECTKEY_VERSION)).c_str());
-  FetchUpdateFrom(ui, kReleasesManifest, true);
+  FetchUpdateFrom(ui, kAllReleases, true);
 }
 
 // The add-on (Rows.h) whose row the label is on, the 進階模型's or the 語音模型's; null on the
@@ -1573,8 +1603,11 @@ void Activate(GtkApplication* app) {
   gtk_window_set_icon_name(GTK_WINDOW(window), "fcitx-projectkey");
   // As tall as the tallest page and the bar, but no taller than the screen (a 768-pixel laptop
   // with GNOME's top bar): then the page scrolls.
-  int height = 0;
+  // Do not let the scrollable Updates history page stretch the whole window vertically.
+  gtk_stack_set_vhomogeneous(GTK_STACK(stack), false);
+  int height = 680;
   gtk_widget_measure(view, GTK_ORIENTATION_VERTICAL, 520, nullptr, &height, nullptr, nullptr);
+  height = std::min(height, 740);
   GListModel* monitors = gdk_display_get_monitors(gdk_display_get_default());
   if (auto* monitor = static_cast<GdkMonitor*>(g_list_model_get_item(monitors, 0))) {
     GdkRectangle area;

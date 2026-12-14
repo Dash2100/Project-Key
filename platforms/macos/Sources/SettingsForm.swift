@@ -1559,36 +1559,104 @@ private func requestWithUserAgent(_ url: URL) -> URLRequest {
   return req
 }
 
-private func checkForUpdate() async -> (state: UpdateState, releases: [ChangelogRelease]) {
-  let endpoints = [
-    URL(string: "https://koukeneko.github.io/Project-Key/releases.json")!,
-    URL(string: "https://api.github.com/repos/KoukeNeko/Project-Key/releases/latest")!,
-  ]
-  var decoded: ReleaseManifest?
-  for url in endpoints {
-    if let (data, response) = try? await URLSession.shared.data(for: requestWithUserAgent(url)),
-       (response as? HTTPURLResponse)?.statusCode == 200,
-       let manifest = try? JSONDecoder().decode(ReleaseManifest.self, from: data) {
-      decoded = manifest
-      break
+private struct GitHubReleaseEntry: Decodable {
+  let tag_name: String
+  let draft: Bool
+  let prerelease: Bool
+  let html_url: URL
+  let published_at: String?
+  let body: String?
+  let assets: [ModelsUpdater.File]
+}
+
+private func cleanMarkdownInline(_ input: String) -> String {
+  var text = input
+  text = text.replacingOccurrences(of: #"\[`[0-9a-f]{7,40}`\]\([^)]+\)"#, with: "", options: .regularExpression)
+  text = text.replacingOccurrences(of: #"\[([^\]]+)\]\([^)]+\)"#, with: "$1", options: .regularExpression)
+  text = text.replacingOccurrences(of: "**", with: "")
+  text = text.replacingOccurrences(of: "`", with: "")
+  text = text.replacingOccurrences(of: #"(\s*·\s*)+$"#, with: "", options: .regularExpression)
+  return text.trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+private func parseZhHantReleaseBody(_ body: String, version: String, date: String, url: String) -> ChangelogRelease? {
+  let lines = body.components(separatedBy: .newlines)
+  guard let startIdx = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "## 繁體中文" }) else { return nil }
+  var intro = ""
+  var subHeading = ""
+  var sections: [ChangelogSection] = []
+  func appendItem(_ item: String, to title: String) {
+    if let last = sections.last, last.title == title {
+      sections[sections.count - 1] = ChangelogSection(title: last.title, items: last.items + [item])
+    } else {
+      sections.append(ChangelogSection(title: title, items: [item]))
     }
   }
-  guard let release = decoded else { return (.failed, []) }
-  let rawTag = release.tag_name ?? release.latest ?? ""
-  guard !rawTag.isEmpty else { return (.failed, release.releases ?? []) }
-  let latest = rawTag.hasPrefix("v") ? String(rawTag.dropFirst()) : rawTag
-  let history = release.releases ?? []
+  var currentTitle = "更新內容"
+  for raw in lines[(startIdx + 1)...] {
+    let s = raw.trimmingCharacters(in: .whitespaces)
+    if s.isEmpty { continue }
+    if s == "---" || s.hasPrefix("## English") || s.hasPrefix("## 貢獻者") || s.hasPrefix("## ❤️") || s.hasPrefix("## Files") { break }
+    if s.hasPrefix("|") || s.hasPrefix(">") || s.hasPrefix("**完整變更紀錄**") || s.hasPrefix("完整變更紀錄") { continue }
+    if s.hasPrefix("####") {
+      subHeading = cleanMarkdownInline(String(s.drop(while: { $0 == "#" })))
+      continue
+    }
+    if s.hasPrefix("##") {
+      let t = cleanMarkdownInline(String(s.drop(while: { $0 == "#" })))
+      if !t.isEmpty { currentTitle = t }
+      subHeading = ""
+      continue
+    }
+    if s.hasPrefix("- ") || s.hasPrefix("* ") {
+      var text = cleanMarkdownInline(String(s.dropFirst(2)))
+      if text.isEmpty { continue }
+      if !subHeading.isEmpty && !text.hasPrefix(subHeading) { text = "\(subHeading)：\(text)" }
+      appendItem(text, to: currentTitle)
+      continue
+    }
+    var text = cleanMarkdownInline(s)
+    if text.isEmpty { continue }
+    if sections.isEmpty && currentTitle == "更新內容" {
+      if intro.isEmpty { intro = text }
+    } else {
+      if !subHeading.isEmpty {
+        text = "\(subHeading) — \(text)"
+        subHeading = ""
+      }
+      appendItem(text, to: currentTitle)
+    }
+  }
+  if sections.isEmpty && !intro.isEmpty { sections = [ChangelogSection(title: "更新內容", items: [intro])] }
+  guard !sections.isEmpty else { return nil }
+  let summary = !intro.isEmpty ? intro : (sections.first?.items.first ?? "")
+  return ChangelogRelease(version: version, date: date, summary: summary, url: url, sections: sections)
+}
+
+private func checkForUpdate() async -> (state: UpdateState, releases: [ChangelogRelease]) {
+  let api = URL(string: "https://api.github.com/repos/KoukeNeko/Project-Key/releases?per_page=30")!
+  guard let (data, response) = try? await URLSession.shared.data(for: requestWithUserAgent(api)),
+        (response as? HTTPURLResponse)?.statusCode == 200,
+        let entries = try? JSONDecoder().decode([GitHubReleaseEntry].self, from: data) else {
+    return (.failed, [])
+  }
+  let appReleases = entries.filter { !$0.draft && !$0.prerelease && $0.tag_name.hasPrefix("v") && !$0.tag_name.contains("-") }
+  guard let newest = appReleases.first else { return (.failed, []) }
+  let latest = String(newest.tag_name.dropFirst())
+  let history: [ChangelogRelease] = appReleases.compactMap { entry in
+    let ver = String(entry.tag_name.dropFirst())
+    let date = String((entry.published_at ?? "").prefix(10))
+    return parseZhHantReleaseBody(entry.body ?? "", version: ver, date: date, url: entry.html_url.absoluteString)
+  }
   guard latest.compare(currentVersion, options: .numeric) == .orderedDescending else { return (.current, history) }
-  let assets = release.assets ?? []
   // Prefer the notarized user-domain pkg (installed without admin password); fall back to the macOS zip.
-  if let pkg = assets.first(where: { $0.name == "ProjectKey-\(latest)-macos.pkg" && $0.digest != nil }) {
+  if let pkg = newest.assets.first(where: { $0.name == "ProjectKey-\(latest)-macos.pkg" && $0.digest != nil }) {
     return (.installable(latest, pkg), history)
   }
-  if let zip = assets.first(where: { $0.name == "ProjectKey-\(latest)-macos.zip" && $0.digest != nil }) {
+  if let zip = newest.assets.first(where: { $0.name == "ProjectKey-\(latest)-macos.zip" && $0.digest != nil }) {
     return (.installable(latest, zip), history)
   }
-  let page = release.html_url ?? URL(string: "https://github.com/KoukeNeko/Project-Key/releases/tag/v\(latest)")!
-  return (.available(latest, page), history)
+  return (.available(latest, newest.html_url), history)
 }
 
 // Downloads the release's notarized macOS pkg (preferred) or macOS zip, checks its SHA-256,

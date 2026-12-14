@@ -297,19 +297,51 @@ struct QtManifest {
 };
 
 bool ParseQtManifest(const QByteArray& bytes, QtManifest& out) {
-  QJsonObject obj = QJsonDocument::fromJson(bytes).object();
+  QJsonDocument doc = QJsonDocument::fromJson(bytes);
+  if (doc.isArray()) {
+    for (const QJsonValue& v : doc.array()) {
+      QJsonObject r = v.toObject();
+      if (r.value("draft").toBool() || r.value("prerelease").toBool()) continue;
+      QString tag = r.value("tag_name").toString();
+      if (!tag.startsWith('v') || tag.contains('-')) continue;
+      QString ver = tag.mid(1);
+      if (QVersionNumber::fromString(ver).isNull()) continue;
+      if (out.latest.isEmpty()) {
+        out.latest = ver;
+        out.htmlUrl = r.value("html_url").toString();
+        for (const QJsonValue& av : r.value("assets").toArray()) {
+          QJsonObject a = av.toObject();
+          if (a.value("name").toString() == "install.sh") {
+            out.installShUrl = a.value("browser_download_url").toString();
+            out.installShDigest = a.value("digest").toString();
+          }
+        }
+      }
+      std::string summary;
+      std::vector<ChangelogSection> parsedSections;
+      if (ParseZhHantReleaseBody(r.value("body").toString().toStdString(), summary, parsedSections)) {
+        QtChangelogRelease rel;
+        rel.version = ver;
+        rel.date = r.value("published_at").toString().left(10);
+        rel.summary = QString::fromStdString(summary);
+        rel.url = r.value("html_url").toString();
+        for (const auto& s : parsedSections) {
+          QtChangelogSection qs;
+          qs.title = QString::fromStdString(s.title);
+          for (const auto& it : s.items) qs.items.append(QString::fromStdString(it));
+          rel.sections.push_back(std::move(qs));
+        }
+        out.releases.push_back(std::move(rel));
+      }
+    }
+    return !out.latest.isEmpty();
+  }
+  QJsonObject obj = doc.object();
   if (obj.isEmpty()) return false;
   out.latest = obj.value("tag_name").toString();
   if (out.latest.isEmpty()) out.latest = obj.value("latest").toString();
   if (out.latest.startsWith('v')) out.latest.remove(0, 1);
   out.htmlUrl = obj.value("html_url").toString();
-  for (const QJsonValue& v : obj.value("assets").toArray()) {
-    QJsonObject a = v.toObject();
-    if (a.value("name").toString() == "install.sh") {
-      out.installShUrl = a.value("browser_download_url").toString();
-      out.installShDigest = a.value("digest").toString();
-    }
-  }
   for (const QJsonValue& v : obj.value("releases").toArray()) {
     QJsonObject r = v.toObject();
     QtChangelogRelease rel;
@@ -560,7 +592,7 @@ void CheckForUpdateQt(QtUpdateUI* ui) {
   ClearLayout(ui->whatsNewBox);
   ui->title->setText("正在檢查更新…");
   ui->subtitle->setText(QString("目前版本 v%1").arg(PROJECTKEY_VERSION));
-  FetchQtUpdate(ui, kReleasesManifest, true);
+  FetchQtUpdate(ui, kAllReleases, true);
 }
 
 void CheckForModels(QNetworkAccessManager& network, QLabel* label, const AddOn* addOn, std::function<void(bool)> showRemove, bool automatic);
@@ -1539,9 +1571,8 @@ int main(int argc, char** argv) {
     }
     about->addRow(grid);
   }
-  // Each tab as tall as its rows, but no taller than the screen leaves (a 768-pixel laptop with
-  // GNOME's larger font): then it scrolls.
-  int room = window.screen()->availableGeometry().height() - 120;  // the title bar and the margins
+  // Each tab as tall as its rows, capped so the scrollable Updates history never stretches the window.
+  int room = std::min(720, window.screen()->availableGeometry().height() - 120);  // the title bar and the margins
   for (QScrollArea* scroll : pages) {
     scroll->widget()->setMinimumWidth(460);
     QSize size = scroll->widget()->sizeHint();
