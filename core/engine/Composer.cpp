@@ -1029,6 +1029,7 @@ Composer::KeyResult Composer::typeReadingKey(char key, bool singleSyllable) {
   if (reading_.hasToneMarker() && !reading_.hasToneMarkerOnly() && !reading_.spelled()) return insertPendingSyllable(untoned);
   showReading();
   if (shown || readingShown_) walk();
+  if (!singleSyllable) settleBoundary();
   return KeyResult::kHandled;
 }
 
@@ -1135,41 +1136,116 @@ bool Composer::startsSyllable(char key) const {
   return !dictionary_->hasUnigrams(joined.composedString() + kAnyTone);
 }
 
+std::optional<Reading> Composer::spell(const std::string& letters) const {
+  Reading probe = reading_;
+  probe.clear();
+  for (char c : letters) {
+    if ((!probe.isEmpty() && !probe.continues(c)) || !probe.combineKey(c)) return std::nullopt;
+  }
+  return probe;
+}
+
+std::string Composer::wholeReading(const std::string& letters) const {
+  std::optional<Reading> syllable = spell(letters);
+  return syllable && syllable->isWhole() ? syllable->symbols() + kAnyTone : std::string();
+}
+
+bool Composer::cutsByLetters() const {
+  Romanization romanization = reading_.romanization();
+  return romanization != Romanization::kNone && romanization != Romanization::kGwoyeu && romanization < Romanization::kMicrosoft;
+}
+
+bool Composer::asTyped(size_t at) const {
+  const std::string& letters = typed_[at];
+  return !letters.empty() && std::all_of(letters.begin(), letters.end(), [](unsigned char c) { return std::isalpha(c); }) &&
+         grid_.readings()[at].back() == kAnyTone;
+}
+
+bool Composer::chosenAt(size_t at) const {
+  return std::any_of(segments_.begin(), segments_.end(), [&](const Segment& segment) {
+    return segment.chosen && at >= segment.start && at < segment.start + segment.length;
+  });
+}
+
+std::vector<std::pair<std::string, std::string>> Composer::shiftedCuts(const std::string& first, const std::string& second) const {
+  std::vector<std::pair<std::string, std::string>> cuts;
+  auto offer = [&](const std::string& head, const std::string& tail) {
+    if (!wholeReading(head).empty() && !wholeReading(tail).empty()) cuts.emplace_back(head, tail);
+  };
+  if (movesBetweenSyllables(first.back())) offer(first.substr(0, first.size() - 1), first.back() + second);
+  if (movesBetweenSyllables(second.front())) offer(first + second.front(), second.substr(1));
+  return cuts;
+}
+
+std::vector<std::string> Composer::shiftedReadings(size_t at) const {
+  std::vector<std::string> readings;
+  if (!cutsByLetters() || apostropheCursor_ == at + 1 || !asTyped(at) || !asTyped(at + 1)) return readings;  // ' said where they part
+  for (const auto& [head, tail] : shiftedCuts(typed_[at], typed_[at + 1])) {
+    readings.push_back(wholeReading(head) + kSeparator + wholeReading(tail));
+  }
+  return readings;
+}
+
+// How likely two syllables are, as the walk weighs them: their word's score, or their best words' together.
+double Composer::likelihood(const std::string& first, const std::string& second) const {
+  constexpr double kNoWord = -std::numeric_limits<double>::infinity();
+  auto best = [&](const std::string& reading) {
+    double score = kNoWord;
+    for (const auto& unigram : dictionary_->getUnigrams(reading)) score = std::max(score, unigram.score());
+    return score;
+  };
+  return std::max(best(first + kSeparator + second), best(first) + best(second));
+}
+
+void Composer::retype(size_t before, const std::vector<std::string>& cut) {
+  hideReading();
+  for (size_t i = 0; i < before; i++) deleteReadingBeforeCursor();
+  for (size_t i = 0; i < cut.size(); i++) {
+    reading_ = *spell(cut[i]);
+    bool last = i + 1 == cut.size();
+    showReading(/*ending=*/!last);
+    if (!last) endReading();
+  }
+  walk();
+}
+
+void Composer::settleBoundary() {
+  if (!cutsByLetters() || !readingShown_ || afterApostrophe_ || grid_.cursor() < 2) return;
+  size_t previous = grid_.cursor() - 2;
+  if (apostropheCursor_ == previous + 1 || chosenAt(previous) || !asTyped(previous)) return;
+  const std::string first = typed_[previous], second = reading_.composedString();
+  const std::string firstReading = wholeReading(first), secondReading = wholeReading(second);
+  if (firstReading.empty() || secondReading.empty()) return;
+  double best = likelihood(firstReading, secondReading);
+  std::vector<std::string> better;
+  for (const auto& [head, tail] : shiftedCuts(first, second)) {
+    double score = likelihood(wholeReading(head), wholeReading(tail));
+    if (score <= best) continue;
+    best = score;
+    better = {head, tail};
+  }
+  if (!better.empty()) retype(/*before=*/1, better);
+}
 // A romanization's open syllable that `key` cannot go on spelling, after a whole one typed without a tone, may
 // have begun with that one's last letters instead (bang o, then n: ban gon, as bangong is 辦公). They move to it
 // when that way `key` goes on spelling, and the syllable left is whole; fangan stays fang an, which goes on.
 bool Composer::resplit(char key) {
   constexpr size_t kSyllablesBefore = 2, kLongestSpelling = 7;
-  Romanization romanization = reading_.romanization();
-  if (romanization == Romanization::kNone || romanization == Romanization::kGwoyeu || romanization >= Romanization::kMicrosoft) return false;
-  if (reading_.isEmpty() || afterApostrophe_ || !std::isalpha(static_cast<unsigned char>(key))) return false;
+  if (!cutsByLetters() || reading_.isEmpty() || afterApostrophe_ || !std::isalpha(static_cast<unsigned char>(key))) return false;
   if (reading_.continues(key)) return false;  // tia may be on its way to tian
 
   // The syllables before the open one that are still as typed: no tone, not chosen, no punctuation.
   std::vector<std::string> pieces;
   for (size_t at = grid_.cursor() - (readingShown_ ? 1 : 0); at > apostropheCursor_ && pieces.size() < kSyllablesBefore; at--) {
-    const std::string& letters = typed_[at - 1];
-    bool chosen = std::any_of(segments_.begin(), segments_.end(), [&](const Segment& segment) {
-      return segment.chosen && at - 1 >= segment.start && at - 1 < segment.start + segment.length;
-    });
-    bool asTyped = !letters.empty() && std::all_of(letters.begin(), letters.end(), [](unsigned char c) { return std::isalpha(c); });
-    if (chosen || !asTyped || grid_.readings()[at - 1].back() != kAnyTone) break;
-    pieces.insert(pieces.begin(), letters);
+    if (chosenAt(at - 1) || !asTyped(at - 1)) break;
+    pieces.insert(pieces.begin(), typed_[at - 1]);
   }
   size_t before = pieces.size();
 
-  auto spelled = [this](const std::string& letters) {
-    Reading probe = reading_;
-    probe.clear();
-    for (char c : letters) {
-      if ((!probe.isEmpty() && !probe.continues(c)) || !probe.combineKey(c)) return std::optional<Reading>();
-    }
-    return std::optional<Reading>(probe);
-  };
   // What a cut costs: its syllables short of whole, then its syllables.
   using Cost = std::pair<size_t, size_t>;
   auto cost = [&](const std::string& piece, bool last) -> std::optional<Cost> {
-    std::optional<Reading> syllable = spelled(piece);
+    std::optional<Reading> syllable = spell(piece);
     if (!syllable) return std::nullopt;
     if (syllable->isWhole()) {
       if (!last && !dictionary_->hasUnigrams(syllable->symbols() + kAnyTone)) return std::nullopt;
@@ -1215,18 +1291,11 @@ bool Composer::resplit(char key) {
   }
   if (!(best[0] < greedyCost)) return false;
 
-  hideReading();
-  for (size_t i = 0; i < before; i++) deleteReadingBeforeCursor();
-  for (size_t from = 0; from < letters.size(); from = next[from]) {
-    reading_ = *spelled(letters.substr(from, next[from] - from));
-    bool last = next[from] == letters.size();
-    showReading(/*ending=*/!last);
-    if (!last) endReading();
-  }
-  walk();
+  std::vector<std::string> cut;
+  for (size_t from = 0; from < letters.size(); from = next[from]) cut.push_back(letters.substr(from, next[from] - from));
+  retype(before, cut);
   return true;
 }
-
 bool Composer::moveInitialForward(char key) {
   Romanization romanization = reading_.romanization();
   if (romanization == Romanization::kNone || romanization == Romanization::kGwoyeu || romanization >= Romanization::kMicrosoft) return false;
@@ -2824,8 +2893,8 @@ std::vector<std::pair<size_t, ReadingGrid::Candidate>> Composer::choices(const S
     // A syllable typed without a tone that also splits in two offers the split's words next to its
     // own best (餘額 beside 月 for yue), as ' would have typed them.
     auto addSplits = [&] {
-      if (to != from + 1) return;
-      for (const std::string& reading : splitsOf(typed)) {
+      if (to != from + 1 && to != from + 2) return;
+      for (const std::string& reading : to == from + 1 ? splitsOf(typed) : shiftedReadings(from)) {
         for (const auto& [toned, unigram] : static_cast<TonelessModel&>(*dictionary_).matches(reading)) {
           found.emplace_back(from, ReadingGrid::Candidate(toned, unigram.value(), unigram.rawValue()));
         }

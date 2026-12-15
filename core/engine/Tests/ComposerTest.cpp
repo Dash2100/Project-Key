@@ -1062,6 +1062,24 @@ int main(int argc, char** argv) {
     };
     assert(cutOf("dier") == "di er" && cutOf("dierzu") == "di er zu" && cutOf("dieren") == "die ren");
     assert(cutOf("yidazuai") == "yi da zu ai" && cutOf("nihao") == "ni hao" && cutOf("xian") == "xian");
+    // Where both cuts are whole syllables, the words say which: san ge (三個), yet chang e (嫦娥).
+    assert(cutOf("sange") == "san ge" && hanyu.text() == "三個");
+    assert(cutOf("yisange") == "yi san ge" && cutOf("change") == "chang e" && cutOf("fanga") == "fang a");
+    // Later letters settle it again: xiang e until i shows 給.
+    assert(cutOf("quanxiangeiwo") == "quan xian gei wo");
+    assert(cutOf("wohenaini") == "wo hen ai ni");  // 很愛, though 喝奶 is a word
+    // The other cut's words are candidates too, on either side of n, g or r; ' says which cut was meant.
+    auto offers = [&](const char* keys, const char* word) {
+      hanyu.clear();
+      type(hanyu, keys);
+      std::vector<std::string> words = hanyu.candidates(hanyu.segments().front());
+      return std::find(words.begin(), words.end(), word) != words.end();
+    };
+    assert(offers("fangan", "反感") && offers("xinge", "性惡") && !offers("fang'an", "反感"));
+    hanyu.clear();
+    type(hanyu, "fangan");
+    assert(hanyu.choose(hanyu.segments().front(), "反感") && hanyu.text() == "反感" && readings(hanyu) == "ㄈㄢˇ-ㄍㄢˇ");
+    assert(hanyu.undoChoice() && hanyu.typedLetters(0) == "fang" && hanyu.typedLetters(1) == "an");
     // A choice can be undone until something else goes in, a literal too.
     for (bool literalAfter : {false, true}) {
       hanyu.clear();
