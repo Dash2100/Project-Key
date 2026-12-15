@@ -29,6 +29,7 @@
 #endif
 
 #include "controller/Controller.h"
+#include "Mandarin/Mandarin.h"
 #include "controller/LearningStore.h"
 #include "common/PhraseFile.h"
 #include "common/InputMenu.h"
@@ -3147,6 +3148,130 @@ int main(int argc, char** argv) {
         assert(app.committed == sent && app.marked.empty() && !local.englishMode);
       }
     }
+  }
+  // Zhuyin typed out of order among English (ZhuyinOrder.tsv): symbols typed as written, out of order in
+  // many syllables, make the sentence they make in the standard order, as they do without English. A
+  // sentence whose English the standard order loses (IPA, which with ㄎ after it spells iPad) has nothing
+  // to compare with.
+  {
+    std::filesystem::path here = std::filesystem::path(__FILE__).parent_path();
+    std::ifstream file(here / "ZhuyinOrder.tsv");
+    std::vector<std::vector<std::string>> sentences;
+    std::set<std::string> dictionary;  // a spelling checker's words: the sentences' English
+    auto english = [](const std::string& token) {
+      return std::all_of(token.begin(), token.end(), [](unsigned char c) { return std::isalpha(c); });
+    };
+    auto lower = [](std::string text) {
+      for (char& c : text) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+      return text;
+    };
+    for (std::string line; std::getline(file, line);) {
+      if (line.empty() || line[0] == '#') continue;
+      std::stringstream words(line.substr(line.find('\t') + 1));
+      std::vector<std::string> tokens;
+      for (std::string token; words >> token;) {
+        if (english(token)) dictionary.insert(lower(token));
+        tokens.push_back(token);
+      }
+      sentences.push_back(std::move(tokens));
+    }
+    assert(sentences.size() >= 900);
+    auto mixedWords = std::make_shared<MixedWords>();
+    assert(mixedWords->load((here / "../../data/mixed-words.txt").string()));
+    MemorySettings prefs;
+    Environment local;
+    local.settings = &prefs;
+    local.lm = env.lm;
+    local.mixedWords = mixedWords;
+    local.isEnglish = [&](const std::string& text) {
+      std::stringstream words(text);
+      bool any = false;
+      for (std::string word; words >> word; any = true) {
+        if (!dictionary.count(lower(word))) return false;
+      }
+      return any;
+    };
+    const auto* layout = Formosa::Mandarin::BopomofoKeyboardLayout::StandardLayout();
+    auto keyOf = [&](const std::string& symbols) {
+      return layout->keySequenceFromSyllable(Formosa::Mandarin::BopomofoSyllable::FromComposedString(symbols));
+    };
+    // The 大千 keys: each syllable's symbols as written or in the standard order, then its tone (Space for
+    // the first), and the English in lowercase, a letter alone in capitals (Shift), a Space between words.
+    auto keysOf = [&](const std::vector<std::string>& tokens, bool asWritten) {
+      std::string keys;
+      bool afterEnglish = false;
+      for (const std::string& token : tokens) {
+        if (english(token)) {
+          keys += (afterEnglish ? " " : "") + (token.size() == 1 ? token : lower(token));
+          afterEnglish = true;
+          continue;
+        }
+        afterEnglish = false;
+        std::string symbols, tone = " ";
+        for (size_t at = 0; at < token.size();) {
+          size_t length = (static_cast<unsigned char>(token[at]) & 0xF0) == 0xE0 ? 3 : 2;  // ㄅ to ㄩ, or a tone
+          std::string key = keyOf(token.substr(at, length));
+          if (length == 2) {
+            tone = key;
+          } else {
+            symbols += key;
+          }
+          at += length;
+        }
+        if (!asWritten) {
+          std::string standard = keyOf(token);
+          symbols = tone == " " ? standard : standard.substr(0, standard.size() - 1);
+        }
+        keys += symbols + tone;
+      }
+      return keys;
+    };
+    FakeClient app;
+    Controller input(local, app);
+    auto typed = [&](const std::string& keys) {
+      for (char c : keys) {
+        KeyEvent event = c == ' ' ? Special(ProjectKey::Key::kSpace)
+                         : std::isupper(static_cast<unsigned char>(c)) ? Shifted(std::string(1, c))
+                                                                        : Press(std::string(1, c));
+        if (!input.handleKey(event)) app.committed += c;
+      }
+      // Return ends the sentence: it commits what is marked, or the app takes it, so a capital typed last
+      // (事M還是L) begins no word in the next.
+      bool composing = !app.marked.empty();
+      if (!input.handleKey(Special(ProjectKey::Key::kReturn))) assert(!composing);
+      std::string text = app.committed;
+      app.committed.clear();
+      return text;
+    };
+    int mismatches = 0, compared = 0;
+    for (const auto& tokens : sentences) {
+      std::string inOrder = keysOf(tokens, false), written = keysOf(tokens, true);
+      std::string expected = typed(inOrder);
+      auto keeps = [&](const std::string& token) {  // as a word of its own, not iPad for IPA; WiFi as Wi-Fi
+        std::string text = lower(expected), word = lower(token);
+        text.erase(std::remove(text.begin(), text.end(), '-'), text.end());
+        for (size_t at = text.find(word); at != std::string::npos; at = text.find(word, at + 1)) {
+          size_t end = at + word.size();
+          if ((at == 0 || !std::isalpha(static_cast<unsigned char>(text[at - 1]))) &&
+              (end == text.size() || !std::isalpha(static_cast<unsigned char>(text[end])))) {
+            return true;
+          }
+        }
+        return false;
+      };
+      if (!std::all_of(tokens.begin(), tokens.end(), [&](const std::string& token) { return !english(token) || keeps(token); })) {
+        continue;
+      }
+      compared++;
+      std::string got = typed(written);
+      if (got != expected) {
+        mismatches++;
+        std::fprintf(stderr, "ZhuyinOrder mismatch: '%s' gave '%s', in order '%s' gave '%s'\n", written.c_str(),
+                     got.c_str(), inOrder.c_str(), expected.c_str());
+      }
+    }
+    std::fprintf(stderr, "ZhuyinOrder: %d of %zu sentences compared, %d differ\n", compared, sentences.size(), mismatches);
+    assert(mismatches == 0 && compared * 100 >= static_cast<int>(sentences.size()) * 99);
   }
   // #30: the tail can grow without moving the candidate row past unconfirmed Pinyin.
   {

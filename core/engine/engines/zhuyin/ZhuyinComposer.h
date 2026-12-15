@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -146,6 +147,9 @@ class ZhuyinComposer final : public GridComposer {
   bool isZhuyinOnly(const std::string& keys) const;
   std::string decodeSyllableReading(const std::string& keys) const;
   std::string decodeSyllableWord(const std::string& keys) const;
+  std::string reorderedReading(std::string_view symbols, char tone) const;
+  bool endsReordered(const std::string& keys) const;
+  std::string activeRunKeys() const;
   std::vector<std::string> zhuyinFallbackCandidates(const std::string& rawKeys, bool includeMultiSegment) const;
   void applyMixedAlternatives(MixedSlot& slot, char cap) const;
   void recordMixedChoice(const MixedSlot& slot, const std::string& chosen) const;

@@ -529,6 +529,12 @@ bool Controller::handleComposing(const KeyEvent& event) {
         refresh();
         return true;
       }
+      // Symbols an English word took, which the first tone makes a syllable of out of order.
+      if (zhuyinComposer() && zhuyinComposer()->completeWithFirstTone() == Composer::KeyResult::kHandled) {
+        typed_ = true;
+        refresh();
+        return true;
+      }
       if (!japanese_ && !romanized() && !boBan() && env_.settings->get(Setting::kSpaceAction) == 0 &&
           zhuyinComposer() && zhuyinComposer()->trailingPureEnglish() && zhuyinComposer()->insertEnglishSpace()) {
         typed_ = true;

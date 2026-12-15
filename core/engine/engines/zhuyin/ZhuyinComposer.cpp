@@ -390,7 +390,8 @@ IComposer::KeyResult ZhuyinComposer::typeReadingKey(char key, bool singleSyllabl
           }
         }
       }
-      if (canRecover || hasMixedPrefixTail) {
+      bool reordered = endsReordered(activeRunKeys() + sylKeys);
+      if (canRecover || hasMixedPrefixTail || reordered) {
         std::string savedPending = pendingKeys_;
         bool savedOver = pendingOverwritten_;
         bool savedSoft = pendingSoftSpace_;
@@ -399,7 +400,7 @@ IComposer::KeyResult ZhuyinComposer::typeReadingKey(char key, bool singleSyllabl
         reparseActiveRun();
         bool matchedMixed = !meta_.empty() && grid_.cursor() > 0 && meta_[grid_.cursor() - 1].isMixed;
         bool matchedPrefix = mixedConfig_.mixedWords && mixedConfig_.mixedWords->hasPrefix(pendingKeys_);
-        if (matchedMixed || matchedPrefix || hasMixedPrefixTail) return KeyResult::kHandled;
+        if (matchedMixed || matchedPrefix || hasMixedPrefixTail || reordered) return KeyResult::kHandled;
         reading_ = untoned;
         pendingKeys_ = std::move(savedPending);
         pendingOverwritten_ = savedOver;
@@ -422,7 +423,14 @@ IComposer::KeyResult ZhuyinComposer::typeReadingKey(char key, bool singleSyllabl
 
 IComposer::KeyResult ZhuyinComposer::completeWithFirstTone() {
   KeepMemo keep(keepMemo_);
-  if (reading_.isEmpty()) return KeyResult::kInvalid;
+  if (reading_.isEmpty()) {
+    // Symbols an English word took, which the first tone makes a syllable of out of order.
+    if (!mixedActive() || !pendingKeys_.empty() || !endsReordered(activeRunKeys() + ' ')) return KeyResult::kInvalid;
+    pendingKeys_ = " ";
+    pendingOverwritten_ = false;
+    reparseActiveRun();
+    return KeyResult::kHandled;
+  }
   BopomofoReadingBuffer untoned = reading_;
   hideReading();
   std::string sylKeys = pendingKeys_ + ' ';
@@ -1373,6 +1381,46 @@ std::string ZhuyinComposer::decodeSyllableWord(const std::string& keys) const {
   return unigrams.empty() ? "" : unigrams.front().value();
 }
 
+// The syllable that symbols typed out of order make with the tone after them, as joinPrevious joins them
+// without English: ㄠㄧㄅ then ˇ is ㄅㄧㄠˇ. Empty for symbols in order, which make the usual syllable,
+// two in one place, or a key with more than one symbol.
+std::string ZhuyinComposer::reorderedReading(std::string_view symbols, char tone) const {
+  if (abbreviated_ || omitTones_ || symbols.size() < 2 || symbols.size() > 3 || (tone != ' ' && !isToneKey(tone))) return "";
+  const BopomofoKeyboardLayout* layout = reading_.keyboardLayout();
+  BopomofoSyllable joined;
+  for (char key : symbols) {
+    std::vector<BopomofoSyllable::Component> components = layout->keyToComponents(key);
+    if (components.size() != 1) return "";
+    BopomofoSyllable symbol(components[0]);
+    if (symbol.hasToneMarker() || (symbol.hasConsonant() && joined.hasConsonant()) ||
+        (symbol.hasMiddleVowel() && joined.hasMiddleVowel()) || (symbol.hasVowel() && joined.hasVowel())) {
+      return "";
+    }
+    joined += symbol;
+  }
+  if (layout->keySequenceFromSyllable(joined) == symbols) return "";
+  if (tone != ' ') joined += BopomofoSyllable(layout->keyToComponents(tone)[0]);
+  std::string reading = joined.composedString();
+  return dictionary_->hasUnigrams(reading) ? reading : "";
+}
+
+// Whether the keys end in symbols out of order and the tone that makes them one syllable.
+bool ZhuyinComposer::endsReordered(const std::string& keys) const {
+  for (size_t count = 2; count <= 3 && count < keys.size(); count++) {
+    if (!reorderedReading(std::string_view(keys).substr(keys.size() - 1 - count, count), keys.back()).empty()) return true;
+  }
+  return false;
+}
+
+// The keys of the slots before the cursor that reparseActiveRun decodes again.
+std::string ZhuyinComposer::activeRunKeys() const {
+  size_t start = grid_.cursor();
+  while (start > 0 && !meta_[start - 1].locked && !meta_[start - 1].rawKeys.empty()) start--;
+  std::string keys;
+  for (size_t s = start; s < grid_.cursor(); s++) keys += meta_[s].rawKeys;
+  return keys;
+}
+
 std::optional<std::string> ZhuyinComposer::englishOf(const std::string& typed, char cap) const {
   std::string keys = cap ? static_cast<char>(std::tolower(static_cast<unsigned char>(cap))) + typed : typed;
   bool digits = false;
@@ -1716,6 +1764,32 @@ void ZhuyinComposer::reparseActiveRun() {
     }
   }
 
+  // Symbols typed out of order before a tone (ㄠㄧㄅ then ˇ), one syllable as without English.
+  std::vector<int> reorderedAt(N, -1);
+  std::vector<size_t> reorderedFirst(N + 1, N);  // the first key of the longest one that ends at a key
+  for (size_t to = 3; to <= N; to++) {
+    for (size_t count = 2; count <= 3 && count < to; count++) {
+      size_t from = to - 1 - count;
+      std::string reading = reorderedReading(std::string_view(rawKeys).substr(from, count), rawKeys[to - 1]);
+      if (reading.empty()) continue;
+      Edge e;
+      e.from = from;
+      e.to = to;
+      e.kind = EdgeKind::kZhuyin;
+      // Below a mixed word's, as p and 圖 (P圖) are also ㄣㄊㄨˊ out of order; above English cut short.
+      e.score = -0.35 + 0.04 * static_cast<double>(to - from);
+      e.toned = true;
+      e.hasTrailingSpace = rawKeys[to - 1] == ' ';
+      e.readings = {reading};
+      e.subKeys = {rawKeys.substr(from, to - from)};
+      e.subToned = {true};
+      e.subOverwritten = {false};
+      reorderedAt[from] = static_cast<int>(edges.size());
+      reorderedFirst[to] = std::min(reorderedFirst[to], from);
+      edges.push_back(std::move(e));
+    }
+  }
+
   // Track which boundaries can start an English or MixedWord run.
   std::vector<bool> canStartRun(N + 1, false);
   canStartRun[0] = true;
@@ -1740,9 +1814,12 @@ void ZhuyinComposer::reparseActiveRun() {
         if (!mixedConfig_.mixedWords->hasPrefix(prefix)) continue;
         std::string reading;
         size_t cur = split;
-        for (int len = 1; len <= 4 && cur < N && hasSingleZhuyin[cur]; len++) {
-          const Edge& se = singleZhuyin[cur];
-          if (!se.toned || se.overwritten) break;
+        for (int len = 1; len <= 4 && cur < N; len++) {
+          // A syllable in order, or out of order (USB then ㄧㄒㄢˋ is USB線) unless the letter before it
+          // is one of its symbols too (c then ㄟㄨˋ is ㄏㄨㄟˋ, not C位).
+          bool inOrder = hasSingleZhuyin[cur] && singleZhuyin[cur].toned && !singleZhuyin[cur].overwritten;
+          if (!inOrder && (reorderedAt[cur] < 0 || reorderedFirst[edges[static_cast<size_t>(reorderedAt[cur])].to] < cur)) break;
+          const Edge& se = inOrder ? singleZhuyin[cur] : edges[static_cast<size_t>(reorderedAt[cur])];
           std::string syl = se.readings[0];
           if (!syl.empty() && syl.back() == kAnyTone) break;
           reading += (len > 1 ? std::string(1, kSeparator) : "") + syl;
@@ -1791,7 +1868,11 @@ void ZhuyinComposer::reparseActiveRun() {
         if (typed.find("  ") != std::string::npos) break;
         std::string full = cap ? static_cast<char>(std::tolower(static_cast<unsigned char>(cap))) + typed : typed;
         if (full.size() < 2) continue;
-        if (isZhuyinOnly(full)) continue;
+        // Keys that spell Zhuyin stay Zhuyin, unless typing goes on with neither a tone nor Space after them:
+        // with tones typed, no toneless syllable sits mid-sentence (AI then 課, Go then 寫).
+        bool goesOnToneless = !abbreviated_ && !omitTones_ && !cap && j < N && rawKeys[j] != ' ' &&
+                              rawKeys[j] != kSoftSpace && !isToneKey(rawKeys[j]);
+        if (isZhuyinOnly(full) && !goesOnToneless) continue;
 
         // If soft space separates words, require each word after soft space to have length >= 2.
         if (hasSoft) {
@@ -1809,10 +1890,12 @@ void ZhuyinComposer::reparseActiveRun() {
         }
 
         std::optional<std::string> eng = englishOf(typed, cap);
-        // Also support soft-space joined words containing brands (e.g. "hello GitHub").
-        if (!eng && hasSoft && !cap) {
+        bool isBrand = mixedConfig_.mixedWords && mixedConfig_.mixedWords->officialCase(full).has_value();
+        // Soft-space joined words keep each one's case (hello GitHub), and a brand among them makes the phrase
+        // one, so it is not split around the space (GitHub Copilot, not GitHubCopilot).
+        if (hasSoft && !cap && !isBrand) {
           std::string assembled;
-          bool allWords = true;
+          bool allWords = true, anyBrand = false;
           for (size_t ws = 0; ws <= typed.size();) {
             size_t we = typed.find(' ', ws);
             if (we == std::string::npos) we = typed.size();
@@ -1822,19 +1905,24 @@ void ZhuyinComposer::reparseActiveRun() {
               allWords = false;
               break;
             }
+            anyBrand = anyBrand || (mixedConfig_.mixedWords && mixedConfig_.mixedWords->officialCase(tok).has_value());
             if (!assembled.empty()) assembled += ' ';
             assembled += *w;
             ws = we + 1;
           }
-          if (allWords && !assembled.empty()) eng = std::move(assembled);
+          if (allWords && !assembled.empty()) {
+            eng = std::move(assembled);
+            isBrand = anyBrand;
+          }
         }
         if (!eng) continue;
 
-        // Check if this is a real-space multi-word phrase whose first word is a space-closed Zhuyin syllable.
+        // Check if this is a real-space multi-word phrase whose first word is a space-closed Zhuyin syllable,
+        // in order or not (mv then Space is ㄒㄩ).
         size_t firstSpace = slice.find(' ');
         bool leadingZhuyinSpace = !hasSoft && !cap && firstSpace != std::string::npos &&
-                                  isSyllableKeys(slice.substr(0, firstSpace + 1));
-        bool isBrand = mixedConfig_.mixedWords && mixedConfig_.mixedWords->officialCase(full).has_value();
+                                  (isSyllableKeys(slice.substr(0, firstSpace + 1)) ||
+                                   !reorderedReading(std::string_view(slice).substr(0, firstSpace), ' ').empty());
 
         bool cleanZhuyinChain2 = !leadingZhuyinSpace && !isBrand && !cap && j == N && j - i == 2 &&
                                  hasSingleZhuyin[i] && !singleZhuyin[i].overwritten &&
