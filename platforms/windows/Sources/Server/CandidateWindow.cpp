@@ -418,7 +418,7 @@ void CandidateWindow::show(const PanelContent& content, const RECT& anchor, HWND
   proofBelow_ = PlaceAbove(anchor.top - gap - work.top, work.bottom - anchor.bottom - gap, needed);
   bool column = content.vertical && !content.rows.empty();
   LONG edge = proofBelow_ ? anchor.top - gap : anchor.bottom + gap;
-  frame.top = edge + CandidateTopOffset(proofBelow_, column, FullPageHeight(column, content.columns, scale_), height);
+  frame.top = edge + CandidateTopOffset(proofBelow_, column && !content.pageLabel.empty(), FullPageHeight(column, content.columns, scale_), height);
   frame.left = std::max(work.left, std::min(frame.left, work.right - width));
   frame.right = frame.left + width;
   frame.bottom = frame.top + height;

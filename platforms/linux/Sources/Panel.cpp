@@ -581,7 +581,7 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
   proofBelow_ = panel_->above() || PlaceAbove(caret.top() - gap, screen_->height() - caret.bottom() - gap, needed);
   bool column = content.vertical && !content.rows.empty();
   int edge = proofBelow_ ? caret.top() - gap : caret.bottom() + gap;
-  int top = edge + CandidateTopOffset(proofBelow_, column, FullPageHeight(column, content.columns, scale_), height);
+  int top = edge + CandidateTopOffset(proofBelow_, column && !content.pageLabel.empty(), FullPageHeight(column, content.columns, scale_), height);
   // Reserve space for the whole stack even on a short page.
   panel_->minimumSurfaceHeight = needed + gap + caret.height();
   int proofWindowWidth = split ? static_cast<int>(std::ceil(proofWidth(content) * scale_)) : 0;

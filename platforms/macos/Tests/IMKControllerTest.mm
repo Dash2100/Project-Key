@@ -156,6 +156,7 @@ static void CheckCandidateAnchor() {
   shortPage.columns = 6;
   shortPage.vertical = YES;
   shortPage.rows = @[@[@"七"]];
+  shortPage.pageLabel = @"2/2";
   [panel show:shortPage below:line];
   assert(NSMaxY(target()) == firstRowTop);
   PKPanelContent *proof = [PKPanelContent new];

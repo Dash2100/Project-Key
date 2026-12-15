@@ -196,11 +196,11 @@ inline int FullPageHeight(bool vertical, int columns, double scale) {
   return static_cast<int>(std::ceil(rows * scale));
 }
 
-// Above the caret, a short column leaves the unused slots at the bottom.
-// The first candidate stays on the same line throughout pagination and resizing.
-inline int CandidateTopOffset(bool above, bool vertical, int fullPage, int height) {
+// Above the caret, a paged column leaves a short page's unused slots at the bottom, so the first
+// candidate stays on the same line while paging. A single page sits on the text.
+inline int CandidateTopOffset(bool above, bool pagedColumn, int fullPage, int height) {
   if (!above) return 0;
-  return vertical ? -std::max(fullPage, height) : -height;
+  return pagedColumn ? -std::max(fullPage, height) : -height;
 }
 
 inline int PlacementHeight(bool vertical, int columns, float scale, float proofHeight, int actual) {

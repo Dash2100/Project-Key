@@ -893,7 +893,7 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
   _aboveText = PlaceAbove(lineRect, visible, PlacementHeight(content, size.height + extra));
   CGFloat edge = _aboveText ? NSMaxY(lineRect) + kGapToText : NSMinY(lineRect) - kGapToText;
   int fullPage = FullPageHeight(content.vertical, content.columns, ScaleFor(content));
-  CGFloat top = edge - CandidateTopOffset(_aboveText, content.vertical, fullPage, size.height);
+  CGFloat top = edge - CandidateTopOffset(_aboveText, content.vertical && content.pageLabel != nil, fullPage, size.height);
   NSRect frame = NSMakeRect(NSMinX(lineRect) - kAnchorInset, top - size.height, size.width, size.height);
   _view.proofBelow = YES;
   frame.origin.x = MAX(NSMinX(visible), MIN(NSMinX(frame), NSMaxX(visible) - size.width));
