@@ -13,18 +13,12 @@
 #include <utility>
 #include <vector>
 
-#include "model/Bigram.h"
+#include "engines/GridComposer.h"
 #include "model/CharModel.h"
-#include "engines/IComposer.h"
-#include "model/LatticeDecoder.h"
-#include "model/Lexicon.h"
 #include "model/MixedWords.h"
 #include "model/PersonalModel.h"
 #include "model/SentenceModel.h"
-#include "model/UserChoices.h"
 #include "Mandarin/Mandarin.h"
-#include "UserOverrideModel.h"
-#include "gramambular2/reading_grid.h"
 
 namespace ProjectKey {
 
@@ -35,7 +29,7 @@ struct ZhuyinMixedConfig {
   bool englishPhraseFirst = false;
 };
 
-class ZhuyinComposer final : public IComposer {
+class ZhuyinComposer final : public GridComposer {
  public:
   ZhuyinComposer(std::shared_ptr<Lexicon> lm, std::shared_ptr<const Bigram> bigram = nullptr,
                  std::shared_ptr<McBopomofo::UserOverrideModel> userModel = nullptr,
@@ -63,38 +57,29 @@ class ZhuyinComposer final : public IComposer {
   bool backspace() override;
   bool deleteForward() override;
 
-  size_t overflow(size_t limit) const override;
   std::string popFront(size_t count) override;
   std::optional<size_t> undoChoice() override;
 
-  size_t cursor() const override { return grid_.cursor(); }
-  size_t readingCount() const override { return grid_.length(); }
   void setCursor(size_t cursor) override;
   void clearPendingReading() override;
   void showSymbols() override;
   void endOpenSyllable() override;
 
-  void setTextBefore(const std::string& text) override;
   void clear() override;
   void setSentenceModel(std::shared_ptr<const SentenceModel> sentences) override;
-  void setDeferredRerank(bool deferred) override { decoder_.setDeferredRerank(deferred); }
   void setOpenWord(bool openWord) override { openWord_ = openWord; }
   bool refinePending() const override { return decoder_.refinePending(); }
   bool refine() override;
   void setUserChoices(std::shared_ptr<UserChoices> userChoices) override;
   bool forgetLearnedWord(const Segment& segment, const std::string& value, bool fromEnd = false) override;
-  void setProfile(Profile profile) override { decoder_.setProfile(profile); }
   void setMixedConfig(ZhuyinMixedConfig config);
   void setLeadingCapital(char capital) override;
   bool trailingPureEnglish() const override;
   bool insertEnglishSpace() override;
 
-  const std::vector<Segment>& segments() const override { return segments_; }
   std::string pendingReading() const override { return readingShown_ ? "" : reading_.composedString(); }
   std::string shownReading() const override { return readingShown_ ? reading_.composedString() : ""; }
   std::string openSpelling() const override { return reading_.composedString(); }
-  std::string text() const override;
-  std::string typedLetters(size_t index) const override { return index < typed_.size() ? typed_[index] : ""; }
 
   std::optional<std::pair<std::string, std::string>> wordIn(size_t from, size_t to) const override;
   std::string ownReading(const std::string& reading, const std::string& word,
@@ -150,8 +135,8 @@ class ZhuyinComposer final : public IComposer {
   bool insertReading(const std::string& reading, const std::string& letters, SlotMeta meta);
   void deleteReadingBeforeCursor();
   bool deleteReadingAfterCursor();
-  std::vector<std::pair<size_t, Formosa::Gramambular2::ReadingGrid::Candidate>> choices(const Segment& segment, bool fromEnd);
-  void walk();
+  Choices choices(const Segment& segment, bool fromEnd);
+  void walk() override;
 
   bool mixedActive() const;
   bool cachedIsEnglish(const std::string& text) const;
@@ -165,22 +150,14 @@ class ZhuyinComposer final : public IComposer {
   void clearMixedSlotDisplay(size_t index);
   void reparseActiveRun();
 
-  std::shared_ptr<Lexicon> lm_;
-  std::shared_ptr<Formosa::Gramambular2::LanguageModel> dictionary_;
-  std::shared_ptr<const Bigram> bigram_;
   std::shared_ptr<const CharModel> chars_;
-  std::shared_ptr<McBopomofo::UserOverrideModel> userModel_;
-  std::shared_ptr<UserChoices> userChoices_;
   std::shared_ptr<const SentenceModel> sentences_;
-  LatticeDecoder decoder_;
 
   bool refining_ = false;
   bool openWord_ = false;
   bool abbreviated_;
   bool omitTones_;
   bool fuzzy_;
-  Formosa::Gramambular2::ReadingGrid grid_;
-  std::vector<std::string> typed_;
   std::vector<SlotMeta> meta_;
   Formosa::Mandarin::BopomofoReadingBuffer reading_;
   bool readingShown_ = false;
@@ -206,8 +183,6 @@ class ZhuyinComposer final : public IComposer {
     std::string word;
   };
   std::vector<SinglePick> recentSinglePicks_;
-  std::vector<Segment> segments_;
-  std::vector<std::vector<std::string>> segmentWords_;
   std::vector<SentenceAlternative> sentenceAlternatives_;
   bool keepMemo_ = false;
 };

@@ -30,7 +30,7 @@ if [ "${1:-}" = --require-models ]; then
 fi
 BUILD=build
 CORE=../../core/engine  # the engine shared with Windows
-ENGINE="$CORE/model/Lexicon.cpp $CORE/model/LatticeDecoder.cpp $CORE/engines/Composer.cpp $CORE/engines/zhuyin/ZhuyinComposer.cpp $CORE/engines/pinyin/Reading.cpp $CORE/engines/pinyin/PinyinIndex.cpp $CORE/engines/pinyin/PinyinComposer.cpp $CORE/engines/japanese/JapaneseComposer.cpp $CORE/model/Bigram.cpp $CORE/model/CharModel.cpp $CORE/model/SentenceModel.cpp $CORE/model/PersonalModel.cpp $CORE/model/UserChoices.cpp $CORE/model/MixedWords.cpp $CORE/controller/Controller.cpp $CORE/common/Settings.cpp $CORE/model/InputMacro.cpp"
+ENGINE="$CORE/model/Lexicon.cpp $CORE/model/LatticeDecoder.cpp $CORE/engines/Composer.cpp $CORE/engines/GridComposer.cpp $CORE/engines/zhuyin/ZhuyinComposer.cpp $CORE/engines/pinyin/Reading.cpp $CORE/engines/pinyin/PinyinIndex.cpp $CORE/engines/pinyin/PinyinComposer.cpp $CORE/engines/japanese/JapaneseComposer.cpp $CORE/model/Bigram.cpp $CORE/model/CharModel.cpp $CORE/model/SentenceModel.cpp $CORE/model/PersonalModel.cpp $CORE/model/UserChoices.cpp $CORE/model/MixedWords.cpp $CORE/controller/Controller.cpp $CORE/common/Settings.cpp $CORE/model/InputMacro.cpp"
 MCB=$BUILD/mcbopomofo
 APP=$BUILD/ProjectKey.app
 CXXFLAGS="-std=c++20 -O2 -Wall -mmacosx-version-min=13.0 -I$MCB/Source/Engine -I$CORE -I$BUILD"

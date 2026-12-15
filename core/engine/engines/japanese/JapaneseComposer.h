@@ -12,19 +12,13 @@
 #include <utility>
 #include <vector>
 
-#include "model/Bigram.h"
-#include "engines/IComposer.h"
-#include "model/LatticeDecoder.h"
-#include "model/Lexicon.h"
+#include "engines/GridComposer.h"
 #include "model/SentenceModel.h"
-#include "model/UserChoices.h"
 #include "Mandarin/Mandarin.h"
-#include "UserOverrideModel.h"
-#include "gramambular2/reading_grid.h"
 
 namespace ProjectKey {
 
-class JapaneseComposer final : public IComposer {
+class JapaneseComposer final : public GridComposer {
  public:
   // japaneseMode: 1 = romaji, 2 = Zhuyin-kana, 3 = JIS kana.
   // mandarinLm provides McBopomofo's _kana_ romaji table (used by modes 1 and 2).
@@ -71,38 +65,27 @@ class JapaneseComposer final : public IComposer {
   bool backspace() override;
   bool deleteForward() override;
 
-  size_t overflow(size_t limit) const override;
   std::string popFront(size_t count) override;
   std::optional<size_t> undoChoice() override;
 
-  size_t cursor() const override { return grid_.cursor(); }
-  size_t readingCount() const override { return grid_.length(); }
   void setCursor(size_t cursor) override;
   void clearPendingReading() override { romaji_.clear(); }
   void showSymbols() override {}
   void endOpenSyllable() override {}
 
-  void setTextBefore(const std::string& text) override;
   void clear() override;
   void setSentenceModel(std::shared_ptr<const SentenceModel> sentences) override {
     (void)sentences;
   }
-  void setDeferredRerank(bool deferred) override { decoder_.setDeferredRerank(deferred); }
   void setOpenWord(bool openWord) override { (void)openWord; }
   bool refinePending() const override { return false; }
   bool refine() override { return false; }
   void setUserChoices(std::shared_ptr<UserChoices> userChoices) override;
   bool forgetLearnedWord(const Segment& segment, const std::string& value, bool fromEnd = false) override;
-  void setProfile(Profile profile) override { decoder_.setProfile(profile); }
 
-  const std::vector<Segment>& segments() const override { return segments_; }
   std::string pendingReading() const override { return ""; }
   std::string shownReading() const override { return ""; }
   std::string openSpelling() const override { return ""; }
-  std::string text() const override;
-  std::string typedLetters(size_t index) const override {
-    return index < typed_.size() ? typed_[index] : "";
-  }
 
   std::optional<std::pair<std::string, std::string>> wordIn(size_t from, size_t to) const override;
   std::string ownReading(const std::string& reading, const std::string& word,
@@ -135,32 +118,21 @@ class JapaneseComposer final : public IComposer {
   bool insertReading(const std::string& reading, const std::string& letters = "");
   void deleteReadingBeforeCursor();
   bool deleteReadingAfterCursor();
-  std::vector<std::pair<size_t, Formosa::Gramambular2::ReadingGrid::Candidate>> choices(
-      const Segment& segment, bool fromEnd);
-  void walk();
+  Choices choices(const Segment& segment, bool fromEnd);
+  void walk() override;
 
-  std::shared_ptr<Lexicon> lm_;
   std::shared_ptr<Lexicon> mandarinLm_;
-  std::shared_ptr<const Bigram> bigram_;
-  std::shared_ptr<McBopomofo::UserOverrideModel> userModel_;
-  std::shared_ptr<UserChoices> userChoices_;
-  LatticeDecoder decoder_;
 
   int japaneseMode_ = 1;
   const Formosa::Mandarin::BopomofoKeyboardLayout* zhuyinLayout_ = nullptr;
   std::map<std::string, std::string> kana_;
   std::vector<std::string> romaji_;
 
-  Formosa::Gramambular2::ReadingGrid grid_;
-  std::vector<std::string> typed_;
-
   struct Choice {
     size_t start = 0, length = 0;
     std::vector<std::string> readings, letters;
   };
   std::vector<Choice> undoableChoices_;
-  std::vector<Segment> segments_;
-  std::vector<std::vector<std::string>> segmentWords_;
 };
 
 }  // namespace ProjectKey

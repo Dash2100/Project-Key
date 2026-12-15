@@ -7,15 +7,8 @@
 #include <unordered_map>
 #include <unordered_set>
 
-#include "common/FileReads.h"
 #include "model/InputMacro.h"
 #include "common/Utf8.h"
-
-#ifdef __GLIBC__
-#include <malloc.h>
-#elif defined(__APPLE__)
-#include <malloc/malloc.h>
-#endif
 
 namespace ProjectKey {
 
@@ -328,16 +321,14 @@ ZhuyinComposer::ZhuyinComposer(std::shared_ptr<Lexicon> lm, std::shared_ptr<cons
                                std::shared_ptr<const PersonalModel> personal,
                                bool abbreviated, bool omitTones, bool fuzzy,
                                const BopomofoKeyboardLayout* layout)
-    : lm_(lm),
-      dictionary_(std::make_shared<ZhuyinModel>(lm, abbreviated, fuzzy)),
-      bigram_(bigram && bigram->isLoaded() ? bigram : nullptr),
+    : GridComposer(lm, std::make_shared<ZhuyinModel>(lm, abbreviated, fuzzy),
+                   bigram && bigram->isLoaded() ? bigram : nullptr, userModel, contextWeight, trigramWeight,
+                   bigram && bigram->isLoaded() && chars && chars->isLoaded() ? chars : nullptr, charWeight,
+                   std::move(personal)),
       chars_(bigram_ && chars && chars->isLoaded() ? chars : nullptr),
-      userModel_(userModel),
-      decoder_(lm, bigram_, userModel, contextWeight, trigramWeight, chars_, charWeight, std::move(personal)),
       abbreviated_(abbreviated),
       omitTones_(omitTones),
       fuzzy_(fuzzy),
-      grid_(dictionary_),
       reading_(layout) {}
 
 IComposer::KeyResult ZhuyinComposer::typeReadingKey(char key, bool singleSyllable) {
@@ -676,14 +667,6 @@ bool ZhuyinComposer::isToneKey(char key) const {
   return components.size() == 1 && BopomofoSyllable(components[0]).hasToneMarker();
 }
 
-size_t ZhuyinComposer::overflow(size_t limit) const {
-  size_t count = 0;
-  for (size_t i = 0; i + 1 < segments_.size() && grid_.length() - count > limit; i++) {
-    count = segments_[i].start + segments_[i].length;
-  }
-  return count;
-}
-
 std::string ZhuyinComposer::popFront(size_t count) {
   std::string text;
   for (const Segment& segment : segments_) {
@@ -811,11 +794,6 @@ bool ZhuyinComposer::deleteForward() {
   return true;
 }
 
-void ZhuyinComposer::setTextBefore(const std::string& text) {
-  decoder_.setTextBefore(text);
-  walk();
-}
-
 void ZhuyinComposer::setSentenceModel(std::shared_ptr<const SentenceModel> sentences) {
   sentences_ = sentences && sentences->isLoaded() ? sentences : nullptr;
   decoder_.setSentenceModel(sentences_);
@@ -853,32 +831,15 @@ void ZhuyinComposer::clear() {
   auto& model = static_cast<ZhuyinModel&>(*dictionary_);
   model.clearLookups();
   model.clearMixedDisplays();
-  if (bigram_) bigram_->releasePages();
   if (chars_) chars_->releasePages();
   if (sentences_) sentences_->releasePages();
-  if (lm_) lm_->releasePages();
-  FileReads::DropCache();
-  decoder_.clearMemory();
-#ifdef __GLIBC__
-  malloc_trim(0);
-#elif defined(__APPLE__)
-  malloc_zone_pressure_relief(nullptr, 0);
-#endif
-}
-
-std::string ZhuyinComposer::text() const {
-  std::string result;
-  for (const Segment& segment : segments_) result += segment.text;
-  return result;
+  releaseMemory();
 }
 
 void ZhuyinComposer::walk() {
   if (lm_) lm_->releasePages();
   if (grid_.length() == 0) static_cast<ZhuyinModel&>(*dictionary_).forgetMacros();
-  const std::vector<ReadingGrid::Span>& spans = grid_.spans();
-  Lattice lattice;
-  lattice.length = spans.size();
-  lattice.unitReadings = grid_.readings();
+  Lattice lattice = gridLattice(/*liftOverrides=*/true);
   lattice.allowPickExtension = true;
   lattice.allowSandhi = true;
   lattice.markDoubtful = true;
@@ -887,28 +848,6 @@ void ZhuyinComposer::walk() {
   lattice.readingShown = readingShown_;
   lattice.keepMemo = keepMemo_;
   lattice.refining = refining_;
-  lattice.nodes.reserve(spans.size() * 3);
-  for (size_t start = 0; start < spans.size(); start++) {
-    for (size_t length = 1; length <= spans[start].maxLength(); length++) {
-      const ReadingGrid::NodePtr& node = spans[start].nodeOf(length);
-      if (!node) continue;
-      LatticeNode ln;
-      ln.start = start;
-      ln.length = length;
-      ln.unitCount = length;
-      ln.reading = node->reading();
-      ln.punctuation = !ln.reading.empty() && ln.reading[0] == '_';
-      ln.overridden = node->isOverridden();
-      if (ln.overridden) {
-        ln.overrideValue = node->value();
-        ln.overrideScore = node->score();
-        ln.overrideLift = node->score() - node->currentUnigram().score();
-      } else {
-        ln.unigramsRef = &node->unigrams();
-      }
-      lattice.nodes.push_back(std::move(ln));
-    }
-  }
   DecodeResult res = decoder_.decode(lattice);
   segments_ = std::move(res.segments);
   for (Segment& seg : segments_) {
@@ -931,12 +870,10 @@ std::optional<Segment> ZhuyinComposer::segmentFrom(size_t start) const {
   return std::nullopt;
 }
 
-std::vector<std::pair<size_t, ReadingGrid::Candidate>> ZhuyinComposer::choices(const Segment& segment, bool fromEnd) {
-  std::vector<std::pair<size_t, ReadingGrid::Candidate>> found;
-  const std::vector<std::string>& readings = grid_.readings();
-  auto add = [&](size_t from, size_t to, const ReadingGrid::Candidate* skip = nullptr) {
-    std::string typed = readings[from];
-    for (size_t i = from + 1; i < to; i++) typed += grid_.readingSeparator() + readings[i];
+GridComposer::Choices ZhuyinComposer::choices(const Segment& segment, bool fromEnd) {
+  Choices found;
+  auto add = [&](size_t from, size_t to, const Candidate* skip) {
+    std::string typed = readingsBetween(from, to);
     std::vector<ReadingGrid::Candidate> own;
     for (const ReadingGrid::Candidate& candidate : grid_.candidatesAt(from)) {
       if (candidate.reading != typed) continue;
@@ -994,50 +931,7 @@ std::vector<std::pair<size_t, ReadingGrid::Candidate>> ZhuyinComposer::choices(c
     }
     found.swap(reordered);
   };
-  const std::vector<ReadingGrid::Span>& spans = grid_.spans();
-  const auto node = segment.start < spans.size() ? spans[segment.start].nodeOf(segment.length) : nullptr;
-  if (!fromEnd) {
-    size_t maxEnd = std::min(readings.size(), segment.start + ReadingGrid::kMaximumSpanLength);
-    bool leadChosen = end < maxEnd && !segment.text.empty() && !segment.reading.empty() &&
-                      segment.reading[0] != '_' && !(node && node->isOverridden());
-    std::optional<ReadingGrid::Candidate> chosen;
-    if (leadChosen) {
-      std::string typed = readings[segment.start];
-      for (size_t i = segment.start + 1; i < end; i++) typed += grid_.readingSeparator() + readings[i];
-      for (const ReadingGrid::Candidate& candidate : grid_.candidatesAt(segment.start)) {
-        if (candidate.reading == typed && candidate.value == segment.text) {
-          chosen.emplace(candidate);
-          found.emplace_back(segment.start, candidate);
-          break;
-        }
-      }
-    }
-    for (size_t to = maxEnd; to > end; to--) add(segment.start, to);
-    for (size_t to = end; to > segment.start; to--) {
-      add(segment.start, to, to == end && chosen ? &*chosen : nullptr);
-    }
-    injectSentenceAlternatives();
-    return found;
-  }
-  size_t longest = end > ReadingGrid::kMaximumSpanLength ? end - ReadingGrid::kMaximumSpanLength : 0;
-  bool leadChosen = longest < segment.start && !segment.text.empty() && !segment.reading.empty() &&
-                    segment.reading[0] != '_' && !(node && node->isOverridden());
-  std::optional<ReadingGrid::Candidate> chosen;
-  if (leadChosen) {
-    std::string typed = readings[segment.start];
-    for (size_t i = segment.start + 1; i < end; i++) typed += grid_.readingSeparator() + readings[i];
-    for (const ReadingGrid::Candidate& candidate : grid_.candidatesAt(segment.start)) {
-      if (candidate.reading == typed && candidate.value == segment.text) {
-        chosen.emplace(candidate);
-        found.emplace_back(segment.start, candidate);
-        break;
-      }
-    }
-  }
-  for (size_t from = longest; from < segment.start; from++) add(from, end);
-  for (size_t from = segment.start; from < end; from++) {
-    add(from, end, from == segment.start && chosen ? &*chosen : nullptr);
-  }
+  addSpanChoices(segment, fromEnd, found, add);
   injectSentenceAlternatives();
   return found;
 }
@@ -1210,11 +1104,7 @@ bool ZhuyinComposer::forgetLearnedWord(const Segment& segment, const std::string
     reloadWords();
     return true;
   }
-  std::string reading = readingOf(segment, value, fromEnd);
-  if (reading.empty()) reading = segment.reading;
-  if (!userChoices_->forget(reading, value)) return false;
-  walk();
-  return true;
+  return forgetChoice(segment, value, fromEnd);
 }
 
 bool ZhuyinComposer::choose(const Segment& segment, const std::string& value, bool fromEnd) {

@@ -36,6 +36,7 @@ CORE_SRC="
   ../../core/engine/model/Lexicon.cpp
   ../../core/engine/model/LatticeDecoder.cpp
   ../../core/engine/engines/Composer.cpp
+  ../../core/engine/engines/GridComposer.cpp
   ../../core/engine/engines/zhuyin/ZhuyinComposer.cpp
   ../../core/engine/engines/pinyin/Reading.cpp
   ../../core/engine/engines/pinyin/PinyinIndex.cpp

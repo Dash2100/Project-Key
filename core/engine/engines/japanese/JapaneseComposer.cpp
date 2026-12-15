@@ -9,12 +9,6 @@
 
 #include "common/Utf8.h"
 
-#ifdef __GLIBC__
-#include <malloc.h>
-#elif defined(__APPLE__)
-#include <malloc/malloc.h>
-#endif
-
 namespace ProjectKey {
 
 namespace {
@@ -185,15 +179,11 @@ JapaneseComposer::JapaneseComposer(std::shared_ptr<Lexicon> japaneseLm,
                                    std::shared_ptr<McBopomofo::UserOverrideModel> userModel,
                                    int japaneseMode,
                                    const Formosa::Mandarin::BopomofoKeyboardLayout* zhuyinLayout)
-    : lm_(std::move(japaneseLm)),
+    : GridComposer(japaneseLm, japaneseLm, std::move(bigram), std::move(userModel), LatticeDecoder::kContextWeight,
+                   LatticeDecoder::kTrigramWeight, nullptr, LatticeDecoder::kCharWeight, nullptr),
       mandarinLm_(std::move(mandarinLm)),
-      bigram_(std::move(bigram)),
-      userModel_(std::move(userModel)),
-      decoder_(lm_, bigram_, userModel_, LatticeDecoder::kContextWeight, LatticeDecoder::kTrigramWeight,
-               nullptr, LatticeDecoder::kCharWeight, nullptr),
       japaneseMode_(japaneseMode),
-      zhuyinLayout_(zhuyinLayout ? zhuyinLayout : Formosa::Mandarin::BopomofoKeyboardLayout::StandardLayout()),
-      grid_(lm_) {
+      zhuyinLayout_(zhuyinLayout ? zhuyinLayout : Formosa::Mandarin::BopomofoKeyboardLayout::StandardLayout()) {
   loadKanaTable();
 }
 
@@ -491,14 +481,6 @@ bool JapaneseComposer::deleteForward() {
   return true;
 }
 
-size_t JapaneseComposer::overflow(size_t limit) const {
-  size_t count = 0;
-  for (size_t i = 0; i + 1 < segments_.size() && grid_.length() - count > limit; i++) {
-    count = segments_[i].start + segments_[i].length;
-  }
-  return count;
-}
-
 std::string JapaneseComposer::popFront(size_t count) {
   std::string out;
   for (const Segment& segment : segments_) {
@@ -536,11 +518,6 @@ void JapaneseComposer::setCursor(size_t cursor) {
   grid_.setCursor(std::min(cursor, grid_.length()));
 }
 
-void JapaneseComposer::setTextBefore(const std::string& text) {
-  decoder_.setTextBefore(text);
-  walk();
-}
-
 void JapaneseComposer::setUserChoices(std::shared_ptr<UserChoices> userChoices) {
   userChoices_ = std::move(userChoices);
   decoder_.setUserChoices(userChoices_);
@@ -554,21 +531,7 @@ void JapaneseComposer::clear() {
   typed_.clear();
   segments_.clear();
   segmentWords_.clear();
-  if (bigram_) bigram_->releasePages();
-  if (lm_) lm_->releasePages();
-  FileReads::DropCache();
-  decoder_.clearMemory();
-#ifdef __GLIBC__
-  malloc_trim(0);
-#elif defined(__APPLE__)
-  malloc_zone_pressure_relief(nullptr, 0);
-#endif
-}
-
-std::string JapaneseComposer::text() const {
-  std::string result;
-  for (const Segment& segment : segments_) result += segment.text;
-  return result;
+  releaseMemory();
 }
 
 std::optional<std::pair<std::string, std::string>> JapaneseComposer::wordIn(size_t from, size_t to) const {
@@ -622,22 +585,18 @@ std::optional<Segment> JapaneseComposer::segmentFrom(size_t start) const {
   return std::nullopt;
 }
 
-std::vector<std::pair<size_t, Formosa::Gramambular2::ReadingGrid::Candidate>> JapaneseComposer::choices(
-    const Segment& segment, bool fromEnd) {
-  using Formosa::Gramambular2::ReadingGrid;
-  std::vector<std::pair<size_t, ReadingGrid::Candidate>> found;
-  const std::vector<std::string>& readings = grid_.readings();
-  auto add = [&](size_t from, size_t to, const ReadingGrid::Candidate* skip = nullptr) {
-    std::string typed = readings[from];
-    for (size_t i = from + 1; i < to; i++) typed += grid_.readingSeparator() + readings[i];
-    std::vector<ReadingGrid::Candidate> at = grid_.candidatesAt(from);
+GridComposer::Choices JapaneseComposer::choices(const Segment& segment, bool fromEnd) {
+  Choices found;
+  addSpanChoices(segment, fromEnd, found, [&](size_t from, size_t to, const Candidate* skip) {
+    std::string typed = readingsBetween(from, to);
+    std::vector<Candidate> at = grid_.candidatesAt(from);
     if (from == segment.start && to == segment.start + segment.length) {
       auto ordered = std::find_if(segments_.begin(), segments_.end(),
                                   [&](const Segment& s) { return s.start == segment.start; });
       if (ordered != segments_.end()) {
         const std::vector<std::string>& words = segmentWords_[ordered - segments_.begin()];
         for (const std::string& value : words) {
-          for (const ReadingGrid::Candidate& candidate : at) {
+          for (const Candidate& candidate : at) {
             if (candidate.reading == typed && candidate.value == value &&
                 !(skip && candidate.value == skip->value && candidate.reading == skip->reading)) {
               found.emplace_back(from, candidate);
@@ -647,57 +606,13 @@ std::vector<std::pair<size_t, Formosa::Gramambular2::ReadingGrid::Candidate>> Ja
         }
       }
     }
-    for (const ReadingGrid::Candidate& candidate : at) {
+    for (const Candidate& candidate : at) {
       if (candidate.reading == typed &&
           !(skip && candidate.value == skip->value && candidate.reading == skip->reading)) {
         found.emplace_back(from, candidate);
       }
     }
-  };
-  size_t end = segment.start + segment.length;
-  const std::vector<ReadingGrid::Span>& spans = grid_.spans();
-  const auto node = segment.start < spans.size() ? spans[segment.start].nodeOf(segment.length) : nullptr;
-  if (!fromEnd) {
-    size_t maxEnd = std::min(readings.size(), segment.start + ReadingGrid::kMaximumSpanLength);
-    bool leadChosen = end < maxEnd && !segment.text.empty() && !segment.reading.empty() &&
-                      segment.reading[0] != '_' && !(node && node->isOverridden());
-    std::optional<ReadingGrid::Candidate> chosen;
-    if (leadChosen) {
-      std::string typed = readings[segment.start];
-      for (size_t i = segment.start + 1; i < end; i++) typed += grid_.readingSeparator() + readings[i];
-      for (const ReadingGrid::Candidate& candidate : grid_.candidatesAt(segment.start)) {
-        if (candidate.reading == typed && candidate.value == segment.text) {
-          chosen.emplace(candidate);
-          found.emplace_back(segment.start, candidate);
-          break;
-        }
-      }
-    }
-    for (size_t to = maxEnd; to > end; to--) add(segment.start, to);
-    for (size_t to = end; to > segment.start; to--) {
-      add(segment.start, to, to == end && chosen ? &*chosen : nullptr);
-    }
-    return found;
-  }
-  size_t longest = end > ReadingGrid::kMaximumSpanLength ? end - ReadingGrid::kMaximumSpanLength : 0;
-  bool leadChosen = longest < segment.start && !segment.text.empty() && !segment.reading.empty() &&
-                    segment.reading[0] != '_' && !(node && node->isOverridden());
-  std::optional<ReadingGrid::Candidate> chosen;
-  if (leadChosen) {
-    std::string typed = readings[segment.start];
-    for (size_t i = segment.start + 1; i < end; i++) typed += grid_.readingSeparator() + readings[i];
-    for (const ReadingGrid::Candidate& candidate : grid_.candidatesAt(segment.start)) {
-      if (candidate.reading == typed && candidate.value == segment.text) {
-        chosen.emplace(candidate);
-        found.emplace_back(segment.start, candidate);
-        break;
-      }
-    }
-  }
-  for (size_t from = longest; from < segment.start; from++) add(from, end);
-  for (size_t from = segment.start; from < end; from++) {
-    add(from, end, from == segment.start && chosen ? &*chosen : nullptr);
-  }
+  });
   return found;
 }
 
@@ -732,12 +647,7 @@ void JapaneseComposer::reloadWords() {
 }
 
 bool JapaneseComposer::forgetLearnedWord(const Segment& segment, const std::string& value, bool fromEnd) {
-  if (!userChoices_) return false;
-  std::string reading = readingOf(segment, value, fromEnd);
-  if (reading.empty()) reading = segment.reading;
-  if (!userChoices_->forget(reading, value)) return false;
-  walk();
-  return true;
+  return forgetChoice(segment, value, fromEnd);
 }
 
 bool JapaneseComposer::choose(const Segment& segment, const std::string& value, bool fromEnd) {
@@ -782,38 +692,11 @@ void JapaneseComposer::walk() {
   if (lm_) lm_->releasePages();
   segments_.clear();
   segmentWords_.clear();
-  const size_t length = grid_.length();
-  if (length == 0) return;
-
-  Lattice lattice;
-  lattice.length = length;
-  lattice.unitReadings = grid_.readings();
+  if (grid_.length() == 0) return;
+  Lattice lattice = gridLattice(/*liftOverrides=*/false);
   lattice.allowSandhi = false;
   lattice.allowPickExtension = true;
   lattice.markDoubtful = true;
-
-  const std::vector<Formosa::Gramambular2::ReadingGrid::Span>& spans = grid_.spans();
-  for (size_t at = 0; at < length; at++) {
-    for (size_t spanLen = 1; spanLen <= spans[at].maxLength(); spanLen++) {
-      auto node = spans[at].nodeOf(spanLen);
-      if (!node || node->unigrams().empty()) continue;
-
-      LatticeNode lnode;
-      lnode.start = at;
-      lnode.length = spanLen;
-      lnode.unitCount = spanLen;
-      lnode.reading = node->reading();
-      lnode.punctuation = !lnode.reading.empty() && lnode.reading[0] == '_';
-      lnode.overridden = node->isOverridden();
-      if (lnode.overridden) {
-        lnode.overrideValue = node->value();
-        lnode.overrideScore = node->score();
-      }
-      lnode.unigramsRef = &node->unigrams();
-      lattice.nodes.push_back(std::move(lnode));
-    }
-  }
-
   DecodeResult decoded = decoder_.decode(lattice);
   segments_ = std::move(decoded.segments);
   segmentWords_ = std::move(decoded.segmentWords);
