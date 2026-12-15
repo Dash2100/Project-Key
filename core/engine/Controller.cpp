@@ -1653,9 +1653,7 @@ bool Controller::handleComposing(const KeyEvent& event) {
       // Space accepts the sentence. The first tone is 1, and Down opens the candidates. With numbered
       // words, it first goes through them one at a time.
       if (romanized() && !empty) {
-        if (pickHighlighted()) return true;
-        composer_->endOpenSyllable();
-        commitWithAssociated(composer_->text() + composer_->pendingReading());
+        if (!pickHighlighted()) commitSentence();
         return true;
       }
       if (composer_->hasPendingReading()) {
@@ -1702,16 +1700,14 @@ bool Controller::handleComposing(const KeyEvent& event) {
       // The sentence as the proof row has it: guesses for syllables still shown as Zhuyin. Shift+Tab
       // when Tab offers English instead.
       if (empty) return false;
-      composer_->endOpenSyllable();  // 為 for ㄨㄟ typed last without a tone, where 簡拼 is off
-      commitWithAssociated(composer_->text() + composer_->pendingReading());
+      commitSentence();
       return true;
     }
     case Key::kReturn:
       if (empty) return false;
       if (selectAnchor_) return addSelectedWord();
-      if (!boBan() && env_.settings->get(Setting::kReturnAction) == 1) {  // 送出整句, as Tab
-        composer_->endOpenSyllable();
-        commitWithAssociated(composer_->text() + composer_->pendingReading());
+      if (!boBan() && env_.settings->get(Setting::kReturnAction) == 1) {
+        commitSentence();
         return true;
       }
       // A romanization's Return sends the letters as they were typed, as English; once a candidate was
@@ -2334,8 +2330,7 @@ void Controller::chooseAndCommit(int index) {
   if (!choosing_ || index < 0 || index >= static_cast<int>(candidates_.size())) return;
   pick(index, /*moveOn=*/false);
   if (composer_->isEmpty()) return;  // the Zhuyin itself, which already sent the composition
-  composer_->endOpenSyllable();
-  commitWithAssociated(composer_->text() + composer_->pendingReading());
+  commitSentence();
 }
 
 bool Controller::openSymbolList(const std::string& reading) {
@@ -3047,6 +3042,11 @@ void Controller::commit() {
   choosing_ = false;
   hidePanel();
   flushDictation();
+}
+
+void Controller::commitSentence() {
+  composer_->endOpenSyllable();  // 為 for ㄨㄟ typed last without a tone, where 簡拼 is off
+  commitWithAssociated(composer_->text() + composer_->pendingReading());
 }
 
 void Controller::commitWithAssociated(const std::string& text) {

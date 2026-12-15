@@ -741,6 +741,8 @@ class Controller {
   void pickFromTypingRow(int index);  // typing goes on
 
   void commit();
+  // 送出整句: the sentence as the proof row has it, guesses for syllables still shown as Zhuyin, as Tab sends it.
+  void commitSentence();
   // Commits `text`, the composition as Enter or Tab sends it, then offers the phrases that commonly
   // follow its last word in a row of their own (Setting::kAssociatedPhrases).
   void commitWithAssociated(const std::string& text);
