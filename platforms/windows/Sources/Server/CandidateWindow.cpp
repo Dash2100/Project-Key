@@ -80,7 +80,10 @@ Line Measure(const Fonts& fonts, const std::wstring& text, IDWriteTextFormat* fo
 
 // Draws one line centered vertically in a line box starting at `top`.
 void DrawLine(ID2D1RenderTarget* target, const Line& line, float x, float top, float lineHeight, ID2D1Brush* brush) {
-  if (line.layout) target->DrawTextLayout(D2D1::Point2F(x, top + (lineHeight - line.height) / 2), line.layout.Get(), brush);
+  if (line.layout) {
+    target->DrawTextLayout(D2D1::Point2F(x, top + (lineHeight - line.height) / 2), line.layout.Get(), brush,
+                           D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+  }
 }
 
 ComPtr<ID2D1SolidColorBrush> Brush(ID2D1RenderTarget* target, D2D1_COLOR_F color) {
@@ -815,7 +818,9 @@ void CandidateWindow::drawCandidates(ID2D1RenderTarget* target, float top, float
       }
       float wordLeft = x + kCellSide + labelWidth + kLabelGap;
       if (word.layout) {
-        target->DrawTextLayout(D2D1::Point2F(wordLeft, wordTop), word.layout.Get(), on ? white.Get() : text.Get());
+        // Color fonts draw emoji in Segoe UI Emoji's colors instead of its monochrome outlines.
+        target->DrawTextLayout(D2D1::Point2F(wordLeft, wordTop), word.layout.Get(), on ? white.Get() : text.Get(),
+                               D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
       }
     }
   }
