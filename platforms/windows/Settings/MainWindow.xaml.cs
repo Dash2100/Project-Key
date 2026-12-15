@@ -1575,12 +1575,12 @@ public sealed partial class MainWindow : Window {
   // Opens the user's words (core/engine Lexicon::loadUserPhrases) in their text editor, made first
   // when missing, beside personal.txt; the engine reads them again on the next composition after a save.
   private void OnEditPhrases(object sender, RoutedEventArgs e) {
-    OpenUserFile(EditPhrases, "phrases.txt", "# 每行一個詞：可只寫詞（自動補讀音），或寫 詞、空白、注音或拼音（指定破音字讀音）\n# 音節以 - 連接，中間不留空白\n# 注音一聲不標；其他聲調寫在音節後，輕聲寫 ˙（ㄉㄜ˙）\n# 拼音依目前選用的方案；聲調寫成音節後的 1 到 5（輕聲寫 5），不寫則不限聲調\n# 例：林曉楓，或 小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ，或 小鍵 xiao3-jian4\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n");
+    OpenUserFile(EditPhrases, "phrases.txt", "# 自訂詞彙\n# 每行寫一個詞，輸入法會自動推算讀音。若讀音不符，可在詞後加一個空格，再寫注音或拼音。\n# 以下三種寫法擇一。使用範例時，請移除行首的 # 和空格。\n# 小鍵\n# 小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ\n# 小鍵 xiao3-jian4\n#\n# 用 - 連接音節，中間不留空格。\n# 注音一聲不標，其他聲調標在音節後，輕聲也放在最後（如 ㄉㄜ˙）。\n# 拼音依目前選用的方案書寫，聲調用 1 到 5 表示，5 為輕聲，省略數字則不限聲調。\n# 以 # 開頭的行會略過。存檔後，下次打字時生效。\n");
   }
 
   // The same for the words that are never offered (exclude-phrases.txt).
   private void OnEditExcluded(object sender, RoutedEventArgs e) {
-    OpenUserFile(EditExcluded, "exclude-phrases.txt", "# 每行一個不要出現的詞：可只寫詞，或寫 詞、空白、注音或拼音，格式同自訂詞\n# 選字時按 Delete 也會加到這裡\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n");
+    OpenUserFile(EditExcluded, "exclude-phrases.txt", "# 排除詞\n# 每行寫一個不想在候選列表看到的詞，輸入法會自動推算讀音。\n# 若要指定讀音，請在詞後加一個空格，再寫注音或拼音。\n# 以下三種寫法擇一。使用範例時，請移除行首的 # 和空格。\n# 小鍵\n# 小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ\n# 小鍵 xiao3-jian4\n#\n# 用 - 連接音節，中間不留空格。\n# 注音一聲不標，其他聲調標在音節後，輕聲也放在最後（如 ㄉㄜ˙）。\n# 拼音依目前選用的方案書寫，聲調用 1 到 5 表示，5 為輕聲，省略數字則不限聲調。\n# 選字時按 Delete 也能將候選詞加入排除詞清單。\n# 以 # 開頭的行會略過。存檔後，下次打字時生效。\n");
   }
 
   // 日's, with kana readings (core/engine JapanesePhrasesPath).
@@ -1597,12 +1597,63 @@ public sealed partial class MainWindow : Window {
       Environment.GetEnvironmentVariable("PROJECTKEY_DATA_DIR") is { Length: > 0 } dir ? dir
           : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Project Key");
 
+  // Match the native editor's shipped headers only. Never re-encode the user's entries.
+  private static void MigratePhraseHeader(string file, string name, string header) {
+    if (name != "phrases.txt" && name != "exclude-phrases.txt") return;
+    var info = new FileInfo(file);
+    if (info.LinkTarget != null || info.Length > 16 * 1024 * 1024) return;
+    byte[] data = File.ReadAllBytes(file);
+    if (Array.IndexOf(data, (byte)0) >= 0) return;
+    int start = data.AsSpan().StartsWith(Encoding.UTF8.Preamble) ? 3 : 0;
+    int lf = Array.IndexOf(data, (byte)'\n');
+    byte[] Lines(string text) => Encoding.UTF8.GetBytes(lf > 0 && data[lf - 1] == '\r' ? text.Replace("\n", "\r\n") : text);
+    int count = 0;
+    if (start < data.Length && data[start] == '#') {
+      string[] legacy = {
+        "# 每行一個詞：詞、空白、注音\n# 注音的音節以 - 連接，中間不留空白\n# 一聲不標；其他聲調寫在音節後，輕聲寫 ˙（ㄉㄜ˙）\n# 例：小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n",
+        "# 每行一個不要出現的詞：詞、空白、注音，格式同自訂詞\n# 選字時按 Delete 也會加到這裡\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n",
+        "# 每行一個不要出現的詞：詞、空白、注音，格式同自訂詞\n# 選字時按 ⌦ 也會加到這裡\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n",
+        "# 每行一個詞：詞、空白、注音或拼音\n# 音節以 - 連接，中間不留空白\n# 注音一聲不標；其他聲調寫在音節後，輕聲寫 ˙（ㄉㄜ˙）\n# 拼音依目前選用的方案；聲調寫成音節後的 1 到 5（輕聲寫 5），不寫則不限聲調\n# 例：小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ，或 小鍵 xiao3-jian4\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n",
+        "# 每行一個不要出現的詞：詞、空白、注音或拼音，格式同自訂詞\n# 選字時按 Delete 也會加到這裡\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n",
+        "# 每行一個不要出現的詞：詞、空白、注音或拼音，格式同自訂詞\n# 選字時按 ⌦ 也會加到這裡\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n",
+        "# 每行一個詞：可只寫詞（自動補讀音），或寫 詞、空白、注音或拼音（指定破音字讀音）\n# 音節以 - 連接，中間不留空白\n# 注音一聲不標；其他聲調寫在音節後，輕聲寫 ˙（ㄉㄜ˙）\n# 拼音依目前選用的方案；聲調寫成音節後的 1 到 5（輕聲寫 5），不寫則不限聲調\n# 例：林曉楓，或 小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ，或 小鍵 xiao3-jian4\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n",
+        "# 每行一個不要出現的詞：可只寫詞，或寫 詞、空白、注音或拼音，格式同自訂詞\n# 選字時按 Delete 也會加到這裡\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n",
+        "# 每行一個不要出現的詞：可只寫詞，或寫 詞、空白、注音或拼音，格式同自訂詞\n# 選字時按 ⌦ 也會加到這裡\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n",
+      };
+      foreach (string old in legacy) {
+        if ((name == "exclude-phrases.txt") != old.StartsWith("# 每行一個不要出現的詞", StringComparison.Ordinal)) continue;
+        byte[] prefix = Lines(old);
+        if (!data.AsSpan(start).StartsWith(prefix)) continue;
+        count = prefix.Length;
+        break;
+      }
+      if (count == 0) return;
+    }
+    string temp = file + ".tmp-" + Guid.NewGuid().ToString("N");
+    try {
+      using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
+        output.Write(data.AsSpan(0, start));
+        output.Write(Lines(header));
+        output.Write(data.AsSpan(start + count));
+      }
+      if (File.ReadAllBytes(file).AsSpan().SequenceEqual(data)) File.Replace(temp, file, null);
+    } finally {
+      File.Delete(temp);
+    }
+  }
+
   private static void OpenUserFile(Button button, string name, string header) {
     string file = Path.Combine(UserDataFolder(), name);
     try {
       if (!File.Exists(file)) {
         Directory.CreateDirectory(UserDataFolder());
         File.WriteAllText(file, header);  // UTF-8 without a BOM, as the engine reads it
+      } else {
+        try {
+          MigratePhraseHeader(file, name, header);
+        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+          // A read-only file can still be opened.
+        }
       }
       Process.Start(new ProcessStartInfo(file) { UseShellExecute = true });
     } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) {

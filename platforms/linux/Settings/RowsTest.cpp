@@ -11,6 +11,36 @@ int main() {
   // Use a private data directory. Checking or retrying must leave partial files intact.
   char temp[] = "/tmp/projectkey-rows-XXXXXX";
   assert(mkdtemp(temp) && setenv("XDG_DATA_HOME", temp, 1) == 0);
+  // Existing entries can predate the editor (added directly from the candidate panel).
+  for (std::string name : {"phrases.txt", "exclude-phrases.txt"}) {
+    const auto file = MadeUserFile(name);
+    auto read = [&]() {
+      std::ifstream in(file, std::ios::binary);
+      return std::string(std::istreambuf_iterator<char>(in), {});
+    };
+    const std::string header = read();
+    assert(header.find("自動推算讀音") != std::string::npos);
+    const std::string entries = "小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ\r\n# 保留我的備註\r\n人工智慧";
+    std::ofstream(file) << entries;
+    auto crlf = [](std::string_view text) {
+      std::string result;
+      for (char c : text) {
+        if (c == '\n') result += '\r';
+        result += c;
+      }
+      return result;
+    };
+    assert(MadeUserFile(name) == file && read() == crlf(header) + entries);
+    const std::string old = name == "phrases.txt"
+        ? "# 每行一個詞：詞、空白、注音\n# 注音的音節以 - 連接，中間不留空白\n# 一聲不標；其他聲調寫在音節後，輕聲寫 ˙（ㄉㄜ˙）\n# 例：小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ\n"
+        : "# 每行一個不要出現的詞：詞、空白、注音，格式同自訂詞\n# 選字時按 Delete 也會加到這裡\n";
+    const std::string bom = "\xef\xbb\xbf";
+    std::ofstream(file) << bom << crlf(old + "# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n") << entries;
+    for (int i = 0; i < 2; ++i)
+      assert(MadeUserFile(name) == file && read() == bom + crlf(header) + entries);
+    std::ofstream(file) << old << "# 我的說明\n" << entries;
+    assert(MadeUserFile(name) == file && read() == old + "# 我的說明\n" + entries);
+  }
   const auto& speech = SpeechAddOn("blackbear");
   const auto folder = speech.downloaded();
   assert(InstalledAddOnText(speech) == "未下載");
