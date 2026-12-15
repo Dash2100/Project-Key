@@ -289,7 +289,7 @@ struct SettingsForm: View {
   @AppStorage(PKEnglishToZhuyinKey) private var englishToZhuyin = true
   @AppStorage(PKZhuyinToEnglishKey) private var zhuyinToEnglish = true
   @AppStorage(PKEnglishPhraseFirstKey) private var englishPhraseFirst = false
-  @AppStorage(PKControlPunctuationKey) private var controlPunctuation = false
+  @AppStorage(PKControlPunctuationKey) private var controlPunctuation = 0
   @AppStorage(PKTabInterceptKey) private var tabIntercept = false
   @AppStorage(PKDictationKey) private var dictation = false
   @AppStorage(PKDictationKeyCodeKey) private var dictationKeyCode = Int(kVK_RightOption)
@@ -563,9 +563,12 @@ struct SettingsForm: View {
         }
       }
       Section("標點符號") {
-        Toggle(isOn: $controlPunctuation) {
-          Text("⌃ 輸入標點")
-          Text("⌃, 成「，」、⌃. 成「。」，取代 App 的同組快捷鍵")
+        Picker(selection: $controlPunctuation) {
+          Text("⇧").tag(0)
+          Text("⌃").tag(1)
+        } label: {
+          Text("標點組合鍵")
+          Text("中文模式下搭配標點鍵輸入全形標點；選 ⌃ 時，⇧ 加標點鍵輸入半形")
         }
       }
       Section("表情符號") {

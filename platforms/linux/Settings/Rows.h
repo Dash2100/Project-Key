@@ -865,7 +865,7 @@ inline const std::vector<Group>& Groups() {
            {Row::kHeading, "", "全半形"},
            {Row::kToggle, "FullWidthToggle", "Shift+Space 切換全形", "全形時英數與符號打成全形"},
            {Row::kHeading, "", "標點符號"},
-           {Row::kToggle, "ControlPunctuation", "Ctrl 輸入標點", "Ctrl+, 成「，」、Ctrl+. 成「。」，取代 App 的同組快捷鍵"},
+           {Row::kChoice, "ControlPunctuation", "標點組合鍵", "中文模式下搭配標點鍵輸入全形標點；選 Ctrl 時，Shift+標點鍵輸入半形", {"Shift", "Ctrl"}},
            {Row::kHeading, "", "表情符號"},
            {Row::kToggle, "EmojiList", "表情符號表"},
            {Row::kShortcut, "EmojiKey", "表情符號表鍵", nullptr, {}, {}, "EmojiList"},

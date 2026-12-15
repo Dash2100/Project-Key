@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <string_view>
 #include <unordered_set>
 
 #include "common/TypingStats.h"
@@ -735,7 +736,10 @@ bool Controller::handleComposing(const KeyEvent& event) {
     // Apple's Zhuyin keyboard prints 、 on the \ key; McBopomofo's table has it on ', where ' is no Zhuyin.
     if (key == '\\' && !event.shift && !composer_->isReadingKey('\'')) key = '\'';
     if (japaneseComposer()) key = japaneseComposer()->mapPunctuationKey(key);
-    if (composer_->insertPunctuation(key, event.control)) {
+    // With Ctrl's punctuation, Shift's marks type themselves, as Microsoft 注音's do.
+    bool shiftTypesItself = !event.control && CurrentMode(env_) == InputMode::kChinese &&
+                            env_.settings->flag(Setting::kControlPunctuation) && std::string_view("<>\"?:!").find(key) != std::string_view::npos;
+    if (!shiftTypesItself && composer_->insertPunctuation(key, event.control)) {
       // A romanization's punctuation sends the sentence with it, as pinyin input methods do: the
       // composition shows letters, so punctuation kept in it would open the window for itself.
       if (romanized() || boBan()) {

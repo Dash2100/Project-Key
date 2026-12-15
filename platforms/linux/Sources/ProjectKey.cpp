@@ -100,6 +100,8 @@ enum class ReturnAction { AsShown, Commit };  // Setting::kReturnAction
 FCITX_CONFIG_ENUM_NAME_WITH_I18N(ReturnAction, N_("原樣送出"), N_("送出整句"));
 enum class AddWordCursor { SelectionEnd, CompositionEnd, Stay };  // Setting::kAddWordCursor
 FCITX_CONFIG_ENUM_NAME_WITH_I18N(AddWordCursor, N_("移到選取尾端"), N_("移到句尾"), N_("停在原地"));
+enum class PunctuationKey { Shift, Ctrl };  // Setting::kControlPunctuation
+FCITX_CONFIG_ENUM_NAME_WITH_I18N(PunctuationKey, N_("Shift"), N_("Ctrl"));
 enum class RowWidth { Auto, Fixed };  // Setting::kRowWidth
 FCITX_CONFIG_ENUM_NAME_WITH_I18N(RowWidth, N_("自動"), N_("固定"));
 enum class Arrangement { Horizontal, Vertical };  // Setting::kVertical
@@ -208,7 +210,8 @@ FCITX_CONFIGURATION(
     fcitx::Option<bool> capsLockToggle{this, "CapsLockToggle", "Caps Lock 切換英文", DefaultFlag(Setting::kCapsLockToggle)};
     fcitx::Option<bool> shiftToggle{this, "ShiftToggle", "單按 Shift 切換語言", DefaultFlag(Setting::kShiftToggle)};
     fcitx::Option<bool> fullWidthToggle{this, "FullWidthToggle", "Shift+Space 切換全形", DefaultFlag(Setting::kFullWidthToggle)};
-    fcitx::Option<bool> controlPunctuation{this, "ControlPunctuation", "Ctrl 輸入標點", DefaultFlag(Setting::kControlPunctuation)};
+    fcitx::OptionWithAnnotation<PunctuationKey, PunctuationKeyI18NAnnotation> controlPunctuation{
+        this, "ControlPunctuation", "標點組合鍵", static_cast<PunctuationKey>(Settings::DefaultValue(Setting::kControlPunctuation))};
     fcitx::Option<bool> modePerApp{this, "ModePerApp", "記住各 App 的輸入狀態", DefaultFlag(Setting::kModePerApp)};
     fcitx::Option<bool> showModeOnFocus{this, "ShowModeOnFocus", "聚焦時顯示輸入模式", DefaultFlag(Setting::kShowModeOnFocus)};
     fcitx::Option<bool> showWidthFill{this, "ShowWidthFill", "顯示全半形底色", DefaultFlag(Setting::kShowWidthFill)};
@@ -274,7 +277,7 @@ class ConfigSettings : public Settings {
       case Setting::kEnglishMode: return *config_.englishMode;
       case Setting::kShiftToggle: return *config_.shiftToggle;
       case Setting::kFullWidthToggle: return *config_.fullWidthToggle;
-      case Setting::kControlPunctuation: return *config_.controlPunctuation;
+      case Setting::kControlPunctuation: return static_cast<int>(*config_.controlPunctuation);
       case Setting::kModePerApp: return *config_.modePerApp;
       case Setting::kShowModeOnFocus: return *config_.showModeOnFocus;
       case Setting::kShowWidthFill: return *config_.showWidthFill;

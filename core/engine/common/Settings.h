@@ -74,8 +74,9 @@ enum class Setting {
   kStatsShape,          // ANSI, ISO or JIS
   kStatsLegends,        // default, US, German, French, Japanese or blank
   kSwitchLife,          // presses per key before a reminder, 0 disables it
-  kControlPunctuation,  // Ctrl 輸入標點: in 中, Ctrl with , . ' ; / and Ctrl+Shift with 1 / ; type full-width punctuation
-                        // (Composer::insertPunctuation); off, as apps take those keys for shortcuts
+  kControlPunctuation,  // 標點組合鍵: 0 Shift, as macOS' Zhuyin; 1 Ctrl, as Microsoft 注音: in 中, Ctrl with , . ' ; /
+                        // and Ctrl+Shift with 1 / ; type full-width punctuation (Composer::insertPunctuation),
+                        // and Shift's < > " ? : ! type themselves
   kAddWordCursor,       // 加詞後游標: after Shift+arrow + Enter adds a word: 0 移到選取尾端, 1 移到句尾, 2 停在原地
   kCount,               // not a setting: how many there are, for a platform that registers every default
 };

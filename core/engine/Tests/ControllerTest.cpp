@@ -43,6 +43,8 @@ namespace {
 
 class MemorySettings : public Settings {
  public:
+  // Shift's punctuation, which the tests type, whatever the platform's default
+  MemorySettings() { values_[Setting::kControlPunctuation] = 0; }
   std::optional<int> stored(Setting setting) const override {
     auto it = values_.find(setting);
     return it == values_.end() ? std::nullopt : std::optional<int>(it->second);
@@ -869,8 +871,17 @@ int main(int argc, char** argv) {
     assert(!controller.handleKey(copy));
     assert(HasSuffix(client.committed, "，。、；？！？：") && client.marked.empty());
   }
+  // With Ctrl's punctuation, Shift's marks type themselves, on their own or after a composition.
+  for (const char* mark : {"<", ">", "\"", "?", ":", "!"}) {
+    assert(!controller.handleKey(Shifted(mark)) && client.marked.empty());
+    Type(controller, "rup ");
+    std::string word = client.marked;
+    bool handled = controller.handleKey(Shifted(mark));
+    assert(client.marked.empty() && HasSuffix(client.committed, handled ? word + mark : word));
+  }
 
   auto sameAsShift = [&](auto setup, bool keepComposing = false) {
+    settings.set(Setting::kControlPunctuation, 0);
     setup();
     size_t beforeShift = client.committed.size();
     assert(controller.handleKey(Shifted("<")));
@@ -882,6 +893,7 @@ int main(int argc, char** argv) {
     std::string expectedContinued = client.marked;
     EscapeAll(controller, client);
 
+    settings.set(Setting::kControlPunctuation, 1);
     setup();
     size_t beforeCtrl = client.committed.size();
     assert(controller.handleKey(control(",")));
@@ -914,12 +926,19 @@ int main(int argc, char** argv) {
         /*keepComposing=*/true);
   }
 
+  // Shift+< as Shift's punctuation types it, to compare Ctrl's with.
+  auto shiftComma = [&] {
+    settings.set(Setting::kControlPunctuation, 0);
+    bool handled = controller.handleKey(Shifted("<"));
+    settings.set(Setting::kControlPunctuation, 1);
+    return handled;
+  };
   // ㄅ半: commits the sentence with the mark (empty or unfinished syllable), and while choosing does not
   // treat Ctrl+, as the next Zhuyin key ㄝ.
   settings.set(Setting::kBoBan, 1);
   {
     size_t before = client.committed.size();
-    assert(controller.handleKey(Shifted("<")) && client.marked.empty());
+    assert(shiftComma() && client.marked.empty());
     std::string expected = client.committed.substr(before);
     assert(expected == "，");
     before = client.committed.size();
@@ -930,7 +949,7 @@ int main(int argc, char** argv) {
     Type(controller, "su");
     assert(controller.isTypingSyllable());
     before = client.committed.size();
-    assert(controller.handleKey(Shifted("<")) && client.marked.empty() && !controller.isTypingSyllable());
+    assert(shiftComma() && client.marked.empty() && !controller.isTypingSyllable());
     expected = client.committed.substr(before);
     Type(controller, "su");
     assert(controller.isTypingSyllable());
@@ -942,7 +961,7 @@ int main(int argc, char** argv) {
     assert(client.panelVisible && client.panel.selectedRow == 0);
     std::string markedBefore = client.marked;
     size_t committedBefore = client.committed.size();
-    assert(controller.handleKey(Shifted("<")) && client.panelVisible && client.panel.selectedRow == 0 &&
+    assert(shiftComma() && client.panelVisible && client.panel.selectedRow == 0 &&
            client.marked == markedBefore && client.committed.size() == committedBefore);
     assert(controller.handleKey(control(",")) && client.panelVisible && client.panel.selectedRow == 0 &&
            client.marked == markedBefore && client.committed.size() == committedBefore);
@@ -1043,7 +1062,7 @@ int main(int argc, char** argv) {
     std::string kana = jpClient.marked;
     assert(!kana.empty() && !jp.handleKey(control(",")) && jpClient.committed == kana && jpClient.marked.empty());
   }
-  settings.remove(Setting::kControlPunctuation);
+  settings.set(Setting::kControlPunctuation, 0);
 
   // Tapping Shift switches to English: keys pass through; tapping again switches back.
   client.indicator.clear();
@@ -1549,7 +1568,7 @@ int main(int argc, char** argv) {
     std::string kana = client.marked;
     size_t beforeCtrl = client.committed.size();
     assert(!controller.handleKey(control(",")) && client.committed.substr(beforeCtrl) == kana && client.marked.empty());
-    settings.remove(Setting::kControlPunctuation);
+    settings.set(Setting::kControlPunctuation, 0);
     client.committed.clear();
     // 日's own words, in a file of their own beside the user's Mandarin ones: Shift+Left over a word
     // and Return adds it as shown, and it comes first from then on.

@@ -46,9 +46,14 @@ int Settings::DefaultValue(Setting setting) {
     case Setting::kDigitPicks:
     case Setting::kJuche:
     case Setting::kEnglishPhraseFirst:
-    case Setting::kControlPunctuation:
     case Setting::kAddWordCursor:
       return 0;
+    case Setting::kControlPunctuation:
+#ifdef __APPLE__
+      return 0;  // Shift, as macOS' Zhuyin
+#else
+      return 1;  // Ctrl, as Microsoft 注音
+#endif
     case Setting::kSwitchLife: return 50000000;
     case Setting::kSimplifiedKeyboardLayout:
       return -1;  // the same as 繁體中文's

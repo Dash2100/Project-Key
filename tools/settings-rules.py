@@ -56,6 +56,9 @@ def engine_defaults(win32=True):
         if line.startswith("#ifdef _WIN32"):
             stack.append(win32)
             continue
+        if line.startswith("#ifdef __APPLE__"):  # POSIX here is iOS's check
+            stack.append(not win32)
+            continue
         if line.startswith("#else"):
             if stack:
                 stack[-1] = not stack[-1]
