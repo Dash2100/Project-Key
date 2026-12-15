@@ -40,8 +40,13 @@ LIBS="$MCB/build/libMcBopomofoLMLib.a $MCB/build/Mandarin/libMandarinLib.a $MCB/
 cmake -S "$MCB/Source/Engine" -B "$MCB/build" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 >/dev/null
 cmake --build "$MCB/build" --target McBopomofoLMLib MandarinLib gramambular2_lib >/dev/null
 
-# PROJECTKEY_LLAMA, a llama.cpp checkout (MIT), builds in the advanced model (core/engine/AdvancedModel.h):
-# one static CPU backend, as on Linux and Windows, for any Mac rather than the build machine's own.
+# PROJECTKEY_LLAMA, a llama.cpp checkout (MIT), builds the on-demand speech helper
+# (Contents/Helpers/ProjectKeySpeech): one static CPU backend, as on Linux and Windows, kept out of
+# the input method binary so ProjectKey pays zero llama.cpp/mtmd/ggml overhead when dictation is off.
+IME_CXXFLAGS=""
+IME_SPEECH=""
+SPEECH_CXXFLAGS=""
+LLAMA_LIBS=""
 if [ -n "${PROJECTKEY_LLAMA:-}" ]; then
   X86=""
   [ "$(uname -m)" = x86_64 ] && X86="-DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON"
@@ -50,15 +55,18 @@ if [ -n "${PROJECTKEY_LLAMA:-}" ]; then
     -DGGML_NATIVE=OFF -DGGML_METAL=OFF -DGGML_BLAS=OFF -DGGML_ACCELERATE=OFF -DGGML_OPENMP=OFF $X86 \
     -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_CURL=OFF \
     -DLLAMA_BUILD_MTMD=ON -DMTMD_VIDEO=OFF >/dev/null
-  # mtmd, llama.cpp's audio input, for the speech model (core/engine/SpeechModel.h); the microphone
-  # (core/engine/Microphone.h) through the miniaudio llama.cpp vendors.
+  # mtmd, llama.cpp's audio input, for the speech helper (core/engine/SpeechModel.h); the microphone
+  # (core/engine/Microphone.h) stays in the input method through the miniaudio header llama.cpp vendors.
   cmake --build "$BUILD/llama" --target llama mtmd >/dev/null
-  ENGINE="$ENGINE $CORE/SpeechModel.cpp $CORE/BlackBear.cpp $CORE/Microphone.cpp"
-  CXXFLAGS="$CXXFLAGS -DPROJECTKEY_ADVANCED_MODEL -I$PROJECTKEY_LLAMA/include -I$PROJECTKEY_LLAMA/ggml/include -I$PROJECTKEY_LLAMA/tools/mtmd -I$PROJECTKEY_LLAMA/vendor"
-  LIBS="$LIBS $BUILD/llama/tools/mtmd/libmtmd.a $BUILD/llama/vendor/hash/libvendor-hash.a $BUILD/llama/src/libllama.a $BUILD/llama/ggml/src/libggml.a $BUILD/llama/ggml/src/libggml-cpu.a $BUILD/llama/ggml/src/libggml-base.a"
+  CXXFLAGS="$CXXFLAGS -DPROJECTKEY_ADVANCED_MODEL"
+  IME_CXXFLAGS="-I$PROJECTKEY_LLAMA/vendor"
+  IME_SPEECH="$CORE/Microphone.cpp"
+  SPEECH_CXXFLAGS="-I$PROJECTKEY_LLAMA/include -I$PROJECTKEY_LLAMA/ggml/include -I$PROJECTKEY_LLAMA/tools/mtmd -I$PROJECTKEY_LLAMA/vendor"
+  LLAMA_LIBS="$BUILD/llama/tools/mtmd/libmtmd.a $BUILD/llama/vendor/hash/libvendor-hash.a $BUILD/llama/src/libllama.a $BUILD/llama/ggml/src/libggml.a $BUILD/llama/ggml/src/libggml-cpu.a $BUILD/llama/ggml/src/libggml-base.a"
 fi
 
-# The settings and welcome forms are SwiftUI; they expose ProjectKey-Swift.h to Objective-C.
+# The settings and welcome forms are SwiftUI; linked only into Project Key 設定.app so the input
+# method process stays pure Objective-C++/AppKit without loading SwiftUI or the Swift runtime.
 xcrun swiftc -c -O -wmo -parse-as-library -module-name ProjectKey -target "$(uname -m)-apple-macos13.0" \
   -import-objc-header Sources/SettingsWindow.h -emit-objc-header-path $BUILD/ProjectKey-Swift.h \
   Sources/SettingsForm.swift Sources/WelcomeForm.swift -o $BUILD/SettingsForm.o
@@ -78,7 +86,7 @@ done
 # The IMK ControllerTest finds data.txt next to itself, as the app finds it in Resources.
 ln -sf "$PWD/$MCB/Source/Data/data.txt" $BUILD/data.txt
 # shellcheck disable=SC2086
-c++ $CXXFLAGS -fobjc-arc $ENGINE Sources/CandidatePanel.mm Sources/SettingsWindow.mm Sources/InputController.mm Tests/IMKControllerTest.mm $LIBS $SWIFT_LINK \
+c++ $CXXFLAGS $IME_CXXFLAGS -fobjc-arc $ENGINE $IME_SPEECH Sources/CandidatePanel.mm Sources/SettingsWindow.mm Sources/InputController.mm Tests/IMKControllerTest.mm $LIBS \
   -framework Cocoa -framework QuartzCore -framework InputMethodKit -framework Carbon -framework ApplicationServices -framework Accelerate -framework IOKit -o $BUILD/IMKControllerTest
 if ! out=$($BUILD/IMKControllerTest 2>&1); then echo "$out" >&2; exit 1; fi
 echo "$out" | grep -v 'Keyboard Layouts\|TISFileInterrogator' || true  # system noise from loading input sources
@@ -86,7 +94,7 @@ echo "$out" | grep -v 'Keyboard Layouts\|TISFileInterrogator' || true  # system 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 # shellcheck disable=SC2086
-c++ $CXXFLAGS -fobjc-arc $ENGINE Sources/*.mm $LIBS $SWIFT_LINK \
+c++ $CXXFLAGS $IME_CXXFLAGS -fobjc-arc $ENGINE $IME_SPEECH Sources/*.mm $LIBS \
   -framework Cocoa -framework QuartzCore -framework InputMethodKit -framework Carbon -framework ApplicationServices -framework Accelerate -framework IOKit \
   -o "$APP/Contents/MacOS/ProjectKey"
 cp Resources/Info.plist "$APP/Contents/"
@@ -134,6 +142,14 @@ echo "built $SETTINGS"
 # (InstallFromOutside in Sources/main.mm). Nested code is signed before the bundle that holds it.
 mkdir -p "$APP/Contents/Helpers"
 cp -R "$SETTINGS" "$APP/Contents/Helpers/"
+if [ -n "${PROJECTKEY_LLAMA:-}" ]; then
+  # shellcheck disable=SC2086
+  c++ $CXXFLAGS $SPEECH_CXXFLAGS $CORE/SpeechModel.cpp $CORE/BlackBear.cpp Sources/SpeechHelper/main.cpp $LLAMA_LIBS \
+    -framework Accelerate -o "$APP/Contents/Helpers/ProjectKeySpeech"
+  # shellcheck disable=SC2086
+  codesign --force $SIGN "$APP/Contents/Helpers/ProjectKeySpeech"
+  echo "built $APP/Contents/Helpers/ProjectKeySpeech"
+fi
 # shellcheck disable=SC2086
 codesign --force $SIGN --entitlements Resources/ProjectKey.entitlements "$APP"
 echo "built $APP"

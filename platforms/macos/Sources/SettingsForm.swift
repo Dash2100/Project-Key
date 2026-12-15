@@ -695,6 +695,7 @@ struct SettingsForm: View {
           Text("語音輸入（Beta）")
           Text("按住語音輸入鍵說話，放開後輸入；連按兩下則持續錄音")
         }
+        .onChange(of: dictation) { _ in blackBear.reloadChosen() }
         HotkeyRecorderRow(id: "dictation", title: "語音輸入鍵", detail: "開啟語音輸入時只用來錄音，App 收不到",
                           keyCode: $dictationKeyCode, modifiers: $dictationModifiers,
                           allowLoneModifier: true, activeRecorder: $recordingTarget)

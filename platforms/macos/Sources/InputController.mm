@@ -18,8 +18,15 @@
 #import "Hotkey.h"
 #import "SettingsWindow.h"
 #ifdef PROJECTKEY_ADVANCED_MODEL
+#include <crt_externs.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
 #include "Microphone.h"
-#include "SpeechModel.h"
+#include "SpeechHelper/SpeechProtocol.h"
 #endif
 #include "Controller.h"
 #include "DiagLog.h"
@@ -146,9 +153,9 @@ constexpr bool kDictates = false;
 #endif
 
 // Dictation (Setting::kDictation): the microphone records on the main thread while DictationKey is
-// held, and the speech model (core/engine/SpeechModel.h) transcribes on a serial queue of its own,
-// handing what was said back on the main thread. Built without llama.cpp, there is never a model,
-// and the right ⌥ stays an ordinary modifier.
+// held, and the on-demand helper (Contents/Helpers/ProjectKeySpeech) transcribes on a serial queue
+// of its own, handing what was said back on the main thread. Built without llama.cpp, there is
+// never a helper, and the right ⌥ stays an ordinary modifier.
 class Dictation {
  public:
   static Dictation &Shared() {
@@ -158,7 +165,8 @@ class Dictation {
   bool loaded() const { return sampleRate_ > 0; }  // main thread, as are the methods below
   // Still loading the model, after dictation was turned on or a download replaced it.
   bool loading() const { return served_ < requests_; }
-  // Loads the newest download of the model Setting::kSpeechModel chooses while dictation is on, or drops the model.
+  // Spawns the speech helper for the newest download of Setting::kSpeechModel while dictation is
+  // on, or stops the helper so all model memory returns to the OS.
   void reload() {
     bool on = on_;
     NSString *folder = @(ProjectKey::SpeechFolder(DefaultsSettings().get(ProjectKey::Setting::kSpeechModel)));
@@ -172,10 +180,15 @@ class Dictation {
       });
     });
   }
-  // As dictation (Setting::kDictation) is turned on or off: the model takes about 1 GB, so it is
-  // loaded only while dictation is on.
+  // As dictation (Setting::kDictation) is turned on or off: the model takes about 1 GB, so the
+  // speech helper runs only while dictation is on.
   void turn(bool on) {
     if (on == on_) return;
+    on_ = on;
+    reload();
+  }
+  void sync(bool on) {
+    if (!on && !on_ && sampleRate_ == 0 && !loading()) return;
     on_ = on;
     reload();
   }
@@ -200,9 +213,22 @@ class Dictation {
     auto job = std::make_shared<std::tuple<std::vector<float>, std::vector<std::string>, std::function<void(const std::string &)>>>(
         microphone_.stop(), std::move(words), std::move(answer));
     unsigned generation = generation_;
+    unsigned request = requests_;
     dispatch_async(queue_, ^{
-      std::string text = model_ ? model_->transcribe(std::get<0>(*job), std::get<1>(*job)) : "";
+      std::string text;
+      bool failed = false;
+      const auto &samples = std::get<0>(*job);
+      if (!samples.empty() && toHelper_ >= 0 && fromHelper_ >= 0) {
+        if (!ProjectKey::SpeechIPC::WriteRequest(toHelper_, samples, std::get<1>(*job)) ||
+            !ProjectKey::SpeechIPC::ReadResponse(fromHelper_, text)) {
+          NSLog(@"Project Key: speech helper exited unexpectedly");
+          stopHelper();
+          failed = true;
+          text.clear();
+        }
+      }
       dispatch_async(dispatch_get_main_queue(), ^{
+        if (failed && request == requests_) sampleRate_ = 0;
         if (generation == generation_) std::get<2>(*job)(text);  // unless cancelled since
       });
     });
@@ -217,27 +243,105 @@ class Dictation {
   }
 
  private:
+#ifdef PROJECTKEY_ADVANCED_MODEL
+  void stopHelper() {
+    if (toHelper_ >= 0) {
+      close(toHelper_);
+      toHelper_ = -1;
+    }
+    if (fromHelper_ >= 0) {
+      close(fromHelper_);
+      fromHelper_ = -1;
+    }
+    if (helperPid_ > 0) {
+      pid_t pid = helperPid_;
+      helperPid_ = -1;
+      int status = 0;
+      for (int i = 0; i < 20; i++) {
+        pid_t r = waitpid(pid, &status, WNOHANG);
+        if (r == pid || r < 0) return;
+        usleep(10000);
+      }
+      kill(pid, SIGTERM);
+      for (int i = 0; i < 20; i++) {
+        pid_t r = waitpid(pid, &status, WNOHANG);
+        if (r == pid || r < 0) return;
+        usleep(10000);
+      }
+      kill(pid, SIGKILL);
+      waitpid(pid, &status, 0);
+    }
+  }
+#endif
+
   // The model's sample rate, 0 for none.
   int load(bool on, NSString *chosen) {
 #ifdef PROJECTKEY_ADVANCED_MODEL
-    model_.reset();
+    stopHelper();
     if (!on) return 0;
     std::filesystem::path folder = DownloadedSpeech(chosen).fileSystemRepresentation;
     std::filesystem::path dir = ProjectKey::NewestDownload(folder);
     if (dir.empty()) return 0;
-    auto model = std::make_unique<ProjectKey::SpeechModel>();
-    int threads = std::clamp(static_cast<int>(NSProcessInfo.processInfo.activeProcessorCount) - 1, 1, 8);
-    if (!model->load(dir.string(), threads)) {
-      NSLog(@"Project Key: cannot load the speech model in %s", dir.c_str());
+    NSURL *helperURL = [NSBundle.mainBundle.bundleURL URLByAppendingPathComponent:@"Contents/Helpers/ProjectKeySpeech"];
+    std::string helperPath = helperURL.fileSystemRepresentation ?: "";
+    if (helperPath.empty() || access(helperPath.c_str(), X_OK) != 0) {
+      NSLog(@"Project Key: missing speech helper at %s", helperPath.c_str());
       return 0;
     }
-    model_ = std::move(model);
+    int inPipe[2] = {-1, -1};
+    int outPipe[2] = {-1, -1};
+    if (pipe(inPipe) != 0) return 0;
+    if (pipe(outPipe) != 0) {
+      close(inPipe[0]);
+      close(inPipe[1]);
+      return 0;
+    }
+    fcntl(inPipe[0], F_SETFD, FD_CLOEXEC);
+    fcntl(inPipe[1], F_SETFD, FD_CLOEXEC);
+    fcntl(outPipe[0], F_SETFD, FD_CLOEXEC);
+    fcntl(outPipe[1], F_SETFD, FD_CLOEXEC);
+#ifdef F_SETNOSIGPIPE
+    fcntl(inPipe[1], F_SETNOSIGPIPE, 1);
+#endif
+
+    posix_spawn_file_actions_t actions;
+    posix_spawn_file_actions_init(&actions);
+    posix_spawn_file_actions_adddup2(&actions, inPipe[0], STDIN_FILENO);
+    posix_spawn_file_actions_adddup2(&actions, outPipe[1], STDOUT_FILENO);
+
+    int threads = std::clamp(static_cast<int>(NSProcessInfo.processInfo.activeProcessorCount) - 1, 1, 8);
+    std::string dirArg = dir.string();
+    std::string threadsArg = std::to_string(threads);
+    char *argv[] = {const_cast<char *>(helperPath.c_str()), const_cast<char *>(dirArg.c_str()),
+                    const_cast<char *>(threadsArg.c_str()), nullptr};
+    pid_t pid = -1;
+    int rc = posix_spawn(&pid, helperPath.c_str(), &actions, nullptr, argv, *_NSGetEnviron());
+    posix_spawn_file_actions_destroy(&actions);
+    close(inPipe[0]);
+    close(outPipe[1]);
+    if (rc != 0) {
+      close(inPipe[1]);
+      close(outPipe[0]);
+      NSLog(@"Project Key: cannot spawn %s (%d)", helperPath.c_str(), rc);
+      return 0;
+    }
+
+    helperPid_ = pid;
+    toHelper_ = inPipe[1];
+    fromHelper_ = outPipe[0];
+
+    int32_t rate = 0;
+    if (!ProjectKey::SpeechIPC::ReadI32(fromHelper_, rate) || rate <= 0) {
+      NSLog(@"Project Key: cannot load the speech model in %s", dir.c_str());
+      stopHelper();
+      return 0;
+    }
     std::error_code error;
     // Only older downloads: a newer one may have finished while this loaded.
     for (const auto &entry : std::filesystem::directory_iterator(folder, error)) {
       if (entry.path().filename() < dir.filename() && entry.path().extension() != ".partial") std::filesystem::remove_all(entry.path(), error);
     }
-    return model_->sampleRate();
+    return static_cast<int>(rate);
 #else
     return 0;
 #endif
@@ -249,8 +353,10 @@ class Dictation {
   unsigned requests_ = 0, served_ = 0;  // loads asked for, and the one the model answers
   unsigned generation_ = 0;  // a cancel drops the answers asked for before it
 #ifdef PROJECTKEY_ADVANCED_MODEL
-  ProjectKey::Microphone microphone_;                  // main thread
-  std::unique_ptr<ProjectKey::SpeechModel> model_;  // only the queue touches it
+  ProjectKey::Microphone microphone_;  // main thread
+  pid_t helperPid_ = -1;               // only the queue touches the helper process and pipes
+  int toHelper_ = -1;
+  int fromHelper_ = -1;
 #endif
 };
 
@@ -569,7 +675,7 @@ ProjectKey::Environment &SharedEnvironment() {
       [center addObserverForName:PKReloadModelsNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *) {
         if (!UseNewestModels(*env)) NSLog(@"Project Key: cannot load the downloaded models");
         ProjectKey::DiagLog::Shared().record(ProjectKey::DiagEvent::kReloadModels);
-        Dictation::Shared().reload();
+        Dictation::Shared().sync(env->settings->flag(ProjectKey::Setting::kDictation));
       }];
       TabEventTap::Shared().startObservers();
     }
@@ -984,52 +1090,6 @@ ProjectKey::Composer::Profile ProfileForBundle(NSString *bundleId) {
 
 }  // namespace
 
-// The engine's models, for the settings window.
-@interface PKEngineModels : NSObject <PKModels>
-@end
-
-@implementation PKEngineModels
-
-- (NSString *)version {
-  return String(ProjectKey::ModelsVersion(ProjectKey::ModelsDirectory(NSBundle.mainBundle.resourcePath.fileSystemRepresentation,
-                                                                     DownloadedModels().fileSystemRepresentation)));
-}
-
-- (BOOL)loaded {
-  return SharedEnvironment().bigram && SharedEnvironment().chars;
-}
-
-- (NSURL *)downloads {
-  return DownloadedModels();
-}
-
-- (BOOL)reload {
-  return UseNewestModels(SharedEnvironment());
-}
-
-- (BOOL)advancedSupported {
-#ifdef PROJECTKEY_ADVANCED_MODEL
-  return YES;
-#else
-  return NO;
-#endif
-}
-
-- (NSString *)speechVersionIn:(NSString *)folder {
-  std::filesystem::path dir = ProjectKey::NewestDownload(DownloadedSpeech(folder).fileSystemRepresentation);
-  return dir.empty() ? @"" : String(ProjectKey::ModelsVersion(dir));
-}
-
-- (NSURL *)speechDownloadsIn:(NSString *)folder {
-  return DownloadedSpeech(folder);
-}
-
-- (void)reloadAdvanced {
-  Dictation::Shared().reload();
-}
-
-@end
-
 @implementation PKInputController {
   std::unique_ptr<ClientAdapter> _client;
   std::unique_ptr<ProjectKey::Controller> _controller;
@@ -1430,10 +1490,6 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
 
 @end
 
-id<PKModels> PKInputMethodModels(void) {
-  return [[PKEngineModels alloc] init];
-}
-
 void PKStartTabInterceptService(void) {
   TabEventTap::Shared().startObservers();
 }
@@ -1443,7 +1499,5 @@ BOOL PKTabEventTapActive(void) {
 }
 
 void PKShowSettings(void) {
-  [PKSettingsWindow showWithClearChoices:^{
-    ProjectKey::ClearChoices(SharedEnvironment());
-  } models:PKInputMethodModels()];
+  PKLaunchSettingsApp(NO);
 }

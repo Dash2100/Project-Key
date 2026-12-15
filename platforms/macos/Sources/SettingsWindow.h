@@ -78,13 +78,16 @@ FOUNDATION_EXPORT NSString *const PKCheckForUpdatesKey;    // the input method a
 // The input method's bundle identifier (Resources/Info.plist). The settings app
 // (Sources/SettingsApp) has its own, so the system never takes it for a second input method.
 FOUNDATION_EXPORT NSString *const PKInputMethodBundleID;
-// What the settings app posts to the input method, as distributed notifications.
+FOUNDATION_EXPORT NSString *const PKSettingsAppBundleID;
+// What the settings app and input method post to each other, as distributed notifications.
 FOUNDATION_EXPORT NSString *const PKClearChoicesNotification;  // after removing personal.txt
 FOUNDATION_EXPORT NSString *const PKReloadModelsNotification;  // after downloading models, or the advanced model or removing it
 FOUNDATION_EXPORT NSString *const PKSyncTabInterceptNotification;      // settings toggled TabIntercept
 FOUNDATION_EXPORT NSString *const PKQueryTabPermissionNotification;    // settings app asks ProjectKey.app for permission state
 FOUNDATION_EXPORT NSString *const PKRequestTabPermissionNotification;  // settings app asks ProjectKey.app to prompt macOS permissions
 FOUNDATION_EXPORT NSString *const PKTabPermissionStatusNotification;   // ProjectKey.app replies with accessibility/active booleans
+FOUNDATION_EXPORT NSString *const PKOpenSettingsNotification;          // ProjectKey.app asks Project Key 設定.app to show settings
+FOUNDATION_EXPORT NSString *const PKOpenWelcomeNotification;           // ProjectKey.app asks Project Key 設定.app to show welcome
 // The input method's defaults: the standard ones in the input method, its domain in the settings app.
 FOUNDATION_EXPORT NSUserDefaults *PKDefaults(void);
 // The input method's bundle: this one, or the installed one in the settings app (nil when not installed).
@@ -93,11 +96,11 @@ FOUNDATION_EXPORT NSBundle *_Nullable PKInputMethodBundle(void);
 FOUNDATION_EXPORT NSURL *PKSupportDirectory(void);
 FOUNDATION_EXPORT NSData * _Nullable PKTypingReport(NSInteger shape, NSInteger legends);
 
-// Opens the settings window, as the input menu's 設定… does (InputController.mm), or at the
-// settings app's launch (SettingsApp/main.mm).
+// Opens the settings window, as the input menu's 設定… does (InputController.mm, launching the
+// settings app), or at the settings app's launch (SettingsApp/main.mm).
 FOUNDATION_EXPORT void PKShowSettings(void);
-// The input method's models (InputController.mm), for its welcome window; the settings app has none.
-FOUNDATION_EXPORT id<PKModels> PKInputMethodModels(void);
+// Launches or activates Project Key 設定.app from the input method process.
+FOUNDATION_EXPORT void PKLaunchSettingsApp(BOOL welcome);
 // Opens the user's words (Lexicon::loadUserPhrases) in their text editor, made first when missing;
 // as the input menu's 編輯自訂詞… does. Nothing without a place to keep them (outside the app bundle).
 FOUNDATION_EXPORT void PKEditUserPhrases(void);
@@ -129,7 +132,6 @@ FOUNDATION_EXPORT void PKRevealInputMethodInFinder(void);
 
 @interface PKSettingsWindow : NSObject
 + (void)registerDefaults;
-+ (void)showWithClearChoices:(void (^)(void))clearChoices models:(id<PKModels>)models;
 @end
 
 NS_ASSUME_NONNULL_END

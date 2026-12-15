@@ -3,17 +3,6 @@
 #import <ApplicationServices/ApplicationServices.h>
 #import <Carbon/Carbon.h>
 
-#import "ProjectKey-Swift.h"
-#include "TypingStats.h"
-
-NSData *PKTypingReport(NSInteger shape, NSInteger legends) {
-  NSURL *file = [PKSupportDirectory() URLByAppendingPathComponent:@"typing-stats.txt"];
-  ProjectKey::TypingStats stats(file.path.UTF8String);
-  if (!stats.saved()) return nil;
-  auto json = stats.report(static_cast<int>(shape), static_cast<int>(legends));
-  return [NSData dataWithBytes:json.data() length:json.size()];
-}
-
 NSString *const PKProofPreviewKey = @"ProofPreview";
 NSString *const PKChoosingProofKey = @"ChoosingProof";
 NSString *const PKAbbreviatedKey = @"Abbreviated";
@@ -67,12 +56,15 @@ NSString *const PKVerticalKey = @"Vertical";
 NSString *const PKInputWindowKey = @"InputWindow";
 NSString *const PKKeyboardLayoutKey = @"KeyboardLayout";
 NSString *const PKInputMethodBundleID = @"org.projectkey.inputmethod.ProjectKey";
+NSString *const PKSettingsAppBundleID = @"org.projectkey.Settings";
 NSString *const PKClearChoicesNotification = @"org.projectkey.inputmethod.ProjectKey.ClearChoices";
 NSString *const PKReloadModelsNotification = @"org.projectkey.inputmethod.ProjectKey.ReloadModels";
 NSString *const PKSyncTabInterceptNotification = @"org.projectkey.inputmethod.ProjectKey.SyncTabIntercept";
 NSString *const PKQueryTabPermissionNotification = @"org.projectkey.inputmethod.ProjectKey.QueryTabPermission";
 NSString *const PKRequestTabPermissionNotification = @"org.projectkey.inputmethod.ProjectKey.RequestTabPermission";
 NSString *const PKTabPermissionStatusNotification = @"org.projectkey.inputmethod.ProjectKey.TabPermissionStatus";
+NSString *const PKOpenSettingsNotification = @"org.projectkey.inputmethod.ProjectKey.OpenSettings";
+NSString *const PKOpenWelcomeNotification = @"org.projectkey.inputmethod.ProjectKey.OpenWelcome";
 
 // The settings app is the bundled process that is not the input method; the tests have no bundle.
 static BOOL InSettingsApp(void) {
@@ -91,9 +83,19 @@ NSUserDefaults *PKDefaults(void) {
 
 NSBundle *PKInputMethodBundle(void) {
   if (!InSettingsApp()) return NSBundle.mainBundle;
-  // Where install.sh and the Homebrew cask put it.
+  // When launched from ProjectKey.app/Contents/Helpers/Project Key 設定.app, use the enclosing bundle.
+  NSURL *parent = NSBundle.mainBundle.bundleURL.URLByDeletingLastPathComponent;
+  if ([parent.lastPathComponent isEqualToString:@"Helpers"]) {
+    NSURL *contents = parent.URLByDeletingLastPathComponent;
+    if ([contents.lastPathComponent isEqualToString:@"Contents"]) {
+      NSBundle *enclosing = [NSBundle bundleWithURL:contents.URLByDeletingLastPathComponent];
+      if ([enclosing.bundleIdentifier isEqualToString:PKInputMethodBundleID]) return enclosing;
+    }
+  }
+  // Where install.sh, package.sh and the Homebrew cask put it.
   NSString *installed = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Input Methods/ProjectKey.app"];
-  return [NSBundle bundleWithPath:installed];
+  if (NSBundle *bundle = [NSBundle bundleWithPath:installed]) return bundle;
+  return [NSBundle bundleWithPath:@"/Library/Input Methods/ProjectKey.app"];
 }
 
 NSURL *PKSupportDirectory(void) {
@@ -221,6 +223,35 @@ void PKRevealInputMethodInFinder(void) {
   [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[ bundleURL ]];
 }
 
+static NSURL *SettingsAppURL(void) {
+  NSFileManager *files = NSFileManager.defaultManager;
+  NSString *installed = [NSHomeDirectory() stringByAppendingPathComponent:@"Applications/Project Key 設定.app"];
+  if ([files fileExistsAtPath:installed]) return [NSURL fileURLWithPath:installed isDirectory:YES];
+  NSURL *helper = [NSBundle.mainBundle.bundleURL URLByAppendingPathComponent:@"Contents/Helpers/Project Key 設定.app" isDirectory:YES];
+  if (helper && [files fileExistsAtPath:helper.path]) return helper;
+  return nil;
+}
+
+void PKLaunchSettingsApp(BOOL welcome) {
+  if (!NSBundle.mainBundle.bundleIdentifier) return;  // unit tests run without a bundle
+  NSArray<NSRunningApplication *> *running = [NSRunningApplication runningApplicationsWithBundleIdentifier:PKSettingsAppBundleID];
+  if (running.count > 0) {
+    PostDistributedNotification(welcome ? PKOpenWelcomeNotification : PKOpenSettingsNotification);
+    if (NSURL *url = running.firstObject.bundleURL ?: SettingsAppURL()) {
+      NSWorkspaceOpenConfiguration *config = [NSWorkspaceOpenConfiguration configuration];
+      config.activates = YES;
+      [NSWorkspace.sharedWorkspace openApplicationAtURL:url configuration:config completionHandler:nil];
+    }
+    return;
+  }
+  NSURL *url = SettingsAppURL();
+  if (!url) return;
+  NSWorkspaceOpenConfiguration *config = [NSWorkspaceOpenConfiguration configuration];
+  config.activates = YES;
+  if (welcome) config.arguments = @[ @"--welcome" ];
+  [NSWorkspace.sharedWorkspace openApplicationAtURL:url configuration:config completionHandler:nil];
+}
+
 @implementation PKSettingsWindow
 
 + (void)registerDefaults {
@@ -284,32 +315,6 @@ void PKRevealInputMethodInFinder(void) {
     PKKeyboardLayoutKey : @0,
     PKSimplifiedKeyboardLayoutKey : @-1,
   }];
-}
-
-+ (void)showWithClearChoices:(void (^)(void))clearChoices models:(id<PKModels>)models {
-  static NSWindow *window;
-  // A new form each time: one opened again offers 清除 again and checks for an update again.
-  NSView *form = [PKSettingsForm makeViewWithClearChoices:clearChoices models:models];
-  if (!window) {
-    window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, form.fittingSize.width, form.fittingSize.height)
-                                         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
-                                                   NSWindowStyleMaskFullSizeContentView
-                                           backing:NSBackingStoreBuffered
-                                             defer:YES];
-    window.title = @"Project Key 設定";
-    window.identifier = @"ProjectKeySettingsWindow";
-    window.toolbarStyle = NSWindowToolbarStyleUnified;  // the sidebar runs up beside the traffic lights
-    // SwiftUI puts the split view's title in a toolbar only when the window has one. Icon only:
-    // the default leaves a row for labels under the items, 14pt taller than System Settings'.
-    window.toolbar = [[NSToolbar alloc] init];
-    window.toolbar.displayMode = NSToolbarDisplayModeIconOnly;
-    window.releasedWhenClosed = NO;
-    [window center];
-  }
-  if (!window.visible) window.contentView = form;  // an open window keeps its state
-  // The input method is a background app; it has to come forward for the window to take keys.
-  [NSApp activateIgnoringOtherApps:YES];
-  [window makeKeyAndOrderFront:nil];
 }
 
 @end

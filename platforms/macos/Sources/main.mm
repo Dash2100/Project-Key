@@ -3,44 +3,31 @@
 #import <InputMethodKit/InputMethodKit.h>
 
 #import "CandidatePanel.h"
-#import "ProjectKey-Swift.h"
 #import "SettingsWindow.h"
 #include "Composer.h"
 #include "DiagLog.h"
 #include "MixedWords.h"
 #include "UserChoices.h"
 
-// The settings preview's models: the bundled ones, with nothing newer downloaded.
-@interface PKPreviewModels : NSObject <PKModels>
-@end
-
-@implementation PKPreviewModels
-- (NSString *)version {
-  NSString *path = [NSBundle.mainBundle pathForResource:@"models-version" ofType:@"txt"];
-  NSString *text = path ? [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil] : nil;
-  return [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] ?: @"";
+// Whether Project Key is already an enabled input source, checked without loading SwiftUI.
+static bool IsInputSourceEnabled(NSString *bundleID) {
+  if (!bundleID.length) return true;
+  NSDictionary *filter = @{(__bridge NSString *)kTISPropertyBundleID : bundleID};
+  CFArrayRef list = TISCreateInputSourceList((__bridge CFDictionaryRef)filter, true);
+  if (!list) return false;
+  bool enabled = false;
+  CFIndex count = CFArrayGetCount(list);
+  for (CFIndex i = 0; i < count; i++) {
+    TISInputSourceRef source = (TISInputSourceRef)CFArrayGetValueAtIndex(list, i);
+    CFBooleanRef flag = (CFBooleanRef)TISGetInputSourceProperty(source, kTISPropertyInputSourceIsEnabled);
+    if (flag && CFBooleanGetValue(flag)) {
+      enabled = true;
+      break;
+    }
+  }
+  CFRelease(list);
+  return enabled;
 }
-- (BOOL)loaded {
-  return [NSBundle.mainBundle pathForResource:@"bigram" ofType:@"bin"] && [NSBundle.mainBundle pathForResource:@"chars" ofType:@"bin"];
-}
-- (NSURL *)downloads {
-  return [NSURL fileURLWithPath:NSTemporaryDirectory()];
-}
-- (BOOL)reload {
-  return NO;
-}
-- (BOOL)advancedSupported {
-  return NO;
-}
-- (NSString *)speechVersionIn:(NSString *)folder {
-  return @"";
-}
-- (NSURL *)speechDownloadsIn:(NSString *)folder {
-  return [NSURL fileURLWithPath:NSTemporaryDirectory()];
-}
-- (void)reloadAdvanced {
-}
-@end
 
 // Opening the running input method again (from Spotlight or Finder) shows the settings, which
 // stay reachable when the input menu is gone, for example after the source was removed.
@@ -264,20 +251,11 @@ int main(int argc, const char *argv[]) {
       content.rows = @[ @[ @"我們", @"我沒", @"外面", @"文明" ] ];
       content.selection = 0;
       [[PKCandidatePanel pngForContent:content proofBelow:NO] writeToFile:[dir stringByAppendingPathComponent:@"typing-hint.png"] atomically:YES];
-      NSView *form = [PKSettingsForm makeViewWithClearChoices:^{
+      NSURL *settingsExec = [bundle.bundleURL URLByAppendingPathComponent:@"Contents/Helpers/Project Key 設定.app/Contents/MacOS/ProjectKeySettings"];
+      if (settingsExec && [NSFileManager.defaultManager isExecutableFileAtPath:settingsExec.path]) {
+        NSTask *preview = [NSTask launchedTaskWithLaunchPath:settingsExec.path arguments:@[ @"--preview", dir ]];
+        [preview waitUntilExit];
       }
-                                                       models:[[PKPreviewModels alloc] init]];
-      NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, form.fittingSize.width, form.fittingSize.height)
-                                                     styleMask:NSWindowStyleMaskBorderless
-                                                       backing:NSBackingStoreBuffered
-                                                         defer:NO];
-      window.contentView = form;
-      [form layoutSubtreeIfNeeded];
-      [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
-      NSBitmapImageRep *rep = [form bitmapImageRepForCachingDisplayInRect:form.bounds];
-      [form cacheDisplayInRect:form.bounds toBitmapImageRep:rep];
-      [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:[dir stringByAppendingPathComponent:@"settings.png"] atomically:YES];
-      [PKWelcome previewInto:dir models:[[PKPreviewModels alloc] init]];
       return 0;
     }
     if (InstallFromOutside(bundle)) return 0;
@@ -294,7 +272,7 @@ int main(int argc, const char *argv[]) {
     PKStartTabInterceptService();
     PKAppDelegate *delegate = [[PKAppDelegate alloc] init];  // NSApp holds its delegate weakly
     NSApp.delegate = delegate;
-    [PKWelcome showIfNeededWithModels:PKInputMethodModels()];
+    if (!IsInputSourceEnabled(bundle.bundleIdentifier)) PKLaunchSettingsApp(YES);
     [NSApp run];
   }
   return 0;

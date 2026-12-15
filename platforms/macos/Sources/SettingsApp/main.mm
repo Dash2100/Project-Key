@@ -4,9 +4,20 @@
 // notifications, as the Windows settings app tells the engine server through its pipe.
 #import <Cocoa/Cocoa.h>
 
+#include <cstring>
+
 #import "ProjectKey-Swift.h"
 #import "SettingsWindow.h"
 #include "Models.h"
+#include "TypingStats.h"
+
+NSData *PKTypingReport(NSInteger shape, NSInteger legends) {
+  NSURL *file = [PKSupportDirectory() URLByAppendingPathComponent:@"typing-stats.txt"];
+  ProjectKey::TypingStats stats(file.path.UTF8String);
+  if (!stats.saved()) return nil;
+  auto json = stats.report(static_cast<int>(shape), static_cast<int>(legends));
+  return [NSData dataWithBytes:json.data() length:json.size()];
+}
 
 namespace {
 
@@ -60,12 +71,71 @@ void Post(NSString *name) {
 }
 @end
 
+// The settings preview's models: the bundled ones, with nothing newer downloaded.
+@interface PKPreviewModels : NSObject <PKModels>
+@end
+
+@implementation PKPreviewModels
+- (NSString *)version {
+  NSBundle *imBundle = PKInputMethodBundle();
+  NSString *path = [imBundle pathForResource:@"models-version" ofType:@"txt"];
+  NSString *text = path ? [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil] : nil;
+  return [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] ?: @"";
+}
+- (BOOL)loaded {
+  NSBundle *imBundle = PKInputMethodBundle();
+  return [imBundle pathForResource:@"bigram" ofType:@"bin"] && [imBundle pathForResource:@"chars" ofType:@"bin"];
+}
+- (NSURL *)downloads {
+  return [NSURL fileURLWithPath:NSTemporaryDirectory()];
+}
+- (BOOL)reload {
+  return NO;
+}
+- (BOOL)advancedSupported {
+  return NO;
+}
+- (NSString *)speechVersionIn:(NSString *)folder {
+  return @"";
+}
+- (NSURL *)speechDownloadsIn:(NSString *)folder {
+  return [NSURL fileURLWithPath:NSTemporaryDirectory()];
+}
+- (void)reloadAdvanced {
+}
+@end
+
 BOOL PKTabEventTapActive(void) {
   return NO;
 }
 
+static void ShowSettingsWindow(void (^clearChoices)(void), id<PKModels> models) {
+  static NSWindow *window;
+  // A new form each time: one opened again offers 清除 again and checks for an update again.
+  NSView *form = [PKSettingsForm makeViewWithClearChoices:clearChoices models:models];
+  if (!window) {
+    window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, form.fittingSize.width, form.fittingSize.height)
+                                         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
+                                                   NSWindowStyleMaskFullSizeContentView
+                                           backing:NSBackingStoreBuffered
+                                             defer:YES];
+    window.title = @"Project Key 設定";
+    window.identifier = @"ProjectKeySettingsWindow";
+    window.toolbarStyle = NSWindowToolbarStyleUnified;  // the sidebar runs up beside the traffic lights
+    // SwiftUI puts the split view's title in a toolbar only when the window has one. Icon only:
+    // the default leaves a row for labels under the items, 14pt taller than System Settings'.
+    window.toolbar = [[NSToolbar alloc] init];
+    window.toolbar.displayMode = NSToolbarDisplayModeIconOnly;
+    window.releasedWhenClosed = NO;
+    [window center];
+  }
+  if (!window.visible) window.contentView = form;  // an open window keeps its state
+  [NSApp activateIgnoringOtherApps:YES];
+  [window makeKeyAndOrderFront:nil];
+}
+
 void PKShowSettings(void) {
-  [PKSettingsWindow showWithClearChoices:^{
+  ShowSettingsWindow(^{
     for (NSString *name in @[ @"personal.txt", @"choices.txt" ]) {
       NSURL *file = [PKSupportDirectory() URLByAppendingPathComponent:name];
       NSError *error = nil;
@@ -75,7 +145,7 @@ void PKShowSettings(void) {
       }
     }
     Post(PKClearChoicesNotification);  // the input method also forgets the choices it holds in memory
-  } models:[[PKInstalledModels alloc] init]];
+  }, [[PKInstalledModels alloc] init]);
 }
 
 @interface PKSettingsApp : NSObject <NSApplicationDelegate>
@@ -93,6 +163,30 @@ void PKShowSettings(void) {
 
 int main(int argc, const char *argv[]) {
   @autoreleasepool {
+    if (argc > 2 && strcmp(argv[1], "--preview") == 0) {
+      [NSApplication sharedApplication];
+      [PKSettingsWindow registerDefaults];
+      NSString *dir = @(argv[2]);
+      PKPreviewModels *previewModels = [[PKPreviewModels alloc] init];
+      NSView *form = [PKSettingsForm makeViewWithClearChoices:^{
+      } models:previewModels];
+      NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, form.fittingSize.width, form.fittingSize.height)
+                                                     styleMask:NSWindowStyleMaskBorderless
+                                                       backing:NSBackingStoreBuffered
+                                                         defer:NO];
+      window.contentView = form;
+      [form layoutSubtreeIfNeeded];
+      [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
+      NSBitmapImageRep *rep = [form bitmapImageRepForCachingDisplayInRect:form.bounds];
+      [form cacheDisplayInRect:form.bounds toBitmapImageRep:rep];
+      [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:[dir stringByAppendingPathComponent:@"settings.png"] atomically:YES];
+      [PKWelcome previewInto:dir models:previewModels];
+      return 0;
+    }
+    bool welcomeOnly = false;
+    for (int i = 1; i < argc; i++) {
+      if (strcmp(argv[i], "--welcome") == 0) welcomeOnly = true;
+    }
     NSApplication *app = NSApplication.sharedApplication;
     static PKSettingsApp *delegate = [[PKSettingsApp alloc] init];
     app.delegate = delegate;
@@ -111,7 +205,19 @@ int main(int argc, const char *argv[]) {
       return 1;
     }
     [PKSettingsWindow registerDefaults];
-    PKShowSettings();
+    NSDistributedNotificationCenter *center = NSDistributedNotificationCenter.defaultCenter;
+    [center addObserverForName:PKOpenSettingsNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *) {
+      PKShowSettings();
+    }];
+    [center addObserverForName:PKOpenWelcomeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *) {
+      [PKWelcome showIfNeededWithModels:[[PKInstalledModels alloc] init]];
+    }];
+    if (welcomeOnly) {
+      [PKWelcome showIfNeededWithModels:[[PKInstalledModels alloc] init]];
+      if (app.windows.count == 0) return 0;
+    } else {
+      PKShowSettings();
+    }
     [app run];
   }
   return 0;
