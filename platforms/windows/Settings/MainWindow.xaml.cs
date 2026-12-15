@@ -1347,6 +1347,8 @@ public sealed partial class MainWindow : Window {
       };
       expander.Items.Add(new CommunityToolkit.WinUI.Controls.SettingsCard {
         Content = BuildReleaseBody(rel),
+        // Left gives Content the card's full width; the default right slot sizes to content, so text never wraps.
+        ContentAlignment = CommunityToolkit.WinUI.Controls.ContentAlignment.Left,
         HorizontalContentAlignment = HorizontalAlignment.Stretch,
       });
       ReleaseHistory.Children.Add(expander);

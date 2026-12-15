@@ -9,7 +9,7 @@
     <MicaBackdrop />
   </Window.SystemBackdrop>
   <!-- The window is macOS's size, 700 by 500 under the title bar (WindowFit fits it to Root); a longer page scrolls. -->
-  <Grid x:Name="Root" Height="548" VerticalAlignment="Top">
+  <Grid x:Name="Root" Height="620" VerticalAlignment="Top">
     <Grid.RowDefinitions>
       <RowDefinition Height="48" />
       <RowDefinition Height="*" />
