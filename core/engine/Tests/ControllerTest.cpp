@@ -2,6 +2,7 @@
 // user does: type a sentence, fix a doubtful word, commit.
 // Usage: ControllerTest <path to data.txt>, with associated-phrases-v2.txt beside it
 #undef NDEBUG
+#include "SentenceModelFile.h"
 #include "TestDirectory.h"
 #include <algorithm>
 #include <cassert>
@@ -3399,6 +3400,27 @@ int main(int argc, char** argv) {
     Type(localCtrl, "su3");
     assert(localClient.marked == zhPick);        // Zhuyin memory untouched by ClearPinyinChoices
     EscapeAll(localCtrl, localClient);
+  }
+  // Space sends the sentence the deferred reranking showed, though closing its open syllable walks it again.
+  {
+    std::string sentencePath = (TestRoot() / "ControllerTest-sentence-favor.bin").string();
+    WriteSentenceModel(sentencePath, {"候", "選", "字", "自"}, "自");
+    auto favoring = std::make_shared<ProjectKey::SentenceModel>();
+    assert(favoring->load(sentencePath));
+    MemorySettings localSettings;
+    localSettings.set(Setting::kKeyboardLayout, 5);
+    Environment local;
+    local.settings = &localSettings;
+    local.lm = env.lm;
+    local.sentences = favoring;
+    FakeClient localClient;
+    Controller localCtrl(local, localClient);
+    localCtrl.setDeferredRerank(true);
+    Type(localCtrl, "houxuanzi");
+    localCtrl.refine();
+    assert(Joined(localClient.panel.segments) == "候選自");
+    assert(localCtrl.handleKey(Special(ProjectKey::Key::kSpace)));
+    assert(localClient.committed == "候選自");
   }
   // With digit picking, the row shown while typing is numbered and a digit takes its word; a digit
   // with nothing composed is the app's.

@@ -813,6 +813,7 @@ void Controller::commit() {
 
 void Controller::commitSentence() {
   composer_->endOpenSyllable();  // 為 for ㄨㄟ typed last without a tone, where 簡拼 is off
+  composer_->refine();           // that walk dropped the deferred reranking the text was shown with
   commitWithAssociated(composer_->text() + composer_->pendingReading());
 }
 
