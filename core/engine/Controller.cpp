@@ -3343,7 +3343,34 @@ void Controller::refresh() {
         // The grid's first row, as choosing shows it, so a digit means the same word in both.
         int readingIndex;
         std::vector<std::string> all = choicesFor(*segment, &readingIndex);
-        guesses.assign(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(firstRowSize(all)));
+        if (!env_.candidatesAlwaysOpen && roman_.offers.empty()) {
+          // Keep emojis out of the passive typing row so typing never decodes emoji bitmaps;
+          // they remain in `all` right after the first row when the user opens candidates.
+          int limit = columns();
+          int used = 0;
+          std::vector<std::string> skipped;
+          size_t i = 0;
+          for (; i < all.size(); i++) {
+            if (Metrics::IsSingleEmoji(all[i]) && all[i] != segment->text) {
+              skipped.push_back(all[i]);
+              continue;
+            }
+            int width = span(all[i], limit);
+            if (used + width > limit) break;
+            used += width;
+            guesses.push_back(all[i]);
+          }
+          if (!skipped.empty()) {
+            std::vector<std::string> ordered;
+            ordered.reserve(all.size());
+            ordered.insert(ordered.end(), guesses.begin(), guesses.end());
+            ordered.insert(ordered.end(), skipped.begin(), skipped.end());
+            ordered.insert(ordered.end(), all.begin() + static_cast<std::ptrdiff_t>(i), all.end());
+            all = std::move(ordered);
+          }
+        } else {
+          guesses.assign(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(firstRowSize(all)));
+        }
         std::vector<int> rowStarts, columns;
         pack(all, &rowStarts, &columns);
         // Folded as when choosing: with more rows, the page label, drawn with a down chevron.

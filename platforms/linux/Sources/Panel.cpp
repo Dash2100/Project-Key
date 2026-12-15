@@ -264,7 +264,9 @@ Panel::Panel(fcitx::Instance* instance, const Settings& settings) : settings_(se
   keyFont_ = Font(kKeyFont, kKeySize, PANGO_WEIGHT_MEDIUM);
   badgeFont_ = Font(kTextFont, kBadgeSize, PANGO_WEIGHT_MEDIUM);
   // Every column fits a two-character word.
-  columnWidth_ = kCellSide + width("6", labelFont_) + kLabelGap + width("國國", candidateFont_) + kCellSide;
+  cellPadding_ = kCellSide + width("6", labelFont_) + kLabelGap + kCellSide;
+  emWidth_ = width("國", candidateFont_);
+  columnWidth_ = cellPadding_ + width("國國", candidateFont_);
   watchAppearance(instance);
 }
 
@@ -313,10 +315,13 @@ std::vector<std::string> Panel::problems() const {
 
 // A cell's natural width: side padding, label, gap, text, side padding.
 float Panel::cellWidth(const std::string& candidate) const {
-  return kCellSide + width("6", labelFont_) + kLabelGap + width(candidate, candidateFont_) + kCellSide;
+  return cellPadding_ + width(candidate, candidateFont_);
 }
 
 int Panel::span(const std::string& candidate) const {
+  if (int units = EstimatedFullWidthUnits(candidate); units > 0) {
+    return EstimatedColumns(units, cellPadding_, emWidth_, columnWidth_, kMaxGridColumns);
+  }
   int span = static_cast<int>(std::ceil((cellWidth(candidate) + kCellGap) / (columnWidth_ + kCellGap)));
   return std::clamp(span, 1, kMaxGridColumns);
 }

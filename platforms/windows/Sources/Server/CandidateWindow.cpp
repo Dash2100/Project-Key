@@ -389,7 +389,7 @@ void CandidateWindow::show(const PanelContent& content, const RECT& anchor, HWND
     std::vector<int> spans;
     std::vector<float> naturalWidths;
     for (const std::string& word : row) {
-      spans.push_back(fonts_.span(Widen(word)));
+      spans.push_back(fonts_.span(word));
       naturalWidths.push_back(fonts_.cellWidth(Widen(word)));
     }
     float pageLine = content_->pageLabel.empty() ? 0 : PageLineWidth(fonts_.widthOf(Widen(ReservedPageLabel(content_->pageLabel)), fonts_.page()));

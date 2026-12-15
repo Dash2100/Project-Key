@@ -2977,8 +2977,29 @@ int main(int argc, char** argv) {
   // once 表情符號表 is on (off by default).
   settings.set(Setting::kEmojiList, 1);
   std::string emojiPath = (std::filesystem::path(env.userPhrasesPath).parent_path() / "ControllerTest-emoji.txt").string();
-  std::ofstream(emojiPath) << "G\t表情\t😀 😃\nG\t動物\t🐶 🐱\nK\tㄨㄛˇ\t😀\n";
+  std::ofstream(emojiPath) << "G\t表情\t😀 😃\nG\t動物\t🐶 🐱\nK\tㄨㄛˇ\t😀\nK\tㄐㄧㄣ-ㄊㄧㄢ\t☀️\n";
   env.lm->loadEmoji(emojiPath);
+  // Passive typing row omits emojis so typing never decodes emoji bitmaps, while choosing keeps them and page counts match.
+  settings.set(Setting::kCandidatePosition, 1);
+  Type(controller, "rup wu0 ");
+  assert(client.panelVisible && !client.panel.rows.empty());
+  assert(std::find(client.panel.rows[0].begin(), client.panel.rows[0].end(), "☀️") == client.panel.rows[0].end());
+  {
+    std::string emojiTypingPage = client.panel.pageLabel;
+    assert(controller.handleKey(Special(ProjectKey::Key::kDown)));
+    assert(client.panel.pageLabel == emojiTypingPage);
+    assert(std::find(controller.candidates().begin(), controller.candidates().end(), "☀️") != controller.candidates().end());
+  }
+  EscapeAll(controller, client);
+  settings.remove(Setting::kCandidatePosition);
+  // Fast-path span estimator covers CJK, Kana, Bopomofo, and single emoji (ZWJ, flags, keycaps, variation selectors).
+  assert(Metrics::IsSingleEmoji("😀") && Metrics::IsSingleEmoji("☀️") && Metrics::IsSingleEmoji("🇹🇼") &&
+         Metrics::IsSingleEmoji("1️⃣") && Metrics::IsSingleEmoji("👨‍👩‍👧‍👦") && Metrics::IsSingleEmoji("Ⓜ️"));
+  assert(!Metrics::IsSingleEmoji("我") && !Metrics::IsSingleEmoji("我😀") && !Metrics::IsSingleEmoji("😀😀") &&
+         !Metrics::IsSingleEmoji("abc"));
+  assert(Metrics::EstimatedFullWidthUnits("我") == 1 && Metrics::EstimatedFullWidthUnits("我們") == 2 &&
+         Metrics::EstimatedFullWidthUnits("程式設計") == 4 && Metrics::EstimatedFullWidthUnits("😀") == 1 &&
+         Metrics::EstimatedFullWidthUnits("ChatGPT") == 0);
   Type(controller, "ji3");
   assert(controller.handleKey(Special(ProjectKey::Key::kDown)));
   assert(std::find(controller.candidates().begin(), controller.candidates().end(), "😀") != controller.candidates().end());

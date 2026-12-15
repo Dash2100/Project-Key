@@ -13,6 +13,8 @@
 #include <utility>
 #include <vector>
 
+#include "Utf8.h"
+
 namespace ProjectKey::Metrics {
 
 constexpr float kGapToText = 8, kAnchorInset = 16;
@@ -74,6 +76,75 @@ constexpr int kWindowFadeMs = 120;
 // Right edge of the grid's last column, without a trailing inter-cell gap.
 constexpr float GridRight(float columnWidth, int gridColumns) {
   return gridColumns > 0 ? kRowLeft + gridColumns * columnWidth + (gridColumns - 1) * kCellGap : kRowLeft;
+}
+
+inline bool IsEmojiBaseCodePoint(char32_t cp) {
+  return (cp >= 0x1F000 && cp <= 0x1FAFF) || (cp >= 0x2600 && cp <= 0x27BF) ||
+         (cp >= 0x231A && cp <= 0x23FF) || (cp >= 0x2B00 && cp <= 0x2BFF) ||
+         cp == 0x00A9 || cp == 0x00AE || cp == 0x203C || cp == 0x2049 ||
+         cp == 0x2122 || cp == 0x2139 || (cp >= 0x2194 && cp <= 0x2199) ||
+         cp == 0x21A9 || cp == 0x21AA || cp == 0x24C2 || cp == 0x25AA || cp == 0x25AB ||
+         cp == 0x25B6 || cp == 0x25C0 || (cp >= 0x25FB && cp <= 0x25FE) ||
+         cp == 0x2934 || cp == 0x2935 || cp == 0x3030 || cp == 0x303D ||
+         cp == 0x3297 || cp == 0x3299 || cp == 0x20E3;
+}
+
+inline bool IsSingleEmoji(std::string_view text) {
+  if (text.empty()) return false;
+  char32_t cps[16];
+  size_t n = 0;
+  bool hasBase = false;
+  bool hasKeycap = false;
+  for (size_t i = 0; i < text.size();) {
+    if (n >= 16) return false;
+    char32_t cp = NextCodePoint(text, i);
+    cps[n++] = cp;
+    if (IsEmojiBaseCodePoint(cp)) hasBase = true;
+    if (cp == 0x20E3) hasKeycap = true;
+  }
+  if (!hasBase) return false;
+  if (n == 2 && cps[0] >= 0x1F1E6 && cps[0] <= 0x1F1FF && cps[1] >= 0x1F1E6 && cps[1] <= 0x1F1FF) return true;
+  if (hasKeycap && n <= 3) return true;
+  for (size_t i = 1; i < n;) {
+    char32_t cp = cps[i];
+    if (cp == 0x200D) {
+      if (i + 1 >= n) return false;
+      i += 2;
+    } else if (cp == 0xFE0E || cp == 0xFE0F || cp == 0x20E3 ||
+               (cp >= 0x1F3FB && cp <= 0x1F3FF) || (cp >= 0xE0020 && cp <= 0xE007F)) {
+      i++;
+    } else {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Full-width em count for candidates whose grid span is known without font shaping:
+// 1 for any single code point or single emoji grapheme, N for pure full-width CJK/Kana/Bopomofo text,
+// 0 to fall back to font metrics.
+inline int EstimatedFullWidthUnits(std::string_view text) {
+  if (text.empty()) return 0;
+  if (IsSingleEmoji(text)) return 1;
+  int count = 0;
+  bool allFull = true;
+  for (size_t i = 0; i < text.size();) {
+    char32_t cp = NextCodePoint(text, i);
+    bool full = (cp >= 0x3000 && cp <= 0x312F) || (cp >= 0x31A0 && cp <= 0x31BF) ||
+                (cp >= 0x3200 && cp <= 0x33FF) || (cp >= 0x3400 && cp <= 0x4DBF) ||
+                (cp >= 0x4E00 && cp <= 0x9FFF) || (cp >= 0xF900 && cp <= 0xFAFF) ||
+                (cp >= 0xFF01 && cp <= 0xFF60) || (cp >= 0x20000 && cp <= 0x3FFFF);
+    if (!full) allFull = false;
+    count++;
+    if (!allFull && count > 1) return 0;
+  }
+  return count;
+}
+
+inline int EstimatedColumns(int units, float cellPadding, float emWidth, float columnWidth, int maxColumns) {
+  if (units <= 2) return 1;
+  int span = static_cast<int>(std::ceil((cellPadding + static_cast<float>(units) * emWidth + kCellGap) / (columnWidth + kCellGap)));
+  return std::clamp(span, 1, maxColumns);
 }
 
 // Where a row's cells sit. Unfolded they take their grid columns (a span of columnWidth), so the

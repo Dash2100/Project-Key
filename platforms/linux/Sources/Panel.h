@@ -161,7 +161,7 @@ class Panel {
   std::unique_ptr<fcitx::EventSourceTime> fontsTimer_;
   PangoFontDescription *proofFont_ = nullptr, *candidateFont_ = nullptr, *labelFont_ = nullptr, *pageFont_ = nullptr,
                        *keyFont_ = nullptr, *badgeFont_ = nullptr;
-  float columnWidth_ = 0;
+  float cellPadding_ = 0, emWidth_ = 0, columnWidth_ = 0;
 
   std::unique_ptr<Window> panel_;
   bool synchronizedBackdrops_ = false;

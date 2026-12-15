@@ -9,7 +9,7 @@
 // file cannot be opened or a read fails, the record is read in the mapping.
 //
 // Each thread caches reads of up to 4 KiB to avoid repeated system calls without locking.
-// The cache holds 256 blocks on Linux and 1024 elsewhere.
+// The cache holds 256 blocks on Linux and Apple systems and 1024 elsewhere.
 #pragma once
 
 #include "ScratchBuffer.h"
@@ -118,7 +118,7 @@ class FileReads {
 #endif
     return mapped;
   }
-  // Frees the calling thread's cache of reads (1 MiB on Linux), as a composition ends.
+  // Frees the calling thread's cache of reads (1 MiB on Linux and Apple systems), as a composition ends.
   static void DropCache() {
 #ifdef PROJECTKEY_FILE_READS
     ScratchBuffer<Block>().swap(Blocks());
@@ -145,7 +145,7 @@ class FileReads {
 
  private:
 #ifdef PROJECTKEY_FILE_READS
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
   static constexpr int kBlockBits = 8;  // 1 MiB per thread, shared by all model files
 #else
   static constexpr int kBlockBits = 10;

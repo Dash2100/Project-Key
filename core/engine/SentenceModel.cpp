@@ -14,7 +14,7 @@
 
 
 #include <sys/mman.h>
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
 #include <unistd.h>  // sysconf
 #endif
 
@@ -1264,8 +1264,10 @@ void SentenceModel::matMulTransposed(const float* x, int rows, const WeightMatri
 
 // Runs each node's position; a parent is in the cache already or earlier in the batch, whose keys
 // and values for a layer are all in place before any node attends in that layer.
-void SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Cache::Scratch& buf) const {
+void SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Cache& cache) const {
+  Cache::Scratch& buf = cache.scratch;
   const int e = embd_, headSize = e / heads_;
+  const size_t kvStride = static_cast<size_t>(layers_) * e;
   const float invSqrtHead = 1.0f / std::sqrt(static_cast<float>(headSize));
   const size_t xSize = static_cast<size_t>(rows) * e;
   buf.x.resize(xSize);
@@ -1287,8 +1289,14 @@ void SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
   std::vector<float> head(static_cast<size_t>(headSize));  // one cached value, widened
   for (int r = 0; r < rows; r++) {
     Node& node = *nodes[r];
-    node.keys.assign(static_cast<size_t>(layers_) * e, 0.0f);
-    node.values.assign(static_cast<size_t>(layers_) * e, 0);
+    if (node.slot == UINT32_MAX) {
+      if (!cache.freeSlots.empty()) {
+        node.slot = cache.freeSlots.back();
+        cache.freeSlots.pop_back();
+      } else {
+        node.slot = cache.slotCount++;
+      }
+    }
     const float* tokPtr = nullptr;
     if (tokenEmbedding_.fp16) {
       WidenFp16Row(tokenEmbedding_.fp16 + static_cast<size_t>(tokens[r]) * e, tokRow.data(), e);
@@ -1302,6 +1310,21 @@ void SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
     float* dst = x.data() + static_cast<size_t>(r) * e;
     for (int i = 0; i < e; i++) dst[i] = tokPtr[i] + posPtr[i];
   }
+  if (static_cast<size_t>(cache.slotCount) * kvStride > cache.keySlab.size()) {
+    const size_t slots = cache.slotCount;
+    if (cache.keySlab.capacity() == 0) {
+      const size_t initial = std::max(slots, kCacheSize + static_cast<size_t>(context_) + kRunRows);
+      cache.keySlab.reserve(initial * kvStride);
+      cache.valueSlab.reserve(initial * kvStride);
+      cache.outputSlab.reserve(initial * e);
+    }
+    cache.keySlab.resize(slots * kvStride);
+    cache.valueSlab.resize(slots * kvStride);
+    cache.outputSlab.resize(slots * e);
+  }
+  float* const keySlab = cache.keySlab.data();
+  uint16_t* const valueSlab = cache.valueSlab.data();
+  float* const outputSlab = cache.outputSlab.data();
   ScratchBuffer<float>* scratch = nullptr;
 #if PK_USE_APPLE_ACCELERATE
   // cblas_sgemm reads floats, so each matrix is widened here as it is used: the largest, fcW, is 4e by e.
@@ -1314,9 +1337,9 @@ void SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
     LayerNorm(x.data(), rows, e, layer.ln1w, layer.ln1b, a.data());
     matMul(a.data(), rows, layer.attnW, layer.attnB, qkv.data(), scratch);
     for (int r = 0; r < rows; r++) {
-      std::memcpy(&nodes[r]->keys[static_cast<size_t>(l) * e], &qkv[static_cast<size_t>(r) * 3 * e + e],
-                  static_cast<size_t>(e) * sizeof(float));
-      NarrowFp16Row(&qkv[static_cast<size_t>(r) * 3 * e + 2 * e], &nodes[r]->values[static_cast<size_t>(l) * e], e);
+      const size_t kvBase = static_cast<size_t>(nodes[r]->slot) * kvStride + static_cast<size_t>(l) * e;
+      std::memcpy(keySlab + kvBase, &qkv[static_cast<size_t>(r) * 3 * e + e], static_cast<size_t>(e) * sizeof(float));
+      NarrowFp16Row(&qkv[static_cast<size_t>(r) * 3 * e + 2 * e], valueSlab + kvBase, e);
     }
     for (int r = 0; r < rows; r++) {
       const float* q = &qkv[static_cast<size_t>(r) * 3 * e];
@@ -1324,7 +1347,8 @@ void SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
         float most = -std::numeric_limits<float>::infinity();
         int count = 0;
         for (const Node* at = nodes[r]; at; at = at->parent, count++) {
-          const float* kh = &at->keys[static_cast<size_t>(l) * e + static_cast<size_t>(h) * headSize];
+          const float* kh = keySlab + static_cast<size_t>(at->slot) * kvStride + static_cast<size_t>(l) * e +
+                            static_cast<size_t>(h) * headSize;
           const float* qh = &q[static_cast<size_t>(h) * headSize];
           float dot = DotProduct(qh, kh, headSize);
           weights[count] = dot * invSqrtHead;
@@ -1338,7 +1362,9 @@ void SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
         int k = 0;
         for (const Node* at = nodes[r]; at; at = at->parent, k++) {
           float weight = weights[k] * invSum;
-          WidenFp16Row(&at->values[static_cast<size_t>(l) * e + static_cast<size_t>(h) * headSize], head.data(), headSize);
+          const uint16_t* vh = valueSlab + static_cast<size_t>(at->slot) * kvStride + static_cast<size_t>(l) * e +
+                               static_cast<size_t>(h) * headSize;
+          WidenFp16Row(vh, head.data(), headSize);
           AddScaled(o, head.data(), weight, headSize);
         }
       }
@@ -1383,7 +1409,7 @@ void SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
 #endif
     matMul(hidden.data(), rows, layer.fcProjW, layer.fcProjB, out.data(), scratch);
     for (size_t i = 0; i < xSize; i++) x[i] += out[i];
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
     // A run reads every layer's weights once, 21 MB of the file: given back layer by layer, it holds one
     // layer's 3.5 MB at a time instead of the model.
     for (const WeightMatrix* weight : {&layer.attnW, &layer.projW, &layer.fcW, &layer.fcProjW}) {
@@ -1391,9 +1417,8 @@ void SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
       const char* data = weight->fp16 ? reinterpret_cast<const char*>(weight->fp16) : reinterpret_cast<const char*>(weight->int8);
       size_t from = static_cast<size_t>(data - file_.data());
       size_t to = from + static_cast<size_t>(weight->rows) * weight->cols * (weight->fp16 ? sizeof(uint16_t) : sizeof(int8_t));
-      from &= ~(page - 1);  // madvise takes whole pages
-      // Only inside the mapped file: the same call on any other memory would empty it.
-      if (to <= file_.length()) madvise(const_cast<char*>(file_.data()) + from, to - from, MADV_DONTNEED);
+      from &= ~(page - 1);  // pages are given back whole
+      if (to <= file_.length()) pages_.release(from, to - from);
     }
 #endif
   }
@@ -1403,8 +1428,8 @@ void SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
   if (skipSoftmax) {
     for (int r = 0; r < rows; r++) {
       nodes[r]->logSum = selfNormLogZ_;
-      nodes[r]->output.assign(a.begin() + static_cast<ptrdiff_t>(r) * e,
-                              a.begin() + static_cast<ptrdiff_t>(r + 1) * e);
+      std::memcpy(outputSlab + static_cast<size_t>(nodes[r]->slot) * e, a.data() + static_cast<size_t>(r) * e,
+                  static_cast<size_t>(e) * sizeof(float));
     }
     return;
   }
@@ -1425,8 +1450,8 @@ void SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
     float sum = 0.0f;
     vDSP_sve(exps.data(), 1, &sum, static_cast<vDSP_Length>(vocab_));
     nodes[r]->logSum = static_cast<float>(most + std::log(static_cast<double>(sum)));
-    nodes[r]->output.assign(a.begin() + static_cast<ptrdiff_t>(r) * e,
-                            a.begin() + static_cast<ptrdiff_t>(r + 1) * e);
+    std::memcpy(outputSlab + static_cast<size_t>(nodes[r]->slot) * e, a.data() + static_cast<size_t>(r) * e,
+                static_cast<size_t>(e) * sizeof(float));
   }
 #else
   auto finalizeRow = [&](int r) {
@@ -1435,8 +1460,8 @@ void SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
     double sum = 0.0;
     for (int v = 0; v < vocab_; v++) sum += std::exp(logits[v] - most);
     nodes[r]->logSum = static_cast<float>(most + std::log(sum));
-    nodes[r]->output.assign(a.begin() + static_cast<ptrdiff_t>(r) * e,
-                            a.begin() + static_cast<ptrdiff_t>(r + 1) * e);
+    std::memcpy(outputSlab + static_cast<size_t>(nodes[r]->slot) * e, a.data() + static_cast<size_t>(r) * e,
+                static_cast<size_t>(e) * sizeof(float));
   };
   if (rows >= 2) {
     Pool::Shared().run(rows, finalizeRow);
@@ -1464,15 +1489,15 @@ std::vector<double> SentenceModel::log10Probabilities(const std::vector<std::vec
   // order[until] on reads (the last one's stay when the call ends): first what this call did not read, as after
   // any call, then what it did. A call so holds at most kCacheSize + context + kRunRows nodes, not all it reads.
   auto flush = [&](size_t until) {
-    // On Linux a run gives each layer's pages back as it goes, 2 ms more CPU a key for 24 MB less held
-    // while a sentence is composed. Elsewhere they stay until the composition ends (Composer::clear):
-    // given back only after each run, they cost the CPU and leave the peak where it was.
-    if (!batch.empty()) run(batch.data(), tokens.data(), static_cast<int>(batch.size()), cache.scratch);
+    // On Linux and Apple systems a run gives each layer's pages back as it goes, holding one layer's
+    // 3.5 MB at a time instead of the whole model.
+    if (!batch.empty()) run(batch.data(), tokens.data(), static_cast<int>(batch.size()), cache);
     cache.computed += batch.size();
     batch.clear();
     tokens.clear();
     cache.scratch.tokRow.resize(static_cast<size_t>(embd_));
     std::vector<float>& tokRow = cache.scratch.tokRow;
+    const float* const outputSlab = cache.outputSlab.data();
     for (; scored < until; scored++) {
       const size_t s = order[scored];
       std::u32string prefix(1, kStart);
@@ -1480,15 +1505,16 @@ std::vector<double> SentenceModel::log10Probabilities(const std::vector<std::vec
       size_t usable = std::min(sentences[s].size(), static_cast<size_t>(context_) - 1);
       for (size_t i = 0; i <= usable; i++) {
         Node& node = cache.nodes.at(prefix);
+        const float* nodeOut = outputSlab + static_cast<size_t>(node.slot) * embd_;
         uint32_t next = i < usable ? sentences[s][i] : kEnd;
         float dot = 0.0f;
         if (tokenEmbedding_.fp16) {
           WidenFp16Row(tokenEmbedding_.fp16 + static_cast<size_t>(next) * embd_, tokRow.data(), embd_);
-          dot = DotProduct(node.output.data(), tokRow.data(), embd_);
+          dot = DotProduct(nodeOut, tokRow.data(), embd_);
         } else {
           DequantizeInt8Row(tokenEmbedding_.int8 + static_cast<size_t>(next) * embd_, tokenEmbedding_.scales[next],
                             tokRow.data(), embd_);
-          dot = DotProduct(node.output.data(), tokRow.data(), embd_);
+          dot = DotProduct(nodeOut, tokRow.data(), embd_);
         }
         total += dot - node.logSum;
         if (i < usable) prefix += static_cast<char32_t>(next);
@@ -1503,10 +1529,20 @@ std::vector<double> SentenceModel::log10Probabilities(const std::vector<std::vec
       return at != order.end() && sentences[*at].size() + 1 >= prefix.size() &&
              std::equal(prefix.begin() + 1, prefix.end(), sentences[*at].begin());
     };
+    auto dropIf = [&](auto pred) {
+      for (auto it = cache.nodes.begin(); it != cache.nodes.end();) {
+        if (pred(*it)) {
+          if (it->second.slot != UINT32_MAX) cache.freeSlots.push_back(it->second.slot);
+          it = cache.nodes.erase(it);
+        } else {
+          ++it;
+        }
+      }
+    };
     if (cache.nodes.size() > kCacheSize) {
-      std::erase_if(cache.nodes, [&](const auto& entry) { return entry.second.used != cache.call && !ahead(entry.first); });
+      dropIf([&](const auto& entry) { return entry.second.used != cache.call && !ahead(entry.first); });
     }
-    if (cache.nodes.size() > kCacheSize) std::erase_if(cache.nodes, [&](const auto& entry) { return !ahead(entry.first); });
+    if (cache.nodes.size() > kCacheSize) dropIf([&](const auto& entry) { return !ahead(entry.first); });
   };
   for (size_t k = 0; k < order.size(); k++) {
     const std::vector<uint32_t>& sentence = sentences[order[k]];
@@ -1528,7 +1564,7 @@ std::vector<double> SentenceModel::log10Probabilities(const std::vector<std::vec
     }
   }
   flush(order.size());
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
   releasePages();  // the token rows, which the layers' pages have gone before (run)
 #endif
   return result;
@@ -1543,7 +1579,7 @@ double SentenceModel::log10Next(const std::vector<uint32_t>& sentence, size_t le
     log10Probabilities({sentence}, cache);
     found = cache.nodes.find(prefix);
   }
-  if (found == cache.nodes.end() || token >= static_cast<uint32_t>(vocab_)) return std::nan("");
+  if (found == cache.nodes.end() || found->second.slot == UINT32_MAX || token >= static_cast<uint32_t>(vocab_)) return std::nan("");
   cache.scratch.tokRow.resize(static_cast<size_t>(embd_));
   float* row = cache.scratch.tokRow.data();
   if (tokenEmbedding_.fp16) {
@@ -1551,7 +1587,8 @@ double SentenceModel::log10Next(const std::vector<uint32_t>& sentence, size_t le
   } else {
     DequantizeInt8Row(tokenEmbedding_.int8 + static_cast<size_t>(token) * embd_, tokenEmbedding_.scales[token], row, embd_);
   }
-  return (DotProduct(found->second.output.data(), row, embd_) - found->second.logSum) / std::log(10.0);
+  const float* nodeOut = cache.outputSlab.data() + static_cast<size_t>(found->second.slot) * embd_;
+  return (DotProduct(nodeOut, row, embd_) - found->second.logSum) / std::log(10.0);
 }
 
 }  // namespace ProjectKey

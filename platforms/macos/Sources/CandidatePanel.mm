@@ -137,8 +137,18 @@ CGFloat WidthOf(NSString *string, NSFont *font) {
 }
 
 // A cell's natural width: side padding, label, gap, text, side padding.
+CGFloat CellPadding() {
+  static CGFloat padding = kCellSide + WidthOf(@"6", LabelFont()) + kLabelGap + kCellSide;
+  return padding;
+}
+
+CGFloat EmWidth() {
+  static CGFloat width = WidthOf(@"國", CandidateFont());
+  return width;
+}
+
 CGFloat CellWidth(NSString *candidate) {
-  return kCellSide + WidthOf(@"6", LabelFont()) + kLabelGap + WidthOf(candidate, CandidateFont()) + kCellSide;
+  return CellPadding() + WidthOf(candidate, CandidateFont());
 }
 
 // Every column fits a two-character word; longer words span more columns.
@@ -148,6 +158,12 @@ CGFloat ColumnWidth() {
 }
 
 NSInteger Span(NSString *candidate) {
+  if (const char *utf8 = candidate.UTF8String) {
+    if (int units = EstimatedFullWidthUnits(utf8); units > 0) {
+      return EstimatedColumns(units, static_cast<float>(CellPadding()), static_cast<float>(EmWidth()),
+                              static_cast<float>(ColumnWidth()), static_cast<int>(PKMaxGridColumns));
+    }
+  }
   NSInteger span = (NSInteger)ceil((CellWidth(candidate) + kCellGap) / (ColumnWidth() + kCellGap));
   return MAX(1, MIN(PKMaxGridColumns, span));
 }

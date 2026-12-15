@@ -712,7 +712,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR arguments, int) {
   gEnvironment.isEnglish = IsEnglish;
   gEnvironment.hintWindow = true;
   gFonts = std::make_unique<Layout::Fonts>();
-  gEnvironment.columnsSpannedBy = [](const std::string& candidate) { return gFonts->ok() ? gFonts->span(Widen(candidate)) : 1; };
+  gEnvironment.columnsSpannedBy = [](const std::string& candidate) { return gFonts->ok() ? gFonts->span(candidate) : 1; };
   ComPtr<ISpellCheckerFactory> spelling;
   if (SUCCEEDED(CoCreateInstance(__uuidof(SpellCheckerFactory), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&spelling)))) {
     spelling->CreateSpellChecker(L"en-US", &gSpellChecker);

@@ -42,9 +42,7 @@ class SentenceModel {
   std::optional<std::vector<uint32_t>> encode(const std::vector<uint32_t>& codePoints) const;
 
   struct Node {
-    std::vector<float> keys;          // per layer, this position's attention keys (halves moved scores by up to 0.016)
-    std::vector<uint16_t> values;     // and values, as halves (fp16)
-    std::vector<float> output;        // final hidden state, which predicts the next token
+    uint32_t slot = UINT32_MAX;       // index into Cache's key/value/output slabs
     float logSum = 0;                 // log of the softmax normalizer over that prediction
     const Node* parent = nullptr;
     int position = 0;
@@ -59,14 +57,27 @@ class SentenceModel {
       ScratchBuffer<float> all, widened;
     };
     std::unordered_map<std::u32string, Node> nodes;
+    // Per-node KV and output storage in contiguous ScratchBuffers so macOS returns them via munmap on clear().
+    ScratchBuffer<float> keySlab;       // slot * layers * embd (halves moved scores by up to 0.016)
+    ScratchBuffer<uint16_t> valueSlab;  // slot * layers * embd, as halves (fp16)
+    ScratchBuffer<float> outputSlab;    // slot * embd, final hidden state predicting next token
+    std::vector<uint32_t> freeSlots;
+    uint32_t slotCount = 0;
     Scratch scratch;
     unsigned call = 0;
     size_t computed = 0;  // nodes run, for measurements
-    void clear() { nodes.clear(); }
+    void clear() {
+      nodes.clear();
+      ScratchBuffer<float>().swap(keySlab);
+      ScratchBuffer<uint16_t>().swap(valueSlab);
+      ScratchBuffer<float>().swap(outputSlab);
+      freeSlots.clear();
+      slotCount = 0;
+    }
   };
   // The 512-wide, 8-layer model takes about 26 KiB per node. A call can hold
   // up to one sentence (context) and one run beyond the cached prefixes.
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
   static constexpr size_t kCacheSize = 128;  // about 3.5 MiB of cached prefixes
 #else
   static constexpr size_t kCacheSize = 256;
@@ -95,7 +106,7 @@ class SentenceModel {
 
   bool loadFp16(const uint8_t* base, size_t size);
   bool loadInt8(const uint8_t* base, size_t size);
-  void run(Node* const* nodes, const uint32_t* tokens, int rows, Cache::Scratch& scratch) const;
+  void run(Node* const* nodes, const uint32_t* tokens, int rows, Cache& cache) const;
   void matMul(const float* x, int rows, const WeightMatrix& weight, const std::vector<float>& bias, float* y,
               ScratchBuffer<float>* scratch) const;
   void matMulTransposed(const float* x, int rows, const WeightMatrix& weight, float* y, ScratchBuffer<float>* scratch) const;

@@ -16,6 +16,8 @@
 #include <sys/mman.h>
 #ifdef __GLIBC__
 #include <malloc.h>  // malloc_trim
+#elif defined(__APPLE__)
+#include <malloc/malloc.h>  // malloc_zone_pressure_relief
 #endif
 
 #include "InputMacro.h"
@@ -565,11 +567,13 @@ void Lexicon::ensureReadingPriors() const {
 
   std::string_view content(file_.data(), file_.length());
   size_t pos = 0;
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
   size_t released = 0;
 #endif
+  std::vector<uint32_t> cps;
+  std::vector<std::string_view> syls;
   while (pos < content.size()) {
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
     // No views into earlier lines escape the loop. Drop complete MiB chunks
     // instead of keeping the entire dictionary resident until the scan ends.
     constexpr size_t chunk = 1 << 20;
@@ -590,20 +594,24 @@ void Lexicon::ensureReadingPriors() const {
     std::string_view reading = line.substr(0, sp1);
     std::string_view word = line.substr(sp1 + 1, sp2 - sp1 - 1);
     std::string_view scoreStr = line.substr(sp2 + 1);
-    if (reading.empty() || word.empty() || scoreStr.empty()) continue;
-    double score = std::strtod(std::string(scoreStr).c_str(), nullptr);
+    if (reading.empty() || word.empty() || scoreStr.empty() || scoreStr.size() >= 32) continue;
+    char scoreBuf[32];
+    std::memcpy(scoreBuf, scoreStr.data(), scoreStr.size());
+    scoreBuf[scoreStr.size()] = '\0';
+    double score = std::strtod(scoreBuf, nullptr);
     if (!std::isfinite(score)) continue;
 
     if (reading.find(kSeparator) == std::string_view::npos) {
       size_t idx = 0;
-      uint32_t cp = NextCodePoint(std::string(word), idx);
+      uint32_t cp = NextCodePoint(word, idx);
       if (idx == word.size() && CharModel::IsHan(cp)) {
         auto& entry = prior(cp, reading);
         entry.single = std::max(entry.single, score);
       }
     } else {
-      std::vector<uint32_t> cps = CharModel::CodePoints(std::string(word));
-      std::vector<std::string_view> syls;
+      cps.clear();
+      for (size_t idx = 0; idx < word.size();) cps.push_back(NextCodePoint(word, idx));
+      syls.clear();
       for (size_t s = 0;;) {
         size_t d = reading.find(kSeparator, s);
         syls.push_back(reading.substr(s, d == std::string_view::npos ? std::string_view::npos : d - s));
@@ -1686,6 +1694,8 @@ void Composer::clear() {
   std::vector<std::string>().swap(memoReadings_);
 #ifdef __GLIBC__
   malloc_trim(0);
+#elif defined(__APPLE__)
+  malloc_zone_pressure_relief(nullptr, 0);
 #endif
 }
 
@@ -2852,12 +2862,9 @@ struct Composer::Walk {
 
 void Composer::walk() {
   refinePending_ = false;
-#ifndef __APPLE__
   // Every page of data.txt a lookup reads stays in the process until clear(), and the lookups of one long
-  // composition read nearly all of it (17 MB): what the keys before read goes back at every walk. The Mac
-  // counts footprint, which leaves these clean pages out.
+  // composition read nearly all of it (17 MB): what the keys before read goes back at every walk.
   if (auto* lexicon = dynamic_cast<Lexicon*>(lm_.get())) lexicon->releasePages();
-#endif
   // Backspaced away, the composition ends as clear() ends it.
   if (grid_.length() == 0) static_cast<TonelessModel&>(*dictionary_).forgetMacros();
   Walk walk(*this);

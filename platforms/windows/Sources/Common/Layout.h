@@ -47,14 +47,15 @@ class Fonts {
   float cellWidth(const std::wstring& candidate) const;
   // Every column fits a two-character word; longer words span more columns.
   float columnWidth() const { return columnWidth_; }
-  // Grid columns a candidate takes, 1 to 6.
+  // Grid columns a candidate takes, 1 to kMaxGridColumns.
   int span(const std::wstring& candidate) const;
+  int span(std::string_view utf8Candidate) const;
 
  private:
   Microsoft::WRL::ComPtr<IDWriteTextFormat> makeFormat(const wchar_t* family, float size, DWRITE_FONT_WEIGHT weight) const;
   Microsoft::WRL::ComPtr<IDWriteFactory> factory_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> proof_, candidate_, label_, page_, key_, badge_;
-  float columnWidth_ = 0;
+  float cellPadding_ = 0, emWidth_ = 0, columnWidth_ = 0;
 };
 
 }  // namespace ProjectKey::Layout
