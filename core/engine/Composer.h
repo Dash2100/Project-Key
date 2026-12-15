@@ -295,6 +295,27 @@ class Composer {
   // when another cut leaves fewer initials alone, or as many in fewer syllables: di er for die r, zu ai for
   // zua and an i, which begins no syllable.
   bool resplit(char key);
+  // After each letter, moves n, g or r across the boundary before the open syllable when the words read
+  // better that way: san ge for sang e, then quan xian gei for quan xiang ei.
+  void settleBoundary();
+  // Puts the letters of `cut` in place of the open syllable and the `before` syllables ahead of it.
+  void retype(size_t before, const std::vector<std::string>& cut);
+  // A romanization whose syllables are cut by their letters.
+  bool cutsByLetters() const;
+  // The syllable at `at` shows as letters typed without a tone.
+  bool asTyped(size_t at) const;
+  bool chosenAt(size_t at) const;
+  // The other cuts of two syllables' letters, both whole, with n, g or r on the other side.
+  std::vector<std::pair<std::string, std::string>> shiftedCuts(const std::string& first, const std::string& second) const;
+  double likelihood(const std::string& first, const std::string& second) const;
+  // Whether a letter may end one syllable or begin the next: n, g and r of 漢語拼音 and the like.
+  static bool movesBetweenSyllables(char letter) { return letter == 'n' || letter == 'g' || letter == 'r'; }
+  // The open reading's romanization of `letters`; nullopt when they spell none.
+  std::optional<Reading> spell(const std::string& letters) const;
+  // The toneless grid reading of `letters` when they spell a whole syllable, else empty.
+  std::string wholeReading(const std::string& letters) const;
+  // The two syllables at `at` and after, cut with such a letter on the other side (fan gan for fang an).
+  std::vector<std::string> shiftedReadings(size_t at) const;
   bool joinPrevious(const Formosa::Mandarin::BopomofoSyllable& toned);
   void showReading(bool ending = false);
   void hideReading();
