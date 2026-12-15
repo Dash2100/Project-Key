@@ -6,7 +6,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
-#include <map>
 #include <memory>
 #include <chrono>
 #include <optional>
@@ -392,53 +391,31 @@ class Controller {
   // 日 typed in romaji, with a Zhuyin layout: Zhuyin syllables typed in it are offered as 中.
   bool keepsTones() const { return japanese_ == 1 && RomanizationOf(spec_.keyboardLayout) == Romanization::kNone; }
   // The kana romaji keys spell with nothing left open, or none.
-  std::optional<std::string> romajiKana(const std::string& keys);
+  std::optional<std::string> romajiKana(const std::string& keys) const;
   // Whether the kana are words of 日's lexicon (read if it was not yet), each a reading of two kana or more,
   // or one kana right after one (は, を).
   bool japaneseWords(const std::string& kana);
   // The kana as 日's lexicon writes them.
-  std::string japaneseText(const std::string& kana);
+  std::string japaneseText(const std::string& kana) const;
   // A composer of 中 on the layout, for what Tab would make of 日's keys while composer_ is 日's.
-  Composer& mandarin();
+  IComposer& mandarin();
   // 中's composer, made with the settings makeComposer last read.
-  std::unique_ptr<Composer> makeMandarin() const;
-  std::unique_ptr<Composer> mandarin_;
+  std::unique_ptr<IComposer> makeMandarin() const;
+  std::unique_ptr<IComposer> mandarin_;
   // The composer spells syllables in a romanization: Space commits, Return sends the letters.
   bool boBan() const { return !japanese_ && !romanized() && env_.settings->flag(Setting::kBoBan); }
   bool romanized() const { return !japanese_ && RomanizationOf(spec_.keyboardLayout) != Romanization::kNone; }
-  // 日: what a key adds to the spelling of a kana: a romaji letter (- for ー, ' after n), or the Zhuyin
-  // symbol the layout has on the key; empty for a key that is neither.
-  std::string kanaUnit(const KeyEvent& event, char key) const;
-  // The letters or symbols still open stand in the composition as themselves, and turn into kana once
-  // they spell one that no longer spelling begins with (chu waits for chuu); a doubled consonant is っ,
-  // and n before another consonant ん.
-  void typeKana(const std::string& unit);
-  // Runs `unit` on into the open spelling: the kana it completes go to `kana`, what stays open in `open`.
-  // False for a unit that spells no kana, which is left out.
-  bool spellKana(std::vector<std::string>& open, std::string& kana, const std::string& unit) const;
-  // The open spelling as the kana it spells so far (n: ん), or left as it is.
-  void endRomaji();
-  std::string kanaOf(const std::string& spelling) const;
-  // The first `units` of romaji_ become `kana`, a reading each.
-  void putKana(size_t units, const std::string& kana);
-  // kana_ for Setting::kJapanese's `japanese`: McBopomofo's romaji table, the Zhuyin that writes each
-  // spelling's sounds, or JIS かな's kana.
-  void loadKana(int japanese);
   // Reads 日's lexicon the first time, and with `pairs` its word pairs; false without the lexicon.
   bool loadJapanese(bool pairs);
   // Switches to `mode`; 日 reads its lexicon the first time, and is 中 without it.
   void setMode(InputMode mode);
-  // F6 to F10 while 日 composes: the composition shows as convertKana's text until Return sends it,
+  // F6 to F10 while 日 composes: the composition shows as convertKanaForm's text until Return sends it,
   // Escape goes back to the words, or any other key acts on them again.
   bool handleKanaForm(const KeyEvent& event);
-  std::string convertKana(Key key) const;
   std::string kanaForm_;
   // The user's words for the composer's lexicon, 日's or Mandarin's.
   std::string phrasesPath() const { return japanese_ ? JapanesePhrasesPath(env_) : env_.userPhrasesPath; }
   std::string excludedPath() const { return japanese_ ? JapaneseExcludedPath(env_) : ExcludedPhrasesPath(env_); }
-  std::vector<std::string> romaji_;
-  std::map<std::string, std::string> kana_;  // a spelling, and the hiragana it types
-  int kanaTable_ = 0;  // the kJapanese value kana_ is for
   int japanese_ = 0;  // Setting::kJapanese's value while composer_ is 日's (Environment::japanese alone); 0 otherwise
   bool convertEnglishRun();
   void switchMode(bool english);
@@ -545,7 +522,7 @@ class Controller {
   std::string app_;
   SimplifiedClient output_;
   Client& client_;  // output_
-  std::unique_ptr<Composer> composer_;
+  std::unique_ptr<IComposer> composer_;
   bool choosing_ = false;
   size_t activeStart_ = 0;  // start reading of the segment being chosen
   size_t activeEnd_ = SIZE_MAX;  // where it ends, when only its part before the cursor is chosen

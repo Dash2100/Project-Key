@@ -130,7 +130,7 @@ $engineSources = @('AssociatedPhrasesV2', 'ByteBlockBackedDictionary', 'McBopomo
   ForEach-Object { "$Engine\$_.cpp" }
 $engineSources += "$Engine\gramambular2\reading_grid.cpp", "$Engine\Mandarin\Mandarin.cpp"
 $engineObjects = @(Compile 'mcbopomofo' $engineSources @('/W0'))
-$coreSources = @("$Core\Composer.cpp", "$Core\LatticeDecoder.cpp", "$Core\PinyinIndex.cpp", "$Core\PinyinComposer.cpp", "$Core\Reading.cpp", "$Core\Bigram.cpp", "$Core\CharModel.cpp", "$Core\SentenceModel.cpp", "$Core\PersonalModel.cpp", "$Core\UserChoices.cpp", "$Core\MixedWords.cpp", "$Core\Controller.cpp", "$Core\Settings.cpp", "$Core\InputMacro.cpp")
+$coreSources = @("$Core\Lexicon.cpp", "$Core\LatticeDecoder.cpp", "$Core\Composer.cpp", "$Core\zhuyin\ZhuyinComposer.cpp", "$Core\pinyin\Reading.cpp", "$Core\pinyin\PinyinIndex.cpp", "$Core\pinyin\PinyinComposer.cpp", "$Core\japanese\JapaneseComposer.cpp", "$Core\Bigram.cpp", "$Core\CharModel.cpp", "$Core\SentenceModel.cpp", "$Core\PersonalModel.cpp", "$Core\UserChoices.cpp", "$Core\MixedWords.cpp", "$Core\Controller.cpp", "$Core\Settings.cpp", "$Core\InputMacro.cpp")
 if ($Llama) { $coreSources += "$Core\SpeechModel.cpp", "$Core\BlackBear.cpp", "$Core\Microphone.cpp" }
 $engineObjects += Compile 'engine' $coreSources
 Invoke-Native lib.exe /nologo "/OUT:$Obj\engine.lib" @engineObjects

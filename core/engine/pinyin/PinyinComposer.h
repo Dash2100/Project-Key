@@ -10,24 +10,23 @@
 #include <utility>
 #include <vector>
 
-#include "Bigram.h"
-#include "CharModel.h"
-#include "LatticeDecoder.h"
-#include "PersonalModel.h"
+#include "../Bigram.h"
+#include "../CharModel.h"
+#include "../IComposer.h"
+#include "../LatticeDecoder.h"
+#include "../PersonalModel.h"
+#include "../SentenceModel.h"
+#include "../UserChoices.h"
 #include "PinyinIndex.h"
 #include "Reading.h"
-#include "SentenceModel.h"
-#include "UserChoices.h"
 #include "UserOverrideModel.h"
 
 namespace ProjectKey {
 
 class Lexicon;
 
-class PinyinComposer {
+class PinyinComposer final : public IComposer {
  public:
-  enum class KeyResult { kHandled, kInvalid };
-
   PinyinComposer(std::shared_ptr<Lexicon> lm, std::shared_ptr<const Bigram> bigram,
                  std::shared_ptr<McBopomofo::UserOverrideModel> userModel,
                  double contextWeight, double trigramWeight,
@@ -35,62 +34,64 @@ class PinyinComposer {
                  std::shared_ptr<const PersonalModel> personal,
                  bool abbreviated, bool fuzzy, Romanization romanization);
 
-  bool isEmpty() const { return atoms_.empty(); }
-  bool hasPendingReading() const { return hasOpenSyllable_; }
-  bool isReadingKey(char key) const;
-  bool isToneKey(char key) const { return romanization_ != Romanization::kGwoyeu && key >= '1' && key <= '5'; }
-  bool isSyllableKeys(const std::string& keys) const;
+  bool isRomanized() const override { return true; }
 
-  KeyResult typeReadingKey(char key, bool singleSyllable = false);
-  KeyResult completeWithFirstTone();
-  bool insertPunctuation(char key, bool control = false);
-  bool hasPunctuation(char key, bool control = false) const { return !punctuationReading(key, control).empty(); }
-  bool insertSymbols(const std::string& reading, const std::string& letters = "");
-  bool insertLiteral(const std::string& text);
-  bool backspace();
-  bool deleteForward();
+  bool isEmpty() const override { return atoms_.empty(); }
+  bool hasPendingReading() const override { return hasOpenSyllable_; }
+  bool isReadingKey(char key) const override;
+  bool isToneKey(char key) const override { return romanization_ != Romanization::kGwoyeu && key >= '1' && key <= '5'; }
+  bool isSyllableKeys(const std::string& keys) const override;
 
-  size_t overflow(size_t limit) const;
-  std::string popFront(size_t count);
-  std::optional<size_t> undoChoice();
+  KeyResult typeReadingKey(char key, bool singleSyllable = false) override;
+  KeyResult completeWithFirstTone() override;
+  bool insertPunctuation(char key, bool control = false) override;
+  bool hasPunctuation(char key, bool control = false) const override { return !punctuationReading(key, control).empty(); }
+  bool insertSymbols(const std::string& reading, const std::string& letters = "") override;
+  bool insertLiteral(const std::string& text) override;
+  bool backspace() override;
+  bool deleteForward() override;
 
-  size_t cursor() const { return cursor_; }
-  size_t readingCount() const { return syllables_.size(); }
-  void setCursor(size_t cursor);
-  void clearPendingReading();
-  void showSymbols();
-  void endOpenSyllable();
+  size_t overflow(size_t limit) const override;
+  std::string popFront(size_t count) override;
+  std::optional<size_t> undoChoice() override;
 
-  void setTextBefore(const std::string& text);
-  void clear();
-  void setSentenceModel(std::shared_ptr<const SentenceModel> sentences);
-  void setDeferredRerank(bool deferred) { decoder_.setDeferredRerank(deferred); }
-  void setOpenWord(bool openWord) { openWord_ = openWord; }
-  bool refinePending() const { return decoder_.refinePending(); }
-  bool refine();
-  void setUserChoices(std::shared_ptr<UserChoices> userChoices);
-  bool forgetLearnedWord(const Segment& segment, const std::string& value, bool fromEnd = false);
-  void setProfile(DecodeProfile profile) { decoder_.setProfile(profile); }
+  size_t cursor() const override { return cursor_; }
+  size_t readingCount() const override { return syllables_.size(); }
+  void setCursor(size_t cursor) override;
+  void clearPendingReading() override;
+  void showSymbols() override;
+  void endOpenSyllable() override;
 
-  const std::vector<Segment>& segments() const { return segments_; }
-  std::string pendingReading() const { return pendingRaw_; }
-  std::string shownReading() const { return shownRaw_; }
-  std::string openSpelling() const;
-  std::string text() const;
-  std::string typedLetters(size_t index) const { return index < syllables_.size() ? syllables_[index].letters : ""; }
+  void setTextBefore(const std::string& text) override;
+  void clear() override;
+  void setSentenceModel(std::shared_ptr<const SentenceModel> sentences) override;
+  void setDeferredRerank(bool deferred) override { decoder_.setDeferredRerank(deferred); }
+  void setOpenWord(bool openWord) override { openWord_ = openWord; }
+  bool refinePending() const override { return decoder_.refinePending(); }
+  bool refine() override;
+  void setUserChoices(std::shared_ptr<UserChoices> userChoices) override;
+  bool forgetLearnedWord(const Segment& segment, const std::string& value, bool fromEnd = false) override;
+  void setProfile(Profile profile) override { decoder_.setProfile(profile); }
 
-  std::optional<std::pair<std::string, std::string>> wordIn(size_t from, size_t to) const;
+  const std::vector<Segment>& segments() const override { return segments_; }
+  std::string pendingReading() const override { return pendingRaw_; }
+  std::string shownReading() const override { return shownRaw_; }
+  std::string openSpelling() const override;
+  std::string text() const override;
+  std::string typedLetters(size_t index) const override { return index < syllables_.size() ? syllables_[index].letters : ""; }
+
+  std::optional<std::pair<std::string, std::string>> wordIn(size_t from, size_t to) const override;
   std::string ownReading(const std::string& reading, const std::string& word,
-                         std::vector<std::string>* spelling = nullptr) const;
-  std::optional<Segment> segmentFrom(size_t start) const;
-  std::vector<std::string> candidates(const Segment& segment, bool fromEnd = false);
-  std::string readingOf(const Segment& segment, const std::string& value, bool fromEnd = false);
-  void reloadWords();
-  bool choose(const Segment& segment, const std::string& value, bool fromEnd = false);
+                         std::vector<std::string>* spelling = nullptr) const override;
+  std::optional<Segment> segmentFrom(size_t start) const override;
+  std::vector<std::string> candidates(const Segment& segment, bool fromEnd = false) override;
+  std::string readingOf(const Segment& segment, const std::string& value, bool fromEnd = false) override;
+  void reloadWords() override;
+  bool choose(const Segment& segment, const std::string& value, bool fromEnd = false) override;
 
   // Returns display syllable letters for `word` at `segment` (used by Controller::spell when
   // highlighting an alternative candidate with a different syllable cut, e.g. 辦公室 vs 幫手).
-  std::vector<std::string> candidateSpelling(const Segment& segment, const std::string& word, bool fromEnd = false) const;
+  std::vector<std::string> candidateSpelling(const Segment& segment, const std::string& word, bool fromEnd = false) const override;
 
  private:
   struct Atom {

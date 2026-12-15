@@ -33,11 +33,14 @@ MCB_SRC="
   $MCB/Source/Engine/gramambular2/reading_grid.cpp
 "
 CORE_SRC="
-  ../../core/engine/Composer.cpp
+  ../../core/engine/Lexicon.cpp
   ../../core/engine/LatticeDecoder.cpp
-  ../../core/engine/PinyinIndex.cpp
-  ../../core/engine/PinyinComposer.cpp
-  ../../core/engine/Reading.cpp
+  ../../core/engine/Composer.cpp
+  ../../core/engine/zhuyin/ZhuyinComposer.cpp
+  ../../core/engine/pinyin/Reading.cpp
+  ../../core/engine/pinyin/PinyinIndex.cpp
+  ../../core/engine/pinyin/PinyinComposer.cpp
+  ../../core/engine/japanese/JapaneseComposer.cpp
   ../../core/engine/Bigram.cpp
   ../../core/engine/CharModel.cpp
   ../../core/engine/SentenceModel.cpp

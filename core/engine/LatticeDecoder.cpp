@@ -7,7 +7,7 @@
 #include <limits>
 #include <unordered_map>
 
-#include "Composer.h"
+#include "Lexicon.h"
 #include "Utf8.h"
 
 namespace ProjectKey {
@@ -118,10 +118,6 @@ InlineChars DecodeCodePoints(std::string_view s) {
 
 double Now() {
   return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
-}
-
-std::string UserKey(const std::string& previousReading, const std::string& previousValue, const std::string& reading) {
-  return (previousReading.empty() ? "" : "(" + previousReading + "," + previousValue + ")") + "|" + reading;
 }
 
 uint32_t HashSpanWord(std::string_view value, size_t start, size_t length) {
@@ -371,7 +367,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
     if (!userModel_ || choice.node->overridden || choice.node->punctuation) return false;
     const std::string empty;
     const Choice* before = previous >= 0 ? &choices[previous] : nullptr;
-    std::string key = UserKey(before ? before->node->reading : empty, before ? before->value : empty, choice.node->reading);
+    std::string key = LatticeDecoder::UserKey(before ? before->node->reading : empty, before ? before->value : empty, choice.node->reading);
     return userModel_->suggest(key, now).candidate == choice.value;
   };
   auto learned = [&](int previous, const Choice& choice) {

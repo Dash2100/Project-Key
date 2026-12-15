@@ -8,9 +8,10 @@
 #include <unordered_map>
 #include <unordered_set>
 
-#include "Composer.h"
-#include "InputMacro.h"
-#include "UserChoices.h"
+#include "../InputMacro.h"
+#include "../LatticeDecoder.h"
+#include "../Lexicon.h"
+#include "../UserChoices.h"
 
 namespace ProjectKey {
 
@@ -99,7 +100,7 @@ std::string MakeCanonicalReading(const std::vector<SyllableOption>& exact, const
     out += table.zhuyinOf(opt.sid);
   }
   if (commonTone == 0) {
-    out += Composer::kAnyTone;
+    out += LatticeDecoder::kAnyTone;
   } else if (commonTone >= 2 && commonTone <= 5) {
     out += SyllableTable::ToneMark(commonTone);
   }
@@ -992,7 +993,7 @@ std::string TonelessIndex::ownReading(const std::string& canonicalReading, const
         a = bar + 1;
       }
     } else {
-      bool anyTone = piece.back() == Composer::kAnyTone;
+      bool anyTone = piece.back() == LatticeDecoder::kAnyTone;
       if (anyTone) piece.pop_back();
       auto [withoutTail, tailTone] = SyllableTable::SplitTone(piece);
       uint8_t tone = anyTone ? 0 : tailTone;

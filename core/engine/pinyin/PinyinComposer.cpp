@@ -9,8 +9,8 @@
 #include <unordered_map>
 #include <unordered_set>
 
-#include "Composer.h"
-#include "Utf8.h"
+#include "../Lexicon.h"
+#include "../Utf8.h"
 
 #ifdef __GLIBC__
 #include <malloc.h>
@@ -32,10 +32,6 @@ constexpr char kSeparator = '-';
 
 double Now() {
   return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
-}
-
-std::string UserKey(const std::string& previousReading, const std::string& previousValue, const std::string& reading) {
-  return (previousReading.empty() ? "" : "(" + previousReading + "," + previousValue + ")") + "|" + reading;
 }
 
 bool IsToneDigit(char c) { return c >= '1' && c <= '5'; }
@@ -1015,7 +1011,7 @@ std::vector<PinyinComposer::CandidateInfo> PinyinComposer::gatherCandidates(cons
 
   auto emitOtherToneFallback = [&](const HarvestedSpan& span) {
     // If any syllable in this span had an explicit tone digit (not any-tone), also offer other-tone words after exact-tone ones.
-    if (span.canonicalReading.find(Composer::kAnyTone) != std::string::npos) return;
+    if (span.canonicalReading.find(kAnyTone) != std::string::npos) return;
     // Walk DAG edges along span's syllableEnds.
     std::vector<const SyllableEdge*> path;
     size_t cur = span.from;
@@ -1228,7 +1224,7 @@ std::string PinyinComposer::readingOf(const Segment& segment, const std::string&
 std::string PinyinComposer::ownReading(const std::string& reading, const std::string& word,
                                        std::vector<std::string>* spelling) const {
   if (reading.empty() || word.empty()) return "";
-  if (reading.find(Composer::kAnyTone) == std::string::npos && reading.find(Reading::kOr) == std::string::npos) {
+  if (reading.find(kAnyTone) == std::string::npos && reading.find(Reading::kOr) == std::string::npos) {
     return reading;
   }
   auto index = lm_->tonelessIndex();
@@ -1346,7 +1342,7 @@ bool PinyinComposer::choose(const Segment& segment, const std::string& value, bo
     }
 
     if (userModel_) {
-      userModel_->observe(UserKey(previousReading, previousValue, learnReading), value, Now());
+      userModel_->observe(LatticeDecoder::UserKey(previousReading, previousValue, learnReading), value, Now());
     }
     if (userChoices_) {
       size_t sylLen = std::max<size_t>(1, cand.syllableEnds.size());

@@ -34,14 +34,17 @@ targets:
     platform: iOS
     sources:
       - Keyboard
-      - path: ../../core/engine/Composer.cpp
+      - path: ../../core/engine/Lexicon.cpp
       - path: ../../core/engine/LatticeDecoder.cpp
-      - path: ../../core/engine/PinyinIndex.cpp
-      - path: ../../core/engine/PinyinComposer.cpp
+      - path: ../../core/engine/Composer.cpp
+      - path: ../../core/engine/zhuyin/ZhuyinComposer.cpp
+      - path: ../../core/engine/pinyin/Reading.cpp
+      - path: ../../core/engine/pinyin/PinyinIndex.cpp
+      - path: ../../core/engine/pinyin/PinyinComposer.cpp
+      - path: ../../core/engine/japanese/JapaneseComposer.cpp
       - path: ../../core/engine/Controller.cpp
       - path: ../../core/engine/Settings.cpp
       - path: ../../core/engine/Bigram.cpp
-      - path: ../../core/engine/Reading.cpp
       - path: ../../core/engine/CharModel.cpp
       - path: ../../core/engine/SentenceModel.cpp
       - path: ../../core/engine/PersonalModel.cpp

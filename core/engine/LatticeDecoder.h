@@ -109,6 +109,11 @@ class LatticeDecoder {
   static constexpr double kSandhiPenalty = 3.5;
   static constexpr double kWalkBeam = 8.0;
 
+  static std::string UserKey(const std::string& previousReading, const std::string& previousValue,
+                             const std::string& reading) {
+    return (previousReading.empty() ? "" : "(" + previousReading + "," + previousValue + ")") + "|" + reading;
+  }
+
   LatticeDecoder(std::shared_ptr<Lexicon> lexicon, std::shared_ptr<const Bigram> bigram = nullptr,
                  std::shared_ptr<McBopomofo::UserOverrideModel> userModel = nullptr,
                  double contextWeight = kContextWeight, double trigramWeight = kTrigramWeight,
