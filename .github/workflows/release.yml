@@ -298,7 +298,8 @@ jobs:
           PRERELEASE: ${{ needs.version.outputs.prerelease }}
         run: |
           # The notes written for this version (distribution/README.md), or notes generated from the commits,
-          # followed by a table of the downloads and their checksums.
+          # followed by a table of the downloads and their checksums. The zips are left out: Homebrew,
+          # Scoop and the in-app updates fetch them; people install from the pkg and the setup programs.
           notes="distribution/release-notes/$TAG.md"
           if [ -f "$notes" ]; then cat "$notes" > notes.md; from=(--notes-file notes.md); else : > notes.md; from=(--notes-file notes.md --generate-notes); fi
           {
@@ -306,11 +307,9 @@ jobs:
             while read -r sum file; do
               case "$file" in
                 *-macos.pkg) target='macOS 13 or later · installer' ;;
-                *-macos.zip) target='macOS 13 or later · app' ;;
                 *-windows-x64-setup.exe) target='Windows 11 x64 · installer' ;;
                 *-windows-arm64-setup.exe) target='Windows 11 ARM64 · installer' ;;
-                *-windows-x64.zip) target='Windows 11 x64' ;;
-                *-windows-arm64.zip) target='Windows 11 ARM64' ;;
+                *.zip) continue ;;
                 *.pkg.tar.zst) target='Arch Linux x86_64 · Fcitx 5' ;;
                 *) echo "::error::no target for $file" >&2; exit 1 ;;
               esac

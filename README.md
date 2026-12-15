@@ -72,7 +72,7 @@ curl -fsSL https://github.com/KoukeNeko/Project-Key/releases/latest/download/ins
 <details>
 <summary><strong>其他安裝方式</strong></summary>
 
-- **[最新發行版](https://github.com/KoukeNeko/Project-Key/releases/latest)的檔案：** macOS 的 `.pkg` 或 zip、Windows 的 zip（解壓後執行 `install.ps1`）、Arch 的 `.pkg.tar.zst`
+- **[最新發行版](https://github.com/KoukeNeko/Project-Key/releases/latest)的檔案：** macOS 的 `.pkg`、Windows 的 `setup.exe`、Arch 的 `.pkg.tar.zst`
 - **Linux 的手動 apt／dnf 套件庫與 Homebrew：** 見 [Linux 桌面整合與進階安裝](https://github.com/KoukeNeko/Project-Key/wiki/Linux-Desktop-Guide)
 - **從原始碼建置：** 見[從原始碼建置](#從原始碼建置)與各平台 README
 
