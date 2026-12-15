@@ -560,9 +560,6 @@ class Controller {
     bool fuzzy = false;
     bool rememberChoices = false;
     bool openWord = false;
-    bool zhuyinToEnglish = false;
-    bool englishPhraseFirst = false;
-    bool boBan = false;
     int keyboardLayout = 0;
     int japanese = 0;
     unsigned models = 0;
@@ -583,11 +580,17 @@ class Controller {
     bool literal = false;
     bool preferred = false;
     bool known = false;
+    std::vector<std::string> befores;  // Zhuyin's: the words typed before each offer's letters, sent with it
+    bool capital = false;  // Zhuyin's offer begins with the capital the app typed (Controller::capital_)
   } roman_;
   bool romanCandidate(int index) const;
-  // Whether the offers are candidates of `segment`: 拼音's of the first word.
+  // Whether the offers are candidates of `segment`: 拼音's of the first word, Zhuyin's of the last, where the letters end.
   bool offersAt(const Segment& segment) const;
+  // Zhuyin's offers before any syllable closes (email, its keys none): the row shown while typing has them alone.
+  bool offersAlone() const;
   void updateRomanOffers();
+  // Zhuyin's keys as English or a mixed word (cp then ㄓˊ: CP值), offered beside the Zhuyin's own words.
+  void updateZhuyinOffers();
   // Sends a romanization's words beyond Setting::kCompositionLimit, as McBopomofo does when its buffer fills.
   void commitOverflow();
   // 拼音's Backspace right after choosing, with letters still to choose for: the word goes back to its
