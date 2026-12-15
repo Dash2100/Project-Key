@@ -408,14 +408,18 @@ int main() {
     [controller handleEvent:Shift(NO) client:client];
     client.bundle = @"org.projectkey.test";
 
-    // The reverse: English typed in 中 shows what Tab turns it into,
-    // and Tab puts the English in place of the composition and switches to 英.
+    // The reverse: English typed in 中 decodes inline without needing Tab (Return commits in 中),
+    // while Tab still commits the English and switches to 英.
     while (client.marked.length) [controller handleEvent:Key(@"\x1b", kVK_Escape) client:client];
     Type(controller, client, @"hello");
-    // The last syllable is still open: the hint has its own window beside the candidate window.
-    PKPanelContent *english = PKCandidatePanel.hint.content;
-    assert(PKCandidatePanel.hint.visible && PKCandidatePanel.shared.visible && [english.keyHint isEqualToString:@"⇥"]);
-    assert([english.segments.firstObject isEqualToString:@"hello"] && [english.replacedText isEqualToString:client.marked]);
+    assert([client.marked isEqualToString:@"hello"]);
+    assert(!PKCandidatePanel.hint.visible && PKCandidatePanel.shared.visible);
+    assert([controller handleEvent:Key(@"\r", kVK_Return) client:client]);
+    assert([client.committed hasSuffix:@"hello"] && client.marked.length == 0);
+    assert([controller handleEvent:Key(@"r") client:client]);  // still in 中
+    while (client.marked.length) [controller handleEvent:Key(@"\x1b", kVK_Escape) client:client];
+    Type(controller, client, @"hello");
+    assert([client.marked isEqualToString:@"hello"]);
     assert([controller handleEvent:Key(@"\t", kVK_Tab) client:client]);
     assert([client.committed hasSuffix:@"hello"] && client.marked.length == 0 && !PKCandidatePanel.hint.visible);
     assert(![controller handleEvent:Key(@"r") client:client]);  // now in 英

@@ -96,7 +96,11 @@ class IComposer {
   virtual void reloadWords() = 0;
   virtual bool choose(const Segment& segment, const std::string& value, bool fromEnd = false) = 0;
 
-  // Mode-specific input hooks (used by JapaneseComposer for romaji/kana/JIS-kana and F6-F10 forms).
+  // Mode-specific input hooks (used by JapaneseComposer for romaji/kana/JIS-kana and F6-F10 forms,
+  // and ZhuyinComposer for inline English/mixed-word decoding).
+  virtual void setLeadingCapital(char capital) { (void)capital; }
+  virtual bool trailingPureEnglish() const { return false; }
+  virtual bool insertEnglishSpace() { return false; }
   virtual bool typeModeKey(const KeyEvent& event, char asciiKey) {
     (void)event;
     (void)asciiKey;

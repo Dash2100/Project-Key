@@ -14,6 +14,7 @@
 #include "Composer.h"
 #include "Controller.h"
 #include "InputMacro.h"
+#include "zhuyin/ZhuyinComposer.h"
 
 #ifdef __APPLE__
 #include <mach/mach.h>
@@ -1454,6 +1455,111 @@ int main(int argc, char** argv) {
       assert(c.text().starts_with("實際"));
       assert(c.undoChoice().has_value());
     }
+  }
+
+  // #40: direct ZhuyinComposer inline mixed/English decoding, runner-ups, choose() subcases,
+  // backspace recovery, reloadWords(), forgetLearnedWord(), leading capitals, and insertEnglishSpace().
+  {
+    auto mixed = std::make_shared<ProjectKey::MixedWords>();
+    auto isEng = [](const std::string& text) {
+      return text == "hello" || text == "world" || text == "hello world" ||
+             text == "up" || text == "next" || text == "up next" || text == "ja";
+    };
+    auto typeZh = [](ProjectKey::ZhuyinComposer& z, const std::string& keys) {
+      for (char k : keys) {
+        auto kr = (k == ' ') ? z.completeWithFirstTone() : z.typeReadingKey(k);
+        assert(kr == ProjectKey::IComposer::KeyResult::kHandled);
+      }
+    };
+
+    // 1. Inline decoding, alternatives, Zhuyin fallback, reloadWords(), and backspace.
+    ProjectKey::ZhuyinComposer z(lm, nullptr, nullptr, Composer::kContextWeight, Composer::kTrigramWeight,
+                                 nullptr, Composer::kCharWeight, nullptr, false, false, false);
+    z.setMixedConfig({mixed, isEng, /*englishEnabled=*/true, /*englishPhraseFirst=*/false});
+    typeZh(z, "ji3m/4github");
+    assert(z.text() == "我用GitHub");
+    assert(z.segments().size() >= 2 && z.segments().back().text == "GitHub");
+    auto ghCands = z.candidates(z.segments().back());
+    assert(ghCands.size() >= 2 && ghCands[0] == "GitHub" && ghCands[1] == "github");
+    assert(z.choose(z.segments().back(), "github"));
+    assert(z.text() == "我用github");
+    z.reloadWords();
+    assert(z.text() == "我用github");
+
+    z.clear();
+    typeZh(z, "github");
+    assert(z.text() == "GitHub");
+    assert(z.backspace());
+    assert(z.text() != "GitHub");
+    typeZh(z, "b");
+    assert(z.text() == "GitHub");
+
+    // Zhuyin fallback on mixed slot (cp56 -> CP值 -> 很直).
+    z.clear();
+    typeZh(z, "cp56");
+    assert(z.text() == "CP值" && z.segments().size() == 1);
+    auto cpCands = z.candidates(z.segments().front());
+    assert(cpCands.size() >= 2 && cpCands[0] == "CP值" && cpCands[1] == "很直");
+    assert(z.choose(z.segments().front(), "很直"));
+    assert(z.text() == "很直");
+
+    // 2. insertEnglishSpace() for multi-word English ("hello world").
+    z.clear();
+    typeZh(z, "hello");
+    assert(z.trailingPureEnglish() && z.insertEnglishSpace());
+    typeZh(z, "world");
+    assert(z.text() == "hello world");
+
+    // 3. setLeadingCapital() for English and single-letter mixed prefix ("G"+"ithub", "K"+"gj ").
+    z.clear();
+    z.setLeadingCapital('G');
+    typeZh(z, "ithub");
+    assert(z.text() == "itHub" && !z.segments().empty());
+    assert(z.candidates(z.segments().front()).front() == "GitHub");
+
+    z.clear();
+    z.setLeadingCapital('K');
+    typeZh(z, "gj ");
+    assert(z.text() == "書" && !z.segments().empty());
+    assert(z.candidates(z.segments().front()).front() == "K書");
+
+    // 4. mergePrevWord (englishPhraseFirst=false) and splitFirstWord (englishPhraseFirst=true).
+    z.clear();
+    typeZh(z, "up next");
+    assert(z.text() == "因next" && z.segments().size() == 2);
+    assert(z.choose(z.segments().back(), "up next"));
+    assert(z.text() == "up next");
+
+    z.clear();
+    z.setMixedConfig({mixed, isEng, /*englishEnabled=*/true, /*englishPhraseFirst=*/true});
+    typeZh(z, "up next");
+    assert(z.text() == "up next" && z.segments().size() == 1);
+    assert(z.choose(z.segments().front(), "因next"));
+    assert(z.text() == "因next");
+
+    // 5. Runner-up offer in abbreviated mode (su3ja -> 你我ㄇ, ja at index 1).
+    ProjectKey::ZhuyinComposer abbr(lm, nullptr, nullptr, Composer::kContextWeight, Composer::kTrigramWeight,
+                                    nullptr, Composer::kCharWeight, nullptr, true, false, false);
+    abbr.setMixedConfig({mixed, isEng, /*englishEnabled=*/true, /*englishPhraseFirst=*/false});
+    typeZh(abbr, "su3ja");
+    assert(abbr.text() == "你我們" && abbr.segments().size() == 2);
+    auto jaCands = abbr.candidates(abbr.segments().back());
+    assert(jaCands.size() >= 2 && jaCands[0] == "我們" && jaCands[1] == "ja");
+    assert(abbr.choose(abbr.segments().back(), "ja"));
+    assert(abbr.text() == "你ja");
+
+    // 6. Learning and forgetting mixed-case choices via UserChoices.
+    auto choices = std::make_shared<ProjectKey::UserChoices>();
+    z.setUserChoices(choices);
+    z.setMixedConfig({mixed, isEng, /*englishEnabled=*/true, /*englishPhraseFirst=*/false});
+    z.clear();
+    typeZh(z, "github");
+    assert(z.choose(z.segments().front(), "github"));
+    z.clear();
+    typeZh(z, "github");
+    assert(z.text() == "github");
+    assert(z.forgetLearnedWord(z.segments().front(), "github"));
+    assert(z.text() == "GitHub");
   }
 
   std::printf("ComposerTest passed\n");

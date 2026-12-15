@@ -149,6 +149,9 @@ class Composer final : public IComposer {
     return impl_->choose(segment, value, fromEnd);
   }
 
+  void setLeadingCapital(char capital) override { impl_->setLeadingCapital(capital); }
+  bool trailingPureEnglish() const override { return impl_->trailingPureEnglish(); }
+  bool insertEnglishSpace() override { return impl_->insertEnglishSpace(); }
   bool typeModeKey(const KeyEvent& event, char asciiKey) override {
     return impl_->typeModeKey(event, asciiKey);
   }

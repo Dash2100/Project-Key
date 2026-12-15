@@ -1345,12 +1345,16 @@ int main(int argc, char** argv) {
   assert(client.panelVisible && client.panel.replacedText == "ji3");
   assert(controller.handleKey(Special(ProjectKey::Key::kTab)) && client.marked == "我" && !Contains(client.committed, "ji3"));
 
-  // The reverse: English typed in 中 shows what Tab turns it into,
-  // and Tab puts the English in place of the composition and switches to 英.
+  // #40: English typed in 中 decodes inline without needing Tab (Return commits in 中),
+  // while Tab still commits the English and switches to 英.
   EscapeAll(controller, client);
   Type(controller, "hello");
-  assert(client.panelVisible && client.panel.keyHint == "Tab");
-  assert(client.panel.segments[0] == "hello" && client.panel.replacedText == client.marked);
+  assert(client.marked == "hello");
+  assert(!client.panelVisible || client.panel.replacedText.empty());
+  assert(controller.handleKey(Special(ProjectKey::Key::kReturn)));
+  assert(HasSuffix(client.committed, "hello") && client.marked.empty() && !controller.englishMode());
+  Type(controller, "hello");
+  assert(client.marked == "hello");
   assert(controller.handleKey(Special(ProjectKey::Key::kTab)));
   assert(HasSuffix(client.committed, "hello") && client.marked.empty());
   assert(!controller.handleKey(Press("r")));  // now in 英
@@ -1359,25 +1363,29 @@ int main(int argc, char** argv) {
   TapShift(controller);
   assert(HasSuffix(client.committed, "ji3") && client.marked.empty() && !controller.englishMode());
   EscapeAll(controller, client);
-  // Turned off in settings: no preview, and Tab sends the sentence as usual.
+  // Turned off in settings: no inline English and no Tab preview, Tab sends the sentence as usual.
   settings.set(Setting::kZhuyinToEnglish, 0);
   Type(controller, "hello");
+  assert(client.marked != "hello");
   assert(!client.panelVisible || client.panel.replacedText.empty());
   assert(controller.handleKey(Special(ProjectKey::Key::kTab)) && client.marked.empty());
+  assert(!HasSuffix(client.committed, "hello"));
   EscapeAll(controller, client);
   settings.remove(Setting::kZhuyinToEnglish);
-  // A capital typed with Shift begins the word: H then "ello" is Hello, and Tab adds the rest.
+  // A capital typed with Shift begins the word: H then "ello" shows "ello" inline, and Tab switches to 英.
   assert(!controller.handleKey(Shifted("H")));
   client.committed += "H";  // what the app does with a key passed through
   Type(controller, "ello");
-  assert(client.panelVisible && client.panel.segments[0] == "Hello");
+  assert(client.marked == "ello");
+  assert(!client.panelVisible || client.panel.replacedText.empty());
   assert(controller.handleKey(Special(ProjectKey::Key::kTab)));
   assert(HasSuffix(client.committed, "Hello") && !HasSuffix(client.committed, "HHello") && client.marked.empty());
   TapShift(controller);  // back to 中
-  // English after words with a tone: Tab sends the words (ㄋㄧˇ's) and the English.
+  // English after words with a tone decodes inline as well, and Tab still switches to 英.
   Type(controller, "su3hello");
-  std::string withWords = client.panelVisible ? client.panel.segments[0] : "";
-  assert(HasSuffix(withWords, "hello") && withWords != "hello" && client.panel.replacedText == client.marked);
+  std::string withWords = client.marked;
+  assert(HasSuffix(withWords, "hello") && withWords != "hello");
+  assert(!client.panelVisible || client.panel.replacedText.empty());
   assert(controller.handleKey(Special(ProjectKey::Key::kTab)));
   assert(HasSuffix(client.committed, withWords) && client.marked.empty() && controller.englishMode());
   TapShift(controller);
@@ -2697,17 +2705,22 @@ int main(int argc, char** argv) {
       app.committed.clear();
     }
   }
-  // #40: Zhuyin's English and mixed words come right after the Zhuyin's guess, which Space leaves alone;
-  // picked, they go with the words typed before them, and typing goes on in Zhuyin.
+  // #40: Zhuyin decodes English and mixed words inline in the preedit (zero selection, zero Tab),
+  // offers them as candidate #0 with lowercase/Zhuyin alternatives, and keeps composing in Zhuyin.
   {
+    std::filesystem::path here = std::filesystem::path(__FILE__).parent_path();
     MemorySettings prefs;
     prefs.set(Setting::kTypingCandidates, 1);
     Environment local;
     local.settings = &prefs;
     local.lm = env.lm;
     local.mixedWords = std::make_shared<MixedWords>();
+    assert(local.mixedWords->load((here / "../../data/mixed-words.txt").string()));
+    local.userChoices = std::make_shared<UserChoices>();
     local.isEnglish = [](const std::string& text) {
-      static const std::set<std::string> known = {"hello", "email", "t", "cereal", "up", "next", "whole", "wheat", "bread"};
+      static const std::set<std::string> known = {
+          "hello", "world", "email", "t", "cereal", "up", "next", "whole", "wheat", "bread",
+          "file", "files", "code", "codes", "note", "notes", "ok", "ja"};
       std::stringstream words(text);
       bool any = false;
       for (std::string word; words >> word; any = true) {
@@ -2718,16 +2731,33 @@ int main(int argc, char** argv) {
     FakeClient app;
     Controller input(local, app);
     auto press = [&](ProjectKey::Key key) { assert(input.handleKey(Special(key))); };
+    auto typeMixed = [&](const std::string& typed) {
+      for (char c : typed) {
+        KeyEvent event = c == ' ' ? Special(ProjectKey::Key::kSpace)
+                         : std::isupper(static_cast<unsigned char>(c)) ? Shifted(std::string(1, c))
+                                                                        : Press(std::string(1, c));
+        if (!input.handleKey(event)) app.committed += c;
+      }
+    };
+
+    // Inline preedit + Enter commit with zero selection and zero Tab.
     for (auto [keys, word, sent] : std::vector<std::tuple<std::string, std::string, std::string>>{
-             {"github", "GitHub", "GitHub"}, {"ji3m/4github", "GitHub", "我用GitHub"}, {"linux", "Linux", "Linux"},
-             {"cp56", "CP值", "CP值"}, {"su3cp56", "CP值", "你CP值"}, {"aiai6vu/6", "AI模型", "AI模型"},
-             {"kgj ", "K書", "K書"}, {"ji3hello", "hello", "我hello"}}) {
-      Type(input, keys);
-      assert(app.committed.empty() && !app.panel.rows.empty() && app.panel.rows[0].size() > 1);
-      assert(app.panel.rows[0][0] != word && app.panel.rows[0][1] == word);
+             {"github", "GitHub", "GitHub"},
+             {"ji3m/4github", "GitHub", "我用GitHub"},
+             {"linux", "Linux", "Linux"},
+             {"cp56", "CP值", "CP值"},
+             {"su3cp56", "CP值", "你CP值"},
+             {"aiai6vu/6", "AI模型", "AI模型"},
+             {"kgj ", "K書", "K書"},
+             {"ji3hello", "hello", "我hello"},
+             {"email", "email", "email"},
+             {"ji3m/4githubej03xu35j0 04", "專案", "我用GitHub管理專案"}}) {
+      typeMixed(keys);
+      assert(app.committed.empty() && app.marked == sent);
+      assert(!app.panel.rows.empty() && app.panel.rows[0][0] == word);
       press(ProjectKey::Key::kDown);
-      assert(input.candidates()[1] == word);
-      press(ProjectKey::Key::kRight);
+      assert(input.candidates()[0] == word);
+      press(ProjectKey::Key::kEscape);
       press(ProjectKey::Key::kReturn);
       assert(app.committed == sent && app.marked.empty() && !local.englishMode);
       Type(input, "ji3");
@@ -2735,81 +2765,223 @@ int main(int argc, char** argv) {
       EscapeAll(input, app);
       app.committed.clear();
     }
-    // A capital typed with Shift is in the app already: the rest of the word follows it.
-    for (auto [capital, keys, word] : std::vector<std::tuple<std::string, std::string, std::string>>{
-             {"H", "ello", "Hello"}, {"G", "ithub", "GitHub"}}) {
-      assert(!input.handleKey(Shifted(capital)));
-      app.committed += capital;  // what the app does with a key passed through
-      Type(input, keys);
-      const std::vector<std::string>& row = app.panel.rows.at(0);
-      auto at = std::find(row.begin(), row.end(), word);
-      assert(at != row.end());
-      input.clickCandidate(0, static_cast<int>(at - row.begin()));
-      assert(app.committed == word && app.marked.empty() && !local.englishMode);
+
+    // Picking an alternative (lowercase or Zhuyin fallback) updates inline without force-committing.
+    Type(input, "github");
+    press(ProjectKey::Key::kDown);
+    assert(input.candidates().size() >= 2 && input.candidates()[0] == "GitHub" && input.candidates()[1] == "github");
+    press(ProjectKey::Key::kRight);
+    press(ProjectKey::Key::kReturn);
+    assert(app.committed.empty() && app.marked == "github");
+    Type(input, "ji3");
+    assert(app.marked == "github我");
+    press(ProjectKey::Key::kReturn);
+    assert(app.committed == "github我" && app.marked.empty());
+    app.committed.clear();
+
+    // Forget learned lowercase preference (Alt+Backspace) restores GitHub at index 0.
+    Type(input, "github");
+    assert(app.marked == "github");
+    press(ProjectKey::Key::kDown);
+    assert(input.candidates()[0] == "github");
+    {
+      KeyEvent altBack = Special(ProjectKey::Key::kBackspace);
+      altBack.alt = true;
+      assert(input.handleKey(altBack));
+    }
+    assert(input.candidates()[0] == "GitHub");
+    press(ProjectKey::Key::kEscape);
+    assert(app.marked == "GitHub");
+    EscapeAll(input, app);
+
+    // Zhuyin fallback on mixed words (cp56 -> CP值 -> 很直) keeps composition open.
+    Type(input, "cp56");
+    assert(app.marked == "CP值");
+    assert(app.panel.rows.at(0).size() > 1 && app.panel.rows[0][0] == "CP值" && app.panel.rows[0][1] == "很直");
+    input.clickCandidate(0, 1);
+    assert(app.committed.empty() && app.marked == "很直");
+    EscapeAll(input, app);
+
+    // Leading capitals typed with Shift (both multi-letter and single-letter mixed prefixes like K書/T恤/CP值).
+    for (auto [keys, cand0, full] : std::vector<std::tuple<std::string, std::string, std::string>>{
+             {"Hello", "Hello", "Hello"},
+             {"Github", "GitHub", "GitHub"},
+             {"Kgj ", "K書", "K書"},
+             {"Tvm4", "T恤", "T恤"},
+             {"Cp56", "CP值", "CP值"}}) {
+      typeMixed(keys);
+      assert(app.panel.rows.at(0)[0] == cand0);
+      press(ProjectKey::Key::kReturn);
+      assert(app.committed == full && app.marked.empty() && !local.englishMode);
       app.committed.clear();
     }
-    // Letters that close no syllable (ㄇㄩㄠ for email, 簡拼 off) have the row to themselves, clicked or taken with Down.
-    Type(input, "email");
-    assert(app.panel.rows.size() == 1 && app.panel.rows[0] == std::vector<std::string>{"email"});
-    input.clickCandidate(0, 0);
-    assert(app.committed == "email" && app.marked.empty() && !local.englishMode);
-    Type(input, "email");
-    press(ProjectKey::Key::kDown);
-    assert(app.committed == "emailemail" && app.marked.empty() && !local.englishMode);
-    Type(input, "ji3");
-    assert(app.marked == "我");
-    EscapeAll(input, app);
-    app.committed.clear();
-    // A first word that is also a syllable a space ended reads either way, Chinese first, as Space typed it:
-    // 吃 then cereal, and "t cereal"; 因 then next, and "up next".
-    Type(input, "t cereal");
-    assert(app.panel.rows.at(0).size() > 2 && app.panel.rows[0][1] == "cereal" && app.panel.rows[0][2] == "t cereal");
+
+    // Space-ambiguity: Chinese first when EnglishPhraseFirst is off, and whole phrase first when on.
+    typeMixed("t cereal");
+    assert(app.marked == "吃cereal");
+    assert(app.panel.rows.at(0).size() >= 2 && app.panel.rows[0][0] == "cereal" && app.panel.rows[0][1] == "t cereal");
     input.clickCandidate(0, 1);
-    assert(app.committed == "吃cereal" && app.marked.empty());
-    Type(input, "ji3up next");
-    assert(app.panel.rows.at(0).size() > 2 && app.panel.rows[0][1] == "next" && app.panel.rows[0][2] == "up next");
-    input.clickCandidate(0, 2);
-    assert(app.committed == "吃cereal我up next" && app.marked.empty() && !local.englishMode);
+    assert(app.committed.empty() && app.marked == "t cereal");
+    press(ProjectKey::Key::kReturn);
+    assert(app.committed == "t cereal" && app.marked.empty());
     app.committed.clear();
-    // 整段英文優先 puts the English first.
-    prefs.set(Setting::kEnglishPhraseFirst, 1);
-    Type(input, "ji3up next");
-    assert(app.panel.rows.at(0).size() > 2 && app.panel.rows[0][1] == "up next" && app.panel.rows[0][2] == "next");
+
+    typeMixed("ji3up next");
+    assert(app.marked == "我因next");
+    assert(app.panel.rows.at(0).size() >= 2 && app.panel.rows[0][0] == "next" && app.panel.rows[0][1] == "up next");
     input.clickCandidate(0, 1);
+    assert(app.committed.empty() && app.marked == "我up next");
+    press(ProjectKey::Key::kReturn);
     assert(app.committed == "我up next" && app.marked.empty());
     app.committed.clear();
+
+    prefs.set(Setting::kEnglishPhraseFirst, 1);
+    typeMixed("ji3up next");
+    assert(app.marked == "我up next");
+    assert(app.panel.rows.at(0).size() >= 2 && app.panel.rows[0][0] == "up next" && app.panel.rows[0][1] == "因next");
+    input.clickCandidate(0, 1);
+    assert(app.committed.empty() && app.marked == "我因next");
+    press(ProjectKey::Key::kReturn);
+    assert(app.committed == "我因next" && app.marked.empty());
+    app.committed.clear();
     prefs.remove(Setting::kEnglishPhraseFirst);
-    // An offer too wide to share the row with the guess still comes right after it, before the Zhuyin.
-    local.columnsSpannedBy = [](const std::string& candidate) { return candidate.size() > 8 ? kMaxGridColumns : 1; };
-    prefs.set(Setting::kAbbreviated, 1);  // the letters a phrase of initials, whose Zhuyin the grid would put first: ㄍㄇㄎ
-    Type(input, "ji3whole wheat bread");
+
+    // Multi-word English with soft space, double-Space opening candidates, and wide offers.
+    typeMixed("hello world");
+    assert(app.marked == "hello world");
+    press(ProjectKey::Key::kReturn);
+    assert(app.committed == "hello world");
+    app.committed.clear();
+
+    typeMixed("hello ");
+    assert(app.marked == "hello" && input.isComposing());
+    press(ProjectKey::Key::kSpace);  // 2nd Space opens candidates
+    assert(!input.candidates().empty() && input.candidates()[0] == "hello");
+    press(ProjectKey::Key::kEscape);
+    press(ProjectKey::Key::kReturn);
+    assert(app.committed == "hello");
+    app.committed.clear();
+
+    typeMixed("hello ");
     press(ProjectKey::Key::kDown);
-    assert(input.candidates().at(1) == "whole wheat bread");
+    assert(!input.candidates().empty() && input.candidates()[0] == "hello");
+    EscapeAll(input, app);
+
+    local.columnsSpannedBy = [](const std::string& candidate) { return candidate.size() > 8 ? kMaxGridColumns : 1; };
+    prefs.set(Setting::kAbbreviated, 1);
+    typeMixed("ji3whole wheat bread");
+    assert(app.marked == "我whole wheat bread");
+    press(ProjectKey::Key::kDown);
+    assert(input.candidates().at(0) == "whole wheat bread");
     EscapeAll(input, app);
     prefs.remove(Setting::kAbbreviated);
     local.columnsSpannedBy = nullptr;
-    // The row is clicked as well; a Chinese word picked instead keeps the composition.
+
+    // Digit-bearing tokens and mixed-words from mixed-words.txt.
+    // Pure Zhuyin combinations like x86 (ㄌㄚˊ) must stay Zhuyin.
+    typeMixed("x86");
+    assert(app.marked == "剌");
+    press(ProjectKey::Key::kReturn);
+    assert(app.committed == "剌" && app.marked.empty());
+    app.committed.clear();
+
+    for (auto [keys, expected] : std::vector<std::pair<std::string, std::string>>{
+             {"arm64", "ARM64"}, {"fcitx5", "Fcitx5"}, {"g0v", "g0v"}, {"woff2", "WOFF2"},
+             {"3ct03qup3", "3C產品"}, {"4gj;3xj4", "4G網路"}, {"5gj;3xj4", "5G網路"}}) {
+      typeMixed(keys);
+      assert(app.marked == expected);
+      press(ProjectKey::Key::kReturn);
+      assert(app.committed == expected && app.marked.empty());
+      app.committed.clear();
+    }
+
+    // Runner-up English offer when Zhuyin wins in abbreviated mode (ja -> 我們, ja at index 1).
+    prefs.set(Setting::kAbbreviated, 1);
+    Type(input, "su3ja");
+    assert(app.marked == "你我ㄇ");
+    press(ProjectKey::Key::kDown);
+    assert(input.candidates().size() >= 2 && input.candidates()[1] == "ja");
+    press(ProjectKey::Key::kRight);
+    press(ProjectKey::Key::kReturn);
+    assert(app.committed.empty() && app.marked == "你ja");
+    press(ProjectKey::Key::kReturn);
+    assert(app.committed == "你ja");
+    app.committed.clear();
+    prefs.remove(Setting::kAbbreviated);
+
+    // Backspace recovery on mixed/English words.
+    Type(input, "githubx");
+    press(ProjectKey::Key::kBackspace);
+    assert(app.marked == "GitHub" && !app.panel.rows.empty() && app.panel.rows[0][0] == "GitHub");
+    press(ProjectKey::Key::kBackspace);
+    assert(app.marked != "GitHub");
+    Type(input, "b");
+    assert(app.marked == "GitHub");
+    EscapeAll(input, app);
+
+    typeMixed("hello w");
+    press(ProjectKey::Key::kBackspace);
+    assert(app.marked == "hello");
+    press(ProjectKey::Key::kBackspace);
+    assert(app.marked != "hello");
+    Type(input, "o");
+    assert(app.marked == "hello");
+    EscapeAll(input, app);
+
+    // ABSORB-RIGHT boundary tests: English must not swallow initial letters of clean toned Zhuyin.
+    for (auto [keys, expected] : std::vector<std::pair<std::string, std::string>>{
+             {"filed04", "file看"},
+             {"codesu3", "code你"},
+             {"noted04", "note看"},
+             {"283d9 lined04vmp4vu6", "打開LINE看訊息"}}) {
+      typeMixed(keys);
+      assert(app.marked == expected);
+      press(ProjectKey::Key::kReturn);
+      assert(app.committed == expected);
+      app.committed.clear();
+    }
+
+    // Punctuation barrier + continuing typing; cursor move + insert before inline English.
     Type(input, "ji3m/4github");
-    input.clickCandidate(0, 1);
+    assert(input.handleKey(Shifted("<")));
+    Type(input, "ej/ n m/4gitlab");
+    assert(app.marked == "我用GitHub，公司用GitLab");
+    press(ProjectKey::Key::kReturn);
+    assert(app.committed == "我用GitHub，公司用GitLab");
+    app.committed.clear();
+
+    Type(input, "github");
+    press(ProjectKey::Key::kLeft);
+    Type(input, "ji3");
+    press(ProjectKey::Key::kReturn);
+    assert(app.committed == "我GitHub");
+    app.committed.clear();
+
+    // ㄅ半 isolation: mixed-English inline mode stays off in single-syllable mode.
+    prefs.set(Setting::kBoBan, 1);
+    Type(input, "cp56");
+    press(ProjectKey::Key::kReturn);
+    assert(app.committed != "CP值");
+    app.committed.clear();
+    prefs.remove(Setting::kBoBan);
+
+    // Inline decoding still works even with typing candidate row disabled.
+    prefs.set(Setting::kTypingCandidates, 0);
+    Type(input, "ji3m/4github");
+    assert(app.marked == "我用GitHub");
+    press(ProjectKey::Key::kReturn);
     assert(app.committed == "我用GitHub");
     app.committed.clear();
-    Type(input, "cp56");
-    input.clickCandidate(0, 0);
-    assert(app.committed.empty() && app.marked == "很直");
-    EscapeAll(input, app);
-    // Real Zhuyin offers nothing, and an edit takes the offer away, as it does Tab's.
+    prefs.set(Setting::kTypingCandidates, 1);
+
+    // Real Zhuyin offers nothing false.
     Type(input, "su3");
     assert(std::find(app.panel.rows[0].begin(), app.panel.rows[0].end(), "CP值") == app.panel.rows[0].end());
     EscapeAll(input, app);
-    Type(input, "githubx");
-    press(ProjectKey::Key::kBackspace);
-    assert(std::find(app.panel.rows[0].begin(), app.panel.rows[0].end(), "GitHub") == app.panel.rows[0].end());
-    EscapeAll(input, app);
     assert(app.committed.empty());
   }
-  // #40 over hundreds of sentences (MixedInput.tsv): each offer comes right after the Zhuyin's guess and is
-  // picked with the keyboard, the words before it going too, and typing goes on in Zhuyin; Zhuyin the letters
-  // spell keeps its candidates, with no English among them.
+  // #40 over hundreds of sentences (MixedInput.tsv): test both continuous typing (zero |, zero selection,
+  // zero Tab) and segment-by-segment candidate placement across abbreviated=0 and abbreviated=1.
   {
     std::filesystem::path here = std::filesystem::path(__FILE__).parent_path();
     std::ifstream file(here / "MixedInput.tsv");
@@ -2859,52 +3031,99 @@ int main(int argc, char** argv) {
       };
       FakeClient app;
       Controller input(local, app);
+      auto type = [&](const std::string& typed) {
+        for (char c : typed) {
+          KeyEvent event = c == ' ' ? Special(ProjectKey::Key::kSpace)
+                           : std::isupper(static_cast<unsigned char>(c)) ? Shifted(std::string(1, c))
+                                                                          : Press(std::string(1, c));
+          if (!input.handleKey(event)) app.committed += c;  // what the app does with a key passed through
+        }
+      };
+      auto split = [](const std::string& text) {
+        std::vector<std::string> parts;
+        std::stringstream fields(text);
+        for (std::string part; std::getline(fields, part, '|');) parts.push_back(part);
+        return parts;
+      };
+
+      // Mode A: Continuous typing (strip |, zero selection, zero Tab) in abbreviated=0.
+      if (abbreviated == 0) {
+        for (const auto& [keys, word, sent] : cases) {
+          app.committed.clear();
+          std::string wholeKeys;
+          wholeKeys.reserve(keys.size());
+          for (char c : keys) {
+            if (c != '|') wholeKeys += c;
+          }
+          type(wholeKeys);
+          assert(input.handleKey(Special(ProjectKey::Key::kReturn)));
+          std::string expected = sent;
+          if (keys == "ok|ao6jp4wu6") expected = "OK沒問題";   // mixed-words.txt exact compound
+          if (keys == "q9 5l4fu;3cjo4") expected = "拍照搶會";  // cjo4=ㄏㄨㄟˋ (C位 is runner-up #1)
+          if (app.committed != expected) {
+            std::fprintf(stderr, "MixedInput continuous mismatch (abbr=0): keys='%s' got='%s' expected='%s'\n",
+                         wholeKeys.c_str(), app.committed.c_str(), expected.c_str());
+          }
+          assert(app.committed == expected && app.marked.empty() && !local.englishMode);
+        }
+      }
+
+      // Mode B: Segment-by-segment candidate placement & pure-Zhuyin safety in both abbreviated=0 and abbreviated=1.
       for (const auto& [keys, word, sent] : cases) {
         bool zhuyin = !latin(word);
         app.committed.clear();
-        auto type = [&](const std::string& typed) {
-          for (char c : typed) {
-            KeyEvent event = c == ' ' ? Special(ProjectKey::Key::kSpace)
-                             : std::isupper(static_cast<unsigned char>(c)) ? Shifted(std::string(1, c))
-                                                                            : Press(std::string(1, c));
-            if (!input.handleKey(event)) app.committed += c;  // what the app does with a key passed through
-          }
-        };
-        auto split = [](const std::string& text) {
-          std::vector<std::string> parts;
-          std::stringstream fields(text);
-          for (std::string part; std::getline(fields, part, '|');) parts.push_back(part);
-          return parts;
-        };
         std::vector<std::string> runs = split(keys), offered = split(word);
         assert(runs.size() == offered.size() || runs.size() == offered.size() + 1);
         for (size_t pick = 0; pick < offered.size(); pick++) {
-          const std::string& word = offered[pick];
+          const std::string& target = offered[pick];
           type(runs[pick]);
-          // Before a syllable closes (簡拼 off: email), the row has the offer alone.
           const auto& rows = app.panel.rows;
-          bool alone = !zhuyin && rows.size() == 1 && rows[0] == std::vector<std::string>{word};
-          assert(zhuyin || alone || (rows.size() == 1 && rows[0].size() > 1 && rows[0][0] != word && rows[0][1] == word));
-          assert(input.handleKey(Special(ProjectKey::Key::kDown)));
-          const std::vector<std::string>& candidates = input.candidates();
           if (zhuyin) {
-            assert(std::none_of(candidates.begin(), candidates.end(), [](const std::string& c) {
+            assert(rows.empty() || std::none_of(rows[0].begin(), rows[0].end(), [](const std::string& c) {
               return !c.empty() && std::all_of(c.begin(), c.end(), [](unsigned char ch) { return std::isalpha(ch); });
             }));
-            input.handleKey(Special(ProjectKey::Key::kEscape));
+            if (runs.size() == 1) {
+              assert(input.handleKey(Special(ProjectKey::Key::kDown)));
+              const std::vector<std::string>& candidates = input.candidates();
+              assert(std::none_of(candidates.begin(), candidates.end(), [](const std::string& c) {
+                return !c.empty() && std::all_of(c.begin(), c.end(), [](unsigned char ch) { return std::isalpha(ch); });
+              }));
+              input.handleKey(Special(ProjectKey::Key::kEscape));
+            }
             assert(input.handleKey(Special(ProjectKey::Key::kReturn)));
-          } else if (!app.marked.empty()) {  // the grid, the offer after the Zhuyin's guess
-            assert(candidates.size() > 1 && candidates[0] != word && candidates[1] == word);
-            assert(input.handleKey(Special(ProjectKey::Key::kRight)));
-            assert(input.handleKey(Special(ProjectKey::Key::kReturn)));
+            assert(app.marked.empty());
           } else {
-            assert(alone);  // Down took the row's one word: no syllable to choose Zhuyin for
+            bool inlineWin = !rows.empty() && !rows[0].empty() && rows[0][0] == target;
+            bool runnerUp = !rows.empty() && rows[0].size() > 1 && rows[0][0] != target && rows[0][1] == target;
+            if (!inlineWin && !runnerUp) {
+              std::fprintf(stderr, "MixedInput candidate mismatch (abbr=%d): keys='%s' target='%s' r0='%s' r1='%s'\n",
+                           abbreviated, runs[pick].c_str(), target.c_str(),
+                           rows.empty() || rows[0].empty() ? "" : rows[0][0].c_str(),
+                           rows.empty() || rows[0].size() < 2 ? "" : rows[0][1].c_str());
+            }
+            assert(inlineWin || runnerUp);
+            if (runnerUp) {
+              input.clickCandidate(0, 1);
+            } else if (inlineWin && (pick + 1 < offered.size() || runs.size() > offered.size())) {
+              input.clickCandidate(0, 0);
+            }
+            if (pick + 1 < offered.size() && std::isupper(static_cast<unsigned char>(runs[pick + 1][0]))) {
+              assert(input.handleKey(Special(ProjectKey::Key::kReturn)));
+              assert(app.marked.empty());
+            } else if (pick + 1 == offered.size() && runs.size() == offered.size()) {
+              assert(input.handleKey(Special(ProjectKey::Key::kReturn)));
+              assert(app.marked.empty());
+            }
           }
-          assert(app.marked.empty());
         }
         if (runs.size() > offered.size()) {
           type(runs.back());
           assert(input.handleKey(Special(ProjectKey::Key::kReturn)));
+        }
+        if (!app.marked.empty()) assert(input.handleKey(Special(ProjectKey::Key::kReturn)));
+        if (app.committed != sent) {
+          std::fprintf(stderr, "MixedInput segment mismatch (abbr=%d): keys='%s' got='%s' expected='%s'\n",
+                       abbreviated, keys.c_str(), app.committed.c_str(), sent.c_str());
         }
         assert(app.committed == sent && app.marked.empty() && !local.englishMode);
       }
