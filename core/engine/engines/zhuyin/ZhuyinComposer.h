@@ -73,9 +73,11 @@ class ZhuyinComposer final : public GridComposer {
   void setUserChoices(std::shared_ptr<UserChoices> userChoices) override;
   bool forgetLearnedWord(const Segment& segment, const std::string& value, bool fromEnd = false) override;
   void setMixedConfig(ZhuyinMixedConfig config);
-  void setLeadingCapital(char capital) override;
-  bool trailingPureEnglish() const override;
-  bool insertEnglishSpace() override;
+  // Inline English: a capital typed before the keys (Shift+P, then "roject"), and whether the composition ends
+  // in an English word that Space can follow with another.
+  void setLeadingCapital(char capital);
+  bool trailingPureEnglish() const;
+  bool insertEnglishSpace();
 
   std::string pendingReading() const override { return readingShown_ ? "" : reading_.composedString(); }
   std::string shownReading() const override { return readingShown_ ? reading_.composedString() : ""; }

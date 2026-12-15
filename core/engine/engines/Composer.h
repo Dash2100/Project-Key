@@ -65,9 +65,6 @@ class Composer final : public IComposer {
   static constexpr double kSandhiPenalty = LatticeDecoder::kSandhiPenalty;
   static constexpr double kWalkBeam = LatticeDecoder::kWalkBeam;
 
-  bool isRomanized() const override { return impl_->isRomanized(); }
-  bool isJapanese() const override { return impl_->isJapanese(); }
-
   bool isEmpty() const override { return impl_->isEmpty(); }
   bool hasPendingReading() const override { return impl_->hasPendingReading(); }
   bool isReadingKey(char key) const override { return impl_->isReadingKey(key); }
@@ -125,10 +122,6 @@ class Composer final : public IComposer {
   std::string openSpelling() const override { return impl_->openSpelling(); }
   std::string text() const override { return impl_->text(); }
   std::string typedLetters(size_t index) const override { return impl_->typedLetters(index); }
-  std::vector<std::string> candidateSpelling(const Segment& segment, const std::string& word,
-                                             bool fromEnd = false) const override {
-    return impl_->candidateSpelling(segment, word, fromEnd);
-  }
 
   std::optional<std::pair<std::string, std::string>> wordIn(size_t from, size_t to) const override {
     return impl_->wordIn(from, to);
@@ -148,17 +141,6 @@ class Composer final : public IComposer {
   bool choose(const Segment& segment, const std::string& value, bool fromEnd = false) override {
     return impl_->choose(segment, value, fromEnd);
   }
-
-  void setLeadingCapital(char capital) override { impl_->setLeadingCapital(capital); }
-  bool trailingPureEnglish() const override { return impl_->trailingPureEnglish(); }
-  bool insertEnglishSpace() override { return impl_->insertEnglishSpace(); }
-  bool typeModeKey(const KeyEvent& event, char asciiKey) override {
-    return impl_->typeModeKey(event, asciiKey);
-  }
-  void flushPendingInput() override { impl_->flushPendingInput(); }
-  bool supportsKanaForm(Key key) const override { return impl_->supportsKanaForm(key); }
-  std::string convertKanaForm(Key key) const override { return impl_->convertKanaForm(key); }
-  char mapPunctuationKey(char key) const override { return impl_->mapPunctuationKey(key); }
 
  private:
   std::unique_ptr<IComposer> impl_;

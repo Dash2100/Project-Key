@@ -1,7 +1,8 @@
 // Pure polymorphic interface shared by all independent composition engines
 // (ZhuyinComposer, PinyinComposer, JapaneseComposer).
 // Keeps Controller and external front ends decoupled from language-specific
-// buffer, segmentation, and lattice-building internals.
+// buffer, segmentation, and lattice-building internals. What only one engine does
+// (日's kana keys, Zhuyin's inline English, 拼音's spellings) stays on that engine.
 #pragma once
 
 #include <cstddef>
@@ -11,7 +12,6 @@
 #include <utility>
 #include <vector>
 
-#include "common/Client.h"
 #include "model/LatticeDecoder.h"
 #include "model/SentenceModel.h"
 #include "model/UserChoices.h"
@@ -26,10 +26,6 @@ class IComposer {
   enum class KeyResult { kHandled, kInvalid };
 
   virtual ~IComposer() = default;
-
-  // Engine capabilities / mode semantics.
-  virtual bool isRomanized() const { return false; }
-  virtual bool isJapanese() const { return false; }
 
   // State queries.
   virtual bool isEmpty() const = 0;
@@ -78,13 +74,6 @@ class IComposer {
   virtual std::string openSpelling() const = 0;
   virtual std::string text() const = 0;
   virtual std::string typedLetters(size_t index) const = 0;
-  virtual std::vector<std::string> candidateSpelling(const Segment& segment, const std::string& word,
-                                                     bool fromEnd = false) const {
-    (void)segment;
-    (void)word;
-    (void)fromEnd;
-    return {};
-  }
 
   // Dictionary & candidate selection.
   virtual std::optional<std::pair<std::string, std::string>> wordIn(size_t from, size_t to) const = 0;
@@ -95,27 +84,6 @@ class IComposer {
   virtual std::string readingOf(const Segment& segment, const std::string& value, bool fromEnd = false) = 0;
   virtual void reloadWords() = 0;
   virtual bool choose(const Segment& segment, const std::string& value, bool fromEnd = false) = 0;
-
-  // Mode-specific input hooks (used by JapaneseComposer for romaji/kana/JIS-kana and F6-F10 forms,
-  // and ZhuyinComposer for inline English/mixed-word decoding).
-  virtual void setLeadingCapital(char capital) { (void)capital; }
-  virtual bool trailingPureEnglish() const { return false; }
-  virtual bool insertEnglishSpace() { return false; }
-  virtual bool typeModeKey(const KeyEvent& event, char asciiKey) {
-    (void)event;
-    (void)asciiKey;
-    return false;
-  }
-  virtual void flushPendingInput() {}
-  virtual bool supportsKanaForm(Key key) const {
-    (void)key;
-    return false;
-  }
-  virtual std::string convertKanaForm(Key key) const {
-    (void)key;
-    return "";
-  }
-  virtual char mapPunctuationKey(char key) const { return key; }
 };
 
 }  // namespace ProjectKey

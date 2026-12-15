@@ -236,6 +236,14 @@ void EnsurePinyinLearning(Environment& env) {
 }
 }  // namespace
 
+ZhuyinComposer* Controller::zhuyinComposer() const { return dynamic_cast<ZhuyinComposer*>(composer_.get()); }
+PinyinComposer* Controller::pinyinComposer() const { return dynamic_cast<PinyinComposer*>(composer_.get()); }
+JapaneseComposer* Controller::japaneseComposer() const { return dynamic_cast<JapaneseComposer*>(composer_.get()); }
+
+void Controller::flushKana() {
+  if (JapaneseComposer* kana = japaneseComposer()) kana->flushPendingInput();
+}
+
 std::unique_ptr<IComposer> Controller::makeMandarin() const {
   // An app that is not trusted with what was typed elsewhere neither reads nor teaches the choices either.
   bool learns = spec_.rememberChoices && personal_;
@@ -1110,7 +1118,8 @@ void Controller::trackZhuyin(const KeyEvent& event) {
   char c = SingleCharacter(event);
   bool englishSpace = !choosing_ && !event.shift && !event.control && !event.numpad &&
                       event.key == Key::kSpace && !japanese_ && !boBan() &&
-                      env_.settings->get(Setting::kSpaceAction) == 0 && composer_->trailingPureEnglish();
+                      env_.settings->get(Setting::kSpaceAction) == 0 && zhuyinComposer() &&
+                      zhuyinComposer()->trailingPureEnglish();
   bool typing = !choosing_ && !event.shift && !event.control && !event.numpad &&
                 (event.key == Key::kSpace ? (composer_->hasPendingReading() || englishSpace)
                                           : c && composer_->isReadingKey(c));
@@ -1428,7 +1437,7 @@ bool Controller::handleComposing(const KeyEvent& event) {
   if (!extending && event.key != Key::kReturn) selectAnchor_.reset();
   // Any key that is not typing ends the open romaji first, so it acts on kana.
   if (event.key != Key::kCharacter && event.key != Key::kBackspace && event.key != Key::kEscape) {
-    composer_->flushPendingInput();
+    flushKana();
   }
   switch (event.key) {
     case Key::kSpace:
@@ -1446,7 +1455,7 @@ bool Controller::handleComposing(const KeyEvent& event) {
         return true;
       }
       if (!japanese_ && !romanized() && !boBan() && env_.settings->get(Setting::kSpaceAction) == 0 &&
-          composer_->trailingPureEnglish() && composer_->insertEnglishSpace()) {
+          zhuyinComposer() && zhuyinComposer()->trailingPureEnglish() && zhuyinComposer()->insertEnglishSpace()) {
         typed_ = true;
         refresh();
         return true;
@@ -1605,16 +1614,16 @@ bool Controller::handleComposing(const KeyEvent& event) {
     // IBM's tone keys are letters and marks, which romaji has its own uses for.
     if (keepsTones() && !event.shift && !zhuyinEdited_ && key >= '0' && key <= '9' && mandarin().isToneKey(key) &&
         ZhuyinAtEnd(mandarin(), zhuyinKeys_, nullptr) == zhuyinKeys_) {
-      composer_->flushPendingInput();
+      flushKana();
       composer_->insertLiteral(env_.fullWidth ? FullWidth(key) : std::string(1, key));
       refresh();
       return true;
     }
-    if (composer_->typeModeKey(event, key)) {
+    if (japaneseComposer() && japaneseComposer()->typeModeKey(event, key)) {
       refresh();
       return true;
     }
-    composer_->flushPendingInput();
+    flushKana();
     bool letter = (key >= 'a' && key <= 'z') || (key >= 'A' && key <= 'Z');
     bool run = romanized() && !event.control && (empty || !roman_.keys.empty()) &&
                (letter || (!roman_.literal && !empty && composer_->isReadingKey(key)));
@@ -1623,7 +1632,7 @@ bool Controller::handleComposing(const KeyEvent& event) {
         std::string before = client_.textBeforeCaret();
         if (before.empty() && !client_.knowsTextBeforeCaret()) before = recentText_;
         composer_->setTextBefore(before);
-        if (!romanized() && !japanese_ && capital_) composer_->setLeadingCapital(capital_);
+        if (capital_ && zhuyinComposer()) zhuyinComposer()->setLeadingCapital(capital_);
       }
       if (run) {
         roman_.keys += key;
@@ -1651,7 +1660,7 @@ bool Controller::handleComposing(const KeyEvent& event) {
     }
     // Apple's Zhuyin keyboard prints 、 on the \ key; McBopomofo's table has it on ', where ' is no Zhuyin.
     if (key == '\\' && !event.shift && !composer_->isReadingKey('\'')) key = '\'';
-    key = composer_->mapPunctuationKey(key);
+    if (japaneseComposer()) key = japaneseComposer()->mapPunctuationKey(key);
     if (composer_->insertPunctuation(key, event.control)) {
       // A romanization's punctuation sends the sentence with it, as pinyin input methods do: the
       // composition shows letters, so punctuation kept in it would open the window for itself.
@@ -2442,10 +2451,11 @@ void Controller::dropSymbolList() {
 }
 
 bool Controller::handleKanaForm(const KeyEvent& event) {
-  if (composer_->supportsKanaForm(event.key) && !composer_->isEmpty()) {
-    composer_->flushPendingInput();
+  JapaneseComposer* kana = japaneseComposer();
+  if (kana && kana->supportsKanaForm(event.key) && !kana->isEmpty()) {
+    kana->flushPendingInput();
     choosing_ = false;
-    kanaForm_ = composer_->convertKanaForm(event.key);
+    kanaForm_ = kana->convertKanaForm(event.key);
     hidePanel();
     client_.setComposition(Composition{kanaForm_, Utf16Length(kanaForm_)});
     return true;
@@ -2552,7 +2562,7 @@ void Controller::commit() {
     return;
   }
   roman_ = {};
-  composer_->flushPendingInput();
+  flushKana();
   if (!choosing_) composer_->refine();
   bool listOpen = choosing_ && !symbolReading_.empty();
   dropSymbolList();  // leaving the app with a list open sends nothing of it
@@ -2693,7 +2703,8 @@ void Controller::spell(Composition& composition) const {
       bool selected = choosing_ && activeStart_ == segment.start && static_cast<size_t>(selection_) < candidates_.size();
       if (selected) {
         const auto& word = candidates_[selection_];
-        auto candSpell = composer_->candidateSpelling(segment, word, choosesFromEnd());
+        auto candSpell = pinyinComposer() ? pinyinComposer()->candidateSpelling(segment, word, choosesFromEnd())
+                                          : std::vector<std::string>{};
         if (!candSpell.empty()) {
           // Display the highlighted candidate's own syllable cut (e.g. `bang s` for 幫手 vs `ban g s` for 辦公室).
           if (segment.start > 0 && spelled[segment.start - 1]) text += u' ';

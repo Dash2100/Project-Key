@@ -39,6 +39,9 @@ inline std::shared_ptr<McBopomofo::UserOverrideModel> NewUserModel() {
 enum class InputMode { kChinese, kEnglish, kJapanese };
 
 class TypingStats;
+class ZhuyinComposer;
+class PinyinComposer;
+class JapaneseComposer;
 
 // What every session shares: the models, settings and the 中/英 switch.
 struct Environment {
@@ -402,6 +405,12 @@ class Controller {
   // 中's composer, made with the settings makeComposer last read.
   std::unique_ptr<IComposer> makeMandarin() const;
   std::unique_ptr<IComposer> mandarin_;
+  // composer_ as the engine it is, for what only that engine does; null while it is another.
+  ZhuyinComposer* zhuyinComposer() const;
+  PinyinComposer* pinyinComposer() const;
+  JapaneseComposer* japaneseComposer() const;
+  // Ends 日's open romaji as kana, so a key acts on them.
+  void flushKana();
   // The composer spells syllables in a romanization: Space commits, Return sends the letters.
   bool boBan() const { return !japanese_ && !romanized() && env_.settings->flag(Setting::kBoBan); }
   bool romanized() const { return !japanese_ && RomanizationOf(spec_.keyboardLayout) != Romanization::kNone; }

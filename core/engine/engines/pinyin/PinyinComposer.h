@@ -34,8 +34,6 @@ class PinyinComposer final : public IComposer {
                  std::shared_ptr<const PersonalModel> personal,
                  bool abbreviated, bool fuzzy, Romanization romanization);
 
-  bool isRomanized() const override { return true; }
-
   bool isEmpty() const override { return atoms_.empty(); }
   bool hasPendingReading() const override { return hasOpenSyllable_; }
   bool isReadingKey(char key) const override;
@@ -91,7 +89,7 @@ class PinyinComposer final : public IComposer {
 
   // Returns display syllable letters for `word` at `segment` (used by Controller::spell when
   // highlighting an alternative candidate with a different syllable cut, e.g. 辦公室 vs 幫手).
-  std::vector<std::string> candidateSpelling(const Segment& segment, const std::string& word, bool fromEnd = false) const override;
+  std::vector<std::string> candidateSpelling(const Segment& segment, const std::string& word, bool fromEnd = false) const;
 
  private:
   struct Atom {

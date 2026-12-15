@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "common/Client.h"
 #include "engines/GridComposer.h"
 #include "model/SentenceModel.h"
 #include "Mandarin/Mandarin.h"
@@ -38,8 +39,6 @@ class JapaneseComposer final : public GridComposer {
                                      std::shared_ptr<const Bigram> japaneseBigram,
                                      const std::string& kana);
   static void InsertKana(IComposer& composer, const std::string& kana, std::string letters = "");
-
-  bool isJapanese() const override { return true; }
 
   bool isEmpty() const override { return grid_.length() == 0; }
   bool hasPendingReading() const override { return false; }
@@ -100,12 +99,13 @@ class JapaneseComposer final : public GridComposer {
   void reloadWords() override;
   bool choose(const Segment& segment, const std::string& value, bool fromEnd = false) override;
 
-  // Mode-specific Japanese input hooks.
-  bool typeModeKey(const KeyEvent& event, char asciiKey) override;
-  void flushPendingInput() override;
-  bool supportsKanaForm(Key key) const override;
-  std::string convertKanaForm(Key key) const override;
-  char mapPunctuationKey(char key) const override;
+  // The kana keys: a key typed as romaji, Zhuyin-kana or JIS kana, the romaji still open turned into kana,
+  // F6 to F10's kana and width forms of the composition, and the punctuation key a JIS kana key stands for.
+  bool typeModeKey(const KeyEvent& event, char asciiKey);
+  void flushPendingInput();
+  bool supportsKanaForm(Key key) const;
+  std::string convertKanaForm(Key key) const;
+  char mapPunctuationKey(char key) const;
 
  private:
   void loadKanaTable();
