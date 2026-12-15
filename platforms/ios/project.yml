@@ -44,6 +44,11 @@ targets:
       - path: ../../core/engine/engines/pinyin/PinyinComposer.cpp
       - path: ../../core/engine/engines/japanese/JapaneseComposer.cpp
       - path: ../../core/engine/controller/Controller.cpp
+      - path: ../../core/engine/controller/Environment.cpp
+      - path: ../../core/engine/controller/DictationController.cpp
+      - path: ../../core/engine/controller/ModeSwitch.cpp
+      - path: ../../core/engine/controller/CandidateGrid.cpp
+      - path: ../../core/engine/controller/Display.cpp
       - path: ../../core/engine/common/Settings.cpp
       - path: ../../core/engine/model/Bigram.cpp
       - path: ../../core/engine/model/CharModel.cpp

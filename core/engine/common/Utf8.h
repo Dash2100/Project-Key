@@ -56,4 +56,53 @@ inline std::string Utf8(const std::filesystem::path& path) {
   return std::string(text.begin(), text.end());
 }
 
+// UTF-16 length of UTF-8 text.
+inline uint32_t Utf16Length(const std::string& utf8) {
+  uint32_t units = 0;
+  for (size_t i = 0; i < utf8.size();) {
+    units += NextCodePoint(utf8, i) >= 0x10000 ? 2u : 1u;
+  }
+  return units;
+}
+
+// Bytes of UTF-8 text that hold its first `units` UTF-16 code units, for
+// platforms that count in bytes (Fcitx5, Pango); all of it when it is shorter.
+inline size_t Utf8Bytes(const std::string& utf8, uint32_t units) {
+  size_t i = 0;
+  for (uint32_t n = 0; i < utf8.size() && n < units;) {
+    char32_t cp = NextCodePoint(utf8, i);
+    n += cp >= 0x10000 ? 2 : 1;
+  }
+  return i;
+}
+
+// UTF-16 for text the platforms count in UTF-16 code units, and back.
+inline std::u16string ToUtf16(const std::string& s) {
+  std::u16string out;
+  for (size_t i = 0; i < s.size();) {
+    char32_t cp = NextCodePoint(s, i);
+    if (cp >= 0x10000) {
+      cp -= 0x10000;
+      out += static_cast<char16_t>(0xd800 + (cp >> 10));
+      out += static_cast<char16_t>(0xdc00 + (cp & 0x3ff));
+    } else {
+      out += static_cast<char16_t>(cp);
+    }
+  }
+  return out;
+}
+
+inline std::string ToUtf8(const std::u16string& s) {
+  std::string out;
+  out.reserve(s.size() * 3);
+  for (size_t i = 0; i < s.size(); i++) {
+    char32_t cp = s[i];
+    if (cp >= 0xd800 && cp < 0xdc00 && i + 1 < s.size() && s[i + 1] >= 0xdc00 && s[i + 1] < 0xe000) {
+      cp = 0x10000 + ((cp - 0xd800) << 10) + (s[++i] - 0xdc00);
+    }
+    AppendUtf8(out, static_cast<uint32_t>(cp));
+  }
+  return out;
+}
+
 }  // namespace ProjectKey
