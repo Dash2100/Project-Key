@@ -839,25 +839,210 @@ int main(int argc, char** argv) {
   assert(controller.handleKey(Shifted("A")));
   assert(HasSuffix(client.committed, "A") && Utf16Length(client.committed) == committed + 3 && client.marked.empty());
 
-  // Ctrl 輸入標點: off, Ctrl+, is a shortcut too; on, it types ， after the syllable, its key ㄝ though it is,
-  // Ctrl+Shift+/ and ; type ？ and ：, and other shortcuts still pass through.
+  // Ctrl 輸入標點: off, Ctrl+, / . / / / Shift+/ are shortcuts too; on, Ctrl+, . ' ; / and Ctrl+Shift+1 / ;
+  // type full-width punctuation across Zhuyin and romanization layouts, matching Shift's punctuation path,
+  // while other shortcuts, Alt/Win chords, and 英/日 modes still pass through.
   auto control = [](std::string characters, bool shift = false) {
     KeyEvent event = Press(std::move(characters));
     event.control = true;
     event.shift = shift;
     return event;
   };
-  committed = Utf16Length(client.committed);
-  Type(controller, "rup ");
-  assert(!controller.handleKey(control(",")));
-  assert(Utf16Length(client.committed) == committed + 1 && client.marked.empty());
+  for (const KeyEvent& key : {control(","), control("."), control("/"), control("?", true)}) {
+    assert(!controller.handleKey(key) && client.marked.empty());
+    Type(controller, "rup ");
+    std::string word = client.marked;
+    committed = Utf16Length(client.committed);
+    assert(!controller.handleKey(key));
+    assert(HasSuffix(client.committed, word) && Utf16Length(client.committed) == committed + Utf16Length(word) && client.marked.empty());
+  }
+
   settings.set(Setting::kControlPunctuation, 1);
-  Type(controller, "rup ");
-  assert(controller.handleKey(control(",")) && controller.handleKey(control(".")) && controller.handleKey(control("?", true)) &&
-         controller.handleKey(control(":", true)) && controller.handleKey(control("!", true)));
-  assert(HasSuffix(client.marked, "，。？：！") && Utf16Length(client.marked) == 6);
-  assert(!controller.handleKey(copy));
-  assert(Utf16Length(client.committed) == committed + 7 && client.marked.empty());
+  // 大千: , . ; / are Zhuyin keys (ㄝ ㄡ ㄤ ㄥ), so Ctrl proves they do not type Zhuyin.
+  {
+    Type(controller, "rup ");
+    std::string word = client.marked;
+    assert(controller.handleKey(control(",")) && controller.handleKey(control(".")) && controller.handleKey(control("'")) &&
+           controller.handleKey(control(";")) && controller.handleKey(control("/")) && controller.handleKey(control("!", true)) &&
+           controller.handleKey(control("?", true)) && controller.handleKey(control(":", true)));
+    assert(HasSuffix(client.marked, "，。、；？！？：") && Utf16Length(client.marked) == Utf16Length(word) + 8);
+    assert(!controller.handleKey(copy));
+    assert(HasSuffix(client.committed, "，。、；？！？：") && client.marked.empty());
+  }
+
+  auto sameAsShift = [&](auto setup, bool keepComposing = false) {
+    setup();
+    size_t beforeShift = client.committed.size();
+    assert(controller.handleKey(Shifted("<")));
+    assert(client.committed.size() == beforeShift);
+    std::string expectedMarked = client.marked;
+    bool expectedTyping = controller.isTypingSyllable();
+    assert(!client.panelVisible || client.panel.rows.empty() || client.panel.selectedRow == -1);
+    if (keepComposing) Type(controller, "su3");
+    std::string expectedContinued = client.marked;
+    EscapeAll(controller, client);
+
+    setup();
+    size_t beforeCtrl = client.committed.size();
+    assert(controller.handleKey(control(",")));
+    assert(client.committed.size() == beforeCtrl);
+    assert(client.marked == expectedMarked && controller.isTypingSyllable() == expectedTyping);
+    // _ctrl_punctuation_, has a single candidate (not doubtful like _punctuation_Standard_<), so no proof row opens.
+    assert(!client.panelVisible || client.panel.rows.empty() || client.panel.selectedRow == -1);
+    if (keepComposing) {
+      Type(controller, "su3");
+      assert(client.marked == expectedContinued);
+    }
+    EscapeAll(controller, client);
+  };
+  // Empty composition, unfinished syllable (both abbreviated on/off), and open candidate list match Shift+<.
+  sameAsShift([] {});
+  for (int abbreviated : {1, 0}) {
+    settings.set(Setting::kAbbreviated, abbreviated);
+    sameAsShift([&] {
+      Type(controller, "ru");
+      assert(controller.isTypingSyllable());
+    });
+  }
+  settings.set(Setting::kAbbreviated, 1);
+  for (ProjectKey::Key opener : {ProjectKey::Key::kDown, ProjectKey::Key::kSpace}) {
+    sameAsShift(
+        [&] {
+          Type(controller, "rup ");
+          assert(controller.handleKey(Special(opener)) && client.panelVisible && client.panel.selectedRow == 0);
+        },
+        /*keepComposing=*/true);
+  }
+
+  // ㄅ半: commits the sentence with the mark (empty or unfinished syllable), and while choosing does not
+  // treat Ctrl+, as the next Zhuyin key ㄝ.
+  settings.set(Setting::kBoBan, 1);
+  {
+    size_t before = client.committed.size();
+    assert(controller.handleKey(Shifted("<")) && client.marked.empty());
+    std::string expected = client.committed.substr(before);
+    assert(expected == "，");
+    before = client.committed.size();
+    assert(controller.handleKey(control(",")) && client.marked.empty() && client.committed.substr(before) == expected);
+    before = client.committed.size();
+    assert(controller.handleKey(control(";")) && client.marked.empty() && client.committed.substr(before) == "；");
+
+    Type(controller, "su");
+    assert(controller.isTypingSyllable());
+    before = client.committed.size();
+    assert(controller.handleKey(Shifted("<")) && client.marked.empty() && !controller.isTypingSyllable());
+    expected = client.committed.substr(before);
+    Type(controller, "su");
+    assert(controller.isTypingSyllable());
+    before = client.committed.size();
+    assert(controller.handleKey(control(",")) && client.marked.empty() && !controller.isTypingSyllable());
+    assert(client.committed.substr(before) == expected);
+
+    Type(controller, "su3");
+    assert(client.panelVisible && client.panel.selectedRow == 0);
+    std::string markedBefore = client.marked;
+    size_t committedBefore = client.committed.size();
+    assert(controller.handleKey(Shifted("<")) && client.panelVisible && client.panel.selectedRow == 0 &&
+           client.marked == markedBefore && client.committed.size() == committedBefore);
+    assert(controller.handleKey(control(",")) && client.panelVisible && client.panel.selectedRow == 0 &&
+           client.marked == markedBefore && client.committed.size() == committedBefore);
+    assert(controller.handleKey(Special(ProjectKey::Key::kEscape)) && client.marked.empty() && !client.panelVisible);
+  }
+  settings.remove(Setting::kBoBan);
+
+  // 漢語拼音 (5) and 微軟雙拼 (16): Ctrl+, and Ctrl+; commit the sentence with ， and ；,
+  // even in 雙拼 when ; after an initial is a reading key (ing).
+  settings.set(Setting::kKeyboardLayout, 5);
+  {
+    Type(controller, "ni3hao3");
+    std::string sentence = Joined(client.panel.segments);
+    size_t before = client.committed.size();
+    assert(controller.handleKey(Press(",")) && client.marked.empty() && client.committed.substr(before) == sentence + "，");
+
+    Type(controller, "ni3hao3");
+    sentence = Joined(client.panel.segments);
+    before = client.committed.size();
+    assert(controller.handleKey(control(",")) && client.marked.empty() && client.committed.substr(before) == sentence + "，");
+
+    Type(controller, "ni3hao3");
+    sentence = Joined(client.panel.segments);
+    before = client.committed.size();
+    assert(controller.handleKey(control(";")) && client.marked.empty() && client.committed.substr(before) == sentence + "；");
+  }
+  settings.set(Setting::kKeyboardLayout, 4 + static_cast<int>(ProjectKey::Romanization::kMicrosoft));
+  {
+    Type(controller, "bzj;");
+    std::string sentence = Joined(client.panel.segments);
+    size_t before = client.committed.size();
+    assert(controller.handleKey(control(",")) && client.marked.empty() && client.committed.substr(before) == sentence + "，");
+
+    Type(controller, "bzj;");
+    sentence = Joined(client.panel.segments);
+    before = client.committed.size();
+    assert(controller.handleKey(control(";")) && client.marked.empty() && client.committed.substr(before) == sentence + "；");
+
+    Type(controller, "bzj");
+    before = client.committed.size();
+    assert(controller.handleKey(Press(";")) && client.marked.starts_with("bei jing") && client.committed.size() == before);
+    EscapeAll(controller, client);
+
+    Type(controller, "bzj");
+    sentence = Joined(client.panel.segments);
+    before = client.committed.size();
+    assert(controller.handleKey(control(";")) && client.marked.empty() && client.committed.substr(before) == sentence + "；");
+  }
+  settings.remove(Setting::kKeyboardLayout);
+
+  // 倚天 (1): , . ' ; / are all Zhuyin keys (and plain ' is ’), and all Ctrl mappings work.
+  settings.set(Setting::kKeyboardLayout, 1);
+  {
+    Type(controller, "ge9 ");
+    std::string word = client.marked;
+    assert(controller.handleKey(control(",")) && controller.handleKey(control(".")) && controller.handleKey(control("'")) &&
+           controller.handleKey(control(";")) && controller.handleKey(control("/")) && controller.handleKey(control("!", true)) &&
+           controller.handleKey(control("?", true)) && controller.handleKey(control(":", true)));
+    assert(HasSuffix(client.marked, "，。、；？！？：") && Utf16Length(client.marked) == Utf16Length(word) + 8);
+    EscapeAll(controller, client);
+  }
+  settings.remove(Setting::kKeyboardLayout);
+
+  // Other shortcuts, unmapped Ctrl+Shift+<, and Ctrl+Alt / Ctrl+Win chords commit and pass through.
+  KeyEvent ctrlAltComma = control(",");
+  ctrlAltComma.alt = true;
+  KeyEvent ctrlWinComma = control(",");
+  ctrlWinComma.win = true;
+  for (const KeyEvent& passthrough : {copy, control("<", true), ctrlAltComma, ctrlWinComma}) {
+    assert(!controller.handleKey(passthrough) && client.marked.empty());
+    Type(controller, "rup ");
+    std::string word = client.marked;
+    size_t before = client.committed.size();
+    assert(!controller.handleKey(passthrough));
+    assert(client.committed.substr(before) == word && client.marked.empty());
+  }
+
+  // 英 mode passes Ctrl+, through.
+  TapShift(controller);
+  assert(controller.englishMode());
+  assert(!controller.handleKey(control(",")) && !controller.handleKey(control("?", true)) && client.marked.empty());
+  TapShift(controller);
+  assert(!controller.englishMode());
+
+  // 日 mode passes Ctrl+, through (exercised even when japanese.txt is absent).
+  {
+    MemorySettings jpSettings;
+    jpSettings.set(Setting::kControlPunctuation, 1);
+    jpSettings.set(Setting::kJapanese, 1);
+    Environment jpEnv = env;
+    jpEnv.settings = &jpSettings;
+    jpEnv.japanese = env.lm;
+    FakeClient jpClient;
+    Controller jp(jpEnv, jpClient);
+    assert(jp.setJapaneseMode(true));
+    assert(!jp.handleKey(control(",")) && jpClient.marked.empty());
+    Type(jp, "ka");
+    std::string kana = jpClient.marked;
+    assert(!kana.empty() && !jp.handleKey(control(",")) && jpClient.committed == kana && jpClient.marked.empty());
+  }
   settings.remove(Setting::kControlPunctuation);
 
   // Tapping Shift switches to English: keys pass through; tapping again switches back.
@@ -1349,6 +1534,14 @@ int main(int argc, char** argv) {
     assert(controller.handleKey(Special(ProjectKey::Key::kEscape)) && client.marked == words);
     EscapeAll(controller, client);
     assert(!controller.handleKey(Special(ProjectKey::Key::kF7)));  // nothing to convert: the app's
+    // Ctrl 輸入標點 stays off in 日 mode: Ctrl+, commits and passes through.
+    settings.set(Setting::kControlPunctuation, 1);
+    assert(!controller.handleKey(control(",")) && client.marked.empty());
+    Type(controller, "ka");
+    std::string kana = client.marked;
+    size_t beforeCtrl = client.committed.size();
+    assert(!controller.handleKey(control(",")) && client.committed.substr(beforeCtrl) == kana && client.marked.empty());
+    settings.remove(Setting::kControlPunctuation);
     // 日's own words, in a file of their own beside the user's Mandarin ones: Shift+Left over a word
     // and Return adds it as shown, and it comes first from then on.
     {

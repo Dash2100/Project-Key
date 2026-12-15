@@ -227,6 +227,17 @@ int main(int argc, char** argv) {
   assert(composer.insertPunctuation('<') && composer.text().ends_with("，"));
   // The punctuation reading _punctuation_* is no syllable typed without a tone.
   assert(composer.insertPunctuation('*') && composer.text().ends_with("＊"));
+  // Ctrl punctuation readings work regardless of the Zhuyin keys they sit on; unknown keys stay unhandled.
+  for (const auto& [key, expected] : std::vector<std::pair<char, const char*>>{
+           {',', "，"}, {'.', "。"}, {'\'', "、"}, {';', "；"}, {'/', "？"}, {'!', "！"}, {'?', "？"}, {':', "："}}) {
+    assert(composer.hasPunctuation(key, true));
+    assert(composer.insertPunctuation(key, true) && composer.text().ends_with(expected));
+  }
+  std::string beforeCtrl = composer.text();
+  for (char unused : {'<', 'c'}) {
+    assert(!composer.hasPunctuation(unused, true));
+    assert(!composer.insertPunctuation(unused, true) && composer.text() == beforeCtrl);
+  }
 
   // An impossible syllable is rejected without disturbing the composition.
   std::string before = composer.text();
@@ -1261,6 +1272,20 @@ int main(int argc, char** argv) {
     assert(!microsoft.isReadingKey(';'));
     type(microsoft, "bzj;");
     assert(microsoft.text() == "北京");
+    // Ctrl punctuation uses _ctrl_punctuation_* across layouts (even where ' is ’ in 倚天 or ; is ing in 微軟雙拼).
+    Composer eten(lm, nullptr, nullptr, Composer::kContextWeight, Composer::kTrigramWeight, nullptr,
+                  Composer::kCharWeight, nullptr, true, false, false, Formosa::Mandarin::BopomofoKeyboardLayout::ETenLayout());
+    assert(eten.insertPunctuation('\'') && eten.text() == "’");
+    assert(eten.insertPunctuation('\'', true) && eten.text() == "’、");
+    assert(eten.insertPunctuation('?', true) && eten.text().ends_with("？"));
+    assert(eten.insertPunctuation(':', true) && eten.text().ends_with("："));
+    microsoft.clear();
+    assert(microsoft.insertPunctuation(';', true) && microsoft.text() == "；");
+    assert(microsoft.insertPunctuation(':', true) && microsoft.text() == "；：");
+    microsoft.clear();
+    type(microsoft, "bzj");
+    assert(microsoft.hasPendingReading());
+    assert(microsoft.insertPunctuation(';', true) && !microsoft.hasPendingReading() && microsoft.text().ends_with("；"));
 
     Composer latinxua = pinyin(Romanization::kLatinxua), efeo = pinyin(Romanization::kEFEO), lessing = pinyin(Romanization::kLessing);
     type(latinxua, "zhungguo");
