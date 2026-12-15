@@ -174,6 +174,7 @@ void Show(Windows& w, uint64_t connection, const std::vector<Protocol::Operation
 }
 
 void ThreadMain() {
+  PrioritizeTypingThread();
   CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);  // UI Automation, for screen readers (CandidateWindow::announceSelection)
   SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);  // windows at the apps' physical pixels
   Windows windows;

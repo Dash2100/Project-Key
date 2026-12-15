@@ -441,6 +441,7 @@ bool IsChat(const std::wstring& program) {
 }
 
 void Serve(HANDLE pipe) {
+  PrioritizeTypingThread();
   CoInitializeEx(nullptr, COINIT_MULTITHREADED);
   Recorder recorder;
   std::wstring program = ClientProgram(pipe);
@@ -688,6 +689,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR arguments, int) {
   if (GetLastError() == ERROR_ALREADY_EXISTS) return 0;
 
   CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+  // The pool a key's sentence model waits on, as the thread that waits.
+  SentenceModel::SetWorkerStart(PrioritizeTypingThread);
   // The installed models, or newer ones the settings app downloaded.
   if (!UseNewestModels()) {
     Log(L"cannot load data.txt");

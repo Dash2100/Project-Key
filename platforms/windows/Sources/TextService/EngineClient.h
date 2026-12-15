@@ -1,19 +1,22 @@
 // The text service's connection to the engine server. Requests block the
-// app's thread, so each waits at most a fraction of a second; without a
-// server, keys go to the app as if no input method were active.
+// app's thread, so each wait for a reply is bounded; without a server, keys go
+// to the app as if no input method were active.
 #pragma once
 
 #include <windows.h>
 
 #include <optional>
+#include <string>
 #include <utility>
 
 #include "Common/Protocol.h"
+#include "Common/Win.h"
 
 namespace ProjectKey {
 
 class EngineClient {
  public:
+  explicit EngineClient(std::wstring pipeName = PipeName()) : pipeName_(std::move(pipeName)) {}
   ~EngineClient() {
     disconnect();
     if (event_) CloseHandle(event_);
@@ -29,6 +32,9 @@ class EngineClient {
   bool connect();
   std::optional<std::string> transact(const std::string& request, DWORD timeoutMs);
 
+  std::wstring pipeName_;  // the server's; a test serves its own
+  bool stalled_ = false;   // the last wait ran out and no reply has come since
+  bool timedOut_ = false;  // why the last transact failed
   HANDLE pipe_ = INVALID_HANDLE_VALUE;
   HANDLE event_ = nullptr;
   DWORD lastLaunch_ = 0;
