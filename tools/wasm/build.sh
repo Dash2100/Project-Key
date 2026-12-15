@@ -34,6 +34,9 @@ MCB_SRC="
 "
 CORE_SRC="
   ../../core/engine/Composer.cpp
+  ../../core/engine/LatticeDecoder.cpp
+  ../../core/engine/PinyinIndex.cpp
+  ../../core/engine/PinyinComposer.cpp
   ../../core/engine/Reading.cpp
   ../../core/engine/Bigram.cpp
   ../../core/engine/CharModel.cpp

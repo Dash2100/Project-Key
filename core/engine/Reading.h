@@ -97,6 +97,20 @@ class Reading : public Formosa::Mandarin::BopomofoReadingBuffer {
   // The mark of tone 2 to 5 (ˊ, ˇ, ˋ, ˙); empty for the first.
   static const char* ToneMark(int tone);
 
+  // Read-only romanization table accessors for the independent Pinyin syllable DAG.
+  static bool IsShuangpin(Romanization r) { return r >= Romanization::kMicrosoft; }
+  static bool IsPrefix(Romanization r, const std::string& letters);
+  // Whole syllables spelled by `letters` (toneless Zhuyin, or with tone mark for Gwoyeu tones 2-4).
+  static const std::vector<std::string>& WholeSyllables(Romanization r, const std::string& letters);
+  // Initials whose spelling starts with `letters` (exact matches first), for 簡拼.
+  static std::vector<std::string> InitialsFor(Romanization r, const std::string& letters);
+  // Toneless Zhuyin syllables whose spelling starts with `letters`, for incomplete prefix completions.
+  static std::vector<std::string> CompletionSyllables(Romanization r, const std::string& letters);
+  // Maximum spelling length in `r`.
+  static size_t MaxSpellingLength(Romanization r);
+  // Human-readable preedit spelling for a raw syllable key sequence (expands Shuangpin to Hanyu Pinyin).
+  static std::string DisplaySpelling(Romanization r, const std::string& rawKeys);
+
  private:
   void parse();
 

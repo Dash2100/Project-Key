@@ -2467,6 +2467,7 @@ int main(int argc, char** argv) {
 
   // 漢語拼音: letters then a tone digit, and the layout's punctuation (, for ，). In English mode
   // the tone digits keep the run, so Tab turns ni3hao3 into a composition as it does Zhuyin.
+  ClearChoices(env);
   Type(controller, "su3cl3");  // the same Zhuyin in 大千
   std::string nihao = client.marked;
   EscapeAll(controller, client);
@@ -2884,6 +2885,42 @@ int main(int argc, char** argv) {
   client.committed = committedBefore;
   settings.set(Setting::kKeyboardLayout, 5);
   settings.remove(Setting::kCompositionLimit);
+  // #54: overflowed text is only learned into PersonalModel on explicit commit, not when cancelled.
+  {
+    MemorySettings localSettings;
+    localSettings.set(Setting::kKeyboardLayout, 5);
+    localSettings.set(Setting::kRememberChoices, 1);
+    localSettings.set(Setting::kCompositionLimit, 2);
+    Environment local;
+    local.settings = &localSettings;
+    local.lm = env.lm;
+    local.personal = std::make_shared<PersonalModel>();
+    local.userModel = ProjectKey::NewUserModel();
+    local.userChoices = std::make_shared<UserChoices>();
+    FakeClient localClient;
+    Controller localCtrl(local, localClient);
+    Type(localCtrl, "nihaonihaonihao");
+    assert(!localClient.committed.empty());      // overflow pushed early text to app
+    assert(local.personal->empty());             // not yet learned before explicit commit
+    EscapeAll(localCtrl, localClient);
+    assert(local.personal->empty());             // cancelled composition did not pollute personal.txt
+    Type(localCtrl, "nihaonihaonihao");
+    assert(localCtrl.handleKey(Special(ProjectKey::Key::kSpace)));
+    assert(!local.personal->empty());            // learned once explicitly committed
+
+    // Pinyin and Zhuyin selection memories stay isolated; clearing Pinyin leaves Zhuyin intact.
+    localSettings.set(Setting::kKeyboardLayout, 0);
+    Type(localCtrl, "su3");
+    assert(localCtrl.handleKey(Special(ProjectKey::Key::kDown)));
+    assert(localCtrl.candidates().size() > 1);
+    std::string zhPick = localCtrl.candidates()[1];
+    assert(localCtrl.handleKey(Special(ProjectKey::Key::kRight)) && localCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
+    EscapeAll(localCtrl, localClient);
+    ClearPinyinChoices(local);
+    Type(localCtrl, "su3");
+    assert(localClient.marked == zhPick);        // Zhuyin memory untouched by ClearPinyinChoices
+    EscapeAll(localCtrl, localClient);
+  }
   // With digit picking, the row shown while typing is numbered and a digit takes its word; a digit
   // with nothing composed is the app's.
   settings.set(Setting::kDigitPicks, 1);

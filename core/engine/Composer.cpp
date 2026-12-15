@@ -21,6 +21,8 @@
 #endif
 
 #include "InputMacro.h"
+#include "PinyinComposer.h"
+#include "PinyinIndex.h"
 #include "Utf8.h"
 
 namespace ProjectKey {
@@ -31,39 +33,12 @@ using Formosa::Mandarin::BopomofoKeyboardLayout;
 using Formosa::Mandarin::BopomofoSyllable;
 
 namespace {
-// Scores are log10 probabilities. When the walked phrase leads the next phrase
-// with the same reading by less than this, the engine is guessing and the
-// proof line marks the segment.
-constexpr double kDoubtfulScoreGap = 0.75;
-// Lower-ranked words a node can contribute when context picks the path.
-constexpr size_t kWordsPerNode = 10;
-// The sentence model is asked about this many of a place's words, the walk's and the ones after them.
-constexpr size_t kProposalWordsPerNode = 60;
-// Unigram fallback for the composition's end: about 19% of the words in the
-// bigram training text end a run of Han characters.
-constexpr double kEndScore = -0.72;
-// Words outside the context model, and the missing word before the first.
-constexpr uint32_t kNoWord = UINT32_MAX;
-// The longest word before the composition that the context model is asked about, how many
-// Han characters before it the sentence model sees, and how far back recurrence scans.
-constexpr size_t kWordBeforeLength = 4;
-constexpr size_t kSentenceBeforeLength = 62;
-// When the composition outgrows the sentence model's context, the text before goes from its start this many
-// tokens at a time: what is kept then stays the same for that many keys, and the cache reads its nodes and the
-// sentences' again. Dropped one token a key, every node changed and each key ran them all again (5x the CPU).
-constexpr size_t kSentenceBeforeStep = 16;
-constexpr size_t kRecurrenceBeforeLength = 64;
 constexpr double kReadingFloorScore = -6.5;       // McBopomofo's rare-reading floor is -6.8
 constexpr double kReadingDeadzone = -1.5;         // protect co-primary Taiwan readings (e.g. 和 ㄏㄜˊ/ㄏㄢˋ)
 constexpr double kReadingMassWeight = 0.5;
 // A reading at the floor is rare (Lexicon::readingPrior) when the words with it weigh this much less (log10) than
 // those of the character's commonest: 說 read ㄕㄨㄟˋ -1.9 and 樂 read ㄧㄠˋ -2.4, 著 read ㄓㄠˊ -0.8, 長 read ㄓㄤˇ 0.
 constexpr double kRareMassRatio = -1.5;
-constexpr size_t kMaxSandhiCandidates = 3;
-
-uint64_t HanPairKey(uint32_t first, uint32_t second) {
-  return (static_cast<uint64_t>(first) << 32) | static_cast<uint64_t>(second);
-}
 
 bool IsSandhiExemptReading(std::string_view reading, std::string_view word) {
   return (word == "一" && (reading == "ㄧˊ" || reading == "ㄧˋ")) || (word == "不" && reading == "ㄅㄨˊ");
@@ -75,91 +50,6 @@ std::string_view StripToneMarker(std::string_view syllable) {
   }
   return syllable;
 }
-
-std::unordered_set<uint64_t> ExtractRecurrenceBigrams(const std::string& text) {
-  std::unordered_set<uint64_t> pairs;
-  size_t at = text.size();
-  size_t hanSeen = 0;
-  uint32_t rightHan = 0;
-  while (at > 0 && hanSeen < kRecurrenceBeforeLength) {
-    size_t start = at - 1;
-    while (start > 0 && (static_cast<unsigned char>(text[start]) & 0xC0) == 0x80) start--;
-    size_t probe = start;
-    uint32_t cp = NextCodePoint(text, probe);
-    if (probe != at || !CharModel::IsHan(cp)) {
-      rightHan = 0;  // punctuation or non-Han breaks adjacency
-    } else {
-      if (rightHan != 0) pairs.insert(HanPairKey(cp, rightHan));
-      rightHan = cp;
-      hanSeen++;
-    }
-    at = start;
-  }
-  return pairs;
-}
-
-// Stack-inlined code point sequence to eliminate per-choice heap allocations in Composer::walk().
-struct InlineChars {
-  static constexpr size_t kInlineCap = 8;
-  uint32_t inlineBuf[kInlineCap]{};
-  uint8_t inlineSize = 0;
-  std::vector<uint32_t> overflow;
-
-  bool empty() const { return inlineSize == 0 && overflow.empty(); }
-  size_t size() const { return overflow.empty() ? inlineSize : overflow.size(); }
-  const uint32_t* data() const { return overflow.empty() ? inlineBuf : overflow.data(); }
-  uint32_t operator[](size_t i) const { return data()[i]; }
-  uint32_t front() const { return data()[0]; }
-  uint32_t back() const { return data()[size() - 1]; }
-  const uint32_t* begin() const { return data(); }
-  const uint32_t* end() const { return data() + size(); }
-
-  void push_back(uint32_t cp) {
-    if (!overflow.empty()) {
-      overflow.push_back(cp);
-    } else if (inlineSize < kInlineCap) {
-      inlineBuf[inlineSize++] = cp;
-    } else {
-      overflow.assign(inlineBuf, inlineBuf + kInlineCap);
-      overflow.push_back(cp);
-    }
-  }
-};
-
-InlineChars DecodeCodePoints(std::string_view s) {
-  InlineChars out;
-  size_t i = 0;
-  while (i < s.size()) {
-    unsigned char c = static_cast<unsigned char>(s[i++]);
-    int extra = c < 0x80 ? 0 : (c >> 5) == 0x6 ? 1 : (c >> 4) == 0xe ? 2 : (c >> 3) == 0x1e ? 3 : -1;
-    if (extra < 0) {
-      out.push_back(0xfffd);
-      continue;
-    }
-    uint32_t cp = extra == 0 ? c : c & (0x3f >> extra);
-    bool ok = true;
-    for (int k = 0; k < extra; k++) {
-      if (i >= s.size() || (static_cast<unsigned char>(s[i]) & 0xc0) != 0x80) {
-        out.push_back(0xfffd);
-        ok = false;
-        break;
-      }
-      cp = (cp << 6) | (static_cast<unsigned char>(s[i++]) & 0x3f);
-    }
-    if (ok) out.push_back(cp);
-  }
-  return out;
-}
-// During sentence-model reranking, discount word-bigram lift on a 1+1 single-character split
-// that a 2-character dictionary word spans, plus a small split penalty: Wikipedia 1+1 bigrams
-// (對 其, 之 稱, 意 為) otherwise double-count context on top of the sentence model and split
-// real words (對齊, 支撐, 意味). Applied only at rerank so true 1+1 paths still reach top-K.
-constexpr double kCoveredSingleBigramDiscount = 0.75;
-constexpr double kCoveredSingleSplitPenalty = 0.3;
-// Character model log10 probabilities kept between walks.
-constexpr size_t kCharCacheSize = 1 << 16;
-// P(c | a b) for every character when there is no character model, before what the user typed.
-constexpr double kNoCharModel = 1e-4;
 
 double Now() {
   return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
@@ -543,6 +433,7 @@ void Lexicon::loadLanguageModel(const char* path) {
   pages_.open(path, file_.data());
   readingPriorsBuilt_ = false;
   readingPriors_.clear();
+  tonelessIndex_.reset();
 }
 
 void Lexicon::ensureReadingPriors() const {
@@ -701,6 +592,11 @@ void Lexicon::releasePages() const {
   pages_.release(0, file_.length());
 }
 
+std::shared_ptr<const TonelessIndex> Lexicon::tonelessIndex() const {
+  if (!tonelessIndex_) tonelessIndex_ = TonelessIndex::Build(*this);
+  return tonelessIndex_;
+}
+
 Lexicon::ReadingPrior Lexicon::readingPrior(const std::string& reading, const std::string& value) const {
   if (reading.empty() || value.empty() || reading[0] == '_' || (!japanese_ && reading.find(kSeparator) != std::string::npos)) return {};
   ensureReadingPriors();
@@ -853,6 +749,7 @@ void Lexicon::loadUserPhrases(const std::string& path, const std::string& exclud
   }
   std::sort(userReadings_.begin(), userReadings_.end());
   userReadings_.erase(std::unique(userReadings_.begin(), userReadings_.end()), userReadings_.end());
+  tonelessIndex_.reset();
 }
 
 namespace {
@@ -890,6 +787,7 @@ void Lexicon::loadEmoji(const std::string& path) {
     if (fields[0] == "G") emojiGroups_.emplace_back(fields[1], Split(fields[2], ' '));
     if (fields[0] == "K") emojiByReading_[fields[1]] = Split(fields[2], ' ');
   }
+  tonelessIndex_.reset();
 }
 
 std::vector<Formosa::Gramambular2::LanguageModel::Unigram> Lexicon::getUnigrams(const std::string& key) {
@@ -977,18 +875,55 @@ Composer::Composer(std::shared_ptr<Lexicon> lm, std::shared_ptr<const Bigram> bi
                    const BopomofoKeyboardLayout* layout, Romanization romanization)
     : lm_(lm),
       dictionary_(std::make_shared<TonelessModel>(lm, abbreviated, fuzzy, romanization)),
-      bigram_(bigram && bigram->isLoaded() ? std::move(bigram) : nullptr),
-      contextWeight_(contextWeight),
-      trigramWeight_(trigramWeight),
-      chars_(bigram_ && chars && chars->isLoaded() ? std::move(chars) : nullptr),
-      charWeight_(charWeight),
-      personal_(std::move(personal)),
-      userModel_(std::move(userModel)),
+      bigram_(bigram && bigram->isLoaded() ? bigram : nullptr),
+      chars_(bigram_ && chars && chars->isLoaded() ? chars : nullptr),
+      userModel_(userModel),
+      decoder_(lm, bigram_, userModel, contextWeight, trigramWeight, chars_, charWeight, personal),
       abbreviated_(abbreviated),
       omitTones_(omitTones),
       fuzzy_(fuzzy),
       grid_(dictionary_),
-      reading_(layout, romanization) {}
+      reading_(layout, romanization) {
+  if (romanization != Romanization::kNone && std::getenv("PK_LEGACY_PINYIN") == nullptr) {
+    pinyin_ = std::make_unique<PinyinComposer>(lm, bigram_, userModel, contextWeight, trigramWeight, chars_,
+                                               charWeight, std::move(personal), abbreviated, fuzzy, romanization);
+  }
+}
+
+Composer::~Composer() = default;
+Composer::Composer(Composer&&) noexcept = default;
+Composer& Composer::operator=(Composer&&) noexcept = default;
+
+bool Composer::isEmpty() const { return pinyin_ ? pinyin_->isEmpty() : (grid_.length() == 0 && reading_.isEmpty()); }
+bool Composer::hasPendingReading() const { return pinyin_ ? pinyin_->hasPendingReading() : !reading_.isEmpty(); }
+bool Composer::isReadingKey(char key) const { return pinyin_ ? pinyin_->isReadingKey(key) : reading_.isValidKey(key); }
+bool Composer::hasPunctuation(char key, bool control) const {
+  return pinyin_ ? pinyin_->hasPunctuation(key, control) : !punctuationReading(key, control).empty();
+}
+size_t Composer::cursor() const { return pinyin_ ? pinyin_->cursor() : grid_.cursor(); }
+size_t Composer::readingCount() const { return pinyin_ ? pinyin_->readingCount() : grid_.length(); }
+void Composer::setDeferredRerank(bool deferred) {
+  if (pinyin_) pinyin_->setDeferredRerank(deferred);
+  else decoder_.setDeferredRerank(deferred);
+}
+void Composer::setOpenWord(bool openWord) {
+  openWord_ = openWord;
+  if (pinyin_) pinyin_->setOpenWord(openWord);
+}
+bool Composer::refinePending() const { return pinyin_ ? pinyin_->refinePending() : decoder_.refinePending(); }
+void Composer::setProfile(Profile profile) {
+  if (pinyin_) pinyin_->setProfile(profile);
+  else decoder_.setProfile(profile);
+}
+const std::vector<Segment>& Composer::segments() const { return pinyin_ ? pinyin_->segments() : segments_; }
+std::string Composer::pendingReading() const { return pinyin_ ? pinyin_->pendingReading() : (readingShown_ ? "" : reading_.composedString()); }
+std::string Composer::shownReading() const { return pinyin_ ? pinyin_->shownReading() : (readingShown_ ? reading_.composedString() : ""); }
+std::string Composer::typedLetters(size_t index) const {
+  return pinyin_ ? pinyin_->typedLetters(index) : (index < typed_.size() ? typed_[index] : "");
+}
+std::vector<std::string> Composer::candidateSpelling(const Segment& segment, const std::string& word, bool fromEnd) const {
+  return pinyin_ ? pinyin_->candidateSpelling(segment, word, fromEnd) : std::vector<std::string>{};
+}
 
 // A typing key's walks keep the states of the walk before (walk()'s memo_); every other walk starts over.
 struct KeepMemo {
@@ -999,6 +934,10 @@ struct KeepMemo {
 };
 
 Composer::KeyResult Composer::typeReadingKey(char key, bool singleSyllable) {
+  if (pinyin_) {
+    return pinyin_->typeReadingKey(key, singleSyllable) == PinyinComposer::KeyResult::kHandled ? KeyResult::kHandled
+                                                                                               : KeyResult::kInvalid;
+  }
   KeepMemo keep(keepMemo_);
   // Ahead of the check below: a letter that begins no syllable may still end one cut anew (the i of zu ai).
   if (!singleSyllable && resplit(key)) {
@@ -1044,6 +983,10 @@ Composer::KeyResult Composer::typeReadingKey(char key, bool singleSyllable) {
 }
 
 Composer::KeyResult Composer::completeWithFirstTone() {
+  if (pinyin_) {
+    return pinyin_->completeWithFirstTone() == PinyinComposer::KeyResult::kHandled ? KeyResult::kHandled
+                                                                                   : KeyResult::kInvalid;
+  }
   KeepMemo keep(keepMemo_);
   if (reading_.isEmpty()) return KeyResult::kInvalid;
   Reading untoned = reading_;
@@ -1399,6 +1342,7 @@ std::string Composer::lettersOf(const Reading& reading) const {
 }
 
 std::string Composer::openSpelling() const {
+  if (pinyin_) return pinyin_->openSpelling();
   std::string letters = reading_.composedString();
   if (reading_.romanization() < Romanization::kMicrosoft || letters.empty()) return letters;
   // A lone initial's symbols (ㄕ) would spell its whole syllable (shi) without the suffix.
@@ -1420,17 +1364,20 @@ void Composer::endReading() {
 }
 
 void Composer::showSymbols() {
+  if (pinyin_) return pinyin_->showSymbols();
   if (!readingShown_) return;
   hideReading();  // the symbols stay open, so pendingReading() has them
   walk();
 }
 
 void Composer::setCursor(size_t cursor) {
+  if (pinyin_) return pinyin_->setCursor(cursor);
   endReading();
   grid_.setCursor(std::min(cursor, grid_.length()));
 }
 
 void Composer::clearPendingReading() {
+  if (pinyin_) return pinyin_->clearPendingReading();
   bool shown = readingShown_;
   hideReading();
   reading_.clear();
@@ -1438,6 +1385,7 @@ void Composer::clearPendingReading() {
 }
 
 void Composer::endOpenSyllable() {
+  if (pinyin_) return pinyin_->endOpenSyllable();
   if (readingShown_ || reading_.isEmpty()) return;
   showReading(/*ending=*/true);
   if (!readingShown_) return;  // symbols that make no syllable stay as they are
@@ -1460,13 +1408,18 @@ std::string Composer::punctuationReading(char key, bool control) const {
 }
 
 bool Composer::insertPunctuation(char key, bool control) {
+  if (pinyin_) return pinyin_->insertPunctuation(key, control);
   std::string reading = punctuationReading(key, control);
   return !reading.empty() && insertSymbols(reading);
 }
 
-bool Composer::insertLiteral(const std::string& text) { return insertSymbols(kLiteral + text); }
+bool Composer::insertLiteral(const std::string& text) {
+  if (pinyin_) return pinyin_->insertLiteral(text);
+  return insertSymbols(kLiteral + text);
+}
 
 bool Composer::insertSymbols(const std::string& reading, const std::string& letters) {
+  if (pinyin_) return pinyin_->insertSymbols(reading, letters);
   if (!lm_->hasUnigrams(reading)) return false;
   if (!readingShown_) showReading(/*ending=*/true);  // the open syllable goes in as its word
   endReading();
@@ -1477,6 +1430,7 @@ bool Composer::insertSymbols(const std::string& reading, const std::string& lett
 }
 
 bool Composer::isSyllableKeys(const std::string& keys) const {
+  if (pinyin_) return pinyin_->isSyllableKeys(keys);
   if (keys.empty()) return false;
   std::string typed = keys.back() == ' ' ? keys.substr(0, keys.size() - 1) : keys;
   if (typed.empty() || typed.find(' ') != std::string::npos) return false;
@@ -1512,12 +1466,14 @@ bool Composer::isSyllableKeys(const std::string& keys) const {
 }
 
 bool Composer::isToneKey(char key) const {
+  if (pinyin_) return pinyin_->isToneKey(key);
   if (reading_.romanized()) return key >= '1' && key <= '5';
   std::vector<BopomofoSyllable::Component> components = reading_.keyboardLayout()->keyToComponents(key);
   return components.size() == 1 && BopomofoSyllable(components[0]).hasToneMarker();
 }
 
 size_t Composer::overflow(size_t limit) const {
+  if (pinyin_) return pinyin_->overflow(limit);
   size_t count = 0;
   for (size_t i = 0; i + 1 < segments_.size() && grid_.length() - count > limit; i++) {
     count = segments_[i].start + segments_[i].length;
@@ -1526,6 +1482,7 @@ size_t Composer::overflow(size_t limit) const {
 }
 
 std::string Composer::popFront(size_t count) {
+  if (pinyin_) return pinyin_->popFront(count);
   std::string text;
   for (const Segment& segment : segments_) {
     if (segment.start < count) text += segment.text;
@@ -1536,12 +1493,13 @@ std::string Composer::popFront(size_t count) {
   grid_.setCursor(cursor - count);
   recentSinglePicks_.clear();  // their positions were counted from the words taken out
   undoableChoices_.clear();
-  setTextBefore(hanBefore_ + text);
+  setTextBefore(decoder_.hanBefore() + text);
   walk();
   return text;
 }
 
 std::optional<size_t> Composer::undoChoice() {
+  if (pinyin_) return pinyin_->undoChoice();
   if (undoableChoices_.empty()) return std::nullopt;
   Choice choice = std::move(undoableChoices_.back());
   undoableChoices_.pop_back();
@@ -1561,6 +1519,7 @@ std::optional<size_t> Composer::undoChoice() {
 }
 
 bool Composer::backspace() {
+  if (pinyin_) return pinyin_->backspace();
   if (!reading_.isEmpty()) {
     bool shown = readingShown_;
     hideReading();
@@ -1608,51 +1567,28 @@ bool Composer::backspace() {
 }
 
 bool Composer::deleteForward() {
+  if (pinyin_) return pinyin_->deleteForward();
   if (!deleteReadingAfterCursor()) return false;
   walk();
   return true;
 }
 
 void Composer::setTextBefore(const std::string& text) {
-  // Back over the trailing Han characters, a UTF-8 sequence at a time.
-  size_t start = text.size();
-  for (size_t count = 0; start > 0 && count < kSentenceBeforeLength; count++) {
-    size_t at = start - 1;
-    while (at > 0 && (static_cast<unsigned char>(text[at]) & 0xC0) == 0x80) at--;
-    size_t end = at;
-    uint32_t c = NextCodePoint(text, end);
-    if (end != start || !CharModel::IsHan(c)) break;  // a malformed sequence ends the run too
-    start = at;
-  }
-  hanBefore_ = text.substr(start);
-  // The sentence model's text (tools/lm-trainer/prepare.py) has clauses joined over commas and quotation marks, and
-  // sentences apart: the same is made of the text before, or text ending in a comma would give it nothing to read.
-  static const std::u32string soft = U"，、：「」『』（）〈〉《》“”‘’—…·－ 　";
-  sentenceBefore_.clear();
-  std::vector<uint32_t> points = CharModel::CodePoints(text);
-  size_t han = 0;
-  for (size_t i = points.size(); i > 0 && han < kSentenceBeforeLength; i--) {
-    uint32_t c = points[i - 1];
-    if (CharModel::IsHan(c)) {
-      sentenceBefore_.push_back(c);
-      han++;
-    } else if (soft.find(static_cast<char32_t>(c)) == std::u32string::npos && (sentenceBefore_.empty() || sentenceBefore_.back() != 0)) {
-      sentenceBefore_.push_back(0);
-    }
-  }
-  if (han == 0) sentenceBefore_.clear();
-  std::reverse(sentenceBefore_.begin(), sentenceBefore_.end());
-  recurBigrams_ = ExtractRecurrenceBigrams(text);  walk();
+  if (pinyin_) return pinyin_->setTextBefore(text);
+  decoder_.setTextBefore(text);
+  walk();
 }
 
 void Composer::setSentenceModel(std::shared_ptr<const SentenceModel> sentences) {
-  sentences_ = sentences && sentences->isLoaded() ? std::move(sentences) : nullptr;
-  sentenceCache_.clear();
+  sentences_ = sentences && sentences->isLoaded() ? sentences : nullptr;
+  if (pinyin_) return pinyin_->setSentenceModel(sentences_);
+  decoder_.setSentenceModel(sentences_);
   walk();
 }
 
 bool Composer::refine() {
-  if (!refinePending_) return false;
+  if (pinyin_) return pinyin_->refine();
+  if (!decoder_.refinePending()) return false;
   std::string before = text();
   refining_ = keepMemo_ = true;
   walk();
@@ -1662,14 +1598,14 @@ bool Composer::refine() {
 
 void Composer::setUserChoices(std::shared_ptr<UserChoices> userChoices) {
   userChoices_ = std::move(userChoices);
+  if (pinyin_) return pinyin_->setUserChoices(userChoices_);
   static_cast<TonelessModel&>(*dictionary_).setUserChoices(userChoices_);
+  decoder_.setUserChoices(userChoices_);
   walk();
 }
 
 void Composer::clear() {
-  hanBefore_.clear();
-  sentenceBefore_.clear();
-  recurBigrams_.clear();
+  if (pinyin_) return pinyin_->clear();
   recentSinglePicks_.clear();
   undoableChoices_.clear();
   apostropheCursor_ = 0;
@@ -1688,12 +1624,7 @@ void Composer::clear() {
   FileReads::DropCache();
   // Likewise its working memory, which every input context would otherwise keep: the sentence model's states
   // (10 MB), and on glibc what was freed, which stays in the process until asked back.
-  sentenceCache_ = {};
-  // Inactive input contexts can live for the lifetime of the application.
-  ScratchBuffer<CharCacheEntry>().swap(charCache_);
-  charCacheCount_ = 0;
-  std::vector<WalkMemo>().swap(memo_);
-  std::vector<std::string>().swap(memoReadings_);
+  decoder_.clearMemory();
 #ifdef __GLIBC__
   malloc_trim(0);
 #elif defined(__APPLE__)
@@ -1702,1184 +1633,60 @@ void Composer::clear() {
 }
 
 std::string Composer::text() const {
+  if (pinyin_) return pinyin_->text();
   std::string result;
   for (const Segment& segment : segments_) result += segment.text;
   return result;
 }
 
-double Composer::wordScore(uint32_t first, uint32_t second, uint32_t word, double unigramScore) const {
-  std::optional<double> pair =
-      second != kNoWord && word != kNoWord ? bigram_->log10Probability(second, word) : std::nullopt;
-  if (!pair) return unigramScore + std::log10(1 - contextWeight_);
-  double context = std::pow(10, *pair);
-  // A triple implies its pair, so only pairs the model knows need the lookup.
-  if (std::optional<double> triple = first != kNoWord ? bigram_->log10Probability(first, second, word) : std::nullopt) {
-    context = trigramWeight_ * std::pow(10, *triple) + (1 - trigramWeight_) * context;
-  }
-  return std::log10(contextWeight_ * context + (1 - contextWeight_) * std::pow(10, unigramScore));
-}
-
-// Viterbi over (node, word) choices, keeping one path per choice and the choice
-// before it so each word sees the two words before it. Without a context model
-// only each node's top word can win (other words only when the user picked
-// them), which is exactly gramambular2's own walk.
-struct Composer::Walk {
-  Composer& owner;
-  explicit Walk(Composer& composer) : owner(composer) {}
-
-  using State = WalkState;
-  struct Choice {
-    size_t start, length;
-    ReadingGrid::NodePtr node;
-    std::string value;
-    uint32_t id;
-    double unigramScore;
-    double unigramTerm;   // (1 - owner.contextWeight_) * 10^unigramScore
-    double noPairScore;   // unigramScore + log10(1 - owner.contextWeight_)
-    double readingBonus;  // additive log10 reading-prior term kept outside Bigram's reading-blind mixture
-    std::vector<State> states;
-    InlineChars chars;  // code points, with a character model
-    bool rareReading = false;  // a character typed by a reading it seldom has (Lexicon::readingPrior)
-  };
-  const std::vector<ReadingGrid::Span>& spans = owner.grid_.spans();
-  const size_t n = spans.size();
-  const uint32_t boundary = owner.bigram_ ? owner.bigram_->id(Bigram::kBoundary).value_or(kNoWord) : kNoWord;
-  auto idOf(const std::string& value) { return owner.bigram_ ? owner.bigram_->id(value).value_or(kNoWord) : kNoWord; }
-
-  std::string wordBefore;
-  uint32_t opening;
-  InlineChars openingChars;
-  const double oneMinusContext = 1.0 - owner.contextWeight_;
-  const double logBackoff = std::log10(oneMinusContext);
-  const double oneMinusTrigram = 1.0 - owner.trigramWeight_;
-  struct PairLookup {
-    bool hasPair = false;
-    double pairProb = 0.0;
-    double pairOnlyScore = 0.0;
-  };
-  auto lookupPair(uint32_t second, uint32_t word, double unigramTerm, double noPairScore) -> PairLookup {
-    if (!owner.bigram_ || second == kNoWord || word == kNoWord) return {false, 0.0, noPairScore};
-    std::optional<double> pair = owner.bigram_->log10Probability(second, word);
-    if (!pair) return {false, 0.0, noPairScore};
-    double pairProb = std::pow(10.0, *pair);
-    return {true, pairProb, std::log10(owner.contextWeight_ * pairProb + unigramTerm)};
-  }
-  auto scoreWithPair(uint32_t first, uint32_t second, uint32_t word, const PairLookup& pair, double unigramTerm) {
-    if (!pair.hasPair) return pair.pairOnlyScore;
-    if (first == kNoWord) return pair.pairOnlyScore;
-    std::optional<double> triple = owner.bigram_->log10Probability(first, second, word);
-    if (!triple) return pair.pairOnlyScore;
-    double context = owner.trigramWeight_ * std::pow(10.0, *triple) + oneMinusTrigram * pair.pairProb;
-    return std::log10(owner.contextWeight_ * context + unigramTerm);
-  }
-  auto score(uint32_t first, uint32_t second, uint32_t word, double unigramScore) {
-    return owner.bigram_ ? owner.wordScore(first, second, word, unigramScore) : unigramScore;
-  }
-  inline static const InlineChars kEndChars = [] {
-    InlineChars c;
-    c.push_back(CharModel::kBoundary);
-    return c;
-  }();
-  // The character model's weighted log10 P(chars) after the words `beforeLast` (null at the
-  // start) and `last`; the Han text before the composition stands for missing words.
-  auto charScore(const InlineChars* beforeLast, const InlineChars& last, const InlineChars& chars) {
-    if (!owner.scoresChars()) return 0.0;
-    if (owner.charCache_.empty()) owner.charCache_.resize(kCharCacheSlots);
-    uint32_t first = CharModel::kBoundary, second = CharModel::kBoundary;
-    for (const InlineChars* part : {beforeLast, &last}) {
-      if (!part) continue;
-      for (uint32_t c : *part) {
-        first = second;
-        second = c;
-      }
-    }
-    double total = 0;
-    constexpr size_t kMask = kCharCacheSlots - 1;
-    for (uint32_t next : chars) {
-      // Each key walks the whole composition again, through the same characters in the same places.
-      uint64_t key = (static_cast<uint64_t>(first) << CharModel::kBits | second) << CharModel::kBits | next;
-      uint64_t h = key * 0x9E3779B97F4A7C15ULL;
-      size_t bucket = static_cast<size_t>((h >> 32) ^ h) & kMask;
-      size_t slot = bucket;
-      bool hit = false;
-      bool emptySlot = false;
-      for (size_t probe = 0; probe < 8; probe++) {
-        size_t at = (bucket + probe) & kMask;
-        uint64_t entryKey = owner.charCache_[at].key;
-        if (entryKey == key) {
-          total += owner.charCache_[at].value;
-          hit = true;
-          break;
-        }
-        if (entryKey == UINT64_MAX) {
-          slot = at;
-          emptySlot = true;
-          break;
-        }
-      }
-      if (!hit) {
-        if (owner.charCacheCount_ > (kCharCacheSlots * 3) / 4) {
-          std::fill(owner.charCache_.begin(), owner.charCache_.end(), CharCacheEntry{});
-          owner.charCacheCount_ = 0;
-          slot = bucket;
-          emptySlot = true;
-        }
-        // Without the shipped model, every character starts out equally likely and only what
-        // the user typed tells them apart.
-        double p = owner.chars_ ? owner.chars_->probability(first, second, next) : kNoCharModel;
-        if (owner.personal_) p = owner.personal_->blend(p, first, second, next);
-        double logP = std::log10(p);
-        if (emptySlot) owner.charCacheCount_++;
-        owner.charCache_[slot] = {key, logP};
-        total += logP;
-      }
-      first = second;
-      second = next;
-    }
-    return owner.charWeight_ * total;
-  }
-  Lexicon& lexicon = static_cast<Lexicon&>(*owner.lm_);
-  const std::vector<std::string>& gridReadings = owner.grid_.readings();
-  const bool trackChars = owner.scoresChars() || !owner.recurBigrams_.empty();
-  auto recurBonus(const InlineChars* previousChars, const InlineChars& currentChars) {
-    if (owner.recurBigrams_.empty() || currentChars.empty()) return 0.0;
-    double bonus = 0.0;
-    if (previousChars && !previousChars->empty()) {
-      if (owner.recurBigrams_.count(HanPairKey(previousChars->back(), currentChars.front()))) bonus += kRecurBonus;
-    }
-    for (size_t i = 1; i < currentChars.size(); i++) {
-      if (owner.recurBigrams_.count(HanPairKey(currentChars[i - 1], currentChars[i]))) bonus += kRecurBonus;
-    }
-    return bonus;
-  }
-  std::vector<Choice> choices;
-  std::vector<std::vector<int>> endingAt{n + 1};
-  std::vector<int> path;
-  std::vector<bool> sentenceDoubtful;
-  const double now = Now();
-  const int64_t today = owner.userChoices_ ? UserChoices::Today() : 0;
-  // A word the user picked after the same word is certain: probability 1.
-  auto learned(int previous, const Choice& choice) {
-    if (!owner.userModel_ || choice.node->isOverridden() || choice.node->reading()[0] == '_') return false;  // punctuation is not learned
-    const std::string empty;
-    const Choice* before = previous >= 0 ? &choices[previous] : nullptr;
-    std::string key = UserKey(before ? before->node->reading() : empty, before ? before->value : empty, choice.node->reading());
-    return owner.userModel_->suggest(key, now).candidate == choice.value;
-  }
-  auto persistentBoost(int previous, const Choice& choice) {
-    if (!owner.userChoices_ || choice.node->isOverridden() || choice.node->reading()[0] == '_') return 0.0;
-    std::string ctxHan = previous >= 0 ? choices[previous].value : owner.hanBefore_;
-    if (previous >= 0 && CharModel::CodePoints(ctxHan).size() < 2) {
-      int prevPrev = -1;
-      if (!choices[previous].states.empty()) prevPrev = choices[previous].states[0].previous;
-      ctxHan = (prevPrev >= 0 ? choices[prevPrev].value : owner.hanBefore_) + ctxHan;
-    }
-    size_t endPos = choice.start + choice.length;
-    std::string nextSyl = endPos < gridReadings.size() ? gridReadings[endPos] : "";
-    return owner.userChoices_->boost(ctxHan, nextSyl, choice.node->reading(), choice.value, today);
-  }
-
-  void prepareContext() {
-    // The word before the first: the start of a phrase, or the longest known word (up to
-    // kWordBeforeLength characters) ending the Han text before.
-    size_t wordBeforeStart = owner.hanBefore_.size();
-    for (size_t count = 0; wordBeforeStart > 0 && count < kWordBeforeLength; count++) {
-      size_t at = wordBeforeStart - 1;
-      while (at > 0 && (static_cast<unsigned char>(owner.hanBefore_[at]) & 0xC0) == 0x80) at--;
-      wordBeforeStart = at;
-    }
-    wordBefore = owner.hanBefore_.substr(wordBeforeStart);
-    opening = wordBefore.empty() ? boundary : kNoWord;
-    for (size_t at = 0; at < wordBefore.size() && opening == kNoWord;) {
-      opening = idOf(wordBefore.substr(at));
-      do at++; while (at < wordBefore.size() && (wordBefore[at] & 0xC0) == 0x80);
-    }
-    openingChars = owner.scoresChars() ? DecodeCodePoints(wordBefore) : InlineChars{};
-    if (owner.personal_ && owner.personal_->version() != owner.personalVersion_) {
-      std::fill(owner.charCache_.begin(), owner.charCache_.end(), CharCacheEntry{});
-      owner.charCacheCount_ = 0;
-      owner.memo_.clear();
-      owner.personalVersion_ = owner.personal_->version();
-    }
-  }
-
-  void buildChoices() {
-    // A word the user picked walks with the grid's overriding score, so a longer word that keeps it
-    // (鋼梁 after 鋼 was picked, then ㄌㄧㄤˊ typed) gets the same lift; without it 鋼 量 always wins.
-    struct Pick {
-      size_t start, length;
-      InlineChars chars;
-      double lift;
-    };
-    std::vector<Pick> picks;
-    for (size_t start = 0; start < n; start++) {
-      for (size_t length = 1; length <= spans[start].maxLength(); length++) {
-        const ReadingGrid::NodePtr& node = spans[start].nodeOf(length);
-        if (node && node->isOverridden()) {
-          picks.push_back({start, length, DecodeCodePoints(node->value()), node->score() - node->currentUnigram().score()});
-        }
-      }
-    }
-    choices.reserve(n * 24);
-    for (size_t start = 0; start < n; start++) {
-      for (size_t length = 1; length <= spans[start].maxLength(); length++) {
-        const ReadingGrid::NodePtr& node = spans[start].nodeOf(length);
-        if (!node) continue;
-        const std::string& reading = node->reading();
-        // Punctuation ends a phrase, as in the text the models learned from, and scores as the
-        // composition's end does; the words after it start a phrase, as after punctuation
-        // before the composition (setTextBefore).
-        bool punctuation = reading[0] == '_';
-        auto add = [&](std::string value, double unigramScore, bool applyReadingPrior) {
-          // A symbol for several syllables (㎅ for 千位元組) is only offered: the walk would take it over words the dictionary lacks.
-          if (length >= 2 && !punctuation && !node->isOverridden() && !lexicon.isJapanese()) {
-            std::vector<uint32_t> points = CharModel::CodePoints(value);
-            if (std::none_of(points.begin(), points.end(), CharModel::IsHan) && !lexicon.isUserPhrase(reading, value)) return;
-          }
-          endingAt[start + length].push_back(static_cast<int>(choices.size()));
-          uint32_t id = punctuation ? boundary : idOf(value);
-          InlineChars chars = !trackChars   ? InlineChars{}
-                              : punctuation ? kEndChars
-                                            : DecodeCodePoints(value);
-          double readingBonus = 0.0;
-          bool rare = false;
-          if (punctuation) {
-            unigramScore = kEndScore;
-          } else if (applyReadingPrior && (length == 1 || lexicon.isJapanese()) && !node->isOverridden() && !lexicon.isUserPhrase(reading, value)) {
-            auto prior = lexicon.readingPrior(reading, value);
-            readingBonus = kReadingWeight * std::max(prior.penalty, -kReadingCap);
-            rare = prior.rare;
-          }
-          // Pinyin picks must keep their boundary so the next row starts after the confirmed word.
-          if (!owner.reading_.romanized() && !picks.empty() && !node->isOverridden()) {
-            InlineChars decodedWord;
-            if (!trackChars || punctuation) decodedWord = DecodeCodePoints(value);
-            const InlineChars& word = (trackChars && !punctuation) ? chars : decodedWord;
-            for (const Pick& pick : picks) {
-              bool inside = start <= pick.start && pick.start + pick.length <= start + length;
-              if (inside && word.size() == length && pick.chars.size() == pick.length &&
-                  std::equal(pick.chars.begin(), pick.chars.end(), word.begin() + (pick.start - start))) {
-                unigramScore += pick.lift;
-              }
-            }
-          }
-          double unigramTerm = owner.bigram_ ? oneMinusContext * std::pow(10.0, unigramScore) : 0.0;
-          double noPairScore = owner.bigram_ ? (unigramScore + logBackoff) : unigramScore;
-          choices.push_back({start, length, node, std::move(value), id, unigramScore, unigramTerm, noPairScore, readingBonus, {}, std::move(chars), rare});
-        };
-        if (node->isOverridden() || (!owner.bigram_ && !owner.userModel_ && !owner.personal_ && !owner.userChoices_ && owner.recurBigrams_.empty())) {
-          add(node->value(), node->score(), /*applyReadingPrior=*/false);
-        } else {
-          const auto& unigrams = node->unigrams();
-          const size_t unigramCount = std::min(kWordsPerNode, unigrams.size());
-          for (size_t k = 0; k < unigramCount; k++) {
-            add(unigrams[k].value(), unigrams[k].score(), /*applyReadingPrior=*/true);
-          }
-          // Tone-3 sandhi (tone-2 before tone-3/neutral) and 不 sandhi (ㄅㄨˊ before tone-4).
-          if (owner.bigram_ && length == 1 && !punctuation && start + 1 < n) {
-            const std::string& nextReading = gridReadings[start + 1];
-            std::string sandhiReading;
-            if (reading == "ㄅㄨˊ" && nextReading.ends_with("ˋ")) {
-              sandhiReading = "ㄅㄨˋ";
-            } else if (reading.ends_with("ˊ") && (nextReading.ends_with("ˇ") || nextReading.ends_with("˙"))) {
-              sandhiReading = std::string(StripToneMarker(reading)) + "ˇ";
-            }
-            if (!sandhiReading.empty()) {
-              const auto sandhiUnigrams = owner.lm_->getUnigrams(sandhiReading);
-              std::string_view sandhiAdded[kMaxSandhiCandidates]{};
-              size_t added = 0;
-              for (const auto& su : sandhiUnigrams) {
-                if (added >= kMaxSandhiCandidates) break;
-                const std::string& val = su.value();
-                bool duplicate = false;
-                for (size_t k = 0; k < unigramCount; k++) {
-                  if (unigrams[k].value() == val) {
-                    duplicate = true;
-                    break;
-                  }
-                }
-                if (!duplicate) {
-                  for (size_t s = 0; s < added; s++) {
-                    if (sandhiAdded[s] == val) {
-                      duplicate = true;
-                      break;
-                    }
-                  }
-                }
-                if (!duplicate) {
-                  sandhiAdded[added++] = val;
-                  add(val, su.score() - kSandhiPenalty, /*applyReadingPrior=*/false);
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-
-  void restoreMemo() {
-    // Typing at the end leaves the words before the last syllables as they were, with the states
-    // the walk before gave them: a choice takes them when it is the same word with the same score
-    // and every choice before it took its own, so a key scores only the choices near the end.
-    static const bool noMemo = std::getenv("PK_NO_WALK_MEMO") != nullptr;
-    if (!owner.keepMemo_ || owner.memoProfile_ != owner.profile_ || noMemo) owner.memo_.clear();
-    if (!owner.memo_.empty()) {
-      size_t same = 0;  // the readings unchanged since that walk; the one after a choice's last sets its boost
-      while (same < n && same < owner.memoReadings_.size() && gridReadings[same] == owner.memoReadings_[same]) same++;
-      std::vector<int> newIndex(owner.memo_.size(), -1);
-      std::vector<size_t> kept(n + 1, 0);  // the choices ending at each place that took their states
-      size_t group = 0;
-      for (size_t c = 0; c < choices.size(); c++) {
-        Choice& choice = choices[c];
-        const size_t end = choice.start + choice.length;
-        if (end >= same) continue;
-        const std::vector<int>& before = endingAt[choice.start];
-        if (choice.start > 0 && kept[choice.start] != before.size()) continue;
-        while (group < owner.memo_.size() && (owner.memo_[group].start < choice.start ||
-                                        (owner.memo_[group].start == choice.start && owner.memo_[group].length < choice.length))) {
-          group++;
-        }
-        size_t m = group;
-        while (m < owner.memo_.size() && owner.memo_[m].start == choice.start && owner.memo_[m].length == choice.length && owner.memo_[m].value != choice.value) m++;
-        if (m >= owner.memo_.size() || owner.memo_[m].start != choice.start || owner.memo_[m].length != choice.length) continue;
-        WalkMemo& old = owner.memo_[m];
-        if (old.id != choice.id || old.unigramScore != choice.unigramScore || old.readingBonus != choice.readingBonus) continue;
-        bool sameBefore = choice.start == 0 ? old.states.size() == 1 : old.states.size() == before.size();
-        for (size_t k = 0; sameBefore && choice.start > 0 && k < before.size(); k++) {
-          sameBefore = old.states[k].previous >= 0 && newIndex[old.states[k].previous] == before[k];
-        }
-        if (!sameBefore) continue;
-        choice.states = std::move(old.states);
-        for (size_t k = 0; choice.start > 0 && k < before.size(); k++) choice.states[k].previous = before[k];
-        newIndex[m] = static_cast<int>(c);
-        kept[end]++;
-      }
-    }
-  }
-
-  void scorePaths() {
-    // A path kWalkBeam behind the best one that ends where it ends goes no further: its state stays,
-    // unreachable, so a choice's states still stand one to each choice before it.
-    static const double beam = std::getenv("PK_WALK_BEAM") ? std::atof(std::getenv("PK_WALK_BEAM")) : kWalkBeam;
-    std::vector<double> floors(n + 1, NAN);
-    auto floorAt = [&](size_t at) {
-      if (std::isnan(floors[at])) {
-        double best = -INFINITY;
-        for (int previous : endingAt[at]) {
-          for (const State& state : choices[previous].states) best = std::max(best, state.best);
-        }
-        floors[at] = best - beam;
-      }
-      return floors[at];
-    };
-    // Choices are in start order, so every predecessor is final before it is used.
-    for (Choice& choice : choices) {
-      if (!choice.states.empty()) continue;  // taken from the walk before
-      if (choice.start == 0) {
-        double first = learned(-1, choice) ? 0
-                                           : score(kNoWord, opening, choice.id, choice.unigramScore) +
-                                                 choice.readingBonus +
-                                                 persistentBoost(-1, choice) +
-                                                 charScore(nullptr, openingChars, choice.chars) +
-                                                 recurBonus(nullptr, choice.chars);
-        choice.states.push_back({-1, first, -1});
-        continue;
-      }
-      choice.states.reserve(endingAt[choice.start].size());
-      const double floor = floorAt(choice.start);
-      for (int previous : endingAt[choice.start]) {
-        const Choice& before = choices[previous];
-        State state{previous, -INFINITY, -1};
-        if (std::none_of(before.states.begin(), before.states.end(), [&](const State& s) { return s.best >= floor; })) {
-          choice.states.push_back(state);
-          continue;
-        }
-        bool certain = learned(previous, choice);
-        if (certain) {
-          for (size_t k = 0; k < before.states.size(); k++) {
-            if (before.states[k].best > state.best) {
-              state.best = before.states[k].best;
-              state.back = static_cast<int>(k);
-            }
-          }
-          choice.states.push_back(state);
-          continue;
-        }
-        PairLookup pair = lookupPair(before.id, choice.id, choice.unigramTerm, choice.noPairScore);
-        bool fixedChar = !owner.scoresChars() || before.chars.size() >= 2;
-        double fixedAdd = choice.readingBonus + persistentBoost(previous, choice) +
-                          recurBonus(&before.chars, choice.chars) +
-                          (fixedChar ? charScore(nullptr, before.chars, choice.chars) : 0.0);
-        for (size_t k = 0; k < before.states.size(); k++) {
-          if (before.states[k].best < floor) continue;
-          int beforeLast = before.states[k].previous;
-          uint32_t first = beforeLast >= 0 ? choices[beforeLast].id : opening;
-          double wordTerm = scoreWithPair(first, before.id, choice.id, pair, choice.unigramTerm);
-          double cScore = fixedChar ? 0.0 : charScore(beforeLast >= 0 ? &choices[beforeLast].chars : &openingChars, before.chars, choice.chars);
-          double total = before.states[k].best + wordTerm + fixedAdd + cScore;
-          if (total > state.best) {
-            state.best = total;
-            state.back = static_cast<int>(k);
-          }
-        }
-        choice.states.push_back(state);
-      }
-    }
-    int last = -1, lastState = -1;
-    double lastScore = -INFINITY;
-    for (int end : endingAt[n]) {
-      for (size_t k = 0; k < choices[end].states.size(); k++) {
-        const State& state = choices[end].states[k];
-        uint32_t first = state.previous >= 0 ? choices[state.previous].id : opening;
-        double total = state.best + score(first, choices[end].id, boundary, kEndScore) +
-                       charScore(state.previous >= 0 ? &choices[state.previous].chars : &openingChars, choices[end].chars, kEndChars);
-        if (total > lastScore) {
-          lastScore = total;
-          last = end;
-          lastState = static_cast<int>(k);
-        }
-      }
-    }
-    for (int at = last, k = lastState; at >= 0;) {
-      path.push_back(at);
-      const State& state = choices[at].states[k];
-      at = state.previous;
-      k = state.back;
-    }
-    std::reverse(path.begin(), path.end());
-  }
-
-  void rerankSentences() {
-    // With a sentence model, the best whole path through each choice is a candidate sentence, and
-    // the best kSentencePaths distinct sentences are reranked by how each reads as a whole (with
-    // the Han text before the composition as left context): the walk sees only two words back, so
-    // a rare pair can win (網液態 for 網頁太), and Wikipedia 1+1 bigrams can split a real word
-    // (對其 for 對齊). A sentence with a character outside the model's vocabulary is read only
-    // when the character is in a word of the walk's own, which every sentence read then keeps.
-    static const bool rerankAllKeys = std::getenv("PK_RERANK_ALL_KEYS") != nullptr;
-    bool cascadeGated = owner.readingShown_ && !owner.reading_.romanized() && !rerankAllKeys;
-    if (owner.deferRerank_ && !owner.refining_ && owner.sentences_ && !cascadeGated && (n > 1 || (n > 0 && !owner.sentenceBefore_.empty()))) {
-      owner.refinePending_ = true;  // the key stays fast: refine() gathers the sentences and reads them
-      cascadeGated = true;
-    }
-    std::vector<uint32_t> prefixTokens;
-    if (owner.sentences_ && !cascadeGated && n > 0 && !owner.sentenceBefore_.empty()) {
-      for (size_t i = owner.sentenceBefore_.size(); i > 0; i--) {
-        if (owner.sentenceBefore_[i - 1] == 0) {  // a sentence ends and the next starts; pushed backwards
-          prefixTokens.push_back(SentenceModel::kStartToken);
-          prefixTokens.push_back(SentenceModel::kEndToken);
-          continue;
-        }
-        std::optional<std::vector<uint32_t>> token = owner.sentences_->encode({owner.sentenceBefore_[i - 1]});
-        if (!token) break;
-        prefixTokens.push_back((*token)[0]);
-      }
-      std::reverse(prefixTokens.begin(), prefixTokens.end());
-    }
-    // Romanized layouts use the same ranked alternatives, without the proofreading pass.
-    sentenceDoubtful.assign(owner.reading_.romanized() ? 0 : n, false);
-    owner.sentenceAlternatives_.clear();
-    if (owner.sentences_ && !cascadeGated && n > 0 && (n > 1 || !prefixTokens.empty())) {  // one syllable alone has no sentence to read
-      std::vector<int> slot(choices.size());  // a choice's index in endingAt[its end]: its state in each successor
-      for (size_t e = 0; e <= n; e++) {
-        for (size_t j = 0; j < endingAt[e].size(); j++) slot[endingAt[e][j]] = static_cast<int>(j);
-      }
-      std::vector<std::vector<int>> startingAt(n + 1);
-      for (size_t c = 0; c < choices.size(); c++) startingAt[choices[c].start].push_back(static_cast<int>(c));
-      // Backward: the best rest of the path after each state, and the choice it goes on with.
-      std::vector<std::vector<double>> rest(choices.size());
-      std::vector<std::vector<int>> following(choices.size());
-      const double endNoPairScore = owner.bigram_ ? (kEndScore + logBackoff) : kEndScore;
-      const double endUnigramTerm = owner.bigram_ ? oneMinusContext * std::pow(10.0, kEndScore) : 0.0;
-      struct NextPrecomp {
-        int next = -1;
-        bool certain = false;
-        PairLookup pair;
-        double fixedAdd = 0.0;
-      };
-      std::vector<NextPrecomp> nextCache;
-      for (int c = static_cast<int>(choices.size()) - 1; c >= 0; c--) {
-        const Choice& choice = choices[c];
-        rest[c].assign(choice.states.size(), -INFINITY);
-        following[c].assign(choice.states.size(), -1);
-        size_t end = choice.start + choice.length;
-        if (end == n) {
-          PairLookup endPair = lookupPair(choice.id, boundary, endUnigramTerm, endNoPairScore);
-          bool fixedChar = !owner.scoresChars() || choice.chars.size() >= 2;
-          double fixedCharScore = fixedChar ? charScore(nullptr, choice.chars, kEndChars) : 0.0;
-          for (size_t k = 0; k < choice.states.size(); k++) {
-            if (!std::isfinite(choice.states[k].best)) continue;  // no path gets here (kWalkBeam)
-            int p = choice.states[k].previous;
-            uint32_t first = p >= 0 ? choices[p].id : opening;
-            double cScore = fixedChar ? fixedCharScore : charScore(p >= 0 ? &choices[p].chars : &openingChars, choice.chars, kEndChars);
-            rest[c][k] = scoreWithPair(first, choice.id, boundary, endPair, endUnigramTerm) + cScore;
-          }
-          continue;
-        }
-        const bool fixedChar = !owner.scoresChars() || choice.chars.size() >= 2;
-        nextCache.clear();
-        nextCache.reserve(startingAt[end].size());
-        for (int next : startingAt[end]) {
-          const Choice& nc = choices[next];
-          if (learned(c, nc)) {
-            nextCache.push_back({next, true, {}, 0.0});
-          } else {
-            double fixedAdd = nc.readingBonus + persistentBoost(c, nc) + recurBonus(&choice.chars, nc.chars) +
-                              (fixedChar ? charScore(nullptr, choice.chars, nc.chars) : 0.0);
-            nextCache.push_back({next, false, lookupPair(choice.id, nc.id, nc.unigramTerm, nc.noPairScore), fixedAdd});
-          }
-        }
-        for (size_t k = 0; k < choice.states.size(); k++) {
-          if (!std::isfinite(choice.states[k].best)) continue;  // no path gets here (kWalkBeam)
-          int p = choice.states[k].previous;
-          uint32_t first = p >= 0 ? choices[p].id : opening;
-          const InlineChars* beforeLast = fixedChar ? nullptr : (p >= 0 ? &choices[p].chars : &openingChars);
-          for (const NextPrecomp& item : nextCache) {
-            int next = item.next;
-            double step = 0.0;
-            if (!item.certain) {
-              const Choice& nc = choices[next];
-              step = scoreWithPair(first, choice.id, nc.id, item.pair, nc.unigramTerm) + item.fixedAdd +
-                     (fixedChar ? 0.0 : charScore(beforeLast, choice.chars, nc.chars));
-            }
-            if (step + rest[next][slot[c]] > rest[c][k]) {
-              rest[c][k] = step + rest[next][slot[c]];
-              following[c][k] = next;
-            }
-          }
-        }
-      }
-      const size_t walkedChoices = choices.size();  // the model's proposals add words after these
-      std::vector<std::pair<double, std::vector<int>>> paths;
-      std::vector<double> throughTotal(choices.size(), -INFINITY);  // the best path's score through each choice
-      for (size_t c = 0; c < choices.size(); c++) {
-        size_t k = 0;
-        for (size_t j = 1; j < choices[c].states.size(); j++) {
-          if (choices[c].states[j].best + rest[c][j] > choices[c].states[k].best + rest[c][k]) k = j;
-        }
-        double total = choices[c].states[k].best + rest[c][k];
-        if (!std::isfinite(total)) continue;
-        throughTotal[c] = total;
-        std::vector<int> through;
-        for (int at = static_cast<int>(c), state = static_cast<int>(k); at >= 0;) {
-          through.insert(through.begin(), at);
-          const State& s = choices[at].states[state];
-          at = s.previous;
-          state = s.back;
-        }
-        for (int at = static_cast<int>(c), state = static_cast<int>(k); following[at][state] >= 0;) {
-          int next = following[at][state];
-          state = slot[at];
-          at = next;
-          through.push_back(at);
-        }
-        paths.emplace_back(total, std::move(through));
-      }
-      std::sort(paths.begin(), paths.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
-      const double backoff = std::log10(1 - owner.contextWeight_);
-      auto adjustedWalk = [&](double walkScore, const std::vector<int>& candidate) {
-        double adjusted = walkScore;
-        for (size_t i = 1; i < candidate.size(); i++) {
-          const Choice& previous = choices[candidate[i - 1]];
-          const Choice& current = choices[candidate[i]];
-          if (previous.length != 1 || current.length != 1 || current.node->isOverridden() ||
-              previous.node->reading()[0] == '_' || current.node->reading()[0] == '_' ||
-              learned(candidate[i - 1], current)) {
-            continue;
-          }
-          const ReadingGrid::NodePtr& pairNode = spans[previous.start].nodeOf(2);
-          if (!pairNode || pairNode->reading()[0] == '_') continue;
-          if (owner.bigram_) {
-            uint32_t first = i >= 2 ? choices[candidate[i - 2]].id : opening;
-            double lift = owner.wordScore(first, previous.id, current.id, current.unigramScore) - (current.unigramScore + backoff);
-            if (lift > 0) adjusted -= kCoveredSingleBigramDiscount * lift;
-          }
-          adjusted -= kCoveredSingleSplitPenalty;
-        }
-        return adjusted;
-      };
-      // The walk's score of a sentence it did not keep (a join, a proposal), word by word as the walk scores it.
-      auto walkScoreOf = [&](const std::vector<int>& candidate) {
-        double total = 0;
-        for (size_t i = 0; i <= candidate.size(); i++) {
-          const int previous = i > 0 ? candidate[i - 1] : -1;
-          const InlineChars& last = previous >= 0 ? choices[previous].chars : openingChars;
-          const InlineChars* beforeLast = i >= 2 ? &choices[candidate[i - 2]].chars : i == 1 ? &openingChars : nullptr;
-          const uint32_t second = previous >= 0 ? choices[previous].id : opening;
-          const uint32_t first = i >= 2 ? choices[candidate[i - 2]].id : i == 1 ? opening : kNoWord;
-          if (i == candidate.size()) {
-            total += score(first, second, boundary, kEndScore) + charScore(beforeLast, last, kEndChars);
-            break;
-          }
-          const Choice& choice = choices[candidate[i]];
-          if (learned(previous, choice)) continue;
-          total += score(first, second, choice.id, choice.unigramScore) + choice.readingBonus + persistentBoost(previous, choice) +
-                   recurBonus(previous >= 0 ? &choices[previous].chars : nullptr, choice.chars) + charScore(beforeLast, last, choice.chars);
-        }
-        return adjustedWalk(total, candidate);
-      };
-      auto textOf = [&](const std::vector<int>& candidate) {
-        std::string text;
-        for (int at : candidate) text += choices[at].value;
-        return text;
-      };
-      // Learn Guard: protect explicit overrides and user-learned choices from being reverted by reranking.
-      struct ProtectedSpan {
-        size_t start, length;
-        std::string value;
-      };
-      std::vector<ProtectedSpan> protectedSpans;
-      // The walk's own words the model has no token for stay where they are, and read as [UNK] (as rare
-      // characters did in training), so the rest of the sentence is still read.
-      std::unordered_set<uint32_t> unread;
-      for (size_t i = 0; i < path.size(); i++) {
-        const Choice& ch = choices[path[i]];
-        int prev = i > 0 ? path[i - 1] : -1;
-        bool readable = true;
-        for (uint32_t point : CharModel::CodePoints(ch.value)) {
-          if (!owner.sentences_->encode({point})) readable = false, unread.insert(point);
-        }
-        if (ch.node->isOverridden() || learned(prev, ch) || persistentBoost(prev, ch) >= 0.6 || !readable) {
-          protectedSpans.push_back({ch.start, ch.length, ch.value});
-        }
-      }
-      auto encode = [&](const std::string& text) -> std::optional<std::vector<uint32_t>> {
-        std::vector<uint32_t> tokens;
-        for (uint32_t point : CharModel::CodePoints(text)) {
-          std::optional<std::vector<uint32_t>> token = owner.sentences_->encode({point});
-          if (!token && !unread.count(point)) return std::nullopt;
-          tokens.push_back(token ? (*token)[0] : SentenceModel::kUnknownToken);
-        }
-        return tokens;
-      };
-      auto honorsProtected = [&](const std::vector<int>& candidate) {
-        for (const ProtectedSpan& guard : protectedSpans) {
-          bool kept = false;
-          for (int idx : candidate) {
-            const Choice& ch = choices[idx];
-            if (ch.start == guard.start && ch.length == guard.length && ch.value == guard.value) {
-              kept = true;
-              break;
-            }
-          }
-          if (!kept) return false;
-        }
-        return true;
-      };
-      // Keep one path per distinct sentence text (ranked by raw walk score so true 1+1 paths still
-      // reach top-K, while picking the highest adjusted segmentation among ties of the same text).
-      struct CandidatePath {
-        double adjusted;
-        std::vector<int> indices;
-        std::string text;
-      };
-      std::vector<CandidatePath> uniquePaths;
-      std::unordered_map<std::string, size_t> seenText;
-      for (auto& [walkTotal, candidate] : paths) {
-        if (!protectedSpans.empty() && !honorsProtected(candidate)) continue;
-        std::string text = textOf(candidate);
-        double adjusted = adjustedWalk(walkTotal, candidate);
-        auto [it, inserted] = seenText.emplace(text, uniquePaths.size());
-        if (inserted) {
-          uniquePaths.push_back({adjusted, std::move(candidate), std::move(text)});
-        } else if (adjusted > uniquePaths[it->second].adjusted) {
-          uniquePaths[it->second].adjusted = adjusted;
-          uniquePaths[it->second].indices = std::move(candidate);
-        }
-      }
-      // Paths past the first kSentencePaths are not read, but stay held so seenText keeps their own walk score.
-      const size_t kept = std::min(uniquePaths.size(), kSentencePaths);
-
-      // Confidence gate (tau) + margin pruning: when walk's #1 dominates #2, read only the walk's own sentence and its
-      // 的得地/在再 tries; otherwise keep walk's own, top-2 adjusted paths, and paths within kSentencePathPruneGap of bestAdj.
-      const std::string walkText = textOf(path);
-      bool skipSentenceModel = false;
-      size_t bestAdj = 0, secondAdj = 0;
-      if (kept >= 2) {
-        secondAdj = 1;
-        if (uniquePaths[1].adjusted > uniquePaths[0].adjusted) std::swap(bestAdj, secondAdj);
-        for (size_t i = 2; i < kept; i++) {
-          if (uniquePaths[i].adjusted > uniquePaths[bestAdj].adjusted) {
-            secondAdj = bestAdj;
-            bestAdj = i;
-          } else if (uniquePaths[i].adjusted > uniquePaths[secondAdj].adjusted) {
-            secondAdj = i;
-          }
-        }
-        if (owner.bigram_ && uniquePaths[bestAdj].text == walkText &&
-            uniquePaths[bestAdj].adjusted - uniquePaths[secondAdj].adjusted >= kSentenceSkipGap) {
-          skipSentenceModel = true;
-        }
-      }
-
-      {  // the gap the gate trusts is usually at the last syllable and says nothing about a 的 further back
-        const double pruneFloor = uniquePaths[bestAdj].adjusted - kSentencePathPruneGap;
-        std::vector<std::vector<uint32_t>> encoded;
-        std::vector<size_t> scored;  // index into uniquePaths
-        size_t longest = 0;
-        for (size_t i = 0; i < kept; i++) {
-          const bool keep = uniquePaths[i].text == walkText ||
-                            (!skipSentenceModel && (i == bestAdj || i == secondAdj || uniquePaths[i].adjusted >= pruneFloor));
-          if (!keep) continue;
-          std::optional<std::vector<uint32_t>> tokens = encode(uniquePaths[i].text);
-          if (!tokens) continue;
-          longest = std::max(longest, tokens->size());
-          encoded.push_back(std::move(*tokens));
-          scored.push_back(i);
-        }
-        size_t walkScoredPos = scored.size();
-        for (size_t j = 0; j < scored.size(); j++) {
-          if (uniquePaths[scored[j]].text == walkText) {
-            walkScoredPos = j;
-            break;
-          }
-        }
-        if (walkScoredPos < scored.size() && (scored.size() > 1 || skipSentenceModel)) {
-          size_t prefixFrom = prefixTokens.size();  // the part of the text before that fits the model beside the longest path
-          if (!prefixTokens.empty()) {
-            size_t room = static_cast<size_t>(std::max(0, owner.sentences_->context() - 1 - static_cast<int>(longest)));
-            size_t start = prefixTokens.size() > room ? prefixTokens.size() - room : 0;
-            start = std::min(prefixTokens.size(), (start + kSentenceBeforeStep - 1) / kSentenceBeforeStep * kSentenceBeforeStep);
-            prefixFrom = start;
-            if (start < prefixTokens.size()) {
-              for (std::vector<uint32_t>& tokens : encoded) {
-                tokens.insert(tokens.begin(), prefixTokens.begin() + static_cast<ptrdiff_t>(start), prefixTokens.end());
-              }
-            }
-          }
-          const size_t prefixLength = prefixTokens.size() - prefixFrom;
-          std::vector<double> lm = owner.sentences_->log10Probabilities(encoded, owner.sentenceCache_);
-          const double weight = owner.profile_ == Profile::kChat ? kChatSentenceWeight : kSentenceWeight;
-          const std::vector<int> walked = uniquePaths[scored[walkScoredPos]].indices;
-          // The sentence model sees only characters. Charge only newly introduced rare readings,
-          // preserving the original walk and its explicit choices. All subsequent paths use this score.
-          for (int c : walked) choices[c].rareReading = false;
-          auto rareSwaps = [&](const std::vector<int>& indices) {
-            double total = 0;
-            for (int c : indices) {
-              if (choices[c].rareReading) total += kRareReadingSwap;
-            }
-            return total;
-          };
-          for (CandidatePath& candidate : uniquePaths) candidate.adjusted -= rareSwaps(candidate.indices);
-          std::vector<double> fused(scored.size());
-          for (size_t j = 0; j < scored.size(); j++) {
-            fused[j] = uniquePaths[scored[j]].adjusted + weight * lm[j];
-          }
-          size_t best = 0;
-          for (size_t j = 1; j < scored.size(); j++) {
-            if (fused[j] > fused[best]) best = j;
-          }
-          // Each path leaves the walk's in one place, so a sentence the walk has wrong in two places has no
-          // path right in both (做久了有點他現: one path has 坐久, another 塌陷). What the best path changed is
-          // joined with what another changed elsewhere, as long as the model reads the joined sentence as better.
-          const size_t singles = scored.size();
-          // When the walk's own reads best, two changes may still read better together than either does alone
-          // (墊一個散熱墊 for 電一個散熱電): the closest change is joined with the other close ones.
-          size_t base = best;
-          bool pairing = best == walkScoredPos;
-          if (pairing) {
-            for (size_t j = 0; j < singles; j++) {
-              if (j != walkScoredPos && fused[walkScoredPos] - fused[j] < kSentencePairGap && (base == walkScoredPos || fused[j] > fused[base])) base = j;
-            }
-          }
-          for (int round = 0; round < kSentenceJoins && base != walkScoredPos; round++) {
-            const std::vector<int> current = uniquePaths[scored[base]].indices;
-            std::vector<CandidatePath> joins;
-            std::vector<std::vector<uint32_t>> joinTokens;
-            // The best path may leave the walk's in two places at once (再上限 for 在上線, as 再 goes best with 上限):
-            // each place is put back by itself.
-            struct Place {
-              size_t walkedFrom, walkedTo, currentFrom, currentTo;
-            };
-            std::vector<Place> places;
-            for (size_t w = 0, c = 0; !pairing && w < walked.size() && c < current.size();) {
-              if (walked[w] == current[c]) {
-                w++, c++;
-                continue;
-              }
-              Place place{w, 0, c, 0};
-              size_t walkedEnd = choices[walked[w]].start + choices[walked[w]].length, currentEnd = choices[current[c]].start + choices[current[c]].length;
-              for (w++, c++; walkedEnd != currentEnd;) {
-                if (walkedEnd < currentEnd) {
-                  walkedEnd += choices[walked[w++]].length;
-                } else {
-                  currentEnd += choices[current[c++]].length;
-                }
-              }
-              place.walkedTo = w, place.currentTo = c;
-              places.push_back(place);
-            }
-            for (const Place& place : places) {
-              if (places.size() < 2) break;
-              std::vector<int> reverted(current.begin(), current.begin() + static_cast<ptrdiff_t>(place.currentFrom));
-              reverted.insert(reverted.end(), walked.begin() + static_cast<ptrdiff_t>(place.walkedFrom), walked.begin() + static_cast<ptrdiff_t>(place.walkedTo));
-              reverted.insert(reverted.end(), current.begin() + static_cast<ptrdiff_t>(place.currentTo), current.end());
-              std::string text = textOf(reverted);
-              if (seenText.count(text)) continue;
-              std::optional<std::vector<uint32_t>> tokens = encode(text);
-              if (!tokens || tokens->size() > longest) continue;
-              tokens->insert(tokens->begin(), prefixTokens.begin() + static_cast<ptrdiff_t>(prefixFrom), prefixTokens.end());
-              double adjusted = walkScoreOf(reverted) - rareSwaps(reverted);
-              joins.push_back({adjusted, std::move(reverted), std::move(text)});
-              joinTokens.push_back(std::move(*tokens));
-            }
-            for (size_t j = 0; j < singles; j++) {
-              if (j == walkScoredPos || j == base) continue;
-              // The model must like the change by itself, or read it nearly as well as the walk's own.
-              if (fused[walkScoredPos] - fused[j] >= kSentencePairGap && (pairing || lm[j] <= lm[walkScoredPos])) continue;
-              const std::vector<int>& other = uniquePaths[scored[j]].indices;
-              size_t head = 0, tail = 0;
-              while (head < walked.size() && head < other.size() && walked[head] == other[head]) head++;
-              while (tail < walked.size() - head && tail < other.size() - head &&
-                     walked[walked.size() - 1 - tail] == other[other.size() - 1 - tail]) {
-                tail++;
-              }
-              // The choices of the walk that the other path replaces must still stand in the current one.
-              auto replacedFirst = walked.begin() + static_cast<ptrdiff_t>(head), replacedLast = walked.end() - static_cast<ptrdiff_t>(tail);
-              if (replacedFirst == replacedLast) continue;
-              auto at = std::search(current.begin(), current.end(), replacedFirst, replacedLast);
-              if (at == current.end()) continue;
-              std::vector<int> joined(current.begin(), at);
-              joined.insert(joined.end(), other.begin() + static_cast<ptrdiff_t>(head), other.end() - static_cast<ptrdiff_t>(tail));
-              joined.insert(joined.end(), at + (replacedLast - replacedFirst), current.end());
-              std::string text = textOf(joined);
-              if (seenText.count(text)) continue;
-              std::optional<std::vector<uint32_t>> tokens = encode(text);
-              if (!tokens || tokens->size() > longest) continue;
-              tokens->insert(tokens->begin(), prefixTokens.begin() + static_cast<ptrdiff_t>(prefixFrom), prefixTokens.end());
-              double adjusted = walkScoreOf(joined) - rareSwaps(joined);
-              joins.push_back({adjusted, std::move(joined), std::move(text)});
-              joinTokens.push_back(std::move(*tokens));
-            }
-            if (joins.empty()) break;
-            std::vector<double> joinLm = owner.sentences_->log10Probabilities(joinTokens, owner.sentenceCache_);
-            size_t bestJoin = 0;
-            for (size_t j = 1; j < joins.size(); j++) {
-              if (joins[j].adjusted + weight * joinLm[j] > joins[bestJoin].adjusted + weight * joinLm[bestJoin]) bestJoin = j;
-            }
-            double joinedFused = joins[bestJoin].adjusted + weight * joinLm[bestJoin];
-            if (joinedFused - fused[best] < kSentenceSwapMargin) break;
-            seenText.emplace(joins[bestJoin].text, uniquePaths.size());
-            scored.push_back(uniquePaths.size());
-            uniquePaths.push_back(std::move(joins[bestJoin]));
-            lm.push_back(joinLm[bestJoin]);
-            fused.push_back(joinedFused);
-            best = base = scored.size() - 1;
-            pairing = false;
-          }
-          // The paths above are the walk's best, so a word the walk scores low at its place never reaches
-          // the model (署 after 疾病管制: 數 is far commoner; 得 after a verb: 的 is). The model has already
-          // said, at each character of the best sentence, how likely every character is to come next: the
-          // words of the same sounds it finds much likelier there are tried in that place.
-          for (int round = 0; round < kSentenceProposalRounds; round++) {
-            const std::vector<int> current = uniquePaths[scored[best]].indices;
-            std::optional<std::vector<uint32_t>> currentTokens = encode(uniquePaths[scored[best]].text);
-            if (!currentTokens) break;
-            currentTokens->insert(currentTokens->begin(), prefixTokens.begin() + static_cast<ptrdiff_t>(prefixFrom), prefixTokens.end());
-            struct Proposal {
-              double gain;
-              size_t place;
-              int choice;         // -1 for a word the walk did not take up (past kWordsPerNode)
-              std::string value;  // that word, and its score
-              double score;
-            };
-            std::vector<Proposal> proposals;
-            size_t at = prefixLength;  // the token the place starts at
-            for (size_t i = 0; i < current.size(); i++) {
-              const Choice& mine = choices[current[i]];
-              const std::vector<uint32_t> minePoints = CharModel::CodePoints(mine.value);
-              auto propose = [&](int other, const std::string& value, double score) {
-                const std::vector<uint32_t> theirPoints = CharModel::CodePoints(value);
-                if (theirPoints.size() != minePoints.size()) return;
-                size_t differs = 0;
-                while (differs < minePoints.size() && minePoints[differs] == theirPoints[differs]) differs++;
-                if (differs == minePoints.size() || at + differs >= currentTokens->size()) return;
-                std::optional<std::vector<uint32_t>> token = owner.sentences_->encode({theirPoints[differs]});
-                if (!token) return;
-                double gain = owner.sentences_->log10Next(*currentTokens, at + differs, (*token)[0], owner.sentenceCache_) -
-                              owner.sentences_->log10Next(*currentTokens, at + differs, (*currentTokens)[at + differs], owner.sentenceCache_);
-                // 的得地, 在再: which one is written is grammar, which the walk's counts say little about (的 is
-                // always the commonest), so the other ones are always read, and on the model's word alone.
-                bool function = false;
-                for (std::u32string_view group : {U"的得地", U"在再"}) {
-                  function = function || (group.find(static_cast<char32_t>(minePoints[differs])) != std::u32string_view::npos &&
-                                          group.find(static_cast<char32_t>(theirPoints[differs])) != std::u32string_view::npos &&
-                                          std::equal(minePoints.begin() + static_cast<ptrdiff_t>(differs) + 1, minePoints.end(), theirPoints.begin() + static_cast<ptrdiff_t>(differs) + 1));
-                }
-                if (function && !std::isnan(gain)) {
-                  proposals.push_back({INFINITY, i, other, value, score});
-                } else if (!skipSentenceModel && gain >= kSentenceProposalGain) {  // false for NaN
-                  proposals.push_back({gain, i, other, value, score});
-                }
-              };
-              std::unordered_set<std::string> walkedWords{mine.value};
-              for (int other : startingAt[mine.start]) {
-                if (static_cast<size_t>(other) >= walkedChoices || choices[other].length != mine.length || !walkedWords.insert(choices[other].value).second) continue;
-                propose(other, choices[other].value, choices[other].unigramScore);
-              }
-              if (!mine.node->isOverridden()) {
-                const auto& unigrams = mine.node->unigrams();
-                for (size_t k = kWordsPerNode; k < unigrams.size() && k < kProposalWordsPerNode; k++) {
-                  if (walkedWords.insert(unigrams[k].value()).second) propose(-1, unigrams[k].value(), unigrams[k].score());
-                }
-              }
-              // A word that ends in 的 (開的) may be the verb and 得: a word the dictionary does not have, read
-              // in the word's place. (Any character for another inside a word was tried: it broke more than it fixed.)
-              const std::u32string_view particles = U"的得地";  // three bytes each
-              const ReadingGrid::NodePtr& last = spans[mine.start + mine.length - 1].nodeOf(1);
-              if (minePoints.size() == mine.length && mine.length >= 2 && !mine.node->isOverridden() && last && last->reading()[0] != '_' &&
-                  particles.find(static_cast<char32_t>(minePoints.back())) != std::u32string_view::npos) {
-                for (const auto& unigram : last->unigrams()) {
-                  const std::vector<uint32_t> points = CharModel::CodePoints(unigram.value());
-                  if (points.size() != 1 || points[0] == minePoints.back() || particles.find(static_cast<char32_t>(points[0])) == std::u32string_view::npos) continue;
-                  std::string value = mine.value.substr(0, mine.value.size() - 3) + unigram.value();
-                  if (walkedWords.insert(value).second) propose(-1, value, mine.unigramScore);
-                }
-              }
-              at += minePoints.size();
-            }
-            std::sort(proposals.begin(), proposals.end(), [](const Proposal& a, const Proposal& b) { return a.gain > b.gain; });
-            std::vector<CandidatePath> tries;
-            std::vector<std::vector<uint32_t>> tryTokens;
-            size_t functionBest = best;
-            for (const Proposal& proposal : proposals) {
-              if (tries.size() >= kSentenceProposals) break;
-              std::vector<int> tried = current;
-              int choice = proposal.choice;
-              if (choice < 0) {
-                Choice word = choices[current[proposal.place]];
-                word.value = proposal.value;
-                word.id = idOf(proposal.value);
-                word.unigramScore = proposal.score;
-                word.unigramTerm = owner.bigram_ ? oneMinusContext * std::pow(10.0, proposal.score) : 0.0;
-                word.noPairScore = owner.bigram_ ? proposal.score + logBackoff : proposal.score;
-                word.readingBonus = 0;
-                word.rareReading = word.length == 1 && lexicon.readingPrior(word.node->reading(), proposal.value).rare;
-                word.states.clear();
-                if (!word.chars.empty()) word.chars = DecodeCodePoints(proposal.value);
-                choice = static_cast<int>(choices.size());
-                choices.push_back(std::move(word));
-                throughTotal.push_back(-INFINITY);
-              }
-              tried[proposal.place] = choice;
-              if (!protectedSpans.empty() && !honorsProtected(tried)) continue;
-              std::string text = textOf(tried);
-              // A sentence made only of words the walk took is scored as the walk scores it; else a word it never took (kWalkBeam, kWordsPerNode) as much rarer as it is.
-              const int mine = current[proposal.place];
-              double worse = choices[choice].unigramScore + choices[choice].readingBonus - choices[mine].unigramScore - choices[mine].readingBonus;
-              if (std::isinf(proposal.gain)) worse = -kSentenceFunctionWorse;
-              double adjusted = std::all_of(tried.begin(), tried.end(), [&](int c) { return std::isfinite(throughTotal[c]); }) && !std::isinf(proposal.gain)
-                                    ? walkScoreOf(tried) - rareSwaps(tried)
-                                    : uniquePaths[scored[best]].adjusted + worse + rareSwaps(current) - rareSwaps(tried);
-              if (auto seen = seenText.find(text); seen != seenText.end()) {
-                // Read already, or one of the walk's paths that was too far behind to be read: its own score.
-                auto read = std::find(scored.begin(), scored.end(), seen->second);
-                if (read != scored.end()) {
-                  // 得 for 的 was read with the walk's score, which is what kept it from winning: on the model's word.
-                  size_t j = static_cast<size_t>(read - scored.begin());
-                  if (std::isinf(proposal.gain) && adjusted + weight * lm[j] - fused[best] >= kSentenceProposalMargin && adjusted > uniquePaths[*read].adjusted) {
-                    uniquePaths[*read].adjusted = adjusted;
-                    fused[j] = adjusted + weight * lm[j];
-                    functionBest = j;
-                  }
-                  continue;
-                }
-                adjusted = std::isinf(proposal.gain) ? std::max(adjusted, uniquePaths[seen->second].adjusted) : uniquePaths[seen->second].adjusted;
-              }
-              if (std::any_of(tries.begin(), tries.end(), [&](const CandidatePath& other) { return other.text == text; })) continue;
-              std::optional<std::vector<uint32_t>> tokens = encode(text);
-              if (!tokens) continue;
-              tokens->insert(tokens->begin(), prefixTokens.begin() + static_cast<ptrdiff_t>(prefixFrom), prefixTokens.end());
-              tries.push_back({adjusted, std::move(tried), std::move(text)});
-              tryTokens.push_back(std::move(*tokens));
-            }
-            if (functionBest != best) {  // a sentence read before now wins: the next round starts from it
-              best = functionBest;
-              continue;
-            }
-            if (tries.empty()) break;
-            std::vector<double> tryLm = owner.sentences_->log10Probabilities(tryTokens, owner.sentenceCache_);
-            size_t bestTry = 0;
-            for (size_t j = 1; j < tries.size(); j++) {
-              if (tries[j].adjusted + weight * tryLm[j] > tries[bestTry].adjusted + weight * tryLm[bestTry]) bestTry = j;
-            }
-            double triedFused = tries[bestTry].adjusted + weight * tryLm[bestTry];
-            if (triedFused - fused[best] < kSentenceProposalMargin) break;
-            seenText[tries[bestTry].text] = uniquePaths.size();
-            scored.push_back(uniquePaths.size());
-            uniquePaths.push_back(std::move(tries[bestTry]));
-            lm.push_back(tryLm[bestTry]);
-            fused.push_back(triedFused);
-            best = scored.size() - 1;
-          }
-          // Swap margin (delta): avoid noisy swaps on razor-thin margins.
-          size_t chosenPos = best;
-          if (owner.bigram_ && best != walkScoredPos && (fused[best] - fused[walkScoredPos]) < kSentenceSwapMargin) {
-            chosenPos = walkScoredPos;
-          }
-          path = uniquePaths[scored[chosenPos]].indices;
-
-          // Sentence-level posterior doubtful detection: flag syllables where #1 and any close runner-up paths diverge.
-          std::vector<size_t> alts;
-          for (size_t j = 0; j < scored.size(); j++) {
-            if (j != chosenPos && fused[chosenPos] - fused[j] < kSentenceDoubtfulGap) alts.push_back(j);
-          }
-          std::sort(alts.begin(), alts.end(), [&](size_t a, size_t b) { return fused[a] > fused[b]; });
-          if (!alts.empty()) {
-            auto perSyllableChars = [&](const std::vector<int>& candidate) {
-              std::vector<uint32_t> syms(n, 0);
-              for (int idx : candidate) {
-                const Choice& ch = choices[idx];
-                InlineChars decoded;
-                const InlineChars* cps = &ch.chars;
-                if (!trackChars) {
-                  decoded = DecodeCodePoints(ch.value);
-                  cps = &decoded;
-                }
-                if (cps->size() == ch.length) {
-                  for (size_t k = 0; k < ch.length; k++) syms[ch.start + k] = (*cps)[k];
-                } else {
-                  for (size_t k = 0; k < ch.length; k++) syms[ch.start + k] = 1;
-                }
-              }
-              return syms;
-            };
-            std::vector<uint32_t> bestSyms = perSyllableChars(path);
-            for (size_t altIdx : alts) {
-              const std::vector<int>& altPath = uniquePaths[scored[altIdx]].indices;
-              std::vector<uint32_t> altSyms = perSyllableChars(altPath);
-              std::vector<bool> altDiff(n, false);
-              for (size_t pos = 0; pos < n; pos++) {
-                if (bestSyms[pos] != altSyms[pos]) {
-                  if (!sentenceDoubtful.empty()) sentenceDoubtful[pos] = true;
-                  altDiff[pos] = true;
-                }
-              }
-              for (int idx : altPath) {
-                const Choice& alt = choices[idx];
-                bool overlapsDiff = false;
-                for (size_t pos = alt.start; pos < alt.start + alt.length; pos++) {
-                  if (altDiff[pos]) {
-                    overlapsDiff = true;
-                    break;
-                  }
-                }
-                if (overlapsDiff && alt.node->reading()[0] != '_') {
-                  bool dup = std::any_of(owner.sentenceAlternatives_.begin(), owner.sentenceAlternatives_.end(),
-                                         [&](const SentenceAlternative& s) {
-                                           return s.start == alt.start && s.length == alt.length && s.text == alt.value;
-                                         });
-                  if (!dup) owner.sentenceAlternatives_.push_back({alt.start, alt.length, alt.value, alt.node->reading()});
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-
-  void publishSegments() {
-    // A word is doubtful when another word of the same node scores within the gap
-    // in the same context.
-    owner.segments_.clear();
-    owner.segmentWords_.clear();
-    auto idAt = [&](long i) {
-      return i == -1 ? opening : i < 0 ? kNoWord : i >= static_cast<long>(path.size()) ? boundary : choices[path[i]].id;
-    };
-    for (size_t i = 0; i < path.size(); i++) {
-      const Choice& choice = choices[path[i]];
-      long at = static_cast<long>(i);
-      uint32_t first = i > 0 ? idAt(at - 2) : kNoWord, previous = idAt(at - 1);
-      bool hasNext = i + 1 < path.size();
-      const Choice* next = hasNext ? &choices[path[i + 1]] : nullptr;
-      const InlineChars& lastChars = i >= 1 ? choices[path[i - 1]].chars : openingChars;
-      const InlineChars* beforeLastChars = i >= 2 ? &choices[path[i - 2]].chars : i == 1 ? &openingChars : nullptr;
-      const InlineChars& afterNextChars = i + 2 < path.size() ? choices[path[i + 2]].chars : kEndChars;
-      auto local = [&](uint32_t word, double unigramScore, double readingBonus, const InlineChars& chars) {
-        double total = score(first, previous, word, unigramScore) + readingBonus + charScore(beforeLastChars, lastChars, chars);
-        total += score(previous, word, idAt(at + 1), next ? next->unigramScore : kEndScore) +
-                 charScore(&lastChars, chars, next ? next->chars : kEndChars);
-        if (next) {
-          total += score(word, next->id, idAt(at + 2), i + 2 < path.size() ? choices[path[i + 2]].unigramScore : kEndScore) +
-                   charScore(&chars, next->chars, afterNextChars);
-        }
-        return total;
-      };
-      // The node's top words, best in this context first: the candidates' order (choices()). The
-      // engine's chosen word leads (even when the sentence model picked it over a locally higher
-      // word) unless the user overrode the node; the user's own words lead anyway.
-      double chosen = local(choice.id, choice.unigramScore, choice.readingBonus, choice.chars);
-      std::vector<std::pair<double, std::string>> words{{chosen, choice.value}};
-      const auto& unigrams = choice.node->unigrams();
-      for (size_t k = 0; k < std::min(kWordsPerNode, unigrams.size()); k++) {
-        const std::string& value = unigrams[k].value();
-        if (value == choice.value) continue;
-        InlineChars chars = owner.scoresChars() ? DecodeCodePoints(value) : InlineChars{};
-        double altReadingBonus = ((choice.length == 1 || lexicon.isJapanese()) && choice.node->reading()[0] != '_' &&
-                                  !lexicon.isUserPhrase(choice.node->reading(), value))
-                                     ? kReadingWeight * std::max(lexicon.readingPenalty(choice.node->reading(), value), -kReadingCap)
-                                     : 0.0;
-        words.emplace_back(local(idOf(value), unigrams[k].score(), altReadingBonus, chars), value);
-      }
-      // Doubtful when another word scores within the gap in the same context, OR when sentence-level
-      // posterior #1 vs #2 diverged at any syllable of this segment (catching cross-word ambiguity).
-      bool doubtful = false;
-      if (!sentenceDoubtful.empty() && !choice.node->isOverridden() && !learned(i > 0 ? path[i - 1] : -1, choice)) {
-        auto first = sentenceDoubtful.begin() + choice.start;
-        doubtful = std::find(first, first + choice.length, true) != first + choice.length ||
-                   std::any_of(words.begin(), words.end(), [&](const auto& word) {
-                     return word.second != choice.value && chosen - word.first < kDoubtfulScoreGap;
-                   });
-      }
-      for (auto& [score, value] : words) {
-        if (lexicon.isUserPhrase(choice.node->reading(), value)) score = std::numeric_limits<double>::infinity();
-      }
-      if (!choice.node->isOverridden() && !std::isinf(words[0].first)) {
-        words[0].first = std::numeric_limits<double>::max();
-      }
-      std::stable_sort(words.begin(), words.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
-      owner.segments_.push_back({choice.value, choice.node->reading(), choice.start, choice.length, doubtful, choice.node->isOverridden()});
-      // Punctuation's and the symbol lists' words keep their table's order.
-      std::vector<std::string>& order = owner.segmentWords_.emplace_back();
-      if (choice.node->reading()[0] != '_') {
-        for (auto& [score, value] : words) order.push_back(std::move(value));
-      }
-    }
-  }
-
-  void saveMemo() {
-    owner.memoReadings_ = gridReadings;
-    owner.memoProfile_ = owner.profile_;
-    owner.memo_.clear();
-    owner.memo_.reserve(choices.size());
-    for (Choice& choice : choices) {
-      if (choice.states.empty()) continue;  // a word the sentence model proposed: the walk never took it up
-      owner.memo_.push_back({choice.start, choice.length, std::move(choice.value), choice.id, choice.unigramScore, choice.readingBonus, std::move(choice.states)});
-    }
-  }
-};
-
 void Composer::walk() {
-  refinePending_ = false;
   // Every page of data.txt a lookup reads stays in the process until clear(), and the lookups of one long
   // composition read nearly all of it (17 MB): what the keys before read goes back at every walk.
   if (auto* lexicon = dynamic_cast<Lexicon*>(lm_.get())) lexicon->releasePages();
   // Backspaced away, the composition ends as clear() ends it.
   if (grid_.length() == 0) static_cast<TonelessModel&>(*dictionary_).forgetMacros();
-  Walk walk(*this);
-  walk.prepareContext();
-  walk.buildChoices();
-  walk.restoreMemo();
-  walk.scorePaths();
-  walk.rerankSentences();
-  walk.publishSegments();
-  walk.saveMemo();
+  const std::vector<ReadingGrid::Span>& spans = grid_.spans();
+  Lattice lattice;
+  lattice.length = spans.size();
+  lattice.unitReadings = grid_.readings();
+  lattice.allowPickExtension = !reading_.romanized();
+  lattice.allowSandhi = !reading_.romanized();
+  lattice.markDoubtful = !reading_.romanized();
+  lattice.softSingleToneless = true;
+  lattice.isRomanized = reading_.romanized();
+  lattice.readingShown = readingShown_;
+  lattice.keepMemo = keepMemo_;
+  lattice.refining = refining_;
+  lattice.nodes.reserve(spans.size() * 3);
+  for (size_t start = 0; start < spans.size(); start++) {
+    for (size_t length = 1; length <= spans[start].maxLength(); length++) {
+      const ReadingGrid::NodePtr& node = spans[start].nodeOf(length);
+      if (!node) continue;
+      LatticeNode ln;
+      ln.start = start;
+      ln.length = length;
+      ln.unitCount = length;
+      ln.reading = node->reading();
+      ln.punctuation = !ln.reading.empty() && ln.reading[0] == '_';
+      ln.overridden = node->isOverridden();
+      if (ln.overridden) {
+        ln.overrideValue = node->value();
+        ln.overrideScore = node->score();
+        ln.overrideLift = node->score() - node->currentUnigram().score();
+      } else {
+        ln.unigramsRef = &node->unigrams();
+      }
+      lattice.nodes.push_back(std::move(ln));
+    }
+  }
+  DecodeResult res = decoder_.decode(lattice);
+  segments_ = std::move(res.segments);
+  segmentWords_ = std::move(res.segmentWords);
+  sentenceAlternatives_ = std::move(res.sentenceAlternatives);
 }
 
 std::optional<Segment> Composer::segmentFrom(size_t start) const {
+  if (pinyin_) return pinyin_->segmentFrom(start);
   for (const Segment& segment : segments_) {
     if (start < segment.start || start >= segment.start + segment.length) continue;
     if (start == segment.start) return segment;
@@ -2926,10 +1733,10 @@ std::vector<std::pair<size_t, ReadingGrid::Candidate>> Composer::choices(const S
         }
       }
     };
-    if (byRank.empty()) addSplits();
+    if (skip || byRank.empty()) addSplits();
     for (size_t k = 0; k < byRank.size(); k++) {
       found.emplace_back(from, own[byRank[k]]);
-      if (k == 0) addSplits();
+      if (!skip && k == 0) addSplits();
     }
     std::string anyTone = AnyTone(typed);
     if (typed.find('_') != std::string::npos || anyTone == typed) return;  // punctuation, or already in any tone
@@ -2976,7 +1783,27 @@ std::vector<std::pair<size_t, ReadingGrid::Candidate>> Composer::choices(const S
     found.swap(reordered);
   };
   if (!fromEnd) {
-    for (size_t to = end; to > segment.start; to--) add(segment.start, to);
+    const std::vector<ReadingGrid::Span>& spans = grid_.spans();
+    size_t maxEnd = std::min(readings.size(), segment.start + ReadingGrid::kMaximumSpanLength);
+    const auto node = segment.start < spans.size() ? spans[segment.start].nodeOf(segment.length) : nullptr;
+    bool leadChosen = end < maxEnd && !segment.text.empty() && !segment.reading.empty() &&
+                      segment.reading[0] != '_' && !(node && node->isOverridden());
+    std::optional<ReadingGrid::Candidate> chosen;
+    if (leadChosen) {
+      std::string typed = readings[segment.start];
+      for (size_t i = segment.start + 1; i < end; i++) typed += grid_.readingSeparator() + readings[i];
+      for (const ReadingGrid::Candidate& candidate : grid_.candidatesAt(segment.start)) {
+        if (candidate.reading == typed && candidate.value == segment.text) {
+          chosen.emplace(candidate);
+          found.emplace_back(segment.start, candidate);
+          break;
+        }
+      }
+    }
+    for (size_t to = maxEnd; to > end; to--) add(segment.start, to);
+    for (size_t to = end; to > segment.start; to--) {
+      add(segment.start, to, to == end && chosen ? &*chosen : nullptr);
+    }
     injectSentenceAlternatives();
     return found;
   }
@@ -3041,6 +1868,7 @@ std::vector<std::string> Composer::splitsOf(const std::string& reading) const {
 }
 
 std::vector<std::string> Composer::candidates(const Segment& segment, bool fromEnd) {
+  if (pinyin_) return pinyin_->candidates(segment, fromEnd);
   std::vector<std::string> values;
   std::unordered_set<std::string> seen;
   for (const auto& [at, candidate] : choices(segment, fromEnd)) {
@@ -3050,6 +1878,7 @@ std::vector<std::string> Composer::candidates(const Segment& segment, bool fromE
 }
 
 std::optional<std::pair<std::string, std::string>> Composer::wordIn(size_t from, size_t to) const {
+  if (pinyin_) return pinyin_->wordIn(from, to);
   const std::vector<std::string>& readings = grid_.readings();
   if (from >= to || to > readings.size()) return std::nullopt;
   for (size_t i = from; i < to; i++) {
@@ -3097,6 +1926,7 @@ std::optional<std::pair<std::string, std::string>> Composer::wordIn(size_t from,
 }
 
 std::string Composer::ownReading(const std::string& reading, const std::string& word, std::vector<std::string>* spelling) const {
+  if (pinyin_) return pinyin_->ownReading(reading, word, spelling);
   if (reading.find(kAnyTone) == std::string::npos && reading.find(Reading::kOr) == std::string::npos) return reading;
   auto& dictionary = static_cast<TonelessModel&>(*dictionary_);
   for (const auto& [toned, unigram] : dictionary.matches(reading)) {
@@ -3115,6 +1945,7 @@ std::string Composer::ownReading(const std::string& reading, const std::string& 
 }
 
 std::string Composer::readingOf(const Segment& segment, const std::string& value, bool fromEnd) {
+  if (pinyin_) return pinyin_->readingOf(segment, value, fromEnd);
   for (const auto& [start, candidate] : choices(segment, fromEnd)) {
     if (candidate.value != value) continue;
     if (fuzzy_) {  // a word of a near sound is listed under what was typed, which is not its reading
@@ -3127,6 +1958,7 @@ std::string Composer::readingOf(const Segment& segment, const std::string& value
 }
 
 void Composer::reloadWords() {
+  if (pinyin_) return pinyin_->reloadWords();
   std::vector<std::string> readings = grid_.readings();
   size_t cursor = grid_.cursor();
   // A new dictionary, as the old one keeps the words it looked up.
@@ -3148,6 +1980,7 @@ void Composer::reloadWords() {
 }
 
 bool Composer::forgetLearnedWord(const Segment& segment, const std::string& value, bool fromEnd) {
+  if (pinyin_) return pinyin_->forgetLearnedWord(segment, value, fromEnd);
   if (!userChoices_) return false;
   std::string reading = readingOf(segment, value, fromEnd);
   if (reading.empty()) reading = segment.reading;
@@ -3157,6 +1990,7 @@ bool Composer::forgetLearnedWord(const Segment& segment, const std::string& valu
 }
 
 bool Composer::choose(const Segment& segment, const std::string& value, bool fromEnd) {
+  if (pinyin_) return pinyin_->choose(segment, value, fromEnd);
   // Found before walk() rebuilds segments_, which `segment` may belong to.
   std::string displaced = segment.text;
   for (const auto& [start, candidate] : choices(segment, fromEnd)) {
@@ -3177,7 +2011,7 @@ bool Composer::choose(const Segment& segment, const std::string& value, bool fro
       undoableChoices_.push_back(std::move(undo));
       endReading();  // a word chosen ends the syllable being typed
       walk();
-      std::string previousReading, previousValue, hanContext = hanBefore_;
+      std::string previousReading, previousValue, hanContext = decoder_.hanBefore();
       for (const Segment& before : segments_) {
         if (before.start + before.length <= start) hanContext += before.text;
         if (before.start + before.length == start) {
@@ -3186,6 +2020,9 @@ bool Composer::choose(const Segment& segment, const std::string& value, bool fro
         }
       }
       if (candidate.reading[0] == '_') return true;  // punctuation picked is not learned
+      // Confirming the engine's already-predicted word on the same span is not a correction signal.
+      bool isDefaultPick = (start == segment.start && typedLength == segment.length && value == displaced);
+      if (isDefaultPick) return true;
       if (userModel_) {
         userModel_->observe(UserKey(previousReading, previousValue, candidate.reading), value, Now());
       }

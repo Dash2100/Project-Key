@@ -1100,7 +1100,11 @@ int main(int argc, char** argv) {
       lm->loadUserPhrases("", excluded);
       Composer without = pinyin(Romanization::kHanyu);
       type(without, "sange");
-      assert(without.readingCount() == 2 && without.typedLetters(0) == "sang" && without.typedLetters(1) == "e");
+      // No letters are lost when single-syllable ㄙㄢ words are excluded: the DAG engine can still
+      // decode the 2-syllable dictionary word 三個 (`san ge`), while the legacy grid falls back to `sang e`.
+      assert(without.readingCount() == 2 &&
+             ((without.typedLetters(0) == "san" && without.typedLetters(1) == "ge") ||
+              (without.typedLetters(0) == "sang" && without.typedLetters(1) == "e")));
       lm->loadUserPhrases("", "");
       std::filesystem::remove(excluded);
     }
@@ -1292,6 +1296,61 @@ int main(int argc, char** argv) {
     type(efeo, "tchongkouo");
     type(lessing, "dschungguo");
     assert(latinxua.text() == "中國" && efeo.text() == "中國" && lessing.text() == "中國");
+
+    // #54: confirming the default word in pinyin must not pollute learning, and a single-syllable
+    // toneless choice must never overpower a multi-syllable word (shishi -> 逝世/事實, never 是|是).
+    {
+      auto pyModel = ProjectKey::NewUserModel();
+      auto pyChoices = std::make_shared<ProjectKey::UserChoices>();
+      Composer learned(lm, nullptr, pyModel, Composer::kContextWeight, Composer::kTrigramWeight, nullptr,
+                       Composer::kCharWeight, nullptr, true, false, false,
+                       Formosa::Mandarin::BopomofoKeyboardLayout::StandardLayout(), Romanization::kHanyu);
+      learned.setUserChoices(pyChoices);
+      uint64_t initialVersion = pyChoices->version();
+      // Confirm default #1 on `shi` 15 times: must not record a correction or break `shishi`.
+      for (int i = 0; i < 15; i++) {
+        learned.clear();
+        type(learned, "shi");
+        assert(!learned.segments().empty());
+        std::string top = learned.segments().front().text;
+        assert(learned.choose(learned.segments().front(), top));
+      }
+      assert(pyChoices->version() == initialVersion);
+      learned.clear();
+      type(learned, "shishi");
+      assert(learned.segments().size() == 1 && learned.text() != "是是");
+      auto shishiCands = learned.candidates(learned.segments().front());
+      assert(std::find(shishiCands.begin(), shishiCands.end(), "事實") != shishiCands.end());
+
+      // Even after explicitly picking a non-default single char (`事`) on `shi`, `shi` alone prefers it
+      // while `shishi` still decodes as a 2-syllable word instead of splitting into single chars.
+      learned.clear();
+      type(learned, "shi");
+      auto shiCands = learned.candidates(learned.segments().front());
+      auto altShi = std::find_if(shiCands.begin(), shiCands.end(),
+                                 [&](const std::string& w) { return w != learned.segments().front().text; });
+      assert(altShi != shiCands.end());
+      std::string altWord = *altShi;
+      assert(learned.choose(learned.segments().front(), altWord));
+      learned.clear();
+      type(learned, "shi");
+      assert(learned.text() == altWord);
+      learned.clear();
+      type(learned, "shishi");
+      assert(learned.segments().size() == 1 && learned.text() != altWord + altWord);
+    }
+
+    // #54: shijihuamian natively exposes cross-segment words like 實際 at offset 0 and locks cleanly.
+    {
+      Composer c = pinyin(Romanization::kHanyu);
+      type(c, "shijihuamian");
+      assert(!c.segments().empty());
+      auto cands = c.candidates(c.segments().front());
+      assert(std::find(cands.begin(), cands.end(), "實際") != cands.end());
+      assert(c.choose(c.segments().front(), "實際"));
+      assert(c.text().starts_with("實際"));
+      assert(c.undoChoice().has_value());
+    }
   }
 
   std::printf("ComposerTest passed\n");

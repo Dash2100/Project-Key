@@ -87,6 +87,83 @@ const char* Reading::ToneMark(int tone) {
   return tone >= 2 && tone <= 5 ? kMarks[tone] : "";
 }
 
+bool Reading::IsPrefix(Romanization r, const std::string& letters) {
+  if (r == Romanization::kNone || letters.empty()) return false;
+  return SpellingsOf(r).prefixes.count(letters) > 0;
+}
+
+const std::vector<std::string>& Reading::WholeSyllables(Romanization r, const std::string& letters) {
+  static const std::vector<std::string> kEmpty;
+  if (r == Romanization::kNone || letters.empty()) return kEmpty;
+  const auto& whole = SpellingsOf(r).whole;
+  auto it = whole.find(letters);
+  return it != whole.end() ? it->second : kEmpty;
+}
+
+std::vector<std::string> Reading::InitialsFor(Romanization r, const std::string& letters) {
+  std::vector<std::string> initials;
+  if (r == Romanization::kNone || letters.empty()) return initials;
+  const Spellings& spellings = SpellingsOf(r);
+  for (bool exact : {true, false}) {
+    for (const auto& [spelling, initial] : spellings.initials) {
+      if ((exact ? spelling == letters : spelling.starts_with(letters)) &&
+          std::find(initials.begin(), initials.end(), initial) == initials.end()) {
+        initials.push_back(initial);
+      }
+    }
+  }
+  return initials;
+}
+
+std::vector<std::string> Reading::CompletionSyllables(Romanization r, const std::string& letters) {
+  std::vector<std::string> found;
+  if (r == Romanization::kNone || letters.empty()) return found;
+  for (const auto& [symbols, spellings] : SpellingsOf(r).spelledBy) {
+    if (std::any_of(spellings.begin(), spellings.end(), [&](const std::string& s) { return s.starts_with(letters); })) {
+      found.push_back(symbols);
+    }
+  }
+  std::sort(found.begin(), found.end());
+  return found;
+}
+
+size_t Reading::MaxSpellingLength(Romanization r) {
+  if (r == Romanization::kNone) return 0;
+  if (IsShuangpin(r)) return 2;
+  static const std::array<size_t, kRomanizations> kMax = [] {
+    std::array<size_t, kRomanizations> out{};
+    const auto& tables = Tables();
+    for (size_t i = 0; i < kRomanizations; i++) {
+      size_t m = 0;
+      for (const std::string& p : tables[i].prefixes) m = std::max(m, p.size());
+      out[i] = m;
+    }
+    return out;
+  }();
+  return kMax[static_cast<size_t>(r) - 1];
+}
+
+std::string Reading::DisplaySpelling(Romanization r, const std::string& rawKeys) {
+  if (!IsShuangpin(r) || rawKeys.empty()) return rawKeys;
+  std::string body = rawKeys;
+  std::string toneSuffix;
+  if (body.size() >= 2 && (body.back() == '1' || ToneOf(body.back()))) {
+    if (body.back() != '1') toneSuffix.push_back(body.back());
+    body.pop_back();
+  }
+  const auto& whole = WholeSyllables(r, body);
+  if (!whole.empty()) {
+    std::string spelled = Spell(Romanization::kHanyu, whole[0]);
+    if (!spelled.empty()) return spelled + toneSuffix;
+  }
+  auto initials = InitialsFor(r, body);
+  if (!initials.empty()) {
+    std::string spelled = Spell(Romanization::kHanyu, initials[0] + std::string(kInitialSuffix));
+    if (!spelled.empty()) return spelled + toneSuffix;
+  }
+  return rawKeys;
+}
+
 Reading::Reading(const BopomofoKeyboardLayout* layout, Romanization romanization)
     // A romanization takes McBopomofo's Hanyu Pinyin layout for its name, which its punctuation goes by.
     : BopomofoReadingBuffer(romanization == Romanization::kNone ? layout : BopomofoKeyboardLayout::HanyuPinyinLayout()),

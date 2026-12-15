@@ -22,6 +22,8 @@ inline void SavePersonal(Environment& env, bool force) {
 
 inline void SaveUserChoices(Environment& env, bool force) {
   SaveLearning(env.userChoices, env.userChoicesPath, env.userChoicesDirty, env.userChoicesSaved, force);
+  std::string pinyinPath = !env.pinyinUserChoicesPath.empty() ? env.pinyinUserChoicesPath : PinyinUserChoicesPath(env);
+  SaveLearning(env.pinyinUserChoices, pinyinPath, env.pinyinUserChoicesDirty, env.pinyinUserChoicesSaved, force);
 }
 
 }  // namespace ProjectKey

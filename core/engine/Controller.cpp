@@ -194,7 +194,8 @@ void Controller::setPersonalEnabled(bool enabled) {
   // Rebuild composer immediately on next empty state or pause persistent choices right away.
   if (composer_) {
     bool active = personal_ && env_.settings->flag(Setting::kRememberChoices);
-    composer_->setUserChoices(active ? env_.userChoices : nullptr);
+    auto choices = romanized() ? env_.pinyinUserChoices : env_.userChoices;
+    composer_->setUserChoices(active ? choices : nullptr);
     if (composer_->isEmpty()) {
       composer_.reset();
       makeComposer();
@@ -241,17 +242,47 @@ void Controller::makeComposer() {
   composer_->setOpenWord(spec_.openWord);
 }
 
+std::string PinyinUserChoicesPath(const Environment& env) {
+  if (!env.pinyinUserChoicesPath.empty()) return env.pinyinUserChoicesPath;
+  if (env.userChoicesPath.empty()) return "";
+  return Utf8(Path(env.userChoicesPath).replace_filename("pinyin-choices.txt"));
+}
+
+namespace {
+void EnsurePinyinLearning(Environment& env) {
+  if (env.userModel && !env.pinyinUserModel) env.pinyinUserModel = NewUserModel();
+  if (env.userChoices && !env.pinyinUserChoices) {
+    env.pinyinUserChoices = std::make_shared<UserChoices>();
+    std::string path = PinyinUserChoicesPath(env);
+    if (!path.empty()) env.pinyinUserChoices->load(path);
+  }
+}
+}  // namespace
+
 std::unique_ptr<Composer> Controller::makeMandarin() const {
   // An app that is not trusted with what was typed elsewhere neither reads nor teaches the choices either.
   bool learns = spec_.rememberChoices && personal_;
-  auto composer = std::make_unique<Composer>(env_.lm, env_.bigram, learns ? env_.userModel : nullptr, Composer::kContextWeight,
+  Romanization rom = RomanizationOf(spec_.keyboardLayout);
+  if (rom != Romanization::kNone) EnsurePinyinLearning(env_);
+  auto userModel = rom != Romanization::kNone ? env_.pinyinUserModel : env_.userModel;
+  auto userChoices = rom != Romanization::kNone ? env_.pinyinUserChoices : env_.userChoices;
+  auto composer = std::make_unique<Composer>(env_.lm, env_.bigram, learns ? userModel : nullptr, Composer::kContextWeight,
                                              Composer::kTrigramWeight, env_.chars, Composer::kCharWeight, learns ? env_.personal : nullptr,
-                                             spec_.abbreviated, spec_.omitTones, spec_.fuzzy, KeyboardLayout(spec_.keyboardLayout), RomanizationOf(spec_.keyboardLayout));
+                                             spec_.abbreviated, spec_.omitTones, spec_.fuzzy, KeyboardLayout(spec_.keyboardLayout), rom);
   composer->setProfile(profile_);
   composer->setDeferredRerank(deferRerank_);
-  if (learns && env_.userChoices) composer->setUserChoices(env_.userChoices);
+  if (learns && userChoices) composer->setUserChoices(userChoices);
   if (env_.sentences) composer->setSentenceModel(env_.sentences);
   return composer;
+}
+
+void ClearPinyinChoices(Environment& env) {
+  if (env.pinyinUserModel) *env.pinyinUserModel = *NewUserModel();
+  if (env.pinyinUserChoices) {
+    env.pinyinUserChoices->clear();
+    env.pinyinUserChoicesDirty = true;
+    SaveUserChoices(env, /*force=*/true);
+  }
 }
 
 void ClearChoices(Environment& env) {
@@ -259,8 +290,9 @@ void ClearChoices(Environment& env) {
   if (env.userChoices) {
     env.userChoices->clear();
     env.userChoicesDirty = true;
-    SaveUserChoices(env, /*force=*/true);
   }
+  ClearPinyinChoices(env);
+  if (env.userChoicesDirty) SaveUserChoices(env, /*force=*/true);
   if (!env.personal) return;
   env.personal->clear();
   env.personalDirty = true;
@@ -462,6 +494,7 @@ void Controller::clearTransientState() {
   notice_.clear();
   undoLine_.clear();
   undoPath_.clear();
+  pendingLearn_.clear();
 }
 
 void Controller::deactivate() {
@@ -2150,7 +2183,7 @@ bool Controller::openSymbolList(const std::string& reading) {
 }
 
 void Controller::forgetSelectedLearned() {
-  if (!symbolReading_.empty() || !personal_ || !env_.userChoices) {
+  if (!symbolReading_.empty() || !personal_ || !(romanized() ? env_.pinyinUserChoices : env_.userChoices)) {
     client_.beep();
     return;
   }
@@ -2160,13 +2193,15 @@ void Controller::forgetSelectedLearned() {
     return;
   }
   std::string word = candidates_[selection_];
-  bool forgotten = romanCandidate(selection_) ? env_.userChoices->forget("latin:" + Lowercase(roman_.keys), word)
-                                               : composer_->forgetLearnedWord(*segment, word, choosesFromEnd());
+  bool isRoman = romanCandidate(selection_);
+  bool forgotten = isRoman ? (env_.userChoices && env_.userChoices->forget("latin:" + Lowercase(roman_.keys), word))
+                           : composer_->forgetLearnedWord(*segment, word, choosesFromEnd());
   if (!forgotten) {
     client_.beep();
     return;
   }
-  env_.userChoicesDirty = true;
+  if (!isRoman && romanized()) env_.pinyinUserChoicesDirty = true;
+  else env_.userChoicesDirty = true;
   SaveUserChoices(env_, /*force=*/true);
   if (romanCandidate(selection_)) {
     updateRomanOffers();
@@ -2399,10 +2434,12 @@ void Controller::pick(int index, bool moveOn) {
     return;
   }
   if (segment) {
-    uint64_t beforeVer = env_.userChoices ? env_.userChoices->version() : 0;
+    auto activeChoices = romanized() ? env_.pinyinUserChoices : env_.userChoices;
+    uint64_t beforeVer = activeChoices ? activeChoices->version() : 0;
     composer_->choose(*segment, candidates_[index], choosesFromEnd());
-    if (env_.userChoices && env_.userChoices->version() != beforeVer) {
-      env_.userChoicesDirty = true;
+    if (activeChoices && activeChoices->version() != beforeVer) {
+      if (romanized()) env_.pinyinUserChoicesDirty = true;
+      else env_.userChoicesDirty = true;
       SaveUserChoices(env_, /*force=*/false);
     }
   }
@@ -2788,7 +2825,8 @@ void Controller::commitOverflow() {
   std::string text = composer_->popFront(count);
   insertText(text);
   rememberCommitted(text);
-  learn(text);
+  // Defer personal.txt learning until the full sentence is explicitly confirmed (avoiding half-baked overflow pollution).
+  pendingLearn_ += text;
   roman_.keys = KeysAfter(roman_.keys, sent, RomanizationOf(spec_.keyboardLayout) >= Romanization::kMicrosoft);
   updateRomanOffers();
   pinnedRow_.reset();
@@ -2835,7 +2873,7 @@ void Controller::commit() {
     std::string text = kanaForm_.empty() ? composer_->text() : std::exchange(kanaForm_, "");
     insertText(text);
     rememberCommitted(text);
-    learn(text);
+    learn(std::exchange(pendingLearn_, "") + text);
     composer_->clear();
   } else if (listOpen) {
     client_.setComposition(Composition{});  // the list was all there was: nothing replaces it
@@ -2901,7 +2939,7 @@ void Controller::commitWithAssociated(const std::string& text) {
   }
   insertText(text);
   rememberCommitted(text);
-  learn(text);
+  learn(std::exchange(pendingLearn_, "") + text);
   composer_->clear();
   commit();
   if (phrases.empty()) return;
@@ -2964,8 +3002,29 @@ void Controller::spell(Composition& composition) const {
     bool asLetters = letters.size() == segment.length &&
                      std::none_of(letters.begin(), letters.end(), [](const std::string& l) { return l.empty(); });
     if (asLetters) {
+      bool selected = choosing_ && activeStart_ == segment.start && static_cast<size_t>(selection_) < candidates_.size();
+      if (selected) {
+        const auto& word = candidates_[selection_];
+        auto candSpell = composer_->candidateSpelling(segment, word, choosesFromEnd());
+        if (!candSpell.empty()) {
+          // Display the highlighted candidate's own syllable cut (e.g. `bang s` for 幫手 vs `ban g s` for 辦公室).
+          if (segment.start > 0 && spelled[segment.start - 1]) text += u' ';
+          uint32_t spanStart = static_cast<uint32_t>(text.size());
+          for (size_t k = 0; k < candSpell.size(); k++) {
+            if (k > 0) text += u' ';
+            text += ToUtf16(candSpell[k]);
+          }
+          uint32_t spanEnd = static_cast<uint32_t>(text.size());
+          for (size_t i = 0; i < segment.length; i++) {
+            size_t at = segment.start + i;
+            starts[at] = spanStart;
+            ends[at] = spanEnd;
+            spelled[at] = true;
+          }
+          continue;
+        }
+      }
       if (segment.length > 1) {
-        bool selected = choosing_ && activeStart_ == segment.start && static_cast<size_t>(selection_) < candidates_.size();
         const auto& word = selected ? candidates_[selection_] : segment.text;
         if (Utf16Length(word) > segment.length) composer_->ownReading(segment.reading, word, &letters);
       }

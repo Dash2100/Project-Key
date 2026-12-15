@@ -62,6 +62,13 @@ struct Environment {
   std::shared_ptr<TypingStats> typingStats;
   bool userChoicesDirty = false;
   std::chrono::steady_clock::time_point userChoicesSaved;
+  // Separate selection memory for romanized/pinyin input (pinyin-choices.txt beside choices.txt),
+  // lazily initialized when a romanized layout is used so Zhuyin and Pinyin never cross-contaminate.
+  std::shared_ptr<McBopomofo::UserOverrideModel> pinyinUserModel;
+  std::shared_ptr<UserChoices> pinyinUserChoices;
+  std::string pinyinUserChoicesPath;
+  bool pinyinUserChoicesDirty = false;
+  std::chrono::steady_clock::time_point pinyinUserChoicesSaved;
   // Taiwan mixed English+Chinese words and official brand/technical casing.
   std::shared_ptr<MixedWords> mixedWords;
   // The user's own words (Lexicon::loadUserPhrases), edited by the user in any text editor and
@@ -201,6 +208,10 @@ inline std::string ModeLabel(const Environment& env) {
 
 // Forgets what the user chose and typed, in memory and in the saved file.
 void ClearChoices(Environment& env);
+// Forgets only romanized/pinyin selection memory without affecting Zhuyin's.
+void ClearPinyinChoices(Environment& env);
+// pinyin-choices.txt, beside Environment::userChoicesPath.
+std::string PinyinUserChoicesPath(const Environment& env);
 // exclude-phrases.txt, beside Environment::userPhrasesPath.
 std::string ExcludedPhrasesPath(const Environment& env);
 // 日's own words and those it excludes, beside them too, with kana readings ("漢字 か-ん-じ").
@@ -619,6 +630,8 @@ class Controller {
   uint32_t replacing_ = 0;     // UTF-16 units before the caret the next composition replaces
   // Text recently committed by this session, used as context when the app does not expose textBeforeCaret().
   std::string recentText_;
+  // Text pushed out by kCompositionLimit before the sentence finishes; learned together on explicit commit.
+  std::string pendingLearn_;
   std::optional<PanelContent> panel_;
 };
 

@@ -69,8 +69,19 @@ int main(int argc, char** argv) {
     std::ifstream text(learn);
     for (std::string sentence; std::getline(text, sentence);) personal->learn(sentence);
   }
+  ProjectKey::Romanization romanization = ProjectKey::Romanization::kNone;
+  if (const char* rom = std::getenv("PK_ROMANIZATION")) {
+    std::string r(rom);
+    if (r == "hanyu") romanization = ProjectKey::Romanization::kHanyu;
+    else if (r == "microsoft") romanization = ProjectKey::Romanization::kMicrosoft;
+    else if (r == "xiaohe") romanization = ProjectKey::Romanization::kXiaohe;
+    else if (r == "gwoyeu") romanization = ProjectKey::Romanization::kGwoyeu;
+    else if (r == "wadegiles") romanization = ProjectKey::Romanization::kWadeGiles;
+    else if (r == "postal") romanization = ProjectKey::Romanization::kPostal;
+  }
   ProjectKey::Composer composer(model, bigram, nullptr, argc >= 4 ? std::stod(argv[3]) : ProjectKey::Composer::kContextWeight, argc >= 5 ? std::stod(argv[4]) : ProjectKey::Composer::kTrigramWeight,
-                                chars, argc >= 6 ? std::stod(argv[5]) : ProjectKey::Composer::kCharWeight, personal);
+                                chars, argc >= 6 ? std::stod(argv[5]) : ProjectKey::Composer::kCharWeight, personal,
+                                true, false, false, Formosa::Mandarin::BopomofoKeyboardLayout::StandardLayout(), romanization);
   if (sentences) composer.setSentenceModel(sentences);
   // PK_DEFER: rerank after the key as a front end does (Composer::refine), timed apart from the
   // key; standard error gets the refine times.

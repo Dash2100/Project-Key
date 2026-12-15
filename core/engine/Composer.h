@@ -16,6 +16,7 @@
 
 #include "Bigram.h"
 #include "CharModel.h"
+#include "LatticeDecoder.h"
 #include "SentenceModel.h"
 #include "UserChoices.h"
 #include "Mandarin/Mandarin.h"
@@ -29,14 +30,8 @@
 
 namespace ProjectKey {
 
-struct Segment {
-  std::string text;
-  std::string reading;  // joined with the grid's separator; a syllable typed without a tone ends in kAnyTone
-  size_t start = 0;     // in readings
-  size_t length = 0;  // in readings
-  bool doubtful = false;
-  bool chosen = false;  // picked from the candidates
-};
+class TonelessIndex;
+class PinyinComposer;
 
 // McBopomofo's language model, which also finds data.txt's rows by the start of a reading.
 class Lexicon : public McBopomofo::McBopomofoLM {
@@ -85,8 +80,11 @@ class Lexicon : public McBopomofo::McBopomofoLM {
   // Unmaps the pages lookups have read, as Bigram::releasePages; a composer does when a composition ends,
   // so the lexicon (10 MB, read whole for the reading penalties) and 日's add little to what the models hold.
   void releasePages() const;
+  // Lazily-built compact toneless syllable-ID trie for the independent Pinyin composer (0 RAM for Zhuyin).
+  std::shared_ptr<const TonelessIndex> tonelessIndex() const;
 
  private:
+  friend class TonelessIndex;
   void ensureReadingPriors() const;
   McBopomofo::MemoryMappedFile file_;
   FileReads pages_;  // only to give file_'s pages back (FileReads::release)
@@ -101,6 +99,7 @@ class Lexicon : public McBopomofo::McBopomofoLM {
   bool juche_ = false;
   mutable bool readingPriorsBuilt_ = false;
   mutable std::unordered_map<std::string, ReadingPrior> readingPriors_;
+  mutable std::shared_ptr<const TonelessIndex> tonelessIndex_;
 };
 
 class Composer {
@@ -126,6 +125,9 @@ class Composer {
                     const Formosa::Mandarin::BopomofoKeyboardLayout* layout =
                         Formosa::Mandarin::BopomofoKeyboardLayout::StandardLayout(),
                     Romanization romanization = Romanization::kNone);
+  ~Composer();
+  Composer(Composer&&) noexcept;
+  Composer& operator=(Composer&&) noexcept;
 
   static constexpr double kContextWeight = 0.3, kTrigramWeight = 0.5;
   // How much the character model's log10 probability adds to a word's score (it only works with a Bigram).
@@ -136,10 +138,10 @@ class Composer {
 
   enum class KeyResult { kHandled, kInvalid };
 
-  bool isEmpty() const { return grid_.length() == 0 && reading_.isEmpty(); }
+  bool isEmpty() const;
   // A syllable is open: a tone key or Space completes it.
-  bool hasPendingReading() const { return !reading_.isEmpty(); }
-  bool isReadingKey(char key) const { return reading_.isValidKey(key); }
+  bool hasPendingReading() const;
+  bool isReadingKey(char key) const;
   // Whether `key` types a tone and nothing else (大千's 3, 4, 6, 7). 許氏's and 倚天 26 鍵's tone keys
   // are consonants too, so they have none.
   bool isToneKey(char key) const;
@@ -158,7 +160,7 @@ class Composer {
   // unknown.
   bool insertPunctuation(char key, bool control = false);
   // Whether insertPunctuation knows the key.
-  bool hasPunctuation(char key, bool control = false) const { return !punctuationReading(key, control).empty(); }
+  bool hasPunctuation(char key, bool control = false) const;
   // Inserts a reading of symbols, such as "_punctuation_list" for the list ` opens, or 日's kana with the
   // letters typed for it (typedLetters). False if unknown.
   bool insertSymbols(const std::string& reading, const std::string& letters = "");
@@ -177,8 +179,8 @@ class Composer {
   bool deleteForward();
 
   // Position between syllables, 0...readingCount(). New syllables go here.
-  size_t cursor() const { return grid_.cursor(); }
-  size_t readingCount() const { return grid_.length(); }
+  size_t cursor() const;
+  size_t readingCount() const;
   void setCursor(size_t cursor);
   void clearPendingReading();
   // Shows the open syllable as its symbols rather than as a word, as Enter sends it.
@@ -196,18 +198,18 @@ class Composer {
   // walks without the sentence model, so it costs what the word models cost, and refinePending()
   // says the sentence model has paths to read. The front end shows the key's result, then calls
   // refine(), which reranks and returns whether the text changed. Call refine() before committing.
-  void setDeferredRerank(bool deferred) { deferRerank_ = deferred; }
+  void setDeferredRerank(bool deferred);
   // The open syllable goes in the grid while it is typed, its word shown, as abbreviated has it.
-  void setOpenWord(bool openWord) { openWord_ = openWord; }
-  bool refinePending() const { return refinePending_; }
+  void setOpenWord(bool openWord);
+  bool refinePending() const;
   bool refine();
   // Persistent user correction memory (UserChoices.h); null turns it off.
   void setUserChoices(std::shared_ptr<UserChoices> userChoices);
   // Removes all persistent learned records for (reading, value) and re-walks.
   bool forgetLearnedWord(const Segment& segment, const std::string& value, bool fromEnd = false);
   // App-aware decoding profile (chat apps vs formal writing).
-  enum class Profile { kDefault, kChat, kFormal };
-  void setProfile(Profile profile) { profile_ = profile; }
+  using Profile = DecodeProfile;
+  void setProfile(Profile profile);
   // How much the sentence model's log10 P(sentence) adds to a path's score, and how many paths
   // it reranks: 0.5 and 10 put 229 of the 240 corpus sentences right instead of 224, and 1448 of
   // 2000 held-out Wikipedia sentences instead of 1353 (20 paths do no better, 5 slightly worse).
@@ -248,18 +250,20 @@ class Composer {
   // How far (log10) behind the best path ending at the same place a path is still walked on.
   static constexpr double kWalkBeam = 8.0;
 
-  const std::vector<Segment>& segments() const { return segments_; }
+  const std::vector<Segment>& segments() const;
   // The open syllable's symbols while they are not in the text as a word.
-  std::string pendingReading() const { return readingShown_ ? "" : reading_.composedString(); }
+  std::string pendingReading() const;
   // The open syllable's symbols while its word is in the text, just before the cursor.
-  std::string shownReading() const { return readingShown_ ? reading_.composedString() : ""; }
+  std::string shownReading() const;
   // The open syllable as a composition of letters spells it: as typed, but 雙拼's keys in 漢語拼音 (ug as
   // sheng, a lone u as sh), or as typed while they spell nothing yet (微軟's o before its final).
   std::string openSpelling() const;
   std::string text() const;
   // The letters a romanization's syllable at `index` was typed as: r for the ㄖ it went in as, tia for
   // the syllables it begins. Empty for one typed otherwise (雙拼 shows 漢語拼音), picked or punctuation.
-  std::string typedLetters(size_t index) const { return index < typed_.size() ? typed_[index] : ""; }
+  std::string typedLetters(size_t index) const;
+  // Display syllable letters for `word` at `segment` (used when highlighting an alternative cut candidate).
+  std::vector<std::string> candidateSpelling(const Segment& segment, const std::string& word, bool fromEnd = false) const;
 
   // The word the syllables from..to hold and their reading ("小鍵", "ㄒㄧㄠˇ-ㄐㄧㄢˋ"), to add to the user's
   // words, a syllable typed without a tone read as its word has it (ownReading); none when a word has no
@@ -335,35 +339,19 @@ class Composer {
   std::vector<std::string> splitsOf(const std::string& reading) const;
   // candidates() with where each one starts, in its order.
   std::vector<std::pair<size_t, Formosa::Gramambular2::ReadingGrid::Candidate>> choices(const Segment& segment, bool fromEnd);
-  struct Walk;
   void walk();
-  double wordScore(uint32_t first, uint32_t second, uint32_t word, double unigramScore) const;
 
   std::shared_ptr<McBopomofo::McBopomofoLM> lm_;
   // lm_, reading syllables that end in kAnyTone as described there.
   std::shared_ptr<Formosa::Gramambular2::LanguageModel> dictionary_;
   std::shared_ptr<const Bigram> bigram_;
-  double contextWeight_;
-  double trigramWeight_;
   std::shared_ptr<const CharModel> chars_;
-  double charWeight_;
-  // What the user typed; it scores characters even without chars_.
-  std::shared_ptr<const PersonalModel> personal_;
-  uint64_t personalVersion_ = 0;  // personal_'s version when charCache_ was filled
-  bool scoresChars() const { return chars_ || personal_; }
-  static constexpr size_t kCharCacheSlots = 1 << 16;
-  struct CharCacheEntry {
-    uint64_t key = UINT64_MAX;
-    double value = 0.0;
-  };
-  mutable ScratchBuffer<CharCacheEntry> charCache_;
-  mutable size_t charCacheCount_ = 0;
   std::shared_ptr<McBopomofo::UserOverrideModel> userModel_;
   std::shared_ptr<UserChoices> userChoices_;
   std::shared_ptr<const SentenceModel> sentences_;
-  bool deferRerank_ = false, refinePending_ = false, refining_ = false;
+  LatticeDecoder decoder_;
+  bool refining_ = false;
   bool openWord_ = false;
-  SentenceModel::Cache sentenceCache_;  // states for the sentences of the keys before
   bool abbreviated_;
   bool omitTones_;
   bool fuzzy_;
@@ -379,10 +367,6 @@ class Composer {
     std::vector<std::string> readings, letters;
   };
   std::vector<Choice> undoableChoices_;
-  std::string hanBefore_;      // the Han characters right before the composition, at most kSentenceBeforeLength
-  std::vector<uint32_t> sentenceBefore_;  // the text before as the sentence model was trained on it; 0 ends a sentence
-  std::unordered_set<uint64_t> recurBigrams_;  // adjacent Han pairs in the last 64 Han chars before caret
-  Profile profile_ = Profile::kDefault;
   // Consecutive single-character user picks within this composition, for auto new-word learning.
   struct SinglePick {
     size_t pos = 0;
@@ -394,30 +378,10 @@ class Composer {
   // Each segment's word, then its node's other top words, best in context first (walk()).
   std::vector<std::vector<std::string>> segmentWords_;
   // Runner-up path alternatives at differing spans when sentence-level posterior is close.
-  struct SentenceAlternative {
-    size_t start = 0;
-    size_t length = 0;
-    std::string text;
-    std::string reading;
-  };
   std::vector<SentenceAlternative> sentenceAlternatives_;
-  // walk()'s choices and the states it gave them, for the next typing key's walk to take.
-  struct WalkState {
-    int previous;  // choice before this one, -1 at the start
-    double best;
-    int back;  // index into the previous choice's states
-  };
-  struct WalkMemo {
-    size_t start, length;
-    std::string value;
-    uint32_t id;
-    double unigramScore, readingBonus;
-    std::vector<WalkState> states;
-  };
-  std::vector<WalkMemo> memo_;
-  std::vector<std::string> memoReadings_;
-  Profile memoProfile_ = Profile::kDefault;
   bool keepMemo_ = false;  // a typing key is walking
+  // Independent Pinyin composition engine (used when romanization != kNone unless PK_LEGACY_PINYIN is set).
+  std::unique_ptr<PinyinComposer> pinyin_;
 };
 
 }  // namespace ProjectKey
