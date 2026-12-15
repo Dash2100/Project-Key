@@ -78,6 +78,7 @@ enum class Setting {
                         // and Ctrl+Shift with 1 / ; type full-width punctuation (Composer::insertPunctuation),
                         // and Shift's < > " ? : ! type themselves
   kAddWordCursor,       // 加詞後游標: after Shift+arrow + Enter adds a word: 0 移到選取尾端, 1 移到句尾, 2 停在原地
+  kShuangpinKeys,       // 雙拼顯示按鍵: the composition shows 雙拼's keys as typed, run together, not their 漢語拼音
   kShowModeBadge,       // 顯示切換提示: the floating badge of the input mode (ModeLabel) as it switches or a field takes focus
   kCount,               // not a setting: how many there are, for a platform that registers every default
 };

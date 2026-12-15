@@ -74,7 +74,10 @@ void Controller::spell(Composition& composition) const {
   std::u16string text;
   std::vector<uint32_t> starts(count), ends(count);  // each syllable's place in the text
   std::vector<bool> spelled(count);
-  std::string open = composer_->shownReading().empty() ? "" : composer_->openSpelling();
+  // 雙拼 as its keys (Setting::kShuangpinKeys): run together, as typed, whatever the syllables' cut.
+  PinyinComposer* keys = romanization >= Romanization::kMicrosoft && env_.settings->flag(Setting::kShuangpinKeys)
+                             ? pinyinComposer() : nullptr;
+  std::string open = composer_->shownReading().empty() ? "" : keys ? composer_->shownReading() : composer_->openSpelling();
   for (const Segment& segment : composer_->segments()) {
     std::vector<std::string> letters;
     if (!segment.chosen && segment.reading[0] != '_') {
@@ -82,8 +85,8 @@ void Controller::spell(Composition& composition) const {
       std::istringstream syllables(segment.reading);
       size_t at = segment.start;
       for (std::string syllable; std::getline(syllables, syllable, '-'); at++) {
-        std::string typed = composer_->typedLetters(at);
-        letters.push_back(typed.empty() ? Reading::Spell(romanization, syllable) : typed);
+        std::string typed = keys ? keys->typedKeys(at) : composer_->typedLetters(at);
+        letters.push_back(typed.empty() && !keys ? Reading::Spell(romanization, syllable) : typed);
       }
     }
     if (letters.size() == segment.length && !open.empty() && cursor > segment.start && cursor <= segment.start + segment.length) {
@@ -93,7 +96,7 @@ void Controller::spell(Composition& composition) const {
                      std::none_of(letters.begin(), letters.end(), [](const std::string& l) { return l.empty(); });
     if (asLetters) {
       bool selected = choosing_ && activeStart_ == segment.start && static_cast<size_t>(selection_) < candidates_.size();
-      if (selected) {
+      if (selected && !keys) {
         const auto& word = candidates_[selection_];
         auto candSpell = pinyinComposer() ? pinyinComposer()->candidateSpelling(segment, word, choosesFromEnd())
                                           : std::vector<std::string>{};
@@ -115,13 +118,13 @@ void Controller::spell(Composition& composition) const {
           continue;
         }
       }
-      if (segment.length > 1) {
+      if (segment.length > 1 && !keys) {
         const auto& word = selected ? candidates_[selection_] : segment.text;
         if (Utf16Length(word) > segment.length) composer_->ownReading(segment.reading, word, &letters);
       }
       for (size_t i = 0; i < segment.length; i++) {
         size_t at = segment.start + i;
-        if (at > 0 && spelled[at - 1]) text += u' ';
+        if (at > 0 && spelled[at - 1] && !keys) text += u' ';
         starts[at] = static_cast<uint32_t>(text.size());
         text += ToUtf16(letters[i]);
         ends[at] = static_cast<uint32_t>(text.size());
@@ -140,9 +143,10 @@ void Controller::spell(Composition& composition) const {
     }
   }
   uint32_t caret = cursor > 0 ? ends[cursor - 1] : 0;
-  if (std::u16string pending = ToUtf16(composer_->pendingReading().empty() ? "" : composer_->openSpelling()); !pending.empty()) {
+  std::string pendingKeys = composer_->pendingReading();
+  if (std::u16string pending = ToUtf16(pendingKeys.empty() || keys ? pendingKeys : composer_->openSpelling()); !pending.empty()) {
     // Spaced from the letters either side, as a syllable of its own.
-    bool before = cursor > 0 && spelled[cursor - 1], after = !before && cursor < count && spelled[cursor];
+    bool before = !keys && cursor > 0 && spelled[cursor - 1], after = !keys && !before && cursor < count && spelled[cursor];
     std::u16string inserted = (before ? u" " : u"") + pending + (after ? u" " : u"");
     text.insert(caret, inserted);
     caret += static_cast<uint32_t>(inserted.size()) - (after ? 1 : 0);

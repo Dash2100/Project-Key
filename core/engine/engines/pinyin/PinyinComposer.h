@@ -77,6 +77,8 @@ class PinyinComposer final : public IComposer {
   std::string openSpelling() const override;
   std::string text() const override;
   std::string typedLetters(size_t index) const override { return index < syllables_.size() ? syllables_[index].letters : ""; }
+  // The keys typed for a syllable, a tone's included: 雙拼's as Setting::kShuangpinKeys shows them.
+  std::string typedKeys(size_t index) const;
 
   std::optional<std::pair<std::string, std::string>> wordIn(size_t from, size_t to) const override;
   std::string ownReading(const std::string& reading, const std::string& word,

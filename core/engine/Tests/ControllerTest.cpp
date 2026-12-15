@@ -3624,6 +3624,17 @@ int main(int argc, char** argv) {
     assert(controller.handleKey(Special(ProjectKey::Key::kBackspace)) && client.marked == left);
   }
   EscapeAll(controller, client);
+  // Or as the keys typed, run together, for one who thinks in them (#45).
+  settings.set(Setting::kShuangpinKeys, 1);
+  Type(controller, "lqxmu");
+  assert(client.marked == "lqxmu");
+  Type(controller, "g4");
+  assert(client.marked == "lqxmug4");
+  for (const char* left : {"lqxmug", "lqxmu", "lqxm", "lqx", "lq", "l"}) {
+    assert(controller.handleKey(Special(ProjectKey::Key::kBackspace)) && client.marked == left);
+  }
+  EscapeAll(controller, client);
+  settings.remove(Setting::kShuangpinKeys);
   client.committed.clear();
   Type(controller, "bzj;;");
   assert(client.committed == "北京；" && client.marked.empty());

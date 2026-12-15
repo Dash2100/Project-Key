@@ -56,6 +56,7 @@ NSString *const PKJucheKey = @"Juche";
 NSString *const PKEnglishPhraseFirstKey = @"EnglishPhraseFirst";
 NSString *const PKControlPunctuationKey = @"ControlPunctuation";
 NSString *const PKCompositionLimitKey = @"CompositionLimit";
+NSString *const PKShuangpinKeysKey = @"ShuangpinKeys";
 NSString *const PKBoBanKey = @"BoBan";
 NSString *const PKVerticalKey = @"Vertical";
 NSString *const PKInputWindowKey = @"InputWindow";

@@ -85,6 +85,7 @@ public sealed partial class MainWindow : Window {
     if (savedLimit > 0 && !limits.Contains(savedLimit)) limits = [.. limits.Append(savedLimit).OrderBy(n => n)];
     foreach (int limit in limits) CompositionLimit.Items.Add(limit == 0 ? "不限" : $"{limit} 個音節");
     Bind(CompositionLimit, "CompositionLimit", 0, limits);
+    Bind(ShuangpinKeys, "ShuangpinKeys", false);
     Bind(BoBan, "BoBan", false);
     Bind(OmitTones, "OmitTones", false);
     Bind(Abbreviated, "Abbreviated", false);
@@ -184,7 +185,7 @@ public sealed partial class MainWindow : Window {
       FuzzySoundsCard.IsEnabled = chinese;
       EnglishPhraseFirstCard.IsEnabled = ZhuyinToEnglish.IsOn;
       DigitPicksCard.IsEnabled = hasPinyin && typingCandidates;
-      CompositionLimitCard.IsEnabled = hasPinyin;
+      CompositionLimitCard.IsEnabled = ShuangpinKeysCard.IsEnabled = hasPinyin;
       BoBanCard.IsEnabled = hasZhuyin;
       OmitTonesCard.IsEnabled = canOmitTones;
       AbbreviatedCard.IsEnabled = AssociatedPhrasesCard.IsEnabled = chineseSentence;

@@ -47,6 +47,7 @@ int Settings::DefaultValue(Setting setting) {
     case Setting::kJuche:
     case Setting::kEnglishPhraseFirst:
     case Setting::kAddWordCursor:
+    case Setting::kShuangpinKeys:
       return 0;
     case Setting::kControlPunctuation:
 #ifdef __APPLE__
@@ -133,6 +134,7 @@ const char* Settings::Name(Setting setting) {
     case Setting::kTypingCandidates: return "TypingCandidates";
     case Setting::kTraditionalChinese: return "TraditionalChinese";
     case Setting::kAddWordCursor: return "AddWordCursor";
+    case Setting::kShuangpinKeys: return "ShuangpinKeys";
     case Setting::kShowModeBadge: return "ShowModeBadge";
     case Setting::kCount: break;
   }

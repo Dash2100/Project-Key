@@ -713,7 +713,7 @@ bool RowEnabled(const Row& row, Value value) {
   if (key == "ShiftToggle") return canShift;
   if (key == "ModePerApp") return canRemember;
   if (key == "DigitPicks") return hasPinyin && typingCandidates;
-  if (key == "CompositionLimit") return hasPinyin;
+  if (key == "CompositionLimit" || key == "ShuangpinKeys") return hasPinyin;
   if (key == "BoBan") return hasZhuyin;
   if (key == "SpaceAction") return zhuyinSentence;
   if (key == "OmitTones") return canOmitTones;
@@ -884,6 +884,7 @@ inline const std::vector<Group>& Groups() {
            {Row::kToggle, "DigitPicks", "拼音數字鍵選字", "顯示候選列時，數字鍵選字，空白鍵逐詞確認。此時無法用數字標聲調"},
            {Row::kChoice, "CompositionLimit", "拼音組字音節上限", "超過上限時，自動送出前面的完整詞，保留後面的音節供修改",
             {"0", "2", "4", "8", "16", "32"}, {"不限", "2 個音節", "4 個音節", "8 個音節", "16 個音節", "32 個音節"}},
+           {Row::kToggle, "ShuangpinKeys", "雙拼顯示按鍵", "組字區顯示按下的雙拼鍵，不展開為漢語拼音"},
            {Row::kToggle, "BoBan", "ㄅ半模式", "輸入聲調後用方向鍵選字，接著打注音就送出反白字。數字鍵直接選字，空白鍵翻頁"},
            {Row::kToggle, "OmitTones", "省略聲調", "ㄕㄉㄜ 直接成「是的」"},
            {Row::kToggle, "Abbreviated", "簡拼", "ㄨㄇ 成「我們」"},

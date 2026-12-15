@@ -164,6 +164,13 @@ std::string PinyinComposer::openSpelling() const {
   return Reading::DisplaySpelling(romanization_, raw);
 }
 
+std::string PinyinComposer::typedKeys(size_t index) const {
+  if (index >= syllables_.size() || syllables_[index].isSpecial) return "";
+  std::string keys;
+  for (size_t i = syllables_[index].atomStart; i < syllables_[index].atomEnd; i++) keys += atoms_[i].key;
+  return keys;
+}
+
 bool PinyinComposer::isReadingKey(char key) const {
   if (key >= 'A' && key <= 'Z') return false;
   if (IsToneDigit(key)) {

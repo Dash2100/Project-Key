@@ -183,6 +183,7 @@ FCITX_CONFIGURATION(
     fcitx::Option<bool> englishPhraseFirst{this, "EnglishPhraseFirst", "整段英文優先", DefaultFlag(Setting::kEnglishPhraseFirst)};
     fcitx::Option<int, fcitx::IntConstrain> compositionLimit{
         this, "CompositionLimit", "拼音組字音節上限（0 為不限）", Settings::DefaultValue(Setting::kCompositionLimit), fcitx::IntConstrain(0)};
+    fcitx::Option<bool> shuangpinKeys{this, "ShuangpinKeys", "雙拼顯示按鍵", DefaultFlag(Setting::kShuangpinKeys)};
     fcitx::Option<bool> boBan{this, "BoBan", "ㄅ半模式", DefaultFlag(Setting::kBoBan)};
     fcitx::Option<bool> omitTones{this, "OmitTones", "省略聲調", DefaultFlag(Setting::kOmitTones)};
     fcitx::Option<bool> abbreviated{this, "Abbreviated", "簡拼", DefaultFlag(Setting::kAbbreviated)};
@@ -264,6 +265,7 @@ class ConfigSettings : public Settings {
       case Setting::kJuche: return *config_.juche;
       case Setting::kEnglishPhraseFirst: return *config_.englishPhraseFirst;
       case Setting::kCompositionLimit: return *config_.compositionLimit;
+      case Setting::kShuangpinKeys: return *config_.shuangpinKeys;
       case Setting::kBoBan: return *config_.boBan;
       case Setting::kOmitTones: return *config_.omitTones;
       case Setting::kFuzzySounds: return *config_.fuzzySounds;

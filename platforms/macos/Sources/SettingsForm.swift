@@ -264,6 +264,7 @@ struct SettingsForm: View {
   @AppStorage(PKDigitPicksKey) private var digitPicks = false
   @AppStorage(PKJucheKey) private var juche = false
   @AppStorage(PKCompositionLimitKey) private var compositionLimit = 0
+  @AppStorage(PKShuangpinKeysKey) private var shuangpinKeys = false
   @AppStorage(PKBoBanKey) private var boBan = false
   @AppStorage(PKOmitTonesKey) private var omitTones = false
   @AppStorage(PKAbbreviatedKey) private var abbreviated = false
@@ -602,6 +603,11 @@ struct SettingsForm: View {
         } label: {
           Text("拼音組字音節上限")
           Text("超過上限時，自動送出前面的完整詞，保留後面的音節供修改")
+        }
+        .disabled(!hasPinyin)
+        Toggle(isOn: $shuangpinKeys) {
+          Text("雙拼顯示按鍵")
+          Text("組字區顯示按下的雙拼鍵，不展開為漢語拼音")
         }
         .disabled(!hasPinyin)
         Toggle(isOn: $boBan) {

@@ -155,6 +155,9 @@
           <tk:SettingsCard x:Name="CompositionLimitCard" Header="拼音組字音節上限" Description="超過上限時，自動送出前面的完整詞，保留後面的音節供修改">
             <ComboBox x:Name="CompositionLimit" MinWidth="160" />
           </tk:SettingsCard>
+          <tk:SettingsCard x:Name="ShuangpinKeysCard" Header="雙拼顯示按鍵" Description="組字區顯示按下的雙拼鍵，不展開為漢語拼音">
+            <ToggleSwitch x:Name="ShuangpinKeys" OffContent="關閉" OnContent="開啟" />
+          </tk:SettingsCard>
           <tk:SettingsCard x:Name="BoBanCard" Header="ㄅ半模式" Description="輸入聲調後用方向鍵選字，接著打注音就送出反白字。數字鍵直接選字，空白鍵翻頁">
             <ToggleSwitch x:Name="BoBan" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>

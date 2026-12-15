@@ -47,6 +47,7 @@ FOUNDATION_EXPORT NSString *const PKJucheKey;
 FOUNDATION_EXPORT NSString *const PKEnglishPhraseFirstKey;
 FOUNDATION_EXPORT NSString *const PKControlPunctuationKey;
 FOUNDATION_EXPORT NSString *const PKCompositionLimitKey;
+FOUNDATION_EXPORT NSString *const PKShuangpinKeysKey;
 FOUNDATION_EXPORT NSString *const PKBoBanKey;
 FOUNDATION_EXPORT NSString *const PKVerticalKey;           // 候選字排列: 0 橫式, 1 直式, a candidate per line
 FOUNDATION_EXPORT NSString *const PKKeyboardLayoutKey;    // 0 大千, 1 倚天, 2 許氏, 3 倚天 26 鍵, 4 IBM, 5 to 23 the romanizations
