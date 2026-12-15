@@ -304,6 +304,7 @@ class ConfigSettings : public Settings {
         return rgb;
       }
       case Setting::kVertical: return static_cast<int>(*config_.vertical);
+      case Setting::kCount: break;
     }
     return std::nullopt;
   }
@@ -397,19 +398,36 @@ std::string TakeAnnouncement(InputPanel& panel) {
 // shortcut: X11 only; under Wayland the compositor owns the lock and offers an input method no way to set it.
 void SyncCapsLock(const Environment& env, bool leaving) {
   if (!SwitchesMode(*env.settings, Setting::kCapsLockToggle) || std::getenv("WAYLAND_DISPLAY") || !std::getenv("DISPLAY")) return;
-  static xcb_connection_t* x11 = nullptr;
-  if (!x11 || xcb_connection_has_error(x11)) {
-    if (x11) xcb_disconnect(x11);
-    x11 = xcb_connect(nullptr, nullptr);
+  static struct X11CapsLock {
+    xcb_connection_t* conn = nullptr;
+    bool unsupported = false;
+    ~X11CapsLock() {
+      if (conn) xcb_disconnect(conn);
+    }
+  } state;
+  if (state.unsupported) return;
+  if (!state.conn || xcb_connection_has_error(state.conn)) {
+    if (state.conn) xcb_disconnect(state.conn);
+    state.conn = xcb_connect(nullptr, nullptr);
+    if (!state.conn || xcb_connection_has_error(state.conn)) {
+      if (state.conn) xcb_disconnect(state.conn);
+      state.conn = nullptr;
+      return;
+    }
     xcb_xkb_use_extension_reply_t* xkb =
-        xcb_xkb_use_extension_reply(x11, xcb_xkb_use_extension(x11, XCB_XKB_MAJOR_VERSION, XCB_XKB_MINOR_VERSION), nullptr);
+        xcb_xkb_use_extension_reply(state.conn, xcb_xkb_use_extension(state.conn, XCB_XKB_MAJOR_VERSION, XCB_XKB_MINOR_VERSION), nullptr);
     bool supported = xkb && xkb->supported;
     free(xkb);
-    if (!supported) return;
+    if (!supported) {
+      xcb_disconnect(state.conn);
+      state.conn = nullptr;
+      state.unsupported = true;
+      return;
+    }
   }
   uint8_t lock = !leaving && EnglishModeActive(env) ? XCB_MOD_MASK_LOCK : 0;
-  xcb_xkb_latch_lock_state(x11, XCB_XKB_ID_USE_CORE_KBD, XCB_MOD_MASK_LOCK, lock, 0, 0, 0, 0, 0);
-  xcb_flush(x11);
+  xcb_xkb_latch_lock_state(state.conn, XCB_XKB_ID_USE_CORE_KBD, XCB_MOD_MASK_LOCK, lock, 0, 0, 0, 0, 0);
+  xcb_flush(state.conn);
 }
 
 }  // namespace
@@ -645,7 +663,9 @@ class Session : public fcitx::InputContextProperty, public Client {
   std::string textBeforeCaret() override {
     if (!knowsTextBeforeCaret()) return {};
     const std::string& text = ic_.surroundingText().text();
-    unsigned int cursor = ic_.surroundingText().cursor();  // in characters
+    size_t maxChars = fcitx::utf8::lengthValidated(text);
+    if (maxChars == fcitx::utf8::INVALID_LENGTH) return {};
+    size_t cursor = std::min<size_t>(ic_.surroundingText().cursor(), maxChars);  // in characters
     size_t end = fcitx::utf8::ncharByteLength(text.begin(), cursor);
     size_t start = cursor > 64 ? fcitx::utf8::ncharByteLength(text.begin(), cursor - 64) : 0;
     return text.substr(start, end - start);
@@ -835,7 +855,9 @@ class Dictation {
 #ifdef PROJECTKEY_ADVANCED_MODEL
     microphone_.stop();
 #endif
+    std::lock_guard<std::mutex> lock(mutex_);
     generation_++;
+    jobs_.clear();
   }
 
  private:
@@ -865,13 +887,20 @@ class Dictation {
       }
       Job job = std::move(jobs_.front());
       jobs_.erase(jobs_.begin());
+      unsigned currentGen = generation_;
       lock.unlock();
+      if (job.generation != currentGen) continue;
       std::string text;
 #ifdef PROJECTKEY_ADVANCED_MODEL
       if (model_) text = model_->transcribe(job.samples, job.words);
 #endif
       dispatcher_.schedule([this, answer = std::move(job.answer), text = std::move(text), generation = job.generation] {
-        if (generation == generation_) answer(text);
+        bool valid = false;
+        {
+          std::lock_guard<std::mutex> g(mutex_);
+          valid = (generation == generation_);
+        }
+        if (valid) answer(text);
       });
     }
   }
@@ -1045,10 +1074,10 @@ class Engine : public fcitx::InputMethodEngineV2 {
           fcitx::InputContext* ic = event.inputContext();
           bool to = instance_->inputMethodEngine(ic) == this;
           if ((!to && event.oldInputMethod() != SettingsRows::kInputMethod) || !panel_.shows(*ic)) return;
-          announcing_ = ic;
+          announcing_ = ic->watch();
           leaving_ = !to;
           announced_ = instance_->eventLoop().addDeferEvent([this](fcitx::EventSource*) {
-            announcing_ = nullptr;
+            announcing_.unwatch();
             announced_.reset();
             return true;
           });
@@ -1058,8 +1087,8 @@ class Engine : public fcitx::InputMethodEngineV2 {
         fcitx::EventType::InputContextUpdateUI, fcitx::EventWatcherPhase::PreInputMethod, [this](fcitx::Event& e) {
           auto& event = static_cast<fcitx::InputContextUpdateUIEvent&>(e);
           fcitx::InputContext* ic = event.inputContext();
-          if (ic != announcing_ || event.component() != fcitx::UserInterfaceComponent::InputPanel) return;
-          announcing_ = nullptr;
+          if (ic != announcing_.get() || event.component() != fcitx::UserInterfaceComponent::InputPanel) return;
+          announcing_.unwatch();
           std::string text = TakeAnnouncement(ic->inputPanel());
           if (leaving_ && !text.empty()) ic->propertyFor(&factory_)->showIndicator(text);
         });
@@ -1414,9 +1443,10 @@ class Engine : public fcitx::InputMethodEngineV2 {
   Spelling spelling_;
   Panel panel_;  // before the sessions that show it
   Environment environment_;
+  Session::Dictate dictate_ = [this](DictationStep step, fcitx::InputContext& ic) { return dictate(step, ic); };  // before factory_, whose sessions hold a ref to it
   fcitx::FactoryFor<Session> factory_;
   std::unique_ptr<fcitx::HandlerTableEntry<fcitx::EventHandler>> shiftWatcher_, caretWatcher_, switchWatcher_, announcementWatcher_;
-  fcitx::InputContext* announcing_ = nullptr;  // switched to or from Project Key, until Fcitx5 announces it
+  fcitx::TrackableObjectReference<fcitx::InputContext> announcing_;  // switched to or from Project Key, until Fcitx5 announces it
   bool leaving_ = false;                        // from it
   std::unique_ptr<fcitx::EventSource> announced_;
   std::unique_ptr<fcitx::EventSource> refined_;  // until the last key's composition is reranked
@@ -1427,7 +1457,6 @@ class Engine : public fcitx::InputMethodEngineV2 {
   std::unique_ptr<fcitx::EventSourceTime> updateTimer_;
   Dictation dictation_{instance_->eventLoop()};
   DictationShortcut dictationShortcut_;
-  Session::Dictate dictate_ = [this](DictationStep step, fcitx::InputContext& ic) { return dictate(step, ic); };
   fcitx::TrackableObjectReference<fcitx::InputContext> dictating_;  // where the recording started
   std::optional<std::string> unfocusedDictation_;  // said while no field of Project Key's had the focus
   std::unique_ptr<fcitx::EventSourceTime> dictationTimer_;  // while recording

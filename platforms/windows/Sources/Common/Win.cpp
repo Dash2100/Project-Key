@@ -44,6 +44,18 @@ std::wstring ProcessImage(DWORD processId) {
   return result;
 }
 
+bool InAppContainer() {
+  static const bool result = [] {
+    HANDLE token = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return false;
+    DWORD isAppContainer = 0, size = sizeof(isAppContainer);
+    bool ok = GetTokenInformation(token, TokenIsAppContainer, &isAppContainer, size, &size) && isAppContainer != 0;
+    CloseHandle(token);
+    return ok;
+  }();
+  return result;
+}
+
 bool LaunchSettings(const std::wstring& directory) {
   std::wstring path = directory + kSettingsExe;
   std::wstring command = L"\"" + path + L"\"";

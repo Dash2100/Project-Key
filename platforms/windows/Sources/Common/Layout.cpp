@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-#include "Controller.h"
+#include "Client.h"
 
 using Microsoft::WRL::ComPtr;
 

@@ -6,6 +6,7 @@
 #include <olectl.h>
 #include <shellapi.h>
 #include <string>
+#include <vector>
 #include <dwrite.h>
 #include <wrl/client.h>
 
@@ -121,7 +122,8 @@ HICON MakeIcon(const wchar_t* label, bool fullWidth) {
       }
     }
   }
-  HBITMAP mask = CreateBitmap(side, side, 1, 1, nullptr);
+  std::vector<uint8_t> maskBits(static_cast<size_t>((side + 15) / 16) * 2 * side, 0);
+  HBITMAP mask = CreateBitmap(side, side, 1, 1, maskBits.data());
   ICONINFO iconInfo{TRUE, 0, 0, mask, color};
   HICON icon = CreateIconIndirect(&iconInfo);
   DeleteObject(mask);
@@ -206,6 +208,7 @@ STDMETHODIMP LangBarButton::OnClick(TfLBIClick click, POINT point, const RECT*) 
 }
 
 STDMETHODIMP LangBarButton::InitMenu(ITfMenu* menu) {
+  if (!menu) return E_INVALIDARG;
   for (const MenuItem& item : InputMenu(simplifiedOffered_, simplified_, fullWidth_, release_, widthOffered_)) {
     if (item.command == MenuCommand::kSeparator) {
       menu->AddMenuItem(0, TF_LBMENUF_SEPARATOR, nullptr, nullptr, nullptr, 0, nullptr);

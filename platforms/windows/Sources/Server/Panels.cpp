@@ -26,7 +26,7 @@ constexpr UINT kWork = WM_APP;
 
 std::mutex gQueueLock;
 std::deque<std::function<void()>> gQueue;
-DWORD gThread = 0;
+HWND gWorkWindow = nullptr;
 
 // Only on the windows' thread.
 struct Windows {
@@ -45,11 +45,33 @@ struct Windows {
 Windows* gWindows = nullptr;
 
 void Run(std::function<void()> work) {
+  HWND target = gWorkWindow;
+  if (!target) return;
   {
     std::lock_guard lock(gQueueLock);
     gQueue.push_back(std::move(work));
   }
-  PostThreadMessageW(gThread, kWork, 0, 0);
+  if (!PostMessageW(target, kWork, 0, 0)) {
+    std::lock_guard lock(gQueueLock);
+    gQueue.clear();
+  }
+}
+
+LRESULT CALLBACK WorkProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
+  if (message == kWork) {
+    for (;;) {
+      std::function<void()> work;
+      {
+        std::lock_guard lock(gQueueLock);
+        if (gQueue.empty()) break;
+        work = std::move(gQueue.front());
+        gQueue.pop_front();
+      }
+      work();
+    }
+    return 0;
+  }
+  return DefWindowProcW(hwnd, message, wParam, lParam);
 }
 
 // Keep the candidates closest to the text in either layout.
@@ -173,42 +195,39 @@ void Show(Windows& w, uint64_t connection, const std::vector<Protocol::Operation
   if (w.proof.visible()) w.badge.avoid(w.proof.frame());  // beside both windows
 }
 
-void ThreadMain() {
+void ThreadMain(HANDLE ready) {
   PrioritizeTypingThread();
-  CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);  // UI Automation, for screen readers (CandidateWindow::announceSelection)
+  HRESULT coInit = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);  // UI Automation, for screen readers (CandidateWindow::announceSelection)
   SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);  // windows at the apps' physical pixels
+  WNDCLASSEXW wc{sizeof(wc)};
+  wc.lpfnWndProc = WorkProc;
+  wc.hInstance = gInstance;
+  wc.lpszClassName = L"ProjectKeyPanelsWork";
+  RegisterClassExW(&wc);
+  gWorkWindow = CreateWindowExW(0, wc.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, gInstance, nullptr);
   Windows windows;
   gWindows = &windows;
-  MSG message;
-  while (GetMessageW(&message, nullptr, 0, 0) > 0) {
-    if (!message.hwnd && message.message == kWork) {
-      for (;;) {
-        std::function<void()> work;
-        {
-          std::lock_guard lock(gQueueLock);
-          if (gQueue.empty()) break;
-          work = std::move(gQueue.front());
-          gQueue.pop_front();
-        }
-        work();
-      }
-      continue;
+  SetEvent(ready);
+  if (gWorkWindow) {
+    MSG message;
+    while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+      TranslateMessage(&message);
+      DispatchMessageW(&message);
     }
-    TranslateMessage(&message);
-    DispatchMessageW(&message);
+    DestroyWindow(gWorkWindow);
+    gWorkWindow = nullptr;
   }
+  gWindows = nullptr;
+  if (SUCCEEDED(coInit)) CoUninitialize();
 }
 
 }  // namespace
 
 void Start() {
   HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+  if (!ready) return;
   std::thread([ready] {
-    MSG message;
-    PeekMessageW(&message, nullptr, WM_USER, WM_USER, PM_NOREMOVE);  // the queue PostThreadMessage needs
-    gThread = GetCurrentThreadId();
-    SetEvent(ready);
-    ThreadMain();
+    ThreadMain(ready);
   }).detach();
   WaitForSingleObject(ready, INFINITE);
   CloseHandle(ready);

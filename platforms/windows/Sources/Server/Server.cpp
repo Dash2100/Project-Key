@@ -11,6 +11,7 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -45,32 +46,95 @@ using namespace ProjectKey;
 namespace {
 
 // Settings as DWORD values under HKCU\Software\ProjectKey, named as on macOS.
+// Cached in memory and invalidated via RegNotifyChangeKeyValue so keystrokes do zero registry opens.
 class RegistrySettings : public Settings {
  public:
-  static std::optional<DWORD> readDword(const wchar_t* name) {
+  RegistrySettings() {
+    changed_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    reopen();
+  }
+  ~RegistrySettings() override {
+    if (key_) RegCloseKey(key_);
+    if (changed_) CloseHandle(changed_);
+  }
+
+  std::optional<DWORD> readDword(const wchar_t* name) const {
     DWORD value = 0, size = sizeof(value);
+    if (key_) {
+      if (RegGetValueW(key_, nullptr, name, RRF_RT_REG_DWORD, nullptr, &value, &size) != ERROR_SUCCESS) {
+        return std::nullopt;
+      }
+      return value;
+    }
     if (RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, name, RRF_RT_REG_DWORD, nullptr, &value, &size) != ERROR_SUCCESS) {
       return std::nullopt;
     }
     return value;
   }
 
+  void invalidate() const {
+    std::lock_guard lock(cacheLock_);
+    reopen();
+  }
+
   std::optional<int> stored(Setting setting) const override {
-    std::optional<DWORD> raw = readDword(Widen(Name(setting)).c_str());
-    if (!raw) return std::nullopt;
-    int value = static_cast<int>(*raw);
-    if (setting == Setting::kEmojiList && value != 0) {
-      DictationBinding emoji{kDefaultEmojiVk, kDefaultEmojiMods};
-      if (std::optional<DWORD> vk = readDword(kEmojiKeyValue); vk && *vk != 0) emoji.vk = *vk;
-      if (std::optional<DWORD> mods = readDword(kEmojiModifiersValue)) emoji.modifiers = *mods & kModMask;
-      if (!IsDefaultEmojiHotkey(emoji)) return 0;  // custom EmojiKey: ~ types ～ as normal punctuation
+    std::lock_guard lock(cacheLock_);
+    if (!key_ || !notifyArmed_) {
+      reopen();
+    } else if (changed_ && WaitForSingleObject(changed_, 0) == WAIT_OBJECT_0) {
+      // Reopen in case the registry key was deleted and recreated (e.g. Restore Defaults).
+      reopen();
     }
-    return value;
+    size_t idx = static_cast<size_t>(setting);
+    if (notifyArmed_ && idx < cached_.size() && cached_[idx]) return values_[idx];
+    std::optional<DWORD> raw = readDword(Widen(Name(setting)).c_str());
+    std::optional<int> out;
+    if (raw) {
+      int value = static_cast<int>(*raw);
+      if (setting == Setting::kEmojiList && value != 0) {
+        DictationBinding emoji{kDefaultEmojiVk, kDefaultEmojiMods};
+        if (std::optional<DWORD> vk = readDword(kEmojiKeyValue); vk && *vk != 0) emoji.vk = *vk;
+        if (std::optional<DWORD> mods = readDword(kEmojiModifiersValue)) emoji.modifiers = *mods & kModMask;
+        if (!IsDefaultEmojiHotkey(emoji)) value = 0;  // custom EmojiKey: ~ types ～ as normal punctuation
+      }
+      out = value;
+    }
+    if (notifyArmed_ && idx < cached_.size()) {
+      cached_[idx] = true;
+      values_[idx] = out;
+    }
+    return out;
   }
   void set(Setting setting, int value) override {
     DWORD v = static_cast<DWORD>(value);
     RegSetKeyValueW(HKEY_CURRENT_USER, kSettingsKey, Widen(Name(setting)).c_str(), REG_DWORD, &v, sizeof(v));
+    invalidate();
   }
+
+ private:
+  void reopen() const {
+    cached_.fill(false);
+    notifyArmed_ = false;
+    if (key_) {
+      RegCloseKey(key_);
+      key_ = nullptr;
+    }
+    if (changed_) ResetEvent(changed_);
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, kSettingsKey, 0, KEY_READ, &key_) == ERROR_SUCCESS && changed_) {
+      // Thread-agnostic so connection threads exiting never cancel the registry notification.
+      if (RegNotifyChangeKeyValue(key_, FALSE, REG_NOTIFY_CHANGE_LAST_SET | REG_NOTIFY_THREAD_AGNOSTIC, changed_, TRUE) ==
+          ERROR_SUCCESS) {
+        notifyArmed_ = true;
+      }
+    }
+  }
+
+  mutable std::mutex cacheLock_;
+  mutable HKEY key_ = nullptr;
+  HANDLE changed_ = nullptr;
+  mutable bool notifyArmed_ = false;
+  mutable std::array<bool, static_cast<size_t>(Setting::kCount)> cached_{};
+  mutable std::array<std::optional<int>, static_cast<size_t>(Setting::kCount)> values_{};
 };
 
 // Records what the controller does as reply operations.
@@ -150,9 +214,11 @@ bool ReadMessage(HANDLE pipe, std::string& message) {
   for (;;) {
     DWORD read = 0;
     BOOL ok = ReadFile(pipe, buffer, sizeof(buffer), &read, nullptr);
+    DWORD err = ok ? ERROR_SUCCESS : GetLastError();
     message.append(buffer, read);
+    if (message.size() > kMaxRequestBytes) return false;
     if (ok) return true;
-    if (GetLastError() != ERROR_MORE_DATA || message.size() > kMaxRequestBytes) return false;
+    if (err != ERROR_MORE_DATA) return false;
   }
 }
 
@@ -454,15 +520,22 @@ void Serve(HANDLE pipe) {
     controller->setApp(Narrow(program));
     if (IsChat(program)) controller->setProfile(Composer::Profile::kChat);
   }
+  // Text services of version 5 on leave the windows to the server (Panels): what a reply shows waits
+  // here for the kPlace that says where.
+  static std::atomic<uint64_t> nextConnection{1};
+  static uint64_t dictatingConnection = 0;  // protected by gLock
+  uint64_t connection = nextConnection++;
   std::shared_ptr<Dictation::Job> dictated;  // what it recorded, while it is transcribed
   bool recording = false;                     // the microphone is this connection's
   recorder.dictateStep = [&](DictationStep step) {
     switch (step) {
       case DictationStep::kRecord:
         recording = Dictation::Shared().record();
+        if (recording) dictatingConnection = connection;
         return recording;
       case DictationStep::kTranscribe:
         recording = false;
+        dictatingConnection = connection;
         dictated = std::make_shared<Dictation::Job>();
         dictated->samples = Dictation::Shared().stop();
         dictated->words = DictationWords(gEnvironment);
@@ -470,16 +543,13 @@ void Serve(HANDLE pipe) {
         return true;
       case DictationStep::kCancel:
         recording = false;
+        if (dictatingConnection == connection) dictatingConnection = 0;
         Dictation::Shared().stop();
         dictated.reset();  // its answer, if one comes, goes nowhere
         return true;
     }
     return false;
   };
-  // Text services of version 5 on leave the windows to the server (Panels): what a reply shows waits
-  // here for the kPlace that says where.
-  static std::atomic<uint64_t> nextConnection{1};
-  uint64_t connection = nextConnection++;
   std::vector<Protocol::Operation> unplaced;
   ULONG clientProcess = 0;
   GetNamedPipeClientProcessId(pipe, &clientProcess);
@@ -504,13 +574,20 @@ void Serve(HANDLE pipe) {
           controller->handleCapsLock(message.key.capsLock);
           break;
         case Protocol::Request::kOtherModifier: controller->handleOtherModifier(); break;
-        case Protocol::Request::kDeactivate: controller->deactivate(); break;
-        case Protocol::Request::kReset: controller->reset(); break;
+        case Protocol::Request::kDeactivate:
+          unplaced.clear();
+          controller->deactivate();
+          break;
+        case Protocol::Request::kReset:
+          unplaced.clear();
+          controller->reset();
+          break;
         case Protocol::Request::kClearChoices:
           if (FromSettings(pipe)) ClearChoices(gEnvironment);
           break;
         case Protocol::Request::kReloadModels:
           if (!FromSettings(pipe)) break;
+          gSettings.invalidate();
           if (!UseNewestModels()) Log(L"cannot load the downloaded models");
           Dictation::Shared().reload(gSettings.flag(Setting::kDictation));  // after the speech model was downloaded or removed, or dictation toggled
           break;
@@ -542,6 +619,7 @@ void Serve(HANDLE pipe) {
             if (text) {
               controller->insertDictation(*text);
               dictated.reset();
+              if (dictatingConnection == connection) dictatingConnection = 0;
             }
           }
           recorder.reply.handled = recording || dictated;
@@ -566,23 +644,45 @@ void Serve(HANDLE pipe) {
           controller->showMode();
           Dictation::Shared().turn(gSettings.flag(Setting::kDictation));  // turned on or off in the settings since
           break;
-        case Protocol::Request::kShowSettings: showSettings = true; break;  // after the lock, which every app's keys wait on
+        case Protocol::Request::kShowSettings:
+          if (plainApp) showSettings = true;  // after the lock, which every app's keys wait on
+          break;
         case Protocol::Request::kState: break;
         case Protocol::Request::kPlace: {
-          // Clicks go only to a window of the app at the other end of the pipe.
+          // Clicks and window ownership must belong to the app at the other end of the pipe.
           DWORD owner = 0;
           HWND clicks = reinterpret_cast<HWND>(static_cast<uintptr_t>(message.place.clicks));
           if (clicks && (!GetWindowThreadProcessId(clicks, &owner) || owner != clientProcess)) message.place.clicks = 0;
+          HWND target = reinterpret_cast<HWND>(static_cast<uintptr_t>(message.place.window));
+          if (target) {
+            DWORD targetPid = 0;
+            if (!GetWindowThreadProcessId(target, &targetPid) || targetPid != clientProcess) {
+              unplaced.clear();
+              Panels::Hide(connection);
+              break;
+            }
+          } else if (!plainApp) {
+            // A sandboxed app without a verified own HWND cannot place topmost overlays arbitrarily.
+            unplaced.clear();
+            Panels::Hide(connection);
+            break;
+          }
           Panels::Place(connection, std::exchange(unplaced, {}), message.place, gSettings.get(Setting::kAppearance),
                         gSettings.get(Setting::kThemeColor), static_cast<uint32_t>(gSettings.get(Setting::kCustomThemeColor)));
           break;
         }
-        case Protocol::Request::kHideWindows: Panels::Hide(connection); break;
+        case Protocol::Request::kHideWindows:
+          unplaced.clear();
+          Panels::Hide(connection);
+          break;
         case Protocol::Request::kRefine: controller->refine(); break;
       }
       if (message.version >= Protocol::kFirstFramed) {
         for (const Protocol::Operation& o : recorder.reply.operations) {
-          if (Panels::IsWindowOperation(o.op)) unplaced.push_back(o);
+          if (Panels::IsWindowOperation(o.op)) {
+            if (unplaced.size() >= 64) unplaced.erase(unplaced.begin());
+            unplaced.push_back(o);
+          }
         }
       }
       if (!gSettings.flag(Setting::kEnglishMode)) gEnvironment.englishMode = false;
@@ -617,7 +717,9 @@ void Serve(HANDLE pipe) {
   }
   {
     std::lock_guard lock(gLock);
-    if (recording || dictated) {  // the app went away while dictating
+    if ((recording || dictated) && dictatingConnection == connection) {
+      // Only stop global dictation if this connection still owns it.
+      dictatingConnection = 0;
       Dictation::Shared().stop();
       gEnvironment.dictation = {};
     }
@@ -637,13 +739,16 @@ void Serve(HANDLE pipe) {
 // program serves it.
 SECURITY_ATTRIBUTES* PipeSecurity() {
   static SECURITY_ATTRIBUTES attributes{sizeof(attributes)};
-  static PSECURITY_DESCRIPTOR descriptor = [] {
+  static PSECURITY_DESCRIPTOR descriptor = []() -> PSECURITY_DESCRIPTOR {
+    std::wstring sid = UserSid();
+    if (sid == L"unknown") return nullptr;
     std::wstring sddl =
-        L"D:(A;;GA;;;" + UserSid() + L")(A;;GA;;;SY)(A;;0x12019b;;;AC)(A;;0x12019b;;;S-1-15-2-2)S:(ML;;NW;;;LW)";
+        L"D:(A;;GA;;;" + sid + L")(A;;GA;;;SY)(A;;0x12019b;;;AC)(A;;0x12019b;;;S-1-15-2-2)S:(ML;;NW;;;LW)";
     PSECURITY_DESCRIPTOR sd = nullptr;
-    ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, &sd, nullptr);
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, &sd, nullptr)) return nullptr;
     return sd;
   }();
+  if (!descriptor) return nullptr;
   attributes.lpSecurityDescriptor = descriptor;
   return &attributes;
 }
@@ -725,12 +830,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR arguments, int) {
   // Starting up read the whole dictionary and much else once; typing reads back the little it needs.
   SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1));
 
+  SECURITY_ATTRIBUTES* security = PipeSecurity();
+  if (!security) {
+    Log(L"cannot build pipe security descriptor");
+    return 1;
+  }
   std::wstring name = PipeName();
   DWORD first = FILE_FLAG_FIRST_PIPE_INSTANCE;  // no one else may own the name
   for (;;) {
     HANDLE pipe = CreateNamedPipeW(name.c_str(), PIPE_ACCESS_DUPLEX | first,
                                    PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
-                                   PIPE_UNLIMITED_INSTANCES, 65536, 65536, 0, PipeSecurity());
+                                   PIPE_UNLIMITED_INSTANCES, 65536, 65536, 0, security);
     if (pipe == INVALID_HANDLE_VALUE) {
       Log(L"cannot create " + name);
       return 1;

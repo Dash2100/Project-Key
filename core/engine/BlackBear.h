@@ -30,6 +30,8 @@ class BlackBear {
   std::vector<float> audioEmbeddings(const std::vector<float>& samples);
 
   static constexpr int kSampleRate = 16000;
+  static constexpr char kFileName[] = "speech.gguf";
+  static constexpr char kEncoderFileName[] = "speech-encoder.gguf";
 
  private:
   BlackBear();

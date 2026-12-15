@@ -33,8 +33,9 @@ Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' 'Proje
 Remove-Item (Join-Path ([Environment]::GetFolderPath('Programs')) 'Project Key.lnk') -ErrorAction SilentlyContinue
 $pwsh = (Get-Process -Id $PID).Path
 # Start-Process fails here only when the administrator prompt is declined or not allowed.
+$quotedScript = '"' + ($PSCommandPath -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"'
 try {
-  $admin = Start-Process $pwsh -Verb RunAs -Wait -PassThru -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Elevated'
+  $admin = Start-Process $pwsh -Verb RunAs -Wait -PassThru -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $quotedScript, '-Elevated'
 } catch { if ($Setup) { exit 1223 }; throw }
 if ($admin.ExitCode) { throw "removing $Dest failed with exit code $($admin.ExitCode)" }
 Write-Host "removed $Dest (settings stay in HKCU\Software\ProjectKey)"

@@ -15,7 +15,6 @@
 #include <mutex>
 #include <numeric>
 
-#include "SpeechModel.h"
 #include "Utf8.h"
 #include "ggml-alloc.h"
 #include "ggml-backend.h"
@@ -110,11 +109,17 @@ class Weights {
     map_ = std::make_unique<Mapping>(path);
     size_t offset = gguf_get_data_offset(gguf_);
     if (!map_->data() || map_->size() < offset) return false;
-    buffer_ = ggml_backend_cpu_buffer_from_ptr(map_->data() + offset, map_->size() - offset);
+    size_t avail = map_->size() - offset;
+    size_t align = ggml_backend_buft_get_alignment(ggml_backend_cpu_buffer_type());
+    if (align > 1 && (reinterpret_cast<uintptr_t>(map_->data() + offset) % align) != 0) return false;
+    buffer_ = ggml_backend_cpu_buffer_from_ptr(map_->data() + offset, avail);
+    if (!buffer_) return false;
     for (int64_t i = 0; i < gguf_get_n_tensors(gguf_); i++) {
       ggml_tensor* tensor = ggml_get_tensor(ctx_, gguf_get_tensor_name(gguf_, i));
       size_t at = gguf_get_tensor_offset(gguf_, i);
-      if (!tensor || at + ggml_nbytes(tensor) > map_->size() - offset) return false;
+      if (!tensor) return false;
+      size_t nbytes = ggml_nbytes(tensor);
+      if (at > avail || nbytes > avail - at) return false;
       if (ggml_backend_tensor_alloc(buffer_, tensor, map_->data() + offset + at) != GGML_STATUS_SUCCESS) return false;
     }
     return true;
@@ -355,7 +360,7 @@ struct BlackBear::Impl {
   llama_model* loadVocab() const {
     llama_model_params params = llama_model_default_params();
     params.vocab_only = true;
-    return llama_model_load_from_file(Utf8(folder / SpeechModel::kFileName).c_str(), params);
+    return llama_model_load_from_file(Utf8(folder / BlackBear::kFileName).c_str(), params);
   }
 
   // What a transcription allocated (the caches, the graphs' buffer), and on glibc what was freed.
@@ -371,7 +376,7 @@ struct BlackBear::Impl {
 
   bool load(const std::filesystem::path& dir, int threads) {
     folder = dir;
-    if (!enc.open(folder / SpeechModel::kEncoderFileName) || !lm.open(folder / SpeechModel::kFileName)) return false;
+    if (!enc.open(folder / BlackBear::kEncoderFileName) || !lm.open(folder / BlackBear::kFileName)) return false;
     rate = static_cast<int>(enc.u32("blackbear.sample_rate"));
     mels = static_cast<int>(enc.u32("blackbear.n_mels"));
     win = static_cast<int>(enc.u32("blackbear.win_length"));

@@ -1,0 +1,97 @@
+// The input method's settings, which every platform stores and every settings window edits.
+#pragma once
+
+#include <optional>
+
+namespace ProjectKey {
+
+// Settings, stored by the platform (the registry on Windows). Same names as
+// the macOS NSUserDefaults keys.
+enum class Setting {
+  kProofPreview,        // proof row while typing: 0 always, 1 when doubtful, 2 off
+  kChoosingProof,       // proof row while choosing, same values
+  kProofPreviewLastOn,  // the mode ⌃⇧P turns back on; absent until first toggled
+  kChoosingProofLastOn,
+  kAbbreviated,         // 簡拼: a lone symbol stands for a syllable, and a key that cannot extend the open one starts the next
+  kOmitTones,           // without 簡拼, a Zhuyin key in the place a whole syllable ends in starts the next, instead of replacing it
+  kFuzzySounds,         // 近似音: a word of ㄓ/ㄗ, ㄔ/ㄘ, ㄕ/ㄙ, ㄣ/ㄥ or ㄢ/ㄤ swapped is offered as well
+  kRememberChoices,     // the user override model
+  kShiftToggle,         // a lone Shift switches 中/英
+  kFullWidthToggle,     // Shift+Space switches full-width
+  kCapsLockToggle,      // Caps Lock switches 中/英 and letters stay lowercase
+  kEnglishToZhuyin,     // that Tab turns Zhuyin typed in 英 into a composition
+  kZhuyinToEnglish,     // and English typed in 中 back into English
+  kAppearance,          // candidate window: 0 dark; Windows 1 Acrylic, 2 Mica, 3 Mica Alt, 4 light, 5 自動 (as the system is);
+                        // macOS and Linux 1 Liquid Glass or blur, 2 light, 3 自動
+  kCandidatePosition,   // candidates for the word: 0 after the cursor (Windows), 1 before it (macOS)
+  kNextDoubtful,        // picking a candidate moves on to the next doubtful word
+  kKeypadPicks,         // the keypad's digits pick from the row shown while typing
+  kGridColumns,         // candidates per row: 0 to 3 for 6 to 9 columns
+  kRowWidth,            // 候選列寬度: 0 自動, the row shown folded packs its candidates at their own width; 1 固定, always on the grid's
+  kKeyboardLayout,      // 0 大千, 1 倚天, 2 許氏, 3 倚天 26 鍵, 4 IBM; from 5 the romanizations in Romanization's
+                        // order: 5 漢語拼音 to 15 德式拼音, then 16 微軟雙拼 to 23 國標雙拼
+  kAssociatedPhrases,   // 聯想詞: after Enter or Tab commits, a row offers the phrases that commonly follow its last word
+  kDictation,           // 語音輸入: holding the right Alt (Option) key records, and what was said is typed (SpeechModel.h)
+  kSimplified,          // 簡體中文: the switch between 繁 and 簡 is offered, and what goes to the app is Simplified (SimplifiedClient) unless kTraditional
+  kSimplifiedToggle,    // the platform's shortcut switches kTraditional
+  kCheckForUpdates,     // the input method asks GitHub for a newer release at start and daily, and its menu offers it
+  kTraditional,         // with 簡體中文 on, switched to Traditional by the shortcut or the input menu
+  kSimplifiedKeyboardLayout,  // 簡體中文's keyboard layout, in kKeyboardLayout's values; -1, the default, for kKeyboardLayout's
+  kThemeColor,          // 主題色, Metrics::Colors::ThemeColor: 0 青綠 to 6 石墨, 7 the system's accent, 8 kCustomThemeColor
+  kCustomThemeColor,    // the user's own 主題色, 0xRRGGBB
+  kEnglishMode,         // 英文: include English in language switching
+  kModePerApp,          // each app keeps its language, script and width (Controller::showMode); off, one mode for all
+  kShowModeOnFocus,     // display the current input mode when a field takes focus
+  kInputWindow,         // 獨立輸入視窗: the sentence shows only in the panel's proof row, and the app a placeholder (Controller::refresh)
+  kBadgeColor,          // 切換提示色, Metrics::Colors::BadgeColor; 9, the default, follows kThemeColor
+  kCustomBadgeColor,    // the user's own 切換提示色, 0xRRGGBB
+  kVertical,            // 候選字排列 直式: a page of kGridColumns' count, one per line; ↑↓ move, ←→ turn pages, never unfolds
+  kJapanese,            // 日文: 0 off; 1 romaji, 2 Zhuyin, 3 JIS かな: Shift switches among 中, 英 and 日, Caps Lock between 英 and
+                        // the other; in 日 they type kana (shi or ㄒㄧ: し) that japanese.txt's words take the place of
+  kSpaceAction,         // 空白鍵, with a composition and no syllable pending (one pending takes it as the first tone):
+                        // 0 選字 opens the candidates, 1 輸入空白 commits and types a space, 2 送出整句 commits as Tab does,
+                        // 3 無動作 does nothing
+  kReturnAction,        // Enter 鍵, with a composition: 0 原樣送出 sends it as shown (pinyin's letters, an untoned syllable's
+                        // Zhuyin), 1 送出整句 commits as Tab does
+  kSpeechModel,         // 語音模型 dictation uses, each downloaded into a folder of its own (SpeechFolder): 0 台灣黑熊
+                        // BlackBear-ASR, 1 Qwen3-ASR
+  kEmojiList,           // 表情符號表: ~ opens the emoji groups; off, it types ～ as any punctuation. A platform with a
+                        // key of its own for them turns this off and sets KeyEvent::emojiList
+  kWheelScroll,         // 滾輪捲動候選列: the wheel over the candidate window moves a row at a time (scrollCandidates);
+                        // off on Windows, which does not offer it yet
+  kTypingCandidates,    // show a row of candidates before the user explicitly starts choosing
+  kBoBan,               // ㄅ半: choose and commit one Zhuyin syllable at a time
+  kShowWidthFill,       // fill the floating mode badge according to character width
+  kTraditionalChinese,  // 繁體中文: typed in 中; with 簡體中文 and 日文, at least one is on (TraditionalOn)
+  // 拼音: the syllables the composition keeps open to correction, the words before them sent as typing
+  // goes on; 0 keeps them all.
+  kCompositionLimit,
+  kDigitPicks,  // 拼音: the digit row picks from the row shown while typing, instead of typing tones
+  kJuche,       // 主體紀元: dates and years also offer North Korea's era (Lexicon::setJuche)
+  kEnglishPhraseFirst,  // 整段英文優先: English whose first word also spells a first-tone syllable (up next) is offered
+                        // whole before the reading of that word as Chinese (因next); off, after it
+  kTypingStats,         // local aggregates only, off by default
+  kStatsShape,          // ANSI, ISO or JIS
+  kStatsLegends,        // default, US, German, French, Japanese or blank
+  kSwitchLife,          // presses per key before a reminder, 0 disables it
+  kControlPunctuation,  // Ctrl 輸入標點: in 中, Ctrl with , . ' ; / and Ctrl+Shift with 1 / ; type full-width punctuation
+                        // (Composer::insertPunctuation); off, as apps take those keys for shortcuts
+  kCount,               // not a setting: how many there are, for a platform that registers every default
+};
+
+// The folder, under the platform's user data, of the speech model Setting::kSpeechModel names; the
+// settings windows download it from <folder>-YYYY-MM-DD releases.
+inline const char* SpeechFolder(int model) { return model == 1 ? "speech" : "blackbear"; }
+
+class Settings {
+ public:
+  virtual ~Settings() = default;
+  virtual std::optional<int> stored(Setting setting) const = 0;
+  virtual void set(Setting setting, int value) = 0;
+  int get(Setting setting) const { return stored(setting).value_or(DefaultValue(setting)); }
+  bool flag(Setting setting) const { return get(setting) != 0; }
+  static int DefaultValue(Setting setting);
+  static const char* Name(Setting setting);
+};
+
+}  // namespace ProjectKey

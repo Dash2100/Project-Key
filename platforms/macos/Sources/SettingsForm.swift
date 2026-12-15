@@ -1166,6 +1166,9 @@ private final class TabPermissionState: ObservableObject {
       try? await Task.sleep(nanoseconds: Self.promptCheckDelayNs)
       guard !Task.isCancelled, let self else { return }
       self.refresh()
+      // Give the async distributed-notification reply from the IME process time to arrive before opening Settings.
+      try? await Task.sleep(nanoseconds: 300_000_000)
+      guard !Task.isCancelled else { return }
       if !self.accessibility { PKOpenAccessibilitySettings() }
     }
   }
@@ -1699,21 +1702,22 @@ private func installUpdate(_ file: ModelsUpdater.File, progress: @escaping @Main
     }
     let app = work.appendingPathComponent("ProjectKey.app")
     try await run("/usr/bin/ditto", ["-x", "-k", archive.path, work.path])
+    // Verify bundle code-signature integrity before stripping quarantine and replacing the installed app.
+    try await run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path])
     // Ad-hoc signed and not notarized: Gatekeeper refuses it while quarantined (as the cask's postflight says).
     try? await run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", app.path])
     _ = try fileManager.replaceItemAt(bundle, withItemAt: app)
     updateSettingsApp(from: bundle, work: work)
     try await run(bundle.appendingPathComponent("Contents/MacOS/ProjectKey").path, ["--register"])
-    try? fileManager.removeItem(at: work)  // exit(0) below does not run the defer
+    try? fileManager.removeItem(at: work)
   } catch {
     return false
   }
-  // Opened again once this process has quit, as the cask's postflight opens it after installing.
+  // Opened again once the old input method quits, as the cask's postflight opens it after installing.
   let reopen = Process()
   reopen.executableURL = URL(fileURLWithPath: "/bin/sh")
   reopen.arguments = ["-c", "sleep 1; /usr/bin/open -g \"$0\"", bundle.path]
   try? reopen.run()
-  if Bundle.main.bundleURL == bundle { exit(0) }
   // The settings app: the input method quits as install.sh stops it, and this window stays.
   for app in NSRunningApplication.runningApplications(withBundleIdentifier: PKInputMethodBundleID) { app.terminate() }
   return true
@@ -1880,7 +1884,8 @@ final class ModelsUpdater: ObservableObject {
       return
     }
     let date = String(newest.tag_name.dropFirst(prefix.count))
-    state = date > version ? .available(Release(date: date, files: newest.assets.filter(isSafe))) : .current
+    let verifiedFiles = newest.assets.filter { $0.digest != nil && isSafe($0) }
+    state = date > version ? .available(Release(date: date, files: verifiedFiles)) : .current
   }
 
   // After another speech model is chosen (PKSpeechModelKey): the input method loads that one.
@@ -1928,7 +1933,7 @@ final class ModelsUpdater: ObservableObject {
           let target = partial.appendingPathComponent(file.name)
           let base = done
           let response = try await fetch(file.browser_download_url, to: target) { received in
-            self.state = .downloading(Double(base + received) / total)
+            self.state = .downloading(min(1.0, max(0.0, Double(base + received) / total)))
           }
           guard (response as? HTTPURLResponse)?.statusCode == 200,
                 try await Task.detached(operation: { try sha256(of: target) }).value == file.digest else {
@@ -2272,7 +2277,28 @@ private struct HotkeyRecorderRow: View {
 // Downloads url into target, reporting the bytes received so far every quarter second.
 private func fetch(_ url: URL, to target: URL, received: @escaping @MainActor (Int64) -> Void) async throws -> URLResponse {
   final class Download: @unchecked Sendable {
-    var task: URLSessionDownloadTask?
+    private let lock = NSLock()
+    private var _task: URLSessionDownloadTask?
+    private var cancelled = false
+    var task: URLSessionDownloadTask? {
+      lock.lock()
+      defer { lock.unlock() }
+      return _task
+    }
+    func setTask(_ task: URLSessionDownloadTask) {
+      lock.lock()
+      let shouldCancel = cancelled
+      _task = task
+      lock.unlock()
+      if shouldCancel { task.cancel() }
+    }
+    func cancel() {
+      lock.lock()
+      cancelled = true
+      let current = _task
+      lock.unlock()
+      current?.cancel()
+    }
   }
   let download = Download()
   let poll = Task { @MainActor in
@@ -2282,19 +2308,23 @@ private func fetch(_ url: URL, to target: URL, received: @escaping @MainActor (I
     }
   }
   defer { poll.cancel() }
-  return try await withCheckedThrowingContinuation { continuation in
-    let task = URLSession.shared.downloadTask(with: url) { temporary, response, error in
-      // The temporary file is gone once this returns.
-      guard let temporary, let response else { return continuation.resume(throwing: error ?? URLError(.unknown)) }
-      do {
-        try FileManager.default.moveItem(at: temporary, to: target)
-        continuation.resume(returning: response)
-      } catch {
-        continuation.resume(throwing: error)
+  return try await withTaskCancellationHandler {
+    try await withCheckedThrowingContinuation { continuation in
+      let task = URLSession.shared.downloadTask(with: url) { temporary, response, error in
+        // The temporary file is gone once this returns.
+        guard let temporary, let response else { return continuation.resume(throwing: error ?? URLError(.unknown)) }
+        do {
+          try FileManager.default.moveItem(at: temporary, to: target)
+          continuation.resume(returning: response)
+        } catch {
+          continuation.resume(throwing: error)
+        }
       }
+      download.setTask(task)
+      task.resume()
     }
-    download.task = task
-    task.resume()
+  } onCancel: {
+    download.cancel()
   }
 }
 

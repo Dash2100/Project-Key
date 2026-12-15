@@ -27,7 +27,7 @@ using Rectangle = Microsoft.UI.Xaml.Shapes.Rectangle;
 namespace ProjectKey.Settings;
 
 // Edits the settings the engine server reads: DWORDs under
-// HKCU\Software\ProjectKey, named and defaulted as in core/engine/Controller.cpp.
+// HKCU\Software\ProjectKey, named and defaulted as in core/engine/Settings.cpp (tools/settings-rules.py --check).
 // Changes are written at once, as on macOS; there is no Apply button.
 public sealed partial class MainWindow : Window {
   private const string Key = @"Software\ProjectKey";
@@ -387,8 +387,10 @@ public sealed partial class MainWindow : Window {
     }
   }
 
-  private static int Read(string name, int fallback) =>
-      Registry.CurrentUser.OpenSubKey(Key)?.GetValue(name) is int value ? value : fallback;
+  private static int Read(string name, int fallback) {
+    using RegistryKey? key = Registry.CurrentUser.OpenSubKey(Key);
+    return key?.GetValue(name) is int value ? value : fallback;
+  }
 
   private static void Write(string name, int value) {
     using RegistryKey key = Registry.CurrentUser.CreateSubKey(Key);
@@ -435,13 +437,12 @@ public sealed partial class MainWindow : Window {
   internal static readonly AddOn QwenModel =
       new(UserFolder("speech"), "speech-", ["speech.gguf", "speech-encoder.gguf"], "移除 Qwen3-ASR？", "將刪除此模型的所有版本與未完成的下載。重新下載後即可再次使用。");
 
-#if ADVANCED_MODEL
   private const int ModControl = 1;
   private const int ModAlt = 2;
   private const int ModShift = 4;
   private const int DefaultDictationVk = 0xA5;
   private const int DefaultSimplifiedVk = 'F';
-  private const int DefaultSimplifiedMods = ModControl | ModAlt * 0 + ModShift;
+  private const int DefaultSimplifiedMods = ModControl | ModShift;
   private const int DefaultEmojiVk = 0xC0;
   private const int DefaultEmojiMods = ModShift;
   private const string RecordingKeyProp = "ProjectKeyRecordingKey";
@@ -460,6 +461,7 @@ public sealed partial class MainWindow : Window {
     IntPtr recordedHwnd = IntPtr.Zero;
     var heldModVks = new HashSet<int>();
     int pendingModifierVk = 0;
+    Action? stopAction = null;
 
     void SetButton(bool isChecked, string text) {
       updatingButton = true;
@@ -478,7 +480,7 @@ public sealed partial class MainWindow : Window {
         RemovePropW(recordedHwnd, RecordingKeyProp);
         recordedHwnd = IntPtr.Zero;
       }
-      if (ReferenceEquals(stopRecording, (Action)StopRecording)) stopRecording = null;
+      if (ReferenceEquals(stopRecording, stopAction)) stopRecording = null;
       recording = false;
       heldModVks.Clear();
       pendingModifierVk = 0;
@@ -489,6 +491,7 @@ public sealed partial class MainWindow : Window {
       Unhook();
       SetButton(false, FormatHotkey(savedVk, savedMods));
     }
+    stopAction = StopRecording;
 
     void FinishCapture(int vk, int mods) {
       Unhook();
@@ -573,7 +576,7 @@ public sealed partial class MainWindow : Window {
       heldModVks.Clear();
       pendingModifierVk = 0;
       recording = true;
-      stopRecording = StopRecording;
+      stopRecording = stopAction;
       keyHookProc = OnRecordHook;
       keyHook = SetWindowsHookExW(2, keyHookProc, IntPtr.Zero, GetCurrentThreadId());  // WH_KEYBOARD = 2
       if (keyHook == IntPtr.Zero) {
@@ -723,7 +726,6 @@ public sealed partial class MainWindow : Window {
 
   [DllImport("user32.dll", CharSet = CharSet.Unicode)]
   private static extern IntPtr RemovePropW(IntPtr hWnd, string lpString);
-#endif
 
   // The newest release of it this window downloaded, chosen as for the models; empty when there is none.
   private static string AddOnVersion(AddOn addOn) {
@@ -841,7 +843,7 @@ public sealed partial class MainWindow : Window {
         foreach (JsonElement asset in release.GetProperty("assets").EnumerateArray()) {
           if (asset.TryGetProperty("digest", out JsonElement digest) && digest.ValueKind == JsonValueKind.String) {
             string name = asset.GetProperty("name").GetString()!, url = asset.GetProperty("browser_download_url").GetString()!;
-            if (name.IndexOfAny(['/', '\\']) >= 0 || name.Contains("..") || !url.StartsWith("https://")) continue;
+            if (name.IndexOfAny(['/', '\\', ':']) >= 0 || name.Contains("..") || !url.StartsWith("https://")) continue;
             files.Add(new ModelsFile(name, asset.GetProperty("size").GetInt64(), digest.GetString()!, url));
           }
         }
@@ -1081,17 +1083,20 @@ public sealed partial class MainWindow : Window {
     });
   }
 
-  // 切換提示色 (BadgeColor): 0 跟隨主題色 (default), 1 白 (monochrome), 9 跟隨系統,
-  // 2..8 presets (青綠..石墨), 10 自訂 (CustomBadgeColor).
+  // 切換提示色 (BadgeColor), in Metrics::Colors::BadgeColor's values: 0..6 presets (青綠..石墨), 7 跟隨系統,
+  // 8 自訂 (CustomBadgeColor), 9 跟隨主題色 (default), 10 白. Without BadgeColorV2, written with it, a stored
+  // value is in Windows' earlier numbering (CandidateWindow.cpp, BadgeColorRgb).
   private static readonly (string Name, int Value, int Color)[] BadgeColorChoices = [
-    ("跟隨主題色", 0, 0), ("白", 1, 0xe8ecee), ("跟隨系統", 9, 0),
-    ("青綠", 2, 0x14806f), ("藍", 3, 0x1f6fd1), ("紫", 4, 0x7a4fc9), ("粉", 5, 0xb8336f),
-    ("橘", 6, 0xb35509), ("綠", 7, 0x2e7d32), ("石墨", 8, 0x5b6670), ("自訂", 10, 0),
+    ("跟隨主題色", 9, 0), ("白", 10, 0xe8ecee), ("跟隨系統", 7, 0),
+    ("青綠", 0, 0x14806f), ("藍", 1, 0x1f6fd1), ("紫", 2, 0x7a4fc9), ("粉", 3, 0xb8336f),
+    ("橘", 4, 0xb35509), ("綠", 5, 0x2e7d32), ("石墨", 6, 0x5b6670), ("自訂", 8, 0),
   ];
 
   private void BindBadgeColor() {
-    const int fallback = 0, followTheme = 0, white = 1, system = 9, custom = 10, customFallback = 0x14806f;
-    int current = Read("BadgeColor", fallback);
+    const int fallback = 9, followTheme = 9, white = 10, system = 7, custom = 8, customFallback = 0x14806f;
+    int stored = Read("BadgeColor", -1);
+    int current = stored == -1 ? fallback : Read("BadgeColorV2", 0) != 0 ? stored
+        : stored switch { 0 => followTheme, 1 => white, <= 8 => stored - 2, 9 => system, _ => custom };
     int customColor = Read("CustomBadgeColor", customFallback);
     bool customSet = Read("CustomBadgeColor", -1) != -1;
     var secondary = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
@@ -1120,6 +1125,7 @@ public sealed partial class MainWindow : Window {
     void Choose(int value) {
       current = value;
       Write("BadgeColor", value);
+      Write("BadgeColorV2", 1);
       Show();
     }
     var picker = new ColorPicker { IsAlphaEnabled = false, Color = ColorOf(customColor) };
@@ -1239,7 +1245,7 @@ public sealed partial class MainWindow : Window {
     restoring = true;
     foreach (Action showDefault in showDefaults) showDefault();
     restoring = false;
-    SendToServer(11);  // Protocol.h: Request::kReloadModels drops/reloads dictation on default reset
+    await SendToServer(11);  // Protocol.h: Request::kReloadModels drops/reloads dictation on default reset
     if (result != ContentDialogResult.Secondary) return;
     try {
       foreach (string name in new[] { "phrases.txt", "exclude-phrases.txt", "japanese-phrases.txt", "japanese-exclude-phrases.txt", "personal.txt", "choices.txt", "typing-stats.txt" }) {
@@ -1249,7 +1255,7 @@ public sealed partial class MainWindow : Window {
     } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
       Restore.Content = "無法刪除資料";
     }
-    SendToServer(7);  // Protocol.h: Request::kClearChoices
+    await SendToServer(7);  // Protocol.h: Request::kClearChoices
     ClearChoices.IsEnabled = false;
   }
 
@@ -1317,7 +1323,7 @@ public sealed partial class MainWindow : Window {
         });
       }
     }
-    if (Uri.TryCreate(rel.Url, UriKind.Absolute, out Uri? uri)) {
+    if (Uri.TryCreate(rel.Url, UriKind.Absolute, out Uri? uri) && uri.Scheme == Uri.UriSchemeHttps) {
       panel.Children.Add(new HyperlinkButton {
         Content = "在 GitHub 查看完整發行說明",
         NavigateUri = uri,
@@ -1457,7 +1463,10 @@ public sealed partial class MainWindow : Window {
         foreach (JsonElement asset in assetsEl.EnumerateArray()) {
           if (asset.GetProperty("name").GetString() == name && asset.TryGetProperty("digest", out JsonElement digest) &&
               digest.ValueKind == JsonValueKind.String) {
-            zip = new ModelsFile(name, asset.GetProperty("size").GetInt64(), digest.GetString()!, asset.GetProperty("browser_download_url").GetString()!);
+            string dlUrl = asset.GetProperty("browser_download_url").GetString()!;
+            if (dlUrl.StartsWith("https://")) {
+              zip = new ModelsFile(name, asset.GetProperty("size").GetInt64(), digest.GetString()!, dlUrl);
+            }
           }
         }
       }
@@ -1476,9 +1485,12 @@ public sealed partial class MainWindow : Window {
         string htmlUrl = newestEl.Value.TryGetProperty("html_url", out JsonElement urlEl) && urlEl.ValueKind == JsonValueKind.String
             ? urlEl.GetString()!
             : $"https://github.com/KoukeNeko/Project-Key/releases/tag/v{latest}";
+        if (!Uri.TryCreate(htmlUrl, UriKind.Absolute, out Uri? safeHtml) || safeHtml.Scheme != Uri.UriSchemeHttps) {
+          safeHtml = new Uri($"https://github.com/KoukeNeko/Project-Key/releases/tag/v{latest}");
+        }
         actions.Children.Add(new HyperlinkButton {
           Content = $"下載 {latest}",
-          NavigateUri = new Uri(htmlUrl),
+          NavigateUri = safeHtml,
         });
       } else {
         var button = new Button { Content = $"更新到 {latest}" };
@@ -1554,9 +1566,9 @@ public sealed partial class MainWindow : Window {
   }
 
   // Asks the engine server to forget the choices; it keeps them in memory only.
-  private void OnClearChoices(object sender, RoutedEventArgs e) {
-    SendToServer(7);  // Protocol.h: Request::kClearChoices
+  private async void OnClearChoices(object sender, RoutedEventArgs e) {
     ClearChoices.IsEnabled = false;
+    await SendToServer(7);  // Protocol.h: Request::kClearChoices
   }
 
   // Opens the user's words (core/engine Lexicon::loadUserPhrases) in their text editor, made first
@@ -1607,32 +1619,35 @@ public sealed partial class MainWindow : Window {
     }
   }
 
-  // One request to the engine server. Without a server running there is nothing to tell it:
-  // it starts with the choices cleared and the newest models.
-  private static void SendToServer(byte request) {
-    try {
-      string sid = WindowsIdentity.GetCurrent().User!.Value;
-      using var pipe = new NamedPipeClientStream(".", "ProjectKey-" + sid, PipeDirection.InOut);
-      pipe.Connect(1000);
-      pipe.ReadMode = PipeTransmissionMode.Message;
-      // Protocol.h: kVersion (4), the request, an empty key event, no context. A server of another
-      // version drops the message, so this follows kVersion.
-      var message = new MemoryStream();
-      var writer = new BinaryWriter(message);
-      writer.Write(4u);
-      writer.Write(request);
-      writer.Write((byte)0);
-      writer.Write(0u);
-      writer.Write((byte)0);
-      writer.Write((byte)0);
-      writer.Write(0u);
-      byte[] bytes = message.ToArray();
-      pipe.Write(bytes, 0, bytes.Length);
-      // The reply carries nothing the window needs; read it to complete the request.
-      var reply = new byte[4096];
-      while (pipe.Read(reply, 0, reply.Length) > 0 && !pipe.IsMessageComplete) {
+  // One request to the engine server, run off the UI thread with bounded timeout so a stalled
+  // server never freezes the settings window.
+  private static Task SendToServer(byte request) {
+    return Task.Run(async () => {
+      try {
+        string sid = WindowsIdentity.GetCurrent().User!.Value;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        using var pipe = new NamedPipeClientStream(".", "ProjectKey-" + sid, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await pipe.ConnectAsync(1000, cts.Token);
+        pipe.ReadMode = PipeTransmissionMode.Message;
+        // Protocol.h: kVersion (4), the request, an empty key event, no context. A server of another
+        // version drops the message, so this follows kVersion.
+        var message = new MemoryStream();
+        var writer = new BinaryWriter(message);
+        writer.Write(4u);
+        writer.Write(request);
+        writer.Write((byte)0);
+        writer.Write(0u);
+        writer.Write((byte)0);
+        writer.Write((byte)0);
+        writer.Write(0u);
+        byte[] bytes = message.ToArray();
+        await pipe.WriteAsync(bytes, cts.Token);
+        // The reply carries nothing the window needs; read it to complete the request.
+        var reply = new byte[4096];
+        while (await pipe.ReadAsync(reply, cts.Token) > 0 && !pipe.IsMessageComplete) {
+        }
+      } catch (Exception ex) when (ex is IOException or TimeoutException or UnauthorizedAccessException or OperationCanceledException) {
       }
-    } catch (Exception ex) when (ex is IOException or TimeoutException or UnauthorizedAccessException) {
-    }
+    });
   }
 }

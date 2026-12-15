@@ -11,14 +11,27 @@ final class InputSourceState: ObservableObject {
   @Published private(set) var enabled = false
   @Published private(set) var selected = false
   private let bundleID = PKInputMethodBundleID
+  nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
 
   init() {
     refresh()
     for name in [kTISNotifyEnabledKeyboardInputSourcesChanged!, kTISNotifySelectedKeyboardInputSourceChanged!] {
-      DistributedNotificationCenter.default().addObserver(forName: Notification.Name(name as String), object: nil, queue: .main) { [weak self] _ in
+      let token = DistributedNotificationCenter.default().addObserver(forName: Notification.Name(name as String), object: nil, queue: .main) { [weak self] _ in
         MainActor.assumeIsolated { self?.refresh() }
       }
+      observers.append(token)
     }
+  }
+
+  deinit {
+    let center = DistributedNotificationCenter.default()
+    for token in observers { center.removeObserver(token) }
+  }
+
+  static func isEnabledNow() -> Bool {
+    let filter = [kTISPropertyBundleID as String: PKInputMethodBundleID] as CFDictionary
+    let sources = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource] ?? []
+    return sources.contains { Property(of: $0, kTISPropertyInputSourceIsEnabled) == true }
   }
 
   // A fixed state, for `ProjectKey --preview`.
@@ -284,7 +297,7 @@ final class WelcomeWindow: NSObject {
 
   // After installing (Homebrew opens the app), while Project Key is not an enabled input source.
   @MainActor @objc static func showIfNeeded(models: PKModels) {
-    if InputSourceState().enabled { return }
+    if InputSourceState.isEnabledNow() { return }
     show(models: ModelsUpdater.shared(for: models))
   }
 

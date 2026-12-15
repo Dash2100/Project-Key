@@ -36,6 +36,7 @@ targets:
       - Keyboard
       - path: ../../core/engine/Composer.cpp
       - path: ../../core/engine/Controller.cpp
+      - path: ../../core/engine/Settings.cpp
       - path: ../../core/engine/Bigram.cpp
       - path: ../../core/engine/Reading.cpp
       - path: ../../core/engine/CharModel.cpp

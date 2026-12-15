@@ -1542,6 +1542,7 @@ int main(int argc, char** argv) {
     size_t beforeCtrl = client.committed.size();
     assert(!controller.handleKey(control(",")) && client.committed.substr(beforeCtrl) == kana && client.marked.empty());
     settings.remove(Setting::kControlPunctuation);
+    client.committed.clear();
     // 日's own words, in a file of their own beside the user's Mandarin ones: Shift+Left over a word
     // and Return adds it as shown, and it comes first from then on.
     {
@@ -3468,6 +3469,26 @@ int main(int argc, char** argv) {
   assert(!ProjectKey::NewerRelease(R"({"tag_name": "v0.10.0"})", "0.10.0"));
   assert(!ProjectKey::NewerRelease(R"({"tag_name": "v0.11.0-beta"})", "0.10.0"));
   assert(!ProjectKey::NewerRelease(R"({"message": "API rate limit exceeded"})", "0.10.0"));
+  // Malformed JSON without colon after tag_name, stray property after malformed tag_name, empty tag, and trailing-zero equivalence.
+  assert(!ProjectKey::NewerRelease(R"({"url": "v9.9.9", "tag_name" "v9.9.9"})", "0.10.0"));
+  assert(!ProjectKey::NewerRelease(R"({"tag_name" "bad", "other": "v9.9.9"})", "0.10.0"));
+  assert(!ProjectKey::NewerRelease(R"({"tag_name": null, "other": "v9.9.9"})", "0.10.0"));
+  assert(!ProjectKey::NewerRelease(R"({"tag_name": ""})", "0.10.0"));
+  assert(!ProjectKey::NewerRelease(R"({"tag_name": "v1.0.0"})", "1.0"));
+  assert(ProjectKey::NewerRelease(R"({"tag_name": "v1.0.1"})", "1.0") == "1.0.1");
+
+  // UserChoices secondary index for newWordsFor stays in sync across learn/forget/clear/save/load.
+  {
+    UserChoices uc;
+    assert(uc.learnNewWord("ㄒㄧㄠˇ-ㄐㄧㄢˋ", "小鍵", false, 100));
+    assert(uc.newWordsFor("ㄒㄧㄠˇ-ㄐㄧㄢˋ", 100) == std::vector<std::string>{"小鍵"});
+    assert(uc.newWordsFor("ㄅㄨˋ-ㄘㄨㄣˊ-ㄗㄞˋ", 100).empty());
+    assert(uc.forget("ㄒㄧㄠˇ-ㄐㄧㄢˋ", "小鍵"));
+    assert(uc.newWordsFor("ㄒㄧㄠˇ-ㄐㄧㄢˋ", 100).empty());
+    assert(uc.learnNewWord("ㄒㄧㄠˇ-ㄐㄧㄢˋ", "小鍵", false, 100));
+    uc.clear();
+    assert(uc.newWordsFor("ㄒㄧㄠˇ-ㄐㄧㄢˋ", 100).empty());
+  }
 
   // 主題色: the presets as they are; a system's or the user's own color made readable on both windows.
   {

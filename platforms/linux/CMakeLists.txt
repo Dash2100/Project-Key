@@ -44,7 +44,7 @@ add_subdirectory("${MCBOPOMOFO}/Source/Engine" mcbopomofo EXCLUDE_FROM_ALL)
 target_compile_options(McBopomofoLMLib PRIVATE "SHELL:-include iterator")
 
 # The engine shared with macOS, Windows and iOS.
-add_library(engine STATIC "${CORE}/Composer.cpp" "${CORE}/Reading.cpp" "${CORE}/Bigram.cpp" "${CORE}/CharModel.cpp" "${CORE}/SentenceModel.cpp" "${CORE}/PersonalModel.cpp" "${CORE}/UserChoices.cpp" "${CORE}/MixedWords.cpp" "${CORE}/Controller.cpp" "${CORE}/InputMacro.cpp")
+add_library(engine STATIC "${CORE}/Composer.cpp" "${CORE}/Reading.cpp" "${CORE}/Bigram.cpp" "${CORE}/CharModel.cpp" "${CORE}/SentenceModel.cpp" "${CORE}/PersonalModel.cpp" "${CORE}/UserChoices.cpp" "${CORE}/MixedWords.cpp" "${CORE}/Controller.cpp" "${CORE}/Settings.cpp" "${CORE}/InputMacro.cpp")
 target_include_directories(engine PUBLIC "${CORE}" "${MCBOPOMOFO}/Source/Engine")
 find_package(Threads REQUIRED)  # SentenceModel's matrix products
 target_link_libraries(engine PUBLIC McBopomofoLMLib MandarinLib gramambular2_lib Threads::Threads)
@@ -59,9 +59,11 @@ if(PROJECTKEY_LLAMA)
   endforeach()
   # mtmd, llama.cpp's audio input, for the speech model (core/engine/SpeechModel.h).
   set(LLAMA_BUILD_MTMD ON CACHE BOOL "" FORCE)
-  foreach(option GGML_AVX GGML_AVX2 GGML_FMA GGML_F16C GGML_BMI2)
-    set(${option} ON CACHE BOOL "" FORCE)
-  endforeach()
+  if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
+    foreach(option GGML_AVX GGML_AVX2 GGML_FMA GGML_F16C GGML_BMI2)
+      set(${option} ON CACHE BOOL "" FORCE)
+    endforeach()
+  endif()
   add_subdirectory("${PROJECTKEY_LLAMA}" llama EXCLUDE_FROM_ALL)
   target_sources(engine PRIVATE "${CORE}/SpeechModel.cpp" "${CORE}/BlackBear.cpp" "${CORE}/Microphone.cpp")
   target_compile_definitions(engine PUBLIC PROJECTKEY_ADVANCED_MODEL)
@@ -82,7 +84,7 @@ add_executable(DictationShortcutTest Sources/DictationShortcutTest.cpp)
 target_link_libraries(DictationShortcutTest PRIVATE Fcitx5::Utils)
 add_executable(RowsTest Settings/RowsTest.cpp)
 target_include_directories(RowsTest PRIVATE "${CORE}")
-target_compile_definitions(RowsTest PRIVATE PROJECTKEY_DATA_DIR="${DATA_DIR}")
+target_compile_definitions(RowsTest PRIVATE PROJECTKEY_DATA_DIR="${DATA_DIR}" PROJECTKEY_VERSION="${PROJECT_VERSION}")
 
 # On Wayland: the input method popups the candidate window goes into (wlroots' protocol, as Fcitx5
 # uses) or, under KWin's input method (v1), its input panel surfaces, the blur behind them where the compositor offers it (wayland-protocols' staging, newer than

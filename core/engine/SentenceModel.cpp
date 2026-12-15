@@ -118,7 +118,7 @@ const float* Halves() {
   return table.data();
 }
 
-void (*gWorkerStart)() = nullptr;
+std::atomic<void (*)()> gWorkerStart{nullptr};
 
 // Runs task(0..count-1) on the calling thread and a few that wait for work between calls.
 class Pool {
@@ -132,6 +132,8 @@ class Pool {
       for (int i = 0; i < count; i++) task(i);
       return;
     }
+    // Serialize concurrent callers so two threads never clobber task_/count_/next_/done_.
+    std::lock_guard<std::mutex> runLock(runMutex_);
     int firstIdx = 0;
     bool needWake = false;
     {
@@ -187,7 +189,7 @@ class Pool {
   explicit Pool(int threads) {
     for (int i = 0; i < threads; i++) {
       workers_.emplace_back([this] {
-        if (gWorkerStart) gWorkerStart();
+        if (auto start = gWorkerStart.load(std::memory_order_acquire)) start();
         unsigned seen = 0;
         for (;;) {
           wakeSpin(seen);
@@ -227,6 +229,7 @@ class Pool {
     }
   }
   std::vector<std::thread> workers_;
+  std::mutex runMutex_;
   std::mutex mutex_;
   std::condition_variable wake_, finished_;
   const std::function<void(int)>* task_ = nullptr;
@@ -912,7 +915,7 @@ bool ValidateDimensions(int vocab, int layers, int heads, int embd, int context)
 }  // namespace
 
 void SentenceModel::SetWorkerStart(void (*start)()) {
-  gWorkerStart = start;
+  gWorkerStart.store(start, std::memory_order_release);
 }
 
 void SentenceModel::releasePages() const {

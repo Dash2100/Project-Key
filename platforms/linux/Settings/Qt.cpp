@@ -45,12 +45,11 @@
 #include <QSignalBlocker>
 #include <QToolButton>
 #include <QStandardPaths>
+#include <QPointer>
 #include <QProcess>
 #include <QTimer>
-#include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
-#include <QVersionNumber>
 
 #include <algorithm>
 #include <functional>
@@ -278,123 +277,96 @@ class KeyButton : public QPushButton {
   bool recording_ = false;
 };
 
-struct QtChangelogSection {
-  QString title;
-  QStringList items;
-};
-
-struct QtChangelogRelease {
-  QString version, date, summary, url;
-  std::vector<QtChangelogSection> sections;
-};
-
-struct QtManifest {
-  QString latest;
-  QString htmlUrl;
-  QString installShUrl;
-  QString installShDigest;
-  std::vector<QtChangelogRelease> releases;
-};
-
-bool ParseQtManifest(const QByteArray& bytes, QtManifest& out) {
+bool ParseQtManifest(const QByteArray& bytes, ReleaseManifest& out) {
   QJsonDocument doc = QJsonDocument::fromJson(bytes);
+  auto text = [](const QJsonObject& object, const char* name) { return object.value(name).toString().toStdString(); };
   if (doc.isArray()) {
     for (const QJsonValue& v : doc.array()) {
       QJsonObject r = v.toObject();
-      if (r.value("draft").toBool() || r.value("prerelease").toBool()) continue;
-      QString tag = r.value("tag_name").toString();
-      if (!tag.startsWith('v') || tag.contains('-')) continue;
-      QString ver = tag.mid(1);
-      if (QVersionNumber::fromString(ver).isNull()) continue;
-      if (out.latest.isEmpty()) {
-        out.latest = ver;
-        out.htmlUrl = r.value("html_url").toString();
-        for (const QJsonValue& av : r.value("assets").toArray()) {
-          QJsonObject a = av.toObject();
-          if (a.value("name").toString() == "install.sh") {
-            out.installShUrl = a.value("browser_download_url").toString();
-            out.installShDigest = a.value("digest").toString();
-          }
+      GitHubRelease release;
+      release.draft = r.value("draft").toBool();
+      release.prerelease = r.value("prerelease").toBool();
+      release.tag = text(r, "tag_name");
+      release.htmlUrl = text(r, "html_url");
+      release.publishedAt = text(r, "published_at");
+      release.body = text(r, "body");
+      for (const QJsonValue& av : r.value("assets").toArray()) {
+        QJsonObject a = av.toObject();
+        if (a.value("name").toString() == "install.sh") {
+          release.installShUrl = text(a, "browser_download_url");
+          release.installShDigest = text(a, "digest");
         }
       }
-      std::string summary;
-      std::vector<ChangelogSection> parsedSections;
-      if (ParseZhHantReleaseBody(r.value("body").toString().toStdString(), summary, parsedSections)) {
-        QtChangelogRelease rel;
-        rel.version = ver;
-        rel.date = r.value("published_at").toString().left(10);
-        rel.summary = QString::fromStdString(summary);
-        rel.url = r.value("html_url").toString();
-        for (const auto& s : parsedSections) {
-          QtChangelogSection qs;
-          qs.title = QString::fromStdString(s.title);
-          for (const auto& it : s.items) qs.items.append(QString::fromStdString(it));
-          rel.sections.push_back(std::move(qs));
-        }
-        out.releases.push_back(std::move(rel));
-      }
+      AddRelease(out, release);
     }
-    return !out.latest.isEmpty();
+    return !out.latest.empty();
   }
   QJsonObject obj = doc.object();
   if (obj.isEmpty()) return false;
-  out.latest = obj.value("tag_name").toString();
-  if (out.latest.isEmpty()) out.latest = obj.value("latest").toString();
-  if (out.latest.startsWith('v')) out.latest.remove(0, 1);
-  out.htmlUrl = obj.value("html_url").toString();
+  out.latest = text(obj, "tag_name");
+  if (out.latest.empty()) out.latest = text(obj, "latest");
+  if (out.latest.starts_with('v')) out.latest.erase(0, 1);
+  out.htmlUrl = text(obj, "html_url");
+  for (const QJsonValue& av : obj.value("assets").toArray()) {
+    QJsonObject a = av.toObject();
+    if (a.value("name").toString() == "install.sh") {
+      out.installShUrl = text(a, "browser_download_url");
+      out.installShDigest = text(a, "digest");
+    }
+  }
   for (const QJsonValue& v : obj.value("releases").toArray()) {
     QJsonObject r = v.toObject();
-    QtChangelogRelease rel;
-    rel.version = r.value("version").toString();
-    rel.date = r.value("date").toString();
-    rel.summary = r.value("summary").toString();
-    rel.url = r.value("url").toString();
+    ChangelogRelease rel;
+    rel.version = text(r, "version");
+    rel.date = text(r, "date");
+    rel.summary = text(r, "summary");
+    rel.url = text(r, "url");
     for (const QJsonValue& sv : r.value("sections").toArray()) {
       QJsonObject so = sv.toObject();
-      QtChangelogSection sec;
-      sec.title = so.value("title").toString();
+      ChangelogSection sec;
+      sec.title = text(so, "title");
       for (const QJsonValue& iv : so.value("items").toArray()) {
-        QString s = iv.toString();
-        if (!s.isEmpty()) sec.items.append(s);
+        std::string item = iv.toString().toStdString();
+        if (!item.empty()) sec.items.push_back(std::move(item));
       }
-      if (!sec.items.isEmpty()) rel.sections.push_back(std::move(sec));
+      if (!sec.items.empty()) rel.sections.push_back(std::move(sec));
     }
-    if (!rel.version.isEmpty()) out.releases.push_back(std::move(rel));
+    if (!rel.version.empty()) out.releases.push_back(std::move(rel));
   }
-  return !out.latest.isEmpty() || !out.releases.empty();
+  return !out.latest.empty() || !out.releases.empty();
 }
 
-std::vector<QtChangelogRelease> LoadQtBundledChangelog() {
+std::vector<ChangelogRelease> LoadQtBundledChangelog() {
   std::filesystem::path path = BundledChangelogPath();
   if (path.empty()) return {};
   QFile file(QString::fromStdString(path.string()));
   if (!file.open(QIODevice::ReadOnly)) return {};
-  QtManifest manifest;
+  ReleaseManifest manifest;
   ParseQtManifest(file.readAll(), manifest);
   return manifest.releases;
 }
 
-QWidget* BuildQtReleaseBody(const QtChangelogRelease& rel, bool indented = true) {
+QWidget* BuildQtReleaseBody(const ChangelogRelease& rel, bool indented = true) {
   auto* body = new QWidget;
   auto* box = new QVBoxLayout(body);
   box->setContentsMargins(indented ? 18 : 0, 4, indented ? 8 : 0, indented ? 8 : 0);
   box->setSpacing(4);
   for (const auto& sec : rel.sections) {
-    if (!sec.title.isEmpty()) {
-      auto* h = new QLabel(sec.title);
+    if (!sec.title.empty()) {
+      auto* h = new QLabel(QString::fromStdString(sec.title));
       QFont f = h->font();
       f.setBold(true);
       h->setFont(f);
       box->addWidget(h);
     }
-    for (const QString& item : sec.items) {
-      auto* line = new QLabel("• " + item);
+    for (const std::string& item : sec.items) {
+      auto* line = new QLabel(QString::fromStdString("• " + item));
       line->setWordWrap(true);
       box->addWidget(line);
     }
   }
-  if (!rel.url.isEmpty()) {
-    auto* link = new QLabel(QString("<a href=\"%1\">在 GitHub 查看完整發行說明</a>").arg(rel.url));
+  if (!rel.url.empty() && rel.url.rfind("https://", 0) == 0) {
+    auto* link = new QLabel(QString("<a href=\"%1\">在 GitHub 查看完整發行說明</a>").arg(QString::fromStdString(rel.url).toHtmlEscaped()));
     link->setOpenExternalLinks(true);
     box->addWidget(link);
   }
@@ -408,8 +380,8 @@ struct QtUpdateUI {
   QHBoxLayout* actions = nullptr;
   QVBoxLayout* whatsNewBox = nullptr;
   QVBoxLayout* historyBox = nullptr;
-  QString installShUrl;
-  QString installShDigest;
+  std::string installShUrl;
+  std::string installShDigest;
   bool checking = false;
   bool updating = false;
 };
@@ -421,7 +393,7 @@ void ClearLayout(QLayout* layout) {
   }
 }
 
-void PopulateQtHistory(QtUpdateUI* ui, const std::vector<QtChangelogRelease>& releases) {
+void PopulateQtHistory(QtUpdateUI* ui, const std::vector<ChangelogRelease>& releases) {
   ClearLayout(ui->historyBox);
   for (const auto& rel : releases) {
     auto* card = new QFrame;
@@ -430,9 +402,9 @@ void PopulateQtHistory(QtUpdateUI* ui, const std::vector<QtChangelogRelease>& re
     v->setContentsMargins(8, 6, 8, 6);
     v->setSpacing(4);
 
-    QString headerText = "v" + rel.version;
+    QString headerText = QString::fromStdString("v" + rel.version);
     if (rel.version == PROJECTKEY_VERSION) headerText += "（目前版本）";
-    if (!rel.date.isEmpty()) headerText += " · " + rel.date;
+    if (!rel.date.empty()) headerText += QString::fromStdString(" · " + rel.date);
     auto* toggle = new QToolButton;
     toggle->setText(headerText);
     toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -445,8 +417,8 @@ void PopulateQtHistory(QtUpdateUI* ui, const std::vector<QtChangelogRelease>& re
     toggle->setFont(tf);
     v->addWidget(toggle);
 
-    if (!rel.summary.isEmpty()) {
-      auto* sum = new QLabel(rel.summary);
+    if (!rel.summary.empty()) {
+      auto* sum = new QLabel(QString::fromStdString(rel.summary));
       sum->setWordWrap(true);
       QPalette pal = sum->palette();
       pal.setColor(QPalette::WindowText, pal.color(QPalette::PlaceholderText));
@@ -471,6 +443,11 @@ void CheckForUpdateQt(QtUpdateUI* ui);
 
 void RunQtUpdate(QtUpdateUI* ui, const std::string& command, const QString& note, const QString& updatedSettings) {
   if (ui->updating) return;
+  if (command.empty()) {
+    ui->title->setText("無法驗證更新來源");
+    ui->subtitle->setText("缺少有效的更新連結或 SHA-256 校驗碼，請至 GitHub 手動更新");
+    return;
+  }
   ui->updating = true;
   ClearLayout(ui->actions);
   ClearLayout(ui->whatsNewBox);
@@ -496,9 +473,12 @@ void RunQtUpdate(QtUpdateUI* ui, const std::string& command, const QString& note
   std::filesystem::create_directories(logPath.parent_path(), ec);
   auto logFile = std::make_shared<std::ofstream>(logPath, std::ios::trunc);
 
-  auto* update = new QProcess(ui->title);
+  // Do not parent to the settings window so closing it never kills an active system upgrade mid-install.
+  auto* update = new QProcess;
   update->setProcessChannelMode(QProcess::MergedChannels);
-  QObject::connect(update, &QProcess::readyReadStandardOutput, ui->title, [update, ui, logLine, logFile] {
+  QPointer<QLabel> guardTitle(ui->title);
+  QPointer<QLabel> guardLog(logLine);
+  QObject::connect(update, &QProcess::readyReadStandardOutput, update, [update, ui, guardTitle, guardLog, logFile] {
     while (update->canReadLine()) {
       QByteArray raw = update->readLine();
       if (logFile && logFile->is_open()) {
@@ -506,18 +486,24 @@ void RunQtUpdate(QtUpdateUI* ui, const std::string& command, const QString& note
         logFile->flush();
       }
       std::string line = StripAnsiAndTrim(std::string_view(raw.constData(), static_cast<size_t>(raw.size())));
-      if (!line.empty() && ui->updating) {
+      if (!line.empty() && guardTitle && ui->updating) {
         if (line.rfind("==> ", 0) == 0) {
           std::string step = TrimSpaces(line.substr(4));
           if (!step.empty()) ui->subtitle->setText(QString::fromStdString(step));
         }
-        logLine->setText(logLine->fontMetrics().elidedText(QString::fromStdString(line), Qt::ElideRight, 420));
+        if (guardLog) guardLog->setText(guardLog->fontMetrics().elidedText(QString::fromStdString(line), Qt::ElideRight, 420));
       }
     }
   });
-  QObject::connect(update, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), ui->title,
-                   [update, ui, bar, logLine, updatedSettings](int code, QProcess::ExitStatus status) {
+  QObject::connect(update, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), update,
+                   [update, ui, guardTitle, bar, guardLog, updatedSettings](int code, QProcess::ExitStatus status) {
     update->deleteLater();
+    if (!guardTitle) {
+      if (status == QProcess::NormalExit && code == 0) {
+        QDBusInterface(kFcitx, "/controller", "org.fcitx.Fcitx.Controller1").call("Restart");
+      }
+      return;
+    }
     ui->updating = false;
     if (status != QProcess::NormalExit || code != 0) {
       ClearLayout(ui->whatsNewBox);
@@ -530,7 +516,7 @@ void RunQtUpdate(QtUpdateUI* ui, const std::string& command, const QString& note
     }
     bar->setRange(0, 100);
     bar->setValue(100);
-    logLine->setText("更新完成，正在重新啟動 Fcitx5…");
+    if (guardLog) guardLog->setText("更新完成，正在重新啟動 Fcitx5…");
     QDBusInterface(kFcitx, "/controller", "org.fcitx.Fcitx.Controller1").call("Restart");
     QString bin = updatedSettings.isEmpty() ? QString("projectkey-settings") : updatedSettings;
     if (!QProcess::startDetached(bin, {})) {
@@ -540,9 +526,10 @@ void RunQtUpdate(QtUpdateUI* ui, const std::string& command, const QString& note
     }
     QApplication::quit();
   });
-  QObject::connect(update, &QProcess::errorOccurred, ui->title, [update, ui](QProcess::ProcessError error) {
+  QObject::connect(update, &QProcess::errorOccurred, update, [update, ui, guardTitle](QProcess::ProcessError error) {
     if (error == QProcess::FailedToStart) {
       update->deleteLater();
+      if (!guardTitle) return;
       ui->updating = false;
       ClearLayout(ui->whatsNewBox);
       ui->title->setText("無法啟動更新");
@@ -551,12 +538,12 @@ void RunQtUpdate(QtUpdateUI* ui, const std::string& command, const QString& note
   update->start("/bin/sh", {"-c", QString::fromStdString(command)});
 }
 
-void ApplyQtUpdateResult(QtUpdateUI* ui, const QtManifest& manifest, bool ok) {
+void ApplyQtUpdateResult(QtUpdateUI* ui, const ReleaseManifest& manifest, bool ok) {
   ui->checking = false;
   ClearLayout(ui->actions);
   ClearLayout(ui->whatsNewBox);
   if (!manifest.releases.empty()) PopulateQtHistory(ui, manifest.releases);
-  if (!ok || manifest.latest.isEmpty()) {
+  if (!ok || manifest.latest.empty()) {
     ui->title->setText("無法檢查更新");
     ui->subtitle->setText("無法連線至更新伺服器或達到查詢上限");
     auto* retry = new QPushButton("重試");
@@ -567,19 +554,20 @@ void ApplyQtUpdateResult(QtUpdateUI* ui, const QtManifest& manifest, bool ok) {
     ui->actions->addWidget(dl);
     return;
   }
-  if (QVersionNumber::fromString(manifest.latest) > QVersionNumber::fromString(PROJECTKEY_VERSION)) {
+  if (IsNewerThanInstalled(manifest.latest)) {
     std::filesystem::path brew = HomebrewPrefix();
-    ui->title->setText("有新版本可更新 v" + manifest.latest);
+    QString latest = QString::fromStdString(manifest.latest);
+    ui->title->setText("有新版本可更新 v" + latest);
     ui->subtitle->setText(QString("目前版本 v%1 · %2").arg(PROJECTKEY_VERSION, brew.empty() ? "透過 install.sh（pkexec）升級" : "由 Homebrew 管理"));
     ui->installShUrl = manifest.installShUrl;
     ui->installShDigest = manifest.installShDigest;
-    auto* btn = new QPushButton("更新到 " + manifest.latest);
+    auto* btn = new QPushButton("更新到 " + latest);
     QObject::connect(btn, &QPushButton::clicked, ui->title, [ui] {
       std::filesystem::path brew = HomebrewPrefix();
       if (!brew.empty()) {
         RunQtUpdate(ui, UpdateCommand(brew), "Homebrew 從原始碼建置，約需幾分鐘…", QString::fromStdString(UpdatedSettings(brew)));
       } else {
-        RunQtUpdate(ui, ScriptUpdateCommand(ui->installShUrl.toStdString(), ui->installShDigest.toStdString()),
+        RunQtUpdate(ui, ScriptUpdateCommand(ui->installShUrl, ui->installShDigest),
                     "正在透過 install.sh 更新（可能需要輸入系統密碼）…", "");
       }
     });
@@ -594,7 +582,7 @@ void ApplyQtUpdateResult(QtUpdateUI* ui, const QtManifest& manifest, bool ok) {
     }
     for (const auto& rel : manifest.releases) {
       if (rel.version == manifest.latest) {
-        auto* hdr = new QLabel("v" + rel.version + " 新版有什麼");
+        auto* hdr = new QLabel(QString::fromStdString("v" + rel.version + " 新版有什麼"));
         QFont f = hdr->font();
         f.setBold(true);
         hdr->setFont(f);
@@ -618,8 +606,8 @@ void FetchQtUpdate(QtUpdateUI* ui, const char* url, bool fallbackToGitHub) {
   QNetworkReply* reply = ui->network->get(request);
   QObject::connect(reply, &QNetworkReply::finished, ui->title, [reply, ui, fallbackToGitHub] {
     reply->deleteLater();
-    QtManifest manifest;
-    bool ok = reply->error() == QNetworkReply::NoError && ParseQtManifest(reply->readAll(), manifest) && !manifest.latest.isEmpty();
+    ReleaseManifest manifest;
+    bool ok = reply->error() == QNetworkReply::NoError && ParseQtManifest(reply->readAll(), manifest) && !manifest.latest.empty();
     if (!ok && fallbackToGitHub) {
       FetchQtUpdate(ui, kReleases, false);
       return;
@@ -1177,6 +1165,20 @@ class SidebarDelegate : public QStyledItemDelegate {
       p.drawLine(8, 2, 8, 14);
       p.drawLine(4, 5, 5, 5);
       p.drawLine(11, 5, 12, 5);
+    } else if (name == "view-statistics-symbolic") {
+      p.drawLine(2, 14, 14, 14);
+      p.drawLine(4, 14, 4, 9);
+      p.drawLine(8, 14, 8, 4);
+      p.drawLine(12, 14, 12, 7);
+    } else if (name.startsWith("software-update-available")) {
+      p.drawArc(QRectF(2, 2, 12, 12), 45 * 16, 270 * 16);
+      p.drawLine(11, 2, 14, 5);
+      p.drawLine(14, 5, 11, 6);
+    } else if (name == "preferences-other-symbolic") {
+      for (int y : {4, 8, 12}) p.drawLine(2, y, 14, y);
+      for (auto [x, y] : std::initializer_list<std::pair<int, int>>{{5, 4}, {11, 8}, {7, 12}}) {
+        p.drawEllipse(QPointF(x, y), 1.5, 1.5);
+      }
     } else {
       p.drawEllipse(QRectF(1, 1, 14, 14));
       p.drawPoint(8, 5);
@@ -1466,7 +1468,7 @@ int main(int argc, char** argv) {
         auto* reload = new QPushButton("更新");
         auto* clear = new QPushButton("清除統計…");
         auto refresh = [report, clear, shape, legends](bool remove) {
-          auto page = TypingReport(remove, shape->currentIndex(), legends->currentIndex());
+          auto page = TypingReport(remove, shape ? shape->currentIndex() : 0, legends ? legends->currentIndex() : 0);
           clear->setEnabled(page.canClear);
           if (auto* item = report->takeAt(0)) {
             delete item->widget();
@@ -1475,7 +1477,7 @@ int main(int argc, char** argv) {
           report->addWidget(StatsCard(page));
         };
         for (auto* choice : {shape, legends})
-          QObject::connect(choice, qOverload<int>(&QComboBox::currentIndexChanged), clear, [refresh] { refresh(false); });
+          if (choice) QObject::connect(choice, qOverload<int>(&QComboBox::currentIndexChanged), clear, [refresh] { refresh(false); });
         QObject::connect(reload, &QPushButton::clicked, clear, [refresh] { refresh(false); });
         QObject::connect(clear, &QPushButton::clicked, [clear, refresh] {
           if (QMessageBox::question(clear, "打字統計", "清除所有打字統計？此操作無法復原。", QMessageBox::Yes | QMessageBox::No,
@@ -1531,7 +1533,8 @@ int main(int argc, char** argv) {
   }
   refreshEnabled(config);
   showConfig.push_back(refreshEnabled);  // last: after 恢復原廠設定, with the controls shown again
-  auto* updateUI = new QtUpdateUI;
+  auto updateUIHolder = std::make_unique<QtUpdateUI>();
+  QtUpdateUI* updateUI = updateUIHolder.get();
   updateUI->network = &network;
   if (updatesColumn) {
     auto* topCard = new QFrame;
@@ -1615,7 +1618,8 @@ int main(int argc, char** argv) {
     about->addRow(grid);
   }
   // Each tab as tall as its rows, capped so the scrollable Updates history never stretches the window.
-  int room = std::min(720, window.screen()->availableGeometry().height() - 120);  // the title bar and the margins
+  QScreen* screen = window.screen() ? window.screen() : QGuiApplication::primaryScreen();
+  int room = screen ? std::min(720, screen->availableGeometry().height() - 120) : 720;  // the title bar and the margins
   for (QScrollArea* scroll : pages) {
     scroll->widget()->setMinimumWidth(460);
     QSize size = scroll->widget()->sizeHint();

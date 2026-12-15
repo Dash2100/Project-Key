@@ -134,4 +134,22 @@ int main() {
   config["TypingCandidates"] = "True";
   assert(enabled("DigitPicks") && enabled("CompositionLimit"));
   assert(enabled("KeypadPicks"));
+
+  // The update page offers the newest published vX.Y.Z release, whichever window shows it.
+  ReleaseManifest releases;
+  const std::string notes = "## 繁體中文\n\n- 修正\n";
+  AddRelease(releases, {.tag = "v99.0.0", .body = notes, .draft = true});
+  AddRelease(releases, {.tag = "v98.0.0", .body = notes, .prerelease = true});
+  AddRelease(releases, {.tag = "v97.0.0-beta.1", .body = notes});
+  AddRelease(releases, {.tag = "v1.x", .body = notes});
+  AddRelease(releases, {.tag = "v96.1.0", .htmlUrl = "page", .publishedAt = "2026-12-15T00:00:00Z", .body = notes, .installShUrl = "sh"});
+  AddRelease(releases, {.tag = "v0.1.0", .body = "no notes"});
+  assert(releases.latest == "96.1.0" && releases.htmlUrl == "page" && releases.installShUrl == "sh");
+  assert(releases.releases.size() == 1 && releases.releases[0].date == "2026-12-15");
+  assert(IsNewerThanInstalled(releases.latest) && !IsNewerThanInstalled("0.1.0") && !IsNewerThanInstalled(PROJECTKEY_VERSION));
+  assert(SafeUpdateUrl("https://github.com/KoukeNeko/Project-Key/releases/download/v1.0.0/install.sh"));
+  assert(!SafeUpdateUrl("https://evil.example/install.sh"));
+  assert(ScriptUpdateCommand("https://github.com/KoukeNeko/Project-Key/releases/download/v1.0.0/install.sh", "").empty());
+  assert(ScriptUpdateCommand("https://evil.example/install.sh", std::string(64, 'a')).empty());
+  assert(!ScriptUpdateCommand("https://github.com/KoukeNeko/Project-Key/releases/download/v1.0.0/install.sh", "sha256:" + std::string(64, 'a')).empty());
 }

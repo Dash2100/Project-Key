@@ -4,6 +4,9 @@
 
 #import "CandidatePanel.h"
 #import "SettingsWindow.h"
+#include <unistd.h>
+#include <vector>
+
 #include "Composer.h"
 #include "DiagLog.h"
 #include "MixedWords.h"
@@ -49,8 +52,9 @@ static bool IsInputSourceEnabled(NSString *bundleID) {
 // was outside one, and this process is done.
 static bool InstallFromOutside(NSBundle *bundle) {
   NSString *path = bundle.bundleURL.URLByStandardizingPath.path;
-  NSString *home = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Input Methods/"];
-  if ([path hasPrefix:home] || [path hasPrefix:@"/Library/Input Methods/"]) return false;
+  NSString *home = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Input Methods"];
+  NSString *homePrefix = [home stringByAppendingString:@"/"];
+  if ([path hasPrefix:homePrefix] || [path hasPrefix:@"/Library/Input Methods/"]) return false;
   [NSApplication sharedApplication];
   [NSApp activateIgnoringOtherApps:YES];
   NSAlert *ask = [[NSAlert alloc] init];
@@ -63,21 +67,49 @@ static bool InstallFromOutside(NSBundle *bundle) {
   NSURL *settings = [bundle.bundleURL URLByAppendingPathComponent:@"Contents/Helpers/Project Key 設定.app" isDirectory:YES];
   NSString *settingsID = [NSBundle bundleWithURL:settings].bundleIdentifier;
   // A running copy keeps the old binary loaded, as install.sh's pkill says.
+  std::vector<pid_t> stopped;
   for (NSString *identifier in @[ bundle.bundleIdentifier, settingsID ?: @"" ]) {
+    if (!identifier.length) continue;
     for (NSRunningApplication *app in [NSRunningApplication runningApplicationsWithBundleIdentifier:identifier]) {
-      if (app.processIdentifier != getpid()) kill(app.processIdentifier, SIGTERM);
+      if (app.processIdentifier != getpid()) {
+        kill(app.processIdentifier, SIGTERM);
+        stopped.push_back(app.processIdentifier);
+      }
     }
+  }
+  for (int wait = 0; wait < 20 && !stopped.empty(); wait++) {
+    bool alive = false;
+    for (pid_t pid : stopped) {
+      if (kill(pid, 0) == 0) alive = true;
+    }
+    if (!alive) break;
+    usleep(50000);
   }
   NSString *applications = [NSHomeDirectory() stringByAppendingPathComponent:@"Applications"];
   NSURL *dest = [NSURL fileURLWithPath:[home stringByAppendingPathComponent:@"ProjectKey.app"] isDirectory:YES];
+  NSURL *stage = [NSURL fileURLWithPath:[home stringByAppendingPathComponent:@"ProjectKey.app.staging"] isDirectory:YES];
   NSURL *settingsDest = [NSURL fileURLWithPath:[applications stringByAppendingPathComponent:settings.lastPathComponent] isDirectory:YES];
+  NSURL *settingsStage = [NSURL fileURLWithPath:[applications stringByAppendingPathComponent:@"Project Key 設定.app.staging"] isDirectory:YES];
   NSError *error = nil;
-  [files removeItemAtURL:dest error:nil];  // none there yet, or the old copy
-  [files removeItemAtURL:settingsDest error:nil];
+  [files removeItemAtURL:stage error:nil];
+  [files removeItemAtURL:settingsStage error:nil];
+  // Stage copies before replacing existing bundles so a copy failure never deletes the working install.
+  // Use moveItemAtURL on first-time install because replaceItemAtURL fails with NSFileNoSuchFileError when dest is absent.
+  auto installStaged = [&](NSURL *src, NSURL *staged, NSURL *target) -> bool {
+    if (![files copyItemAtURL:src toURL:staged error:&error]) return false;
+    if ([files fileExistsAtPath:target.path]) {
+      return [files replaceItemAtURL:target withItemAtURL:staged backupItemName:nil options:0 resultingItemURL:nil error:&error];
+    }
+    return [files moveItemAtURL:staged toURL:target error:&error];
+  };
   bool copied = [files createDirectoryAtPath:home withIntermediateDirectories:YES attributes:nil error:&error] &&
-                [files copyItemAtURL:bundle.bundleURL toURL:dest error:&error] &&
-                (!settingsID || ([files createDirectoryAtPath:applications withIntermediateDirectories:YES attributes:nil error:&error] &&
-                                 [files copyItemAtURL:settings toURL:settingsDest error:&error]));
+                installStaged(bundle.bundleURL, stage, dest);
+  if (copied && settingsID) {
+    copied = [files createDirectoryAtPath:applications withIntermediateDirectories:YES attributes:nil error:&error] &&
+             installStaged(settings, settingsStage, settingsDest);
+  }
+  [files removeItemAtURL:stage error:nil];
+  [files removeItemAtURL:settingsStage error:nil];
   OSStatus status = copied ? TISRegisterInputSource((__bridge CFURLRef)dest) : noErr;
   if (!copied || status != noErr) {
     NSAlert *failed = [[NSAlert alloc] init];
@@ -87,8 +119,9 @@ static bool InstallFromOutside(NSBundle *bundle) {
     return true;
   }
   // As the Homebrew cask does: the system starts an input method only once it is out of quarantine.
-  NSTask *unquarantine = [NSTask launchedTaskWithLaunchPath:@"/usr/bin/xattr"
-                                                  arguments:@[ @"-dr", @"com.apple.quarantine", dest.path, settingsDest.path ]];
+  NSMutableArray<NSString *> *xattrArgs = [NSMutableArray arrayWithObjects:@"-dr", @"com.apple.quarantine", dest.path, nil];
+  if (settingsID) [xattrArgs addObject:settingsDest.path];
+  NSTask *unquarantine = [NSTask launchedTaskWithLaunchPath:@"/usr/bin/xattr" arguments:xattrArgs];
   [unquarantine waitUntilExit];
   NSTask *open = [NSTask launchedTaskWithLaunchPath:@"/usr/bin/open" arguments:@[ @"-g", dest.path ]];
   [open waitUntilExit];

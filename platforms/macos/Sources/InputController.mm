@@ -337,9 +337,12 @@ class Dictation {
       return 0;
     }
     std::error_code error;
-    // Only older downloads: a newer one may have finished while this loaded.
+    // Only older YYYY-MM-DD downloads: never delete dotfiles or user files in the folder.
     for (const auto &entry : std::filesystem::directory_iterator(folder, error)) {
-      if (entry.path().filename() < dir.filename() && entry.path().extension() != ".partial") std::filesystem::remove_all(entry.path(), error);
+      std::string name = entry.path().filename().string();
+      bool isDateDir = name.size() == 10 && name[4] == '-' && name[7] == '-' &&
+                       std::all_of(name.begin(), name.end(), [](char c) { return c == '-' || (c >= '0' && c <= '9'); });
+      if (isDateDir && name < dir.filename().string()) std::filesystem::remove_all(entry.path(), error);
     }
     return static_cast<int>(rate);
 #else
@@ -802,9 +805,11 @@ class ClientAdapter : public ProjectKey::Client {
   bool hasBundleId = false;
 
   void setClient(id nextClient) {
-    client = nextClient;
-    bundleId = nil;
-    hasBundleId = false;
+    if (nextClient != client) {
+      client = nextClient;
+      bundleId = nil;
+      hasBundleId = false;
+    }
     if (!nextClient) clearMarked();
   }
 

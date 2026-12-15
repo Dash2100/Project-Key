@@ -48,6 +48,9 @@ std::wstring ModuleDirectory(HMODULE module);
 // The full path of a running process's executable; empty when it cannot be read.
 std::wstring ProcessImage(DWORD processId);
 
+// Whether the current process runs inside an AppContainer sandbox.
+bool InAppContainer();
+
 // Whether two paths name the same file, ignoring case as Windows does.
 inline bool SamePath(const std::wstring& a, const std::wstring& b) {
   return CompareStringOrdinal(a.c_str(), static_cast<int>(a.size()), b.c_str(), static_cast<int>(b.size()), TRUE) == CSTR_EQUAL;

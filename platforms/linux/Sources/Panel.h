@@ -18,7 +18,8 @@
 #include <string>
 #include <vector>
 
-#include "Controller.h"
+#include "Client.h"
+#include "Settings.h"
 #include "PanelMetrics.h"
 #include "Screen.h"
 
@@ -160,7 +161,8 @@ class Panel {
   static constexpr uint64_t kFontsKeptUs = 3'000'000;  // after the candidate window goes
   std::unique_ptr<fcitx::EventSourceTime> fontsTimer_;
   PangoFontDescription *proofFont_ = nullptr, *candidateFont_ = nullptr, *labelFont_ = nullptr, *pageFont_ = nullptr,
-                       *keyFont_ = nullptr, *badgeFont_ = nullptr;
+                       *keyFont_ = nullptr, *badgeFont_ = nullptr,
+                       *badgeGlyphAsciiFont_ = nullptr, *badgeGlyphHanFont_ = nullptr;
   float cellPadding_ = 0, emWidth_ = 0, columnWidth_ = 0;
 
   std::unique_ptr<Window> panel_;

@@ -291,6 +291,8 @@ class TonelessModel : public LanguageModel {
   void setUserChoices(std::shared_ptr<UserChoices> choices) {
     userChoices_ = std::move(choices);
     fuzzyCache_.clear();
+    cache_.clear();
+    matchCache_.clear();
   }
 
   std::vector<Unigram> lookup(const std::string& reading) {

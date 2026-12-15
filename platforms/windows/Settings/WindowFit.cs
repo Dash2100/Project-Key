@@ -13,6 +13,7 @@ internal static class WindowFit {
     window.AppWindow.Move(new PointInt32(-32000, -32000));
     bool placed = false;
     void Fit() => window.DispatcherQueue.TryEnqueue(() => {
+      if (root.XamlRoot is null) return;
       double scale = root.XamlRoot.RasterizationScale;
       // The XAML area is the content plus what is left over below it. The
       // outer size is set: ResizeClient lands 30px taller with the title bar extended.
@@ -26,6 +27,8 @@ internal static class WindowFit {
                                            area.WorkArea.Y + (area.WorkArea.Height - window.AppWindow.Size.Height) / 2));
     });
     root.SizeChanged += (_, _) => Fit();
-    root.Loaded += (_, _) => root.XamlRoot.Changed += (_, _) => Fit();
+    root.Loaded += (_, _) => {
+      if (root.XamlRoot is not null) root.XamlRoot.Changed += (_, _) => Fit();
+    };
   }
 }

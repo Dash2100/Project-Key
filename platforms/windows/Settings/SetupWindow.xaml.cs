@@ -73,7 +73,28 @@ public sealed partial class SetupWindow : Window {
   // update: the version an update brings, which the finished page shows.
   private async void Install(Version? update) {
     Busy(update != null ? "正在更新 Project Key" : "正在安裝 Project Key", update != null ? "更新中…" : "安裝中…", ["註冊輸入法", "加入鍵盤清單"]);
-    var (code, output) = await RunScript(Path.Combine(package!, "install.ps1"), "-Source", package!, "-Setup");
+    string zipPath = Path.Combine(package!, "package.zip");
+    string installedScript = Path.Combine(Installed, "install.ps1");
+    string scriptPath = File.Exists(installedScript) ? installedScript : Path.Combine(package!, "install.ps1");
+    (int code, string output) result;
+    if (File.Exists(zipPath)) {
+      string digest;
+      try {
+        byte[] hash = await Task.Run(() => {
+          using var stream = File.OpenRead(zipPath);
+          return System.Security.Cryptography.SHA256.HashData(stream);
+        });
+        digest = "sha256:" + Convert.ToHexString(hash).ToLowerInvariant();
+      } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+        busy = false;
+        Problem("無法安裝", null, ex.Message, () => Install(update));
+        return;
+      }
+      result = await RunScript(scriptPath, "-Zip", zipPath, "-Digest", digest, "-Setup");
+    } else {
+      result = await RunScript(scriptPath, "-Source", package!, "-Setup");
+    }
+    var (code, output) = result;
     if (code != 0) {
       busy = false;
       if (code == Declined) Problem("無法安裝", "未取得系統管理員權限，電腦沒有任何變更。", null, () => Install(update));

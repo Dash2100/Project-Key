@@ -40,8 +40,11 @@ SpeechModel::~SpeechModel() = default;
 
 bool SpeechModel::load(const std::string& dir, int threads) {
   if (BlackBear::Recognizes(Utf8(Path(dir) / kEncoderFileName))) {
-    blackbear_ = BlackBear::Load(dir, threads);
-    return blackbear_ != nullptr;
+    auto loaded = BlackBear::Load(dir, threads);
+    if (!loaded) return false;
+    llama_.reset();
+    blackbear_ = std::move(loaded);
+    return true;
   }
   static std::once_flag backend;
   std::call_once(backend, [] {
@@ -71,6 +74,7 @@ bool SpeechModel::load(const std::string& dir, int threads) {
   llama->encoder = mtmd_init_from_file(Utf8(folder / kEncoderFileName).c_str(), llama->model, encoderParams);
   if (!llama->encoder || !mtmd_support_audio(llama->encoder)) return false;
   llama->sampler = llama_sampler_init_greedy();
+  blackbear_.reset();
   llama_ = std::move(llama);
   return true;
 }

@@ -13,6 +13,7 @@
 #include <fcitx/instance.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <sys/un.h>
 #include <unistd.h>
 #include <wayland-client.h>
@@ -20,6 +21,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <climits>
 #include <cmath>
 #include <cstdlib>
@@ -109,6 +111,12 @@ bool HyprlandBlursInputMethods() {
   const char* signature = std::getenv("HYPRLAND_INSTANCE_SIGNATURE");
   const char* runtime = std::getenv("XDG_RUNTIME_DIR");
   if (!signature || !runtime) return false;
+  static std::chrono::steady_clock::time_point lastChecked{};
+  static bool cachedResult = false;
+  auto now = std::chrono::steady_clock::now();
+  if (lastChecked != std::chrono::steady_clock::time_point{} && now - lastChecked < std::chrono::seconds(5)) {
+    return cachedResult;
+  }
   std::string path = std::string(runtime) + "/hypr/" + signature + "/.socket.sock";
   sockaddr_un address{};
   if (path.size() >= sizeof(address.sun_path)) return false;
@@ -117,6 +125,9 @@ bool HyprlandBlursInputMethods() {
   auto on = [&](const std::string& option) {
     int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd < 0) return false;
+    timeval tv{0, 200000};  // 200 ms timeout so a wedged compositor never freezes Fcitx5
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
     std::string request = "j/getoption " + option, reply;
     if (connect(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0 &&
         write(fd, request.data(), request.size()) == static_cast<ssize_t>(request.size())) {
@@ -128,7 +139,9 @@ bool HyprlandBlursInputMethods() {
     size_t value = reply.find("\"int\":");
     return value != std::string::npos && reply.find_first_not_of(' ', value + 6) == reply.find('1', value + 6);
   };
-  return on("decoration:blur:enabled") && on("decoration:blur:input_methods");
+  cachedResult = on("decoration:blur:enabled") && on("decoration:blur:input_methods");
+  lastChecked = now;
+  return cachedResult;
 }
 
 class WaylandWindow;
@@ -399,16 +412,24 @@ const wl_pointer_listener WaylandScreen::kPointerListener = {
           globals->scrollRest = 0;
           globals->pointerX = wl_fixed_to_int(x);
           globals->pointerY = wl_fixed_to_int(y);
-          for (WaylandWindow* window : globals->screen->windows_) {
-            if (window->surface() == surface) window->move(globals->pointerX, globals->pointerY);
+          auto windows = globals->screen->windows_;
+          for (WaylandWindow* window : windows) {
+            if (window->surface() == surface) {
+              window->move(globals->pointerX, globals->pointerY);
+              break;
+            }
           }
         },
     .leave =
         [](void* data, wl_pointer*, uint32_t, wl_surface* surface) {
           auto* globals = static_cast<Globals*>(data);
           globals->pointerSurface = nullptr;
-          for (WaylandWindow* window : globals->screen->windows_) {
-            if (window->surface() == surface) window->move(0, 0, /*leaving=*/true);
+          auto windows = globals->screen->windows_;
+          for (WaylandWindow* window : windows) {
+            if (window->surface() == surface) {
+              window->move(0, 0, /*leaving=*/true);
+              break;
+            }
           }
         },
     .motion =
@@ -416,8 +437,12 @@ const wl_pointer_listener WaylandScreen::kPointerListener = {
           auto* globals = static_cast<Globals*>(data);
           globals->pointerX = wl_fixed_to_int(x);
           globals->pointerY = wl_fixed_to_int(y);
-          for (WaylandWindow* window : globals->screen->windows_) {
-            if (window->surface() == globals->pointerSurface) window->move(globals->pointerX, globals->pointerY);
+          auto windows = globals->screen->windows_;
+          for (WaylandWindow* window : windows) {
+            if (window->surface() == globals->pointerSurface) {
+              window->move(globals->pointerX, globals->pointerY);
+              break;
+            }
           }
         },
     .button =
@@ -425,8 +450,12 @@ const wl_pointer_listener WaylandScreen::kPointerListener = {
           auto* globals = static_cast<Globals*>(data);
           constexpr uint32_t kLeftButton = 0x110;  // BTN_LEFT
           if (button != kLeftButton || state != WL_POINTER_BUTTON_STATE_RELEASED || !globals->pointerSurface) return;
-          for (WaylandWindow* window : globals->screen->windows_) {
-            if (window->surface() == globals->pointerSurface) window->click(globals->pointerX, globals->pointerY);
+          auto windows = globals->screen->windows_;
+          for (WaylandWindow* window : windows) {
+            if (window->surface() == globals->pointerSurface) {
+              window->click(globals->pointerX, globals->pointerY);
+              break;
+            }
           }
         },
     .axis =
@@ -438,8 +467,12 @@ const wl_pointer_listener WaylandScreen::kPointerListener = {
           int notches = static_cast<int>(globals->scrollRest / kNotch);
           if (!notches) return;
           globals->scrollRest -= notches * kNotch;
-          for (WaylandWindow* window : globals->screen->windows_) {
-            if (window->surface() == globals->pointerSurface && window->mapped && window->scrolled) window->scrolled(notches);
+          auto windows = globals->screen->windows_;
+          for (WaylandWindow* window : windows) {
+            if (window->surface() == globals->pointerSurface && window->mapped && window->scrolled) {
+              window->scrolled(notches);
+              break;
+            }
           }
         },
 };

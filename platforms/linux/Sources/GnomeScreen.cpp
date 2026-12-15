@@ -16,9 +16,11 @@
 #include <xcb/xcb.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -243,8 +245,30 @@ class GnomeWindow final : public Window {
     const unsigned char* data = cairo_image_surface_get_data(image_);
     int stride = cairo_image_surface_get_stride(image_);
     size_t row = static_cast<size_t>(frame.width) * 4;
+    size_t total = row * static_cast<size_t>(frame.height);
+    auto writeAll = [&](const unsigned char* ptr, size_t len) {
+      while (len > 0) {
+        ssize_t n = ::write(fd, ptr, len);
+        if (n < 0) {
+          if (errno == EINTR) continue;
+          return false;
+        }
+        if (n == 0) return false;
+        ptr += n;
+        len -= static_cast<size_t>(n);
+      }
+      return true;
+    };
     bool ok = true;
-    for (int y = 0; y < frame.height && ok; y++) ok = ::write(fd, data + static_cast<size_t>(y) * stride, row) == static_cast<ssize_t>(row);
+    if (static_cast<size_t>(stride) == row) {
+      ok = writeAll(data, total);
+    } else {
+      std::vector<unsigned char> packed(total);
+      for (int y = 0; y < frame.height; y++) {
+        std::memcpy(packed.data() + static_cast<size_t>(y) * row, data + static_cast<size_t>(y) * stride, row);
+      }
+      ok = writeAll(packed.data(), packed.size());
+    }
     close(fd);
     return ok;
   }
@@ -258,20 +282,32 @@ class GnomeWindow final : public Window {
 };
 
 void PanelHost::clicked(const std::string& id, int32_t x, int32_t y) {
-  for (GnomeWindow* window : screen_.shown) {
-    if (window->id() == id && window->mapped && window->clicked) window->clicked(x, y);
+  auto windows = screen_.shown;
+  for (GnomeWindow* window : windows) {
+    if (window->id() == id && window->mapped && window->clicked) {
+      window->clicked(x, y);
+      break;
+    }
   }
 }
 
 void PanelHost::scrolled(const std::string& id, int32_t notches) {
-  for (GnomeWindow* window : screen_.shown) {
-    if (window->id() == id && window->mapped && window->scrolled) window->scrolled(notches);
+  auto windows = screen_.shown;
+  for (GnomeWindow* window : windows) {
+    if (window->id() == id && window->mapped && window->scrolled) {
+      window->scrolled(notches);
+      break;
+    }
   }
 }
 
 void PanelHost::moved(const std::string& id, int32_t x, int32_t y) {
-  for (GnomeWindow* window : screen_.shown) {
-    if (window->id() == id && window->mapped && window->moved) window->moved(x, y);
+  auto windows = screen_.shown;
+  for (GnomeWindow* window : windows) {
+    if (window->id() == id && window->mapped && window->moved) {
+      window->moved(x, y);
+      break;
+    }
   }
 }
 

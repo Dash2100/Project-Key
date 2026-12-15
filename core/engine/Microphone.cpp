@@ -5,7 +5,7 @@
 #include <cmath>
 #include <mutex>
 
-#include "Controller.h"
+#include "Dictation.h"
 
 // Its own copy of miniaudio with the device API that mtmd's leaves out; static, so the two never clash.
 #define MINIAUDIO_IMPLEMENTATION
@@ -53,7 +53,7 @@ bool Microphone::start(int sampleRate) {
   auto device = std::make_unique<Device>();
   device->limit = static_cast<size_t>(sampleRate) * kDictationLimit.count();
   device->sampleRate = sampleRate;
-  device->samples.reserve(static_cast<size_t>(sampleRate) * 10);
+  device->samples.reserve(device->limit);
   ma_device_config config = ma_device_config_init(ma_device_type_capture);
   config.capture.format = ma_format_f32;
   config.capture.channels = 1;

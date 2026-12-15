@@ -32,7 +32,9 @@ GDBusConnection* Bus() {
 // has loaded its models: seconds after a login. So the wait is Qt's default, not 3 seconds.
 std::map<std::string, std::string> ReadConfig() {
   std::map<std::string, std::string> config;
-  GVariant* reply = g_dbus_connection_call_sync(Bus(), kFcitx, "/controller", "org.fcitx.Fcitx.Controller1", "GetConfig",
+  GDBusConnection* bus = Bus();
+  if (!bus) return config;
+  GVariant* reply = g_dbus_connection_call_sync(bus, kFcitx, "/controller", "org.fcitx.Fcitx.Controller1", "GetConfig",
                                                 g_variant_new("(s)", kConfig), nullptr, G_DBUS_CALL_FLAGS_NONE, 25000, nullptr,
                                                 nullptr);
   if (!reply) return config;
@@ -57,10 +59,12 @@ std::map<std::string, std::string> ReadConfig() {
 // The addon merges what it is given, so one key at a time leaves the others as they are.
 // Whether Fcitx5 took the value: it may have stopped since the window opened.
 bool WriteConfig(const char* key, const char* value) {
+  GDBusConnection* bus = Bus();
+  if (!bus) return false;
   GVariantBuilder builder;
   g_variant_builder_init(&builder, G_VARIANT_TYPE_VARDICT);
   g_variant_builder_add(&builder, "{sv}", key, g_variant_new_string(value));
-  GVariant* reply = g_dbus_connection_call_sync(Bus(), kFcitx, "/controller", "org.fcitx.Fcitx.Controller1", "SetConfig",
+  GVariant* reply = g_dbus_connection_call_sync(bus, kFcitx, "/controller", "org.fcitx.Fcitx.Controller1", "SetConfig",
                                                 g_variant_new("(sv)", kConfig, g_variant_builder_end(&builder)), nullptr,
                                                 G_DBUS_CALL_FLAGS_NONE, 3000, nullptr, nullptr);
   if (reply) g_variant_unref(reply);
@@ -226,17 +230,6 @@ void RecordKey(GtkButton* button, gpointer data) {
   gtk_widget_add_controller(window, keys);
 }
 
-std::vector<int> VersionParts(const std::string& version) {
-  std::vector<int> parts;
-  for (size_t start = 0; start <= version.size();) {
-    size_t end = version.find('.', start);
-    if (end == std::string::npos) end = version.size();
-    parts.push_back(std::atoi(version.substr(start, end - start).c_str()));
-    start = end + 1;
-  }
-  return parts;
-}
-
 // Runs f(label) once the main loop is back. From a label's activate-link: GTK still uses the
 // clicked link after the handler returns, and new text frees it.
 template <void (*f)(GtkLabel*)>
@@ -250,59 +243,39 @@ gboolean Later(GtkLabel* label, const char*, gpointer) {
   return true;
 }
 
-struct ParsedManifest {
-  std::string latest;
-  std::string htmlUrl;
-  std::string installShUrl;
-  std::string installShDigest;
-  std::vector<ChangelogRelease> releases;
-};
-
-bool ParseGitHubReleasesArray(JsonArray* array, ParsedManifest& out) {
+bool ParseGitHubReleasesArray(JsonArray* array, ReleaseManifest& out) {
+  auto text = [](JsonObject* object, const char* name) {
+    return std::string(json_object_has_member(object, name) ? json_object_get_string_member_with_default(object, name, "") : "");
+  };
   for (guint i = 0; i < json_array_get_length(array); ++i) {
     JsonNode* elem = json_array_get_element(array, i);
     if (!JSON_NODE_HOLDS_OBJECT(elem)) continue;
     JsonObject* r = json_node_get_object(elem);
-    if (json_object_has_member(r, "draft") && json_object_get_boolean_member(r, "draft")) continue;
-    if (json_object_has_member(r, "prerelease") && json_object_get_boolean_member(r, "prerelease")) continue;
-    std::string tag = json_object_has_member(r, "tag_name") ? json_object_get_string_member_with_default(r, "tag_name", "") : "";
-    if (tag.size() < 2 || tag[0] != 'v' || tag.find('-') != std::string::npos) continue;
-    std::string ver = tag.substr(1);
-    if (VersionParts(ver).empty()) continue;
-
-    if (out.latest.empty()) {
-      out.latest = ver;
-      if (json_object_has_member(r, "html_url")) out.htmlUrl = json_object_get_string_member_with_default(r, "html_url", "");
-      if (json_object_has_member(r, "assets") && JSON_NODE_HOLDS_ARRAY(json_object_get_member(r, "assets"))) {
-        JsonArray* assets = json_object_get_array_member(r, "assets");
-        for (guint a = 0; a < json_array_get_length(assets); ++a) {
-          JsonNode* ae = json_array_get_element(assets, a);
-          if (!JSON_NODE_HOLDS_OBJECT(ae)) continue;
-          JsonObject* ao = json_node_get_object(ae);
-          if (std::string(json_object_get_string_member_with_default(ao, "name", "")) == "install.sh") {
-            out.installShUrl = json_object_get_string_member_with_default(ao, "browser_download_url", "");
-            out.installShDigest = json_object_get_string_member_with_default(ao, "digest", "");
-          }
+    GitHubRelease release;
+    release.draft = json_object_has_member(r, "draft") && json_object_get_boolean_member(r, "draft");
+    release.prerelease = json_object_has_member(r, "prerelease") && json_object_get_boolean_member(r, "prerelease");
+    release.tag = text(r, "tag_name");
+    release.htmlUrl = text(r, "html_url");
+    release.publishedAt = text(r, "published_at");
+    release.body = text(r, "body");
+    if (json_object_has_member(r, "assets") && JSON_NODE_HOLDS_ARRAY(json_object_get_member(r, "assets"))) {
+      JsonArray* assets = json_object_get_array_member(r, "assets");
+      for (guint a = 0; a < json_array_get_length(assets); ++a) {
+        JsonNode* ae = json_array_get_element(assets, a);
+        if (!JSON_NODE_HOLDS_OBJECT(ae)) continue;
+        JsonObject* ao = json_node_get_object(ae);
+        if (text(ao, "name") == "install.sh") {
+          release.installShUrl = text(ao, "browser_download_url");
+          release.installShDigest = text(ao, "digest");
         }
       }
     }
-
-    ChangelogRelease item;
-    item.version = ver;
-    if (json_object_has_member(r, "published_at")) {
-      std::string pub = json_object_get_string_member_with_default(r, "published_at", "");
-      if (pub.size() >= 10) item.date = pub.substr(0, 10);
-    }
-    if (json_object_has_member(r, "html_url")) item.url = json_object_get_string_member_with_default(r, "html_url", "");
-    std::string body = json_object_has_member(r, "body") ? json_object_get_string_member_with_default(r, "body", "") : "";
-    if (ParseZhHantReleaseBody(body, item.summary, item.sections)) {
-      out.releases.push_back(std::move(item));
-    }
+    AddRelease(out, release);
   }
   return !out.latest.empty();
 }
 
-bool ParseManifestJson(const char* data, gsize size, ParsedManifest& out) {
+bool ParseManifestJson(const char* data, gsize size, ReleaseManifest& out) {
   JsonParser* parser = json_parser_new();
   JsonNode* root = json_parser_load_from_data(parser, data, static_cast<gssize>(size), nullptr) ? json_parser_get_root(parser) : nullptr;
   if (!root) {
@@ -326,6 +299,18 @@ bool ParseManifestJson(const char* data, gsize size, ParsedManifest& out) {
   }
   if (!out.latest.empty() && out.latest[0] == 'v') out.latest.erase(0, 1);
   if (json_object_has_member(obj, "html_url")) out.htmlUrl = json_object_get_string_member_with_default(obj, "html_url", "");
+  if (json_object_has_member(obj, "assets") && JSON_NODE_HOLDS_ARRAY(json_object_get_member(obj, "assets"))) {
+    JsonArray* assets = json_object_get_array_member(obj, "assets");
+    for (guint a = 0; a < json_array_get_length(assets); ++a) {
+      JsonNode* ae = json_array_get_element(assets, a);
+      if (!JSON_NODE_HOLDS_OBJECT(ae)) continue;
+      JsonObject* ao = json_node_get_object(ae);
+      if (std::string(json_object_get_string_member_with_default(ao, "name", "")) == "install.sh") {
+        out.installShUrl = json_object_get_string_member_with_default(ao, "browser_download_url", "");
+        out.installShDigest = json_object_get_string_member_with_default(ao, "digest", "");
+      }
+    }
+  }
   if (json_object_has_member(obj, "releases") && JSON_NODE_HOLDS_ARRAY(json_object_get_member(obj, "releases"))) {
     JsonArray* rels = json_object_get_array_member(obj, "releases");
     for (guint i = 0; i < json_array_get_length(rels); ++i) {
@@ -368,7 +353,7 @@ std::vector<ChangelogRelease> LoadBundledChangelog() {
   std::ifstream file(path);
   if (!file) return {};
   std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-  ParsedManifest manifest;
+  ReleaseManifest manifest;
   ParseManifestJson(content.data(), content.size(), manifest);
   return manifest.releases;
 }
@@ -398,7 +383,7 @@ GtkWidget* BuildReleaseBody(const ChangelogRelease& rel, bool padded = true) {
       gtk_box_append(GTK_BOX(box), line);
     }
   }
-  if (!rel.url.empty()) {
+  if (!rel.url.empty() && rel.url.rfind("https://", 0) == 0) {
     GtkWidget* link = gtk_link_button_new_with_label(rel.url.c_str(), "在 GitHub 查看完整發行說明");
     gtk_widget_set_halign(link, GTK_ALIGN_START);
     gtk_box_append(GTK_BOX(box), link);
@@ -406,7 +391,7 @@ GtkWidget* BuildReleaseBody(const ChangelogRelease& rel, bool padded = true) {
   return box;
 }
 
-struct UpdatePageState {
+struct UpdatePageState : std::enable_shared_from_this<UpdatePageState> {
   AdwActionRow* statusRow = nullptr;
   GtkWidget* actionsBox = nullptr;
   AdwPreferencesGroup* topGroup = nullptr;
@@ -421,8 +406,19 @@ struct UpdatePageState {
   std::string installShDigest;
   bool checking = false;
   bool updating = false;
+  bool alive = true;
+  GCancellable* cancellable = g_cancellable_new();
+  void detach() {
+    alive = false;
+    if (pulseTimer) {
+      g_source_remove(pulseTimer);
+      pulseTimer = 0;
+    }
+    if (cancellable) g_cancellable_cancel(cancellable);
+  }
   ~UpdatePageState() {
     if (pulseTimer) g_source_remove(pulseTimer);
+    if (cancellable) g_object_unref(cancellable);
   }
 };
 
@@ -472,7 +468,7 @@ void ClearActions(UpdatePageState* ui) {
 void CheckForUpdate(UpdatePageState* ui);
 
 struct UpdateStreamContext {
-  UpdatePageState* ui;
+  std::shared_ptr<UpdatePageState> ui;
   GDataInputStream* stream;
   std::shared_ptr<std::ofstream> log;
 };
@@ -485,7 +481,6 @@ void ReadNextUpdateLine(UpdateStreamContext* sc) {
         gsize len = 0;
         char* raw = g_data_input_stream_read_line_finish_utf8(G_DATA_INPUT_STREAM(source), result, &len, nullptr);
         if (!raw) {
-          g_object_unref(sc->ui->statusRow);
           g_object_unref(sc->stream);
           delete sc;
           return;
@@ -496,7 +491,7 @@ void ReadNextUpdateLine(UpdateStreamContext* sc) {
         }
         std::string line = StripAnsiAndTrim(raw);
         g_free(raw);
-        if (!line.empty() && sc->ui->updating) {
+        if (!line.empty() && sc->ui->alive && sc->ui->updating) {
           if (line.rfind("==> ", 0) == 0) {
             std::string step = TrimSpaces(line.substr(4));
             if (!step.empty()) adw_action_row_set_subtitle(sc->ui->statusRow, step.c_str());
@@ -509,7 +504,12 @@ void ReadNextUpdateLine(UpdateStreamContext* sc) {
 }
 
 void RunUpdateProcess(UpdatePageState* ui, const std::string& command, const std::string& statusNote, const std::string& updatedSettings) {
-  if (ui->updating) return;
+  if (!ui->alive || ui->updating) return;
+  if (command.empty()) {
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(ui->statusRow), "無法驗證更新來源");
+    adw_action_row_set_subtitle(ui->statusRow, "缺少有效的更新連結或 SHA-256 校驗碼，請至 GitHub 手動更新");
+    return;
+  }
   const char* argv[] = {"/bin/sh", "-c", command.c_str(), nullptr};
   GSubprocessFlags flags = static_cast<GSubprocessFlags>(G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_MERGE);
   GSubprocess* update = g_subprocess_newv(argv, flags, nullptr);
@@ -544,11 +544,12 @@ void RunUpdateProcess(UpdatePageState* ui, const std::string& command, const std
   ui->progressRow = row;
   ui->progressBar = GTK_PROGRESS_BAR(bar);
   ui->progressLog = GTK_LABEL(caption);
+  auto held = ui->shared_from_this();
   ui->pulseTimer = g_timeout_add(
       120,
       +[](gpointer data) -> gboolean {
         auto* ui = static_cast<UpdatePageState*>(data);
-        if (!ui->updating || !ui->progressBar) {
+        if (!ui->alive || !ui->updating || !ui->progressBar) {
           ui->pulseTimer = 0;
           return G_SOURCE_REMOVE;
         }
@@ -564,16 +565,14 @@ void RunUpdateProcess(UpdatePageState* ui, const std::string& command, const std
   auto logFile = std::make_shared<std::ofstream>(logPath, std::ios::trunc);
   if (GInputStream* pipe = g_subprocess_get_stdout_pipe(update)) {
     GDataInputStream* dataStream = g_data_input_stream_new(pipe);
-    g_object_ref(ui->statusRow);
-    ReadNextUpdateLine(new UpdateStreamContext{ui, dataStream, logFile});
+    ReadNextUpdateLine(new UpdateStreamContext{held, dataStream, logFile});
   }
 
   struct Context {
-    UpdatePageState* ui;
+    std::shared_ptr<UpdatePageState> ui;
     std::string settings;
   };
-  auto* ctx = new Context{ui, updatedSettings};
-  g_object_ref(ui->statusRow);
+  auto* ctx = new Context{held, updatedSettings};
   g_subprocess_wait_check_async(
       update, nullptr,
       +[](GObject* source, GAsyncResult* result, gpointer data) {
@@ -582,39 +581,44 @@ void RunUpdateProcess(UpdatePageState* ui, const std::string& command, const std
         g_object_unref(source);
         ctx->ui->updating = false;
         if (done) {
-          if (ctx->ui->pulseTimer) {
-            g_source_remove(ctx->ui->pulseTimer);
-            ctx->ui->pulseTimer = 0;
+          if (ctx->ui->alive) {
+            if (ctx->ui->pulseTimer) {
+              g_source_remove(ctx->ui->pulseTimer);
+              ctx->ui->pulseTimer = 0;
+            }
+            if (ctx->ui->progressBar) gtk_progress_bar_set_fraction(ctx->ui->progressBar, 1.0);
+            if (ctx->ui->progressLog) gtk_label_set_text(ctx->ui->progressLog, "更新完成，正在重新啟動 Fcitx5…");
           }
-          if (ctx->ui->progressBar) gtk_progress_bar_set_fraction(ctx->ui->progressBar, 1.0);
-          if (ctx->ui->progressLog) gtk_label_set_text(ctx->ui->progressLog, "更新完成，正在重新啟動 Fcitx5…");
-          GVariant* restarted = g_dbus_connection_call_sync(Bus(), kFcitx, "/controller", "org.fcitx.Fcitx.Controller1", "Restart",
-                                                            nullptr, nullptr, G_DBUS_CALL_FLAGS_NONE, 3000, nullptr, nullptr);
-          if (restarted) g_variant_unref(restarted);
-          const char* bin = ctx->settings.empty() ? "projectkey-settings" : ctx->settings.c_str();
-          const char* settings[] = {bin, nullptr};
-          bool launched = g_spawn_async(nullptr, const_cast<char**>(settings), nullptr, G_SPAWN_SEARCH_PATH, nullptr, nullptr, nullptr, nullptr);
-          if (launched) {
-            gtk_window_destroy(GTK_WINDOW(gtk_widget_get_root(GTK_WIDGET(ctx->ui->statusRow))));
-          } else {
-            adw_preferences_row_set_title(ADW_PREFERENCES_ROW(ctx->ui->statusRow), "已更新完成");
-            adw_action_row_set_subtitle(ctx->ui->statusRow, "請重新開啟設定視窗");
+          if (GDBusConnection* bus = Bus()) {
+            GVariant* restarted = g_dbus_connection_call_sync(bus, kFcitx, "/controller", "org.fcitx.Fcitx.Controller1", "Restart",
+                                                              nullptr, nullptr, G_DBUS_CALL_FLAGS_NONE, 3000, nullptr, nullptr);
+            if (restarted) g_variant_unref(restarted);
           }
-        } else {
-          StopProgressRow(ctx->ui);
+          if (ctx->ui->alive) {
+            const char* bin = ctx->settings.empty() ? "projectkey-settings" : ctx->settings.c_str();
+            const char* settings[] = {bin, nullptr};
+            bool launched = g_spawn_async(nullptr, const_cast<char**>(settings), nullptr, G_SPAWN_SEARCH_PATH, nullptr, nullptr, nullptr, nullptr);
+            if (launched) {
+              gtk_window_destroy(GTK_WINDOW(gtk_widget_get_root(GTK_WIDGET(ctx->ui->statusRow))));
+            } else {
+              adw_preferences_row_set_title(ADW_PREFERENCES_ROW(ctx->ui->statusRow), "已更新完成");
+              adw_action_row_set_subtitle(ctx->ui->statusRow, "請重新開啟設定視窗");
+            }
+          }
+        } else if (ctx->ui->alive) {
+          StopProgressRow(ctx->ui.get());
           adw_preferences_row_set_title(ADW_PREFERENCES_ROW(ctx->ui->statusRow), "無法更新");
           adw_action_row_set_subtitle(ctx->ui->statusRow, "詳細記錄在 ~/.cache/projectkey-update.log");
           GtkWidget* retry = gtk_button_new_with_label("重試");
           gtk_widget_set_valign(retry, GTK_ALIGN_CENTER);
-          g_signal_connect(retry, "clicked", G_CALLBACK(+[](GtkButton*, gpointer p) { CheckForUpdate(static_cast<UpdatePageState*>(p)); }), ctx->ui);
+          g_signal_connect(retry, "clicked", G_CALLBACK(+[](GtkButton*, gpointer p) { CheckForUpdate(static_cast<UpdatePageState*>(p)); }), ctx->ui.get());
           gtk_box_append(GTK_BOX(ctx->ui->actionsBox), retry);
         }
-        g_object_unref(ctx->ui->statusRow);
       },
       ctx);
 }
 
-void ApplyUpdateResult(UpdatePageState* ui, const ParsedManifest& manifest, bool ok) {
+void ApplyUpdateResult(UpdatePageState* ui, const ReleaseManifest& manifest, bool ok) {
   ui->checking = false;
   ClearActions(ui);
   if (!manifest.releases.empty()) PopulateHistory(ui, manifest.releases);
@@ -630,7 +634,7 @@ void ApplyUpdateResult(UpdatePageState* ui, const ParsedManifest& manifest, bool
     gtk_box_append(GTK_BOX(ui->actionsBox), dl);
     return;
   }
-  if (VersionParts(manifest.latest) > VersionParts(PROJECTKEY_VERSION)) {
+  if (IsNewerThanInstalled(manifest.latest)) {
     std::string title = "有新版本可更新 v" + manifest.latest;
     std::filesystem::path brew = HomebrewPrefix();
     std::string sub = std::string("目前版本 v") + PROJECTKEY_VERSION + (brew.empty() ? " · 透過 install.sh（pkexec）升級" : " · 由 Homebrew 管理");
@@ -702,22 +706,22 @@ void ApplyUpdateResult(UpdatePageState* ui, const ParsedManifest& manifest, bool
 }
 
 void FetchUpdateFrom(UpdatePageState* ui, const char* url, bool fallbackToGitHub) {
+  if (!ui->alive) return;
   SoupSession* session = soup_session_new_with_options("user-agent", "ProjectKey", nullptr);
   SoupMessage* message = soup_message_new("GET", url);
   struct Req {
-    UpdatePageState* ui;
+    std::shared_ptr<UpdatePageState> ui;
     bool fallback;
   };
-  auto* req = new Req{ui, fallbackToGitHub};
-  g_object_ref(ui->statusRow);
+  auto* req = new Req{ui->shared_from_this(), fallbackToGitHub};
   soup_session_send_and_read_async(
-      session, message, G_PRIORITY_DEFAULT, nullptr,
+      session, message, G_PRIORITY_DEFAULT, ui->cancellable,
       +[](GObject* source, GAsyncResult* result, gpointer data) {
         std::unique_ptr<Req> req(static_cast<Req*>(data));
         SoupSession* session = SOUP_SESSION(source);
         GBytes* body = soup_session_send_and_read_finish(session, result, nullptr);
         SoupMessage* message = soup_session_get_async_result_message(session, result);
-        ParsedManifest manifest;
+        ReleaseManifest manifest;
         bool ok = false;
         if (body && message && soup_message_get_status(message) == SOUP_STATUS_OK) {
           gsize size = 0;
@@ -726,13 +730,12 @@ void FetchUpdateFrom(UpdatePageState* ui, const char* url, bool fallbackToGitHub
         }
         if (body) g_bytes_unref(body);
         g_object_unref(session);
+        if (!req->ui->alive) return;
         if (!ok && req->fallback) {
-          g_object_unref(req->ui->statusRow);
-          FetchUpdateFrom(req->ui, kReleases, false);
+          FetchUpdateFrom(req->ui.get(), kReleases, false);
           return;
         }
-        ApplyUpdateResult(req->ui, manifest, ok);
-        g_object_unref(req->ui->statusRow);
+        ApplyUpdateResult(req->ui.get(), manifest, ok);
       },
       req);
   g_object_unref(message);
@@ -1020,6 +1023,7 @@ struct ThemeRow {
   GtkCssProvider* css;
   int choice;
   uint32_t custom;
+  GCancellable* cancellable = g_cancellable_new();
 };
 
 // The swatches' colors and the ring around the chosen one; 自訂 shows its color once one is picked
@@ -1065,18 +1069,28 @@ void ChooseTheme(ThemeRow* theme, int choice) {
 }
 
 void PickedTheme(GObject* dialog, GAsyncResult* result, gpointer data) {
-  auto* theme = static_cast<ThemeRow*>(data);
-  GdkRGBA* rgba = gtk_color_dialog_choose_rgba_finish(GTK_COLOR_DIALOG(dialog), result, nullptr);  // null when dismissed
+  GtkWidget* widget = GTK_WIDGET(data);
+  GdkRGBA* rgba = gtk_color_dialog_choose_rgba_finish(GTK_COLOR_DIALOG(dialog), result, nullptr);  // null when dismissed/cancelled
   g_object_unref(dialog);
-  if (!rgba) return;
+  auto* theme = static_cast<ThemeRow*>(g_object_get_data(G_OBJECT(widget), "theme"));
+  if (!rgba || !theme || !gtk_widget_get_root(widget)) {
+    if (rgba) gdk_rgba_free(rgba);
+    g_object_unref(widget);
+    return;
+  }
   uint32_t rgb = 0;
   for (float c : {rgba->red, rgba->green, rgba->blue}) rgb = rgb << 8 | static_cast<uint32_t>(std::lround(std::clamp(c, 0.f, 1.f) * 255));
   gdk_rgba_free(rgba);
   char value[8];
   std::snprintf(value, sizeof value, "#%06x", rgb);
-  if (!WriteConfig(CustomColorKey(*theme->row).c_str(), value)) return Unsaved(theme->widget);
+  if (!WriteConfig(CustomColorKey(*theme->row).c_str(), value)) {
+    Unsaved(theme->widget);
+    g_object_unref(widget);
+    return;
+  }
   theme->custom = rgb;
   ChooseTheme(theme, ProjectKey::Metrics::Colors::kCustomTheme);
+  g_object_unref(widget);
 }
 
 GtkWidget* ThemeColorRow(const Row& row, const std::string& choice, const std::string& custom) {
@@ -1086,8 +1100,15 @@ GtkWidget* ThemeColorRow(const Row& row, const std::string& choice, const std::s
   }
   gtk_style_context_add_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(theme->css),
                                              GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+  g_signal_connect(theme->widget, "unroot", G_CALLBACK(+[](GtkWidget*, gpointer data) {
+                     auto* theme = static_cast<ThemeRow*>(data);
+                     g_cancellable_cancel(theme->cancellable);
+                   }),
+                   theme);
   g_object_set_data_full(G_OBJECT(theme->widget), "theme", theme, +[](gpointer data) {
     auto* theme = static_cast<ThemeRow*>(data);
+    g_cancellable_cancel(theme->cancellable);
+    g_object_unref(theme->cancellable);
     gtk_style_context_remove_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(theme->css));
     g_object_unref(theme->css);
     delete theme;
@@ -1110,8 +1131,9 @@ GtkWidget* ThemeColorRow(const Row& row, const std::string& choice, const std::s
                        gtk_color_dialog_set_with_alpha(dialog, false);
                        GdkRGBA initial = {((theme->custom >> 16) & 0xff) / 255.f, ((theme->custom >> 8) & 0xff) / 255.f,
                                           (theme->custom & 0xff) / 255.f, 1};
-                       gtk_color_dialog_choose_rgba(dialog, GTK_WINDOW(gtk_widget_get_root(GTK_WIDGET(button))), &initial, nullptr,
-                                                    PickedTheme, theme);
+                       g_object_ref(theme->widget);
+                       gtk_color_dialog_choose_rgba(dialog, GTK_WINDOW(gtk_widget_get_root(GTK_WIDGET(button))), &initial,
+                                                    theme->cancellable, PickedTheme, theme->widget);
                      })),
                      theme);
     gtk_box_append(GTK_BOX(box), button);
@@ -1129,14 +1151,16 @@ void Activate(GtkApplication* app);
 void Restore(AdwAlertDialog*, const char* response, gpointer data) {
   if (std::strcmp(response, "cancel") == 0) return;
   GtkWidget* button = GTK_WIDGET(data);
-  GVariant* reply = g_dbus_connection_call_sync(Bus(), kFcitx, "/projectkey", "org.projectkey.Engine", "ResetSettings", nullptr,
+  GDBusConnection* bus = Bus();
+  if (!bus) return Unsaved(button);
+  GVariant* reply = g_dbus_connection_call_sync(bus, kFcitx, "/projectkey", "org.projectkey.Engine", "ResetSettings", nullptr,
                                                 nullptr, G_DBUS_CALL_FLAGS_NONE, 3000, nullptr, nullptr);
   if (!reply) return Unsaved(button);
   g_variant_unref(reply);
   bool removed = true;
   if (std::strcmp(response, "data") == 0) {
     removed = RemoveUserData();
-    g_dbus_connection_call(Bus(), kFcitx, "/projectkey", "org.projectkey.Engine", "ClearChoices", nullptr, nullptr,
+    g_dbus_connection_call(bus, kFcitx, "/projectkey", "org.projectkey.Engine", "ClearChoices", nullptr, nullptr,
                            G_DBUS_CALL_FLAGS_NONE, -1, nullptr, nullptr, nullptr);
   }
   // Once the dialog, which the old window holds, is gone.
@@ -1207,8 +1231,9 @@ GtkWidget* SidebarIcon(const char* name) {
 }
 
 void PaintStats(GtkWidget* box, bool clear = false) {
-  auto choice = [box](const char* key) {
-    return adw_combo_row_get_selected(ADW_COMBO_ROW(g_object_get_data(G_OBJECT(box), key)));
+  auto choice = [box](const char* key) -> int {
+    auto* combo = static_cast<AdwComboRow*>(g_object_get_data(G_OBJECT(box), key));
+    return combo ? static_cast<int>(adw_combo_row_get_selected(combo)) : 0;
   };
   auto page = TypingReport(clear, choice("StatsShape"), choice("StatsLegends"));
   auto* remove = GTK_WIDGET(g_object_get_data(G_OBJECT(box), "clear"));
@@ -1326,6 +1351,9 @@ void PaintStats(GtkWidget* box, bool clear = false) {
 }
 
 void StatsStyles() {
+  static bool installed = false;
+  if (installed) return;
+  installed = true;
   std::string css = R"(
     .pk-board { padding: 5px; background: #151d21; border-radius: 9px; }
     .pk-board button { min-width: 0; min-height: 28px; padding: 0; margin: 1px; border: none;
@@ -1569,9 +1597,14 @@ void Activate(GtkApplication* app) {
   if (available) RefreshEnabled(gated);
 
   // Updates page (top: update check + What's New; middle: settings; bottom: collapsible Traditional Chinese history)
-  auto* updateState = new UpdatePageState;
+  auto* updateStateHolder = new std::shared_ptr<UpdatePageState>(std::make_shared<UpdatePageState>());
+  UpdatePageState* updateState = updateStateHolder->get();
   GtkWidget* updatesPage = adw_preferences_page_new();
-  g_object_set_data_full(G_OBJECT(updatesPage), "updateState", updateState, +[](gpointer p) { delete static_cast<UpdatePageState*>(p); });
+  g_object_set_data_full(G_OBJECT(updatesPage), "updateState", updateStateHolder, +[](gpointer p) {
+    auto* holder = static_cast<std::shared_ptr<UpdatePageState>*>(p);
+    (*holder)->detach();
+    delete holder;
+  });
 
   GtkWidget* updateTopGroup = adw_preferences_group_new();
   GtkWidget* statusRow = adw_action_row_new();

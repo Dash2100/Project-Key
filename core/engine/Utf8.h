@@ -1,7 +1,8 @@
-// UTF-8 decoding shared by the engine (Controller, Composer, CharModel), so
-// malformed bytes read the same everywhere, and UTF-8 paths.
+// UTF-8 decoding and encoding shared by the engine (Controller, Composer, CharModel,
+// PersonalModel, UserChoices), so malformed bytes read the same everywhere, and UTF-8 paths.
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -19,6 +20,30 @@ inline char32_t NextCodePoint(std::string_view s, size_t& i) {
     cp = cp << 6 | (static_cast<unsigned char>(s[i++]) & 0x3f);
   }
   return cp;
+}
+
+inline void AppendUtf8(std::string& out, uint32_t cp) {
+  if (cp < 0x80) {
+    out += static_cast<char>(cp);
+  } else if (cp < 0x800) {
+    out += static_cast<char>(0xC0 | (cp >> 6));
+    out += static_cast<char>(0x80 | (cp & 0x3F));
+  } else if (cp < 0x10000) {
+    out += static_cast<char>(0xE0 | (cp >> 12));
+    out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+    out += static_cast<char>(0x80 | (cp & 0x3F));
+  } else {
+    out += static_cast<char>(0xF0 | (cp >> 18));
+    out += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
+    out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+    out += static_cast<char>(0x80 | (cp & 0x3F));
+  }
+}
+
+inline std::string EncodeUtf8(uint32_t cp) {
+  std::string out;
+  AppendUtf8(out, cp);
+  return out;
 }
 
 // Paths come and go as UTF-8; a plain std::string would be read in the ANSI code page on Windows.

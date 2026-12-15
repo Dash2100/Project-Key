@@ -73,7 +73,8 @@ Line Measure(const Fonts& fonts, const std::wstring& text, IDWriteTextFormat* fo
   line.layout->GetLineMetrics(&metrics, 1, &count);
   line.height = metrics.height;
   line.baseline = metrics.baseline;
-  line.width = fonts.widthOf(text, format);
+  DWRITE_TEXT_METRICS textMetrics{};
+  if (SUCCEEDED(line.layout->GetMetrics(&textMetrics))) line.width = std::ceil(textMetrics.widthIncludingTrailingWhitespace);
   return line;
 }
 
@@ -489,6 +490,7 @@ void CandidateWindow::showBeside(const PanelContent& content, const CandidateWin
   useAppearance(appearance);
   bool wasVisible = visible();
   content_ = content;
+  cells_.clear();
   proofBelow_ = false;
   pillTo_ = {};
   D2D1_SIZE_F size = fittingSize();
@@ -514,6 +516,7 @@ void CandidateWindow::showProof(const PanelContent& proof, CandidateWindow& colu
   useAppearance(appearance);
   bool wasVisible = visible();
   content_ = proof;
+  cells_.clear();
   pillTo_ = {};
   D2D1_SIZE_F size = fittingSize();
   scale_ = DpiOf(owner) / 96.f;
@@ -787,11 +790,11 @@ void CandidateWindow::drawCandidates(ID2D1RenderTarget* target, float top, float
   auto onLabel = Brush(target, D2D1::ColorF(1, 1, 1, 0.72f));
   auto muted = Brush(target, Color(colors.muted));
   float labelWidth = fonts_.widthOf(L"6", fonts_.label());
-  for (size_t r = 0; r < content_->rows.size(); r++) {
+  for (size_t r = 0; r < content_->rows.size() && r < cells_.size(); r++) {
     float rowTop = top + kRowTop + r * (kCellHeight + kCellGap);
     bool labeled = static_cast<int>(r) == std::max(0, content_->selectedRow);  // as selectionRect says
     const auto& row = content_->rows[r];
-    for (size_t i = 0; i < row.size(); i++) {
+    for (size_t i = 0; i < row.size() && i < cells_[r].size(); i++) {
       std::wstring candidate = Widen(row[i]);
       float x = cells_[r][i].left, cellTop = rowTop + cells_[r][i].top;
       bool on = labeled && content_->selectedRow >= 0 && static_cast<int>(i) == content_->selection;  // on the accent
@@ -819,6 +822,7 @@ void CandidateWindow::drawCandidates(ID2D1RenderTarget* target, float top, float
   if (!content_->pageLabel.empty()) {  // the chevron and page label sit on the first row
     float x = width - kChevronInset - kChevronWidth, middle = top + kChevronMiddle;
     if (content_->vertical) {  // no grid to unfold: ←→ turn the pages, so the label alone, under the column
+      if (cells_.empty() || cells_[0].empty()) return;
       Line page = Measure(fonts_, Widen(content_->pageLabel), fonts_.page());
       const CellBox& first = cells_[0][0];
       DrawLine(target, page, first.left + first.width - kCellSide - page.width, top + RowsHeight(cells_) - kRowBottom, kPageLine, muted.Get());
@@ -912,23 +916,28 @@ std::optional<ModeGlyph> ParseModeLabel(const std::wstring& label) {
   return ModeGlyphOf(Narrow(label));
 }
 
-// Windows-only 切換提示色 (HKCU\Software\ProjectKey\BadgeColor):
-// 0 跟隨主題色 (default), 1 白 (monochrome: white on dark, dark ink on light),
-// 2..8 presets (青綠..石墨), 9 跟隨系統, 10 自訂 (CustomBadgeColor).
+// 切換提示色 (Setting::kBadgeColor), in Metrics::Colors::BadgeColor's values as on macOS and Linux. Without
+// BadgeColorV2, which the settings window writes with it, the value is in the numbering Windows once had
+// alone: 0 跟隨主題色, 1 白, 2..8 the presets, 9 跟隨系統, 10 自訂.
 uint32_t BadgeColorRgb(bool light) {
-  DWORD choice = 0, size = sizeof(choice);
-  RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, L"BadgeColor", RRF_RT_REG_DWORD, nullptr, &choice, &size);
-  if (choice == 1) return PaletteOf(light).text;
-  Metrics::Colors::Theme theme = gTheme.load();
-  if (choice >= 2 && choice <= 8) {
-    theme = Metrics::Colors::ThemeOf(static_cast<int>(choice - 2));
-  } else if (choice == 9) {
-    theme = Metrics::Colors::ThemeOf(Metrics::Colors::kSystemTheme, SystemAccent());
-  } else if (choice == 10) {
-    DWORD custom = Metrics::Colors::kAccent;
+  using namespace Metrics::Colors;
+  DWORD stored = 0, engine = 0, size = sizeof(stored);
+  int choice = kFollowTheme;
+  if (RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, L"BadgeColor", RRF_RT_REG_DWORD, nullptr, &stored, &size) == ERROR_SUCCESS) {
+    size = sizeof(engine);
+    bool numbered = RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, L"BadgeColorV2", RRF_RT_REG_DWORD, nullptr, &engine, &size) == ERROR_SUCCESS && engine;
+    int old = static_cast<int>(stored);
+    choice = numbered ? old : old == 0 ? kFollowTheme : old == 1 ? kMonochrome : old <= 8 ? old - 2 : old == 9 ? kSystemTheme : kCustomTheme;
+  }
+  if (choice == kMonochrome) return PaletteOf(light).text;
+  Theme theme = gTheme.load();
+  if (choice == kCustomTheme) {
+    DWORD custom = kAccent;
     size = sizeof(custom);
     RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, L"CustomBadgeColor", RRF_RT_REG_DWORD, nullptr, &custom, &size);
-    theme = Metrics::Colors::ThemeOf(Metrics::Colors::kCustomTheme, Metrics::Colors::kNoColor, custom);
+    theme = ThemeOf(kCustomTheme, kNoColor, custom);
+  } else if (choice != kFollowTheme) {
+    theme = ThemeOf(choice, SystemAccent());
   }
   return light ? theme.lightAccentSoft : theme.accentSoft;
 }
@@ -1180,7 +1189,7 @@ void ModeBadge::follow(const RECT& anchor, const RECT* avoid) {
 
 void ModeBadge::avoid(const RECT& rect) {
   if (!visible()) return;
-  POINT moved = Beside(position_, size_, rect, static_cast<int>(std::lround(kGapToText * DpiOf(GetWindow(hwnd_, GW_OWNER)) / 96.f)));
+  POINT moved = Beside(position_, size_, rect, static_cast<int>(std::lround(kGapToText * scale_)));
   if (moved.x == position_.x && moved.y == position_.y) return;
   position_ = moved;
   SetWindowPos(hwnd_, HWND_TOPMOST, position_.x, position_.y, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE);

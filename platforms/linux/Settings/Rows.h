@@ -22,6 +22,7 @@
 #include "Models.h"
 #include "TypingStats.h"
 #include "PanelMetrics.h"
+#include "Update.h"
 
 namespace ProjectKey::SettingsRows {
 
@@ -502,18 +503,69 @@ inline bool ParseZhHantReleaseBody(const std::string& body, std::string& summary
   return true;
 }
 
-// Non-Homebrew Linux update: downloads install.sh, checks its SHA-256 when provided, and runs it
-// (install.sh automatically invokes pkexec when run without a terminal). Output is piped to the UI
-// and mirrored to UpdateLogPath().
-inline std::string ScriptUpdateCommand(const std::string& url, const std::string& sha256) {
-  std::string verify;
-  if (!sha256.empty()) {
-    std::string hex = sha256.rfind("sha256:", 0) == 0 ? sha256.substr(7) : sha256;
-    verify = " && printf '%s  %s\\n' " + ShellQuoted(hex) + " \"$tmp\" | sha256sum -c -";
+// The releases the update page offers and lists: the newest release's version, page and install.sh,
+// and the notes of each.
+struct ReleaseManifest {
+  std::string latest, htmlUrl, installShUrl, installShDigest;
+  std::vector<ChangelogRelease> releases;
+};
+
+// A release of GitHub's list, newest first, as each window's JSON library reads it.
+struct GitHubRelease {
+  std::string tag, htmlUrl, publishedAt, body, installShUrl, installShDigest;
+  bool draft = false, prerelease = false;
+};
+
+// Adds a published vX.Y.Z release, the first of which is the latest, and lists those with notes.
+inline void AddRelease(ReleaseManifest& manifest, const GitHubRelease& release) {
+  if (release.draft || release.prerelease || release.tag.size() < 2 || release.tag[0] != 'v') return;
+  std::string version = release.tag.substr(1);
+  if (VersionNumbers(version).empty()) return;
+  if (manifest.latest.empty()) {
+    manifest.latest = version;
+    manifest.htmlUrl = release.htmlUrl;
+    manifest.installShUrl = release.installShUrl;
+    manifest.installShDigest = release.installShDigest;
   }
+  ChangelogRelease item;
+  item.version = version;
+  if (release.publishedAt.size() >= 10) item.date = release.publishedAt.substr(0, 10);
+  item.url = release.htmlUrl;
+  if (ParseZhHantReleaseBody(release.body, item.summary, item.sections)) manifest.releases.push_back(std::move(item));
+}
+
+// Whether `latest` is newer than this build, compared as the input method's own check does (Update.h).
+inline bool IsNewerThanInstalled(const std::string& latest) {
+  std::vector<unsigned long> newer = VersionNumbers(latest);
+  return !newer.empty() && newer > VersionNumbers(PROJECTKEY_VERSION);
+}
+
+// Only accept HTTPS release/script URLs belonging to Project Key on GitHub.
+inline bool SafeUpdateUrl(const std::string& url) {
+  return url.rfind("https://github.com/KoukeNeko/Project-Key/", 0) == 0 ||
+         url.rfind("https://objects.githubusercontent.com/", 0) == 0 ||
+         url.rfind("https://release-assets.githubusercontent.com/", 0) == 0;
+}
+
+inline bool ValidSha256Hex(const std::string& hex) {
+  if (hex.size() != 64) return false;
+  for (unsigned char c : hex) {
+    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) return false;
+  }
+  return true;
+}
+
+// Non-Homebrew Linux update: downloads install.sh from a verified Project Key URL, requires a valid
+// SHA-256 digest, verifies it, and runs it (install.sh invokes pkexec when run without a terminal).
+// Returns empty string when the URL or SHA-256 digest is missing or invalid.
+inline std::string ScriptUpdateCommand(const std::string& url, const std::string& sha256) {
+  std::string target = url.empty() ? "https://github.com/KoukeNeko/Project-Key/releases/latest/download/install.sh" : url;
+  if (!SafeUpdateUrl(target)) return {};
+  std::string hex = sha256.rfind("sha256:", 0) == 0 ? sha256.substr(7) : sha256;
+  if (!ValidSha256Hex(hex)) return {};
   return "tmp=$(mktemp) && trap 'rm -f \"$tmp\"' EXIT && echo '==> 下載更新腳本…' && curl -fsSL " +
-         ShellQuoted(url.empty() ? "https://github.com/KoukeNeko/Project-Key/releases/latest/download/install.sh" : url) +
-         " -o \"$tmp\"" + verify + " && sh \"$tmp\"";
+         ShellQuoted(target) + " -o \"$tmp\" && printf '%s  %s\\n' " + ShellQuoted(hex) +
+         " \"$tmp\" | sha256sum -c - && sh \"$tmp\"";
 }
 
 // The settings window of the version just installed, to open once the update is done.

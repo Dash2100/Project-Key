@@ -20,6 +20,7 @@
 #include <string>
 #include <string_view>
 
+#include "Controller.h"
 #include "PanelMetrics.h"
 
 namespace ProjectKey {
@@ -263,6 +264,8 @@ Panel::Panel(fcitx::Instance* instance, const Settings& settings) : settings_(se
   pageFont_ = Font(kMonoFont, kPageSize, PANGO_WEIGHT_MEDIUM);
   keyFont_ = Font(kKeyFont, kKeySize, PANGO_WEIGHT_MEDIUM);
   badgeFont_ = Font(kTextFont, kBadgeSize, PANGO_WEIGHT_MEDIUM);
+  badgeGlyphAsciiFont_ = Font(kTextFont, 18, PANGO_WEIGHT_BOLD);
+  badgeGlyphHanFont_ = Font(kTextFont, 17.5f, PANGO_WEIGHT_BOLD);
   // Every column fits a two-character word.
   cellPadding_ = kCellSide + width("6", labelFont_) + kLabelGap + kCellSide;
   emWidth_ = width("國", candidateFont_);
@@ -278,7 +281,8 @@ Panel::~Panel() {
   hint_.reset();
   proof_.reset();
   badge_.reset();
-  for (PangoFontDescription* font : {proofFont_, candidateFont_, labelFont_, pageFont_, keyFont_, badgeFont_}) {
+  for (PangoFontDescription* font : {proofFont_, candidateFont_, labelFont_, pageFont_, keyFont_, badgeFont_,
+                                     badgeGlyphAsciiFont_, badgeGlyphHanFont_}) {
     if (font) pango_font_description_free(font);
   }
   if (context_) g_object_unref(context_);
@@ -657,7 +661,6 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
   }
   if (sliding_ || resizing_ || panelFade_.start) startTimer(panelTimer_, &Panel::tickPanel);
   screen_->sync();
-  ReleaseFontPages();
 }
 
 PanelHit Panel::hitPanel(int x, int y) const {
@@ -1296,9 +1299,8 @@ void Panel::paintBadge() {
   } else if (std::optional<ModeGlyph> mode = ModeGlyphOf(badgeLabel_)) {
     // As the Windows badge: the fill knocks the glyph out so the backdrop shows through it; past the fill
     // the glyph is in the theme color.
-    PangoFontDescription* font = Font(kTextFont, (mode->glyph == "A" || mode->glyph == "a") ? 18 : 17.5f, PANGO_WEIGHT_BOLD);
+    PangoFontDescription* font = (mode->glyph == "A" || mode->glyph == "a") ? badgeGlyphAsciiFont_ : badgeGlyphHanFont_;
     Line glyph(layout(mode->glyph, font));
-    pango_font_description_free(font);  // the layout keeps a copy
     float x = (width - glyph.width) / 2, split = width * mode->fill;
     // 切換提示色: its own choice, the theme's, or the text color.
     int choice = settings_.get(Setting::kBadgeColor);

@@ -30,7 +30,7 @@ if [ "${1:-}" = --require-models ]; then
 fi
 BUILD=build
 CORE=../../core/engine  # the engine shared with Windows
-ENGINE="$CORE/Composer.cpp $CORE/Reading.cpp $CORE/Bigram.cpp $CORE/CharModel.cpp $CORE/SentenceModel.cpp $CORE/PersonalModel.cpp $CORE/UserChoices.cpp $CORE/MixedWords.cpp $CORE/Controller.cpp $CORE/InputMacro.cpp"
+ENGINE="$CORE/Composer.cpp $CORE/Reading.cpp $CORE/Bigram.cpp $CORE/CharModel.cpp $CORE/SentenceModel.cpp $CORE/PersonalModel.cpp $CORE/UserChoices.cpp $CORE/MixedWords.cpp $CORE/Controller.cpp $CORE/Settings.cpp $CORE/InputMacro.cpp"
 MCB=$BUILD/mcbopomofo
 APP=$BUILD/ProjectKey.app
 CXXFLAGS="-std=c++20 -O2 -Wall -mmacosx-version-min=13.0 -I$MCB/Source/Engine -I$CORE -I$BUILD"
@@ -125,7 +125,7 @@ SETTINGS="$BUILD/Project Key 設定.app"
 rm -rf "$SETTINGS"
 mkdir -p "$SETTINGS/Contents/MacOS" "$SETTINGS/Contents/Resources"
 # shellcheck disable=SC2086
-c++ $CXXFLAGS -fobjc-arc -ISources Sources/SettingsApp/main.mm Sources/SettingsWindow.mm Sources/CandidatePanel.mm $SWIFT_LINK \
+c++ $CXXFLAGS -fobjc-arc -ISources Sources/SettingsApp/main.mm Sources/SettingsWindow.mm Sources/CandidatePanel.mm $CORE/Settings.cpp $SWIFT_LINK \
   -framework Cocoa -framework QuartzCore -framework Carbon -framework ApplicationServices -o "$SETTINGS/Contents/MacOS/ProjectKeySettings"
 cp Resources/SettingsApp/Info.plist "$SETTINGS/Contents/"
 for key in CFBundleShortVersionString CFBundleVersion; do  # the input method's, which it updates with

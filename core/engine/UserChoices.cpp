@@ -28,19 +28,6 @@ std::string EntryKey(const std::string& contextKey, const std::string& reading, 
   return contextKey + '\t' + reading + '\t' + word;
 }
 
-std::string EncodeUtf8(uint32_t cp) {
-  if (cp < 0x80) return std::string(1, static_cast<char>(cp));
-  if (cp < 0x800) {
-    return {static_cast<char>(0xC0 | (cp >> 6)), static_cast<char>(0x80 | (cp & 0x3F))};
-  }
-  if (cp < 0x10000) {
-    return {static_cast<char>(0xE0 | (cp >> 12)), static_cast<char>(0x80 | ((cp >> 6) & 0x3F)),
-            static_cast<char>(0x80 | (cp & 0x3F))};
-  }
-  return {static_cast<char>(0xF0 | (cp >> 18)), static_cast<char>(0x80 | ((cp >> 12) & 0x3F)),
-          static_cast<char>(0x80 | ((cp >> 6) & 0x3F)), static_cast<char>(0x80 | (cp & 0x3F))};
-}
-
 std::string TrailingTwoHan(const std::string& hanBefore) {
   std::vector<uint32_t> cps = CharModel::CodePoints(hanBefore);
   std::vector<uint32_t> han;
@@ -95,7 +82,15 @@ std::string UserChoices::BuildContextKey(const std::string& hanBefore, const std
 
 void UserChoices::clear() {
   entries_.clear();
+  newWordsByReading_.clear();
   version_++;
+}
+
+void UserChoices::rebuildNewWordsIndex() {
+  newWordsByReading_.clear();
+  for (const auto& [key, entry] : entries_) {
+    if (entry.contextKey == kNewWordKey) newWordsByReading_[entry.reading].push_back(key);
+  }
 }
 
 bool UserChoices::load(const std::string& path) {
@@ -104,6 +99,7 @@ bool UserChoices::load(const std::string& path) {
   // A file that exists but cannot be read (locked, no permission) keeps the entries, so the next save does not wipe it.
   if (!file && std::filesystem::exists(Path(path), error)) return false;
   entries_.clear();
+  newWordsByReading_.clear();
   version_++;
   if (!file) return true;  // a missing file starts empty
   std::string line;
@@ -124,6 +120,7 @@ bool UserChoices::load(const std::string& path) {
     if (ctx.empty() || reading.empty() || word.empty() || !std::isfinite(weight) || weight < kMinWeight) continue;
     entries_[EntryKey(ctx, reading, word)] = {ctx, reading, word, weight, day};
   }
+  rebuildNewWordsIndex();
   return true;
 }
 
@@ -149,6 +146,7 @@ void UserChoices::upsert(const std::string& contextKey, const std::string& readi
   auto it = entries_.find(key);
   if (it == entries_.end()) {
     entries_.emplace(key, Entry{contextKey, reading, word, delta, day});
+    if (contextKey == kNewWordKey) newWordsByReading_[reading].push_back(key);
   } else {
     double current = DecayedWeight(it->second, day);
     it->second.weight = current + delta;
@@ -164,7 +162,9 @@ void UserChoices::halve(const std::string& contextKey, const std::string& readin
   if (it == entries_.end()) return;
   double decayed = DecayedWeight(it->second, day) * 0.5;
   if (decayed < kMinWeight) {
+    bool isNewWord = it->second.contextKey == kNewWordKey;
     entries_.erase(it);
+    if (isNewWord) rebuildNewWordsIndex();
   } else {
     it->second.weight = decayed;
     it->second.day = day;
@@ -172,14 +172,27 @@ void UserChoices::halve(const std::string& contextKey, const std::string& readin
 }
 
 void UserChoices::prune(int64_t day) {
-  std::erase_if(entries_, [&](const auto& kv) { return DecayedWeight(kv.second, day) < kMinWeight; });
-  if (entries_.size() <= kMaxEntries) return;
-  std::vector<std::pair<double, std::string>> ranked;
-  ranked.reserve(entries_.size());
-  for (const auto& [key, entry] : entries_) ranked.emplace_back(DecayedWeight(entry, day), key);
-  std::sort(ranked.begin(), ranked.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-  size_t removeCount = entries_.size() - kMaxEntries;
-  for (size_t i = 0; i < removeCount; i++) entries_.erase(ranked[i].second);
+  bool removedNewWord = false;
+  std::erase_if(entries_, [&](const auto& kv) {
+    if (DecayedWeight(kv.second, day) >= kMinWeight) return false;
+    if (kv.second.contextKey == kNewWordKey) removedNewWord = true;
+    return true;
+  });
+  if (entries_.size() > kMaxEntries) {
+    std::vector<std::pair<double, std::string>> ranked;
+    ranked.reserve(entries_.size());
+    for (const auto& [key, entry] : entries_) ranked.emplace_back(DecayedWeight(entry, day), key);
+    std::sort(ranked.begin(), ranked.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    size_t removeCount = entries_.size() - kMaxEntries;
+    for (size_t i = 0; i < removeCount; i++) {
+      auto it = entries_.find(ranked[i].second);
+      if (it != entries_.end()) {
+        if (it->second.contextKey == kNewWordKey) removedNewWord = true;
+        entries_.erase(it);
+      }
+    }
+  }
+  if (removedNewWord) rebuildNewWordsIndex();
 }
 
 void UserChoices::observe(const std::string& hanBefore, const std::string& nextSyllable, const std::string& reading,
@@ -241,12 +254,15 @@ double UserChoices::boost(const std::string& hanBefore, const std::string& nextS
 }
 
 std::vector<std::string> UserChoices::newWordsFor(const std::string& reading, int64_t day) const {
+  auto bucket = newWordsByReading_.find(reading);
+  if (bucket == newWordsByReading_.end()) return {};
   std::vector<std::pair<double, std::string>> hits;
-  for (const auto& [key, entry] : entries_) {
-    if (entry.contextKey == kNewWordKey && entry.reading == reading) {
-      double w = DecayedWeight(entry, day);
-      if (w >= kMinWeight) hits.emplace_back(w, entry.word);
-    }
+  hits.reserve(bucket->second.size());
+  for (const std::string& key : bucket->second) {
+    auto it = entries_.find(key);
+    if (it == entries_.end()) continue;
+    double w = DecayedWeight(it->second, day);
+    if (w >= kMinWeight) hits.emplace_back(w, it->second.word);
   }
   std::sort(hits.begin(), hits.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
   std::vector<std::string> result;
@@ -257,8 +273,14 @@ std::vector<std::string> UserChoices::newWordsFor(const std::string& reading, in
 
 bool UserChoices::forget(const std::string& reading, const std::string& word) {
   size_t before = entries_.size();
-  std::erase_if(entries_, [&](const auto& kv) { return kv.second.reading == reading && kv.second.word == word; });
+  bool removedNewWord = false;
+  std::erase_if(entries_, [&](const auto& kv) {
+    if (kv.second.reading != reading || kv.second.word != word) return false;
+    if (kv.second.contextKey == kNewWordKey) removedNewWord = true;
+    return true;
+  });
   if (entries_.size() == before) return false;
+  if (removedNewWord) rebuildNewWordsIndex();
   version_++;
   return true;
 }

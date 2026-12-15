@@ -173,12 +173,15 @@ class ClientAdapter : public ProjectKey::Client {
     ProjectKey::Composition composition = *pending;
     pending.reset();
     show(composition);
+    [owner updateKeyOdds];
   }
 
   void show(const ProjectKey::Composition &composition) {
     for (uint32_t i = 0; i < composition.replaceBefore; i++) [proxy() deleteBackward];
     marked = composition.text;
-    [proxy() setMarkedText:String(composition.text) selectedRange:NSMakeRange(composition.caret, 0)];
+    NSString *nsText = String(composition.text);
+    NSUInteger caret = std::min<NSUInteger>(composition.caret, nsText.length);
+    [proxy() setMarkedText:nsText selectedRange:NSMakeRange(caret, 0)];
     if (composition.text.empty()) [proxy() unmarkText];
   }
 
@@ -195,11 +198,11 @@ class ClientAdapter : public ProjectKey::Client {
   }
 
   void setComposition(const ProjectKey::Composition &composition) override {
-    [owner updateKeyOdds];
     if (deferring && composition.replaceBefore == 0) {
       pending = composition;
-      return;  // the bar reloads when the key is done
+      return;  // the bar and key odds reload when the key is done
     }
+    [owner updateKeyOdds];
     pending.reset();
     show(composition);
     [owner reloadCandidates];
@@ -270,8 +273,8 @@ NSArray<NSArray<NSString *> *> *SymbolRows() {
 }
 
 constexpr CGFloat kKeyHeight = 46, kKeyGap = 6, kSideInset = 3, kTopInset = 2, kBottomInset = 2;
-// While the touch areas are being tuned: each Zhuyin key's, tinted over the keys.
-constexpr BOOL kShowsTouchAreas = YES;
+// Set YES only while tuning touch areas: tints each Zhuyin key's hit region.
+constexpr BOOL kShowsTouchAreas = NO;
 // A row gap is this share of a row's pitch, so the rows keep their shape at any height.
 constexpr CGFloat kRowGapShare = 0.12;
 // The candidate bar takes one row of keys: a key's height and the gap below it, with a candidate's box,
@@ -591,6 +594,7 @@ struct TouchMap {
 @end
 
 static UIFont *SymbolFont(NSString *symbol) {
+  if (symbol.length == 0) return [UIFont systemFontOfSize:17];
   BOOL single = [symbol rangeOfComposedCharacterSequenceAtIndex:0].length == symbol.length;
   return [UIFont systemFontOfSize:single ? 30 : 17];
 }
@@ -708,6 +712,8 @@ static UIFont *SymbolFont(NSString *symbol) {
   std::string _oddsReading;
   std::string _oddsContext;
   PKTouchAreasView *_touchAreas;
+  TouchMap _cachedTouchMap;
+  BOOL _touchMapValid;
   NSSet<PKKeyButton *> *_weighedKeys;  // the Zhuyin keys, which weighedKeyAt: chooses among
 }
 
@@ -996,12 +1002,14 @@ static KeyOdds &SharedKeyOdds() {
   _oddsContext = context;
   ProjectKey::Environment &env = SharedEnvironment();
   _keyOdds = SharedKeyOdds().after(reading, context, env.chars.get());
-  [_touchAreas setNeedsDisplay];
+  _touchMapValid = NO;
+  if (kShowsTouchAreas) [_touchAreas setNeedsDisplay];
 }
 
 - (TouchMap)touchMap {
+  if (_english || _japanese || _symbols || _romanized || _keys.hidden) return TouchMap{};  // the odds are Zhuyin's
+  if (_touchMapValid) return _cachedTouchMap;
   TouchMap map;
-  if (_english || _japanese || _symbols || _romanized || _keys.hidden) return map;  // the odds are Zhuyin's
   CGRect first = _zhuyinRows[0][0].frame, below = _zhuyinRows[1][0].frame;
   CGFloat width = CGRectGetWidth(first), height = CGRectGetHeight(first);
   CGFloat pitchY = CGRectGetMinY(below) - CGRectGetMinY(first);
@@ -1026,13 +1034,16 @@ static KeyOdds &SharedKeyOdds() {
     for (PKKeyButton *key in row) add(key);
   }
   add(_erKey);
-  return map;
+  _cachedTouchMap = map;
+  _touchMapValid = YES;
+  return _cachedTouchMap;
 }
 
 - (PKKeyButton *)weighedKeyAt:(CGPoint)point {
-  TouchMap map = [self touchMap];
-  int index = map.indexAt(point);
-  return index < 0 ? nil : map.keys[index];
+  if (_english || _japanese || _symbols || _romanized || _keys.hidden) return nil;
+  if (!_touchMapValid) [self touchMap];
+  int index = _cachedTouchMap.indexAt(point);
+  return (index < 0 || static_cast<size_t>(index) >= _cachedTouchMap.keys.size()) ? nil : _cachedTouchMap.keys[index];
 }
 
 - (void)applyStyle {
@@ -1044,6 +1055,7 @@ static KeyOdds &SharedKeyOdds() {
 
 - (void)viewWillDisappear:(BOOL)animated {
   [super viewWillDisappear:animated];
+  [self stopDelete];
   _controller->deactivate();
   [self showPanel:PanelPage::kNone];
 }
@@ -1058,6 +1070,7 @@ static KeyOdds &SharedKeyOdds() {
   // Moving the grid asks for layout, which would set the grid's frame back mid-slide;
   // the slide lays out again when it ends.
   if (_sliding) return;
+  _touchMapValid = NO;
   CGFloat width = CGRectGetWidth(self.view.bounds);
   CGFloat unit = (width - 2 * kSideInset - 9 * kKeyGap) / 10;
   // Rows share the height the system gave, which can differ from the one asked for.
@@ -1252,9 +1265,20 @@ static KeyOdds &SharedKeyOdds() {
 }
 
 - (void)startDelete {
+  [self stopDelete];
   [self deleteOnce];
+  __weak PKKeyboardViewController *weakSelf = self;
   _deleteRepeat = [NSTimer scheduledTimerWithTimeInterval:0.45 repeats:NO block:^(NSTimer *) {
-    self->_deleteRepeat = [NSTimer scheduledTimerWithTimeInterval:0.08 target:self selector:@selector(deleteOnce) userInfo:nil repeats:YES];
+    PKKeyboardViewController *strong = weakSelf;
+    if (!strong) return;
+    strong->_deleteRepeat = [NSTimer scheduledTimerWithTimeInterval:0.08 repeats:YES block:^(NSTimer *timer) {
+      PKKeyboardViewController *inner = weakSelf;
+      if (!inner) {
+        [timer invalidate];
+        return;
+      }
+      [inner deleteOnce];
+    }];
   }];
 }
 
@@ -1305,6 +1329,7 @@ static KeyOdds &SharedKeyOdds() {
 }
 
 - (void)updatePage {
+  _touchMapValid = NO;
   BOOL letters = [self letters];
   for (NSArray<PKKeyButton *> *row in _zhuyinRows) for (PKKeyButton *key in row) key.hidden = _symbols || letters || _romanized;
   for (NSArray<PKKeyButton *> *row in _pinyinRows) for (PKKeyButton *key in row) key.hidden = _symbols || letters || !_romanized;
@@ -1344,7 +1369,12 @@ static KeyOdds &SharedKeyOdds() {
 - (size_t)selectedCandidate {
   const auto &panel = _controller->panel();
   const auto &candidates = _controller->candidates();
-  return std::find(candidates.begin(), candidates.end(), panel->rows[panel->selectedRow][panel->selection]) - candidates.begin();
+  if (!panel || candidates.empty() || panel->selectedRow < 0 ||
+      static_cast<size_t>(panel->selectedRow) >= panel->rows.size()) return 0;
+  const auto &row = panel->rows[static_cast<size_t>(panel->selectedRow)];
+  if (panel->selection < 0 || static_cast<size_t>(panel->selection) >= row.size()) return 0;
+  auto it = std::find(candidates.begin(), candidates.end(), row[static_cast<size_t>(panel->selection)]);
+  return it == candidates.end() ? 0 : static_cast<size_t>(it - candidates.begin());
 }
 
 // While choosing: every candidate in one row that scrolls sideways, tapped
@@ -1434,6 +1464,7 @@ static KeyOdds &SharedKeyOdds() {
 // Shown at once over the bar and the keys, which come back as they were when it closes.
 - (void)showPanel:(PanelPage)page {
   if (page == _page) return;
+  _touchMapValid = NO;
   _page = page;
   BOOL open = page != PanelPage::kNone, symbols = page == PanelPage::kEmoji || page == PanelPage::kKaomoji;
   _panel.hidden = !open;
@@ -1713,7 +1744,11 @@ static const ProjectKey::Setting kSwitchSettings[] = {ProjectKey::Setting::kAsso
 // Adds candidates to the bar until it reaches `right` and holds the first `count`.
 - (void)extendBarTo:(CGFloat)right count:(size_t)count {
   const auto &panel = _controller->panel();
-  const std::string &current = panel->rows[panel->selectedRow][panel->selection];
+  std::string current;
+  if (panel && panel->selectedRow >= 0 && static_cast<size_t>(panel->selectedRow) < panel->rows.size()) {
+    const auto &row = panel->rows[static_cast<size_t>(panel->selectedRow)];
+    if (panel->selection >= 0 && static_cast<size_t>(panel->selection) < row.size()) current = row[static_cast<size_t>(panel->selection)];
+  }
   const auto &candidates = _controller->candidates();
   for (; _barCount < candidates.size() && (_barX < right || _barCount < count); _barCount++) {
     UIButton *button = [self candidate:String(candidates[_barCount]) selected:candidates[_barCount] == current];
@@ -1752,7 +1787,11 @@ static CGFloat ChipWidth(UIButton *button) {
   CGFloat width = CGRectGetWidth(self.view.bounds), cell = (width - kExpandWidth) / kGridColumns;
   CGFloat line = 1 / self.traitCollection.displayScale;
   const auto &panel = _controller->panel();
-  const std::string &current = panel->rows[panel->selectedRow][panel->selection];
+  std::string current;
+  if (panel && panel->selectedRow >= 0 && static_cast<size_t>(panel->selectedRow) < panel->rows.size()) {
+    const auto &row = panel->rows[static_cast<size_t>(panel->selectedRow)];
+    if (panel->selection >= 0 && static_cast<size_t>(panel->selection) < row.size()) current = row[static_cast<size_t>(panel->selection)];
+  }
   const auto &candidates = _controller->candidates();
   for (; _gridCount < candidates.size() && _barHeight + (_gridRow - 1) * kGridRowHeight < bottom; _gridCount++) {
     UIButton *button = [self candidate:String(candidates[_gridCount]) selected:candidates[_gridCount] == current];

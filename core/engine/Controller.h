@@ -16,179 +16,13 @@
 #include <vector>
 
 #include "Composer.h"
+#include "Dictation.h"
 #include "MixedWords.h"
 #include "UserChoices.h"
+#include "Client.h"
+#include "Settings.h"
 
 namespace ProjectKey {
-
-// Grid columns per candidate row: the default, and all iOS shows, up to the most Setting::kGridColumns allows.
-constexpr int kGridColumns = 6, kMaxGridColumns = 9;
-
-// What the candidate window shows; mirrors the macOS PKPanelContent. Strings
-// are UTF-8; caret and ranges count UTF-16 code units, as TSF does.
-struct PanelContent {
-  std::vector<std::string> segments;
-  std::vector<bool> doubtful;   // per segment
-  int activeSegment = -1;       // -1 when not choosing
-  std::string pendingReading;
-  uint32_t caret = 0;           // UTF-16 units of the joined segments before the cursor
-  bool showsProof = false;
-  std::string spelling;         // a line over the proof row: the letters typed, ‸ at a cursor inside them (獨立輸入視窗 with pinyin); empty for none
-  std::string keyHint;          // a key drawn as a keycap at the end of the proof row; empty for none
-  std::string replacedText;     // struck out before the proof text, with an arrow; empty for none
-  // Visible rows of the candidate grid; empty hides the candidate area.
-  std::vector<std::vector<std::string>> rows;
-  int columns = kGridColumns;   // grid columns per row, Setting::kGridColumns
-  int selectedRow = 0;          // only this row carries the 1-9 labels; -1 while typing, none does
-  int selection = 0;            // index within the selected row; while typing, the guess in row 0 (-1 for none)
-  std::string pageLabel;        // "1/3", empty for a single page
-  bool expanded = false;        // several rows unfold; otherwise a page label means ↓ unfolds them
-  bool gridAligned = false;     // candidates sit on the grid's columns, and the window is as wide as the grid: expanded, or Setting::kRowWidth 固定
-  bool excluding = false;       // the selection is drawn in Colors::kDanger: Delete again excludes it
-  bool vertical = false;        // Setting::kVertical: the one row shown stands as a column, a candidate per line
-};
-
-// What dictation (Setting::kDictation) shows in the badge's place under the caret, which stays
-// until the next one instead of fading (Client::showDictation).
-struct DictationView {
-  enum State { kHidden, kRecording, kTranscribing } state = kHidden;
-  std::vector<float> bars;  // while recording, Metrics::kVoiceBars of them: each bar's height, 0 to 1
-  std::string label;        // after the bars, or alone: the seconds left, 未偵測到聲音, 辨識中; empty for none
-};
-
-// What the platform does with the microphone and the speech model (Client::dictate).
-enum class DictationStep {
-  kRecord,      // start recording
-  kTranscribe,  // stop, and transcribe what was recorded; the text goes to Controller::insertDictation
-  kCancel,      // stop and drop the recording, or the transcription under way
-};
-
-// The marked text in the document.
-struct Composition {
-  std::string text;             // empty ends the composition
-  uint32_t caret = 0;           // UTF-16 units
-  uint32_t activeStart = 0, activeLength = 0;  // the segment being chosen; length 0 for none
-  uint32_t replaceBefore = 0;   // UTF-16 units before the caret this composition takes the place of
-  // For an app that draws the input itself (the Windows text service's compartment), also when `text` is
-  // only a placeholder (獨立輸入視窗): the composition as it would stand inline, its cursor in UTF-16
-  // units, and the sentence of the proof row.
-  std::string typed;
-  uint32_t typedCaret = 0;
-  std::string sentence;
-};
-
-class Client {
- public:
-  virtual ~Client() = default;
-  // Inserts committed text in place of the composition, ending it.
-  virtual void insertText(const std::string& text) = 0;
-  virtual void setComposition(const Composition& composition) = 0;
-  virtual void showPanel(const PanelContent& content) = 0;
-  virtual void hidePanel() = 0;
-  // The 中／英 badge under the caret.
-  virtual void showIndicator(const std::string& label) = 0;
-  virtual void beep() = 0;
-  // Up to a few dozen characters before the caret; empty when unknown.
-  virtual std::string textBeforeCaret() = 0;
-  // Whether textBeforeCaret() reflects the document (even when empty), rather than being unavailable.
-  virtual bool knowsTextBeforeCaret() const { return true; }
-  // The Tab hint in a window of its own beside the candidate window, on platforms that set
-  // Environment::hintWindow; elsewhere the hint takes the panel's proof row.
-  virtual void showHint(const PanelContent&) {}
-  virtual void hideHint() {}
-  // Dictation in the badge's place; kHidden lets it fade.
-  virtual void showDictation(const DictationView&) {}
-  // Carries out a step of dictation; false when kRecord cannot open the microphone.
-  virtual bool dictate(DictationStep) { return false; }
-};
-
-// Settings, stored by the platform (the registry on Windows). Same names as
-// the macOS NSUserDefaults keys.
-enum class Setting {
-  kProofPreview,        // proof row while typing: 0 always, 1 when doubtful, 2 off
-  kChoosingProof,       // proof row while choosing, same values
-  kProofPreviewLastOn,  // the mode ⌃⇧P turns back on; absent until first toggled
-  kChoosingProofLastOn,
-  kAbbreviated,         // 簡拼: a lone symbol stands for a syllable, and a key that cannot extend the open one starts the next
-  kOmitTones,           // without 簡拼, a Zhuyin key in the place a whole syllable ends in starts the next, instead of replacing it
-  kFuzzySounds,         // 近似音: a word of ㄓ/ㄗ, ㄔ/ㄘ, ㄕ/ㄙ, ㄣ/ㄥ or ㄢ/ㄤ swapped is offered as well
-  kRememberChoices,     // the user override model
-  kShiftToggle,         // a lone Shift switches 中/英
-  kFullWidthToggle,     // Shift+Space switches full-width
-  kCapsLockToggle,      // Caps Lock switches 中/英 and letters stay lowercase
-  kEnglishToZhuyin,     // that Tab turns Zhuyin typed in 英 into a composition
-  kZhuyinToEnglish,     // and English typed in 中 back into English
-  kAppearance,          // candidate window: 0 dark; Windows 1 Acrylic, 2 Mica, 3 Mica Alt, 4 light, 5 自動 (as the system is);
-                        // macOS and Linux 1 Liquid Glass or blur, 2 light, 3 自動
-  kCandidatePosition,   // candidates for the word: 0 after the cursor (Windows), 1 before it (macOS)
-  kNextDoubtful,        // picking a candidate moves on to the next doubtful word
-  kKeypadPicks,         // the keypad's digits pick from the row shown while typing
-  kGridColumns,         // candidates per row: 0 to 3 for 6 to 9 columns
-  kRowWidth,            // 候選列寬度: 0 自動, the row shown folded packs its candidates at their own width; 1 固定, always on the grid's
-  kKeyboardLayout,      // 0 大千, 1 倚天, 2 許氏, 3 倚天 26 鍵, 4 IBM; from 5 the romanizations in Romanization's
-                        // order: 5 漢語拼音 to 15 德式拼音, then 16 微軟雙拼 to 23 國標雙拼
-  kAssociatedPhrases,   // 聯想詞: after Enter or Tab commits, a row offers the phrases that commonly follow its last word
-  kDictation,           // 語音輸入: holding the right Alt (Option) key records, and what was said is typed (SpeechModel.h)
-  kSimplified,          // 簡體中文: the switch between 繁 and 簡 is offered, and what goes to the app is Simplified (SimplifiedClient) unless kTraditional
-  kSimplifiedToggle,    // the platform's shortcut switches kTraditional
-  kCheckForUpdates,     // the input method asks GitHub for a newer release at start and daily, and its menu offers it
-  kTraditional,         // with 簡體中文 on, switched to Traditional by the shortcut or the input menu
-  kSimplifiedKeyboardLayout,  // 簡體中文's keyboard layout, in kKeyboardLayout's values; -1, the default, for kKeyboardLayout's
-  kThemeColor,          // 主題色, Metrics::Colors::ThemeColor: 0 青綠 to 6 石墨, 7 the system's accent, 8 kCustomThemeColor
-  kCustomThemeColor,    // the user's own 主題色, 0xRRGGBB
-  kEnglishMode,         // 英文: include English in language switching
-  kModePerApp,          // each app keeps its language, script and width (Controller::showMode); off, one mode for all
-  kShowModeOnFocus,     // display the current input mode when a field takes focus
-  kInputWindow,         // 獨立輸入視窗: the sentence shows only in the panel's proof row, and the app a placeholder (Controller::refresh)
-  kBadgeColor,          // 切換提示色, Metrics::Colors::BadgeColor; 9, the default, follows kThemeColor
-  kCustomBadgeColor,    // the user's own 切換提示色, 0xRRGGBB
-  kVertical,            // 候選字排列 直式: a page of kGridColumns' count, one per line; ↑↓ move, ←→ turn pages, never unfolds
-  kJapanese,            // 日文: 0 off; 1 romaji, 2 Zhuyin, 3 JIS かな: Shift switches among 中, 英 and 日, Caps Lock between 英 and
-                        // the other; in 日 they type kana (shi or ㄒㄧ: し) that japanese.txt's words take the place of
-  kSpaceAction,         // 空白鍵, with a composition and no syllable pending (one pending takes it as the first tone):
-                        // 0 選字 opens the candidates, 1 輸入空白 commits and types a space, 2 送出整句 commits as Tab does,
-                        // 3 無動作 does nothing
-  kReturnAction,        // Enter 鍵, with a composition: 0 原樣送出 sends it as shown (pinyin's letters, an untoned syllable's
-                        // Zhuyin), 1 送出整句 commits as Tab does
-  kSpeechModel,         // 語音模型 dictation uses, each downloaded into a folder of its own (SpeechFolder): 0 台灣黑熊
-                        // BlackBear-ASR, 1 Qwen3-ASR
-  kEmojiList,           // 表情符號表: ~ opens the emoji groups; off, it types ～ as any punctuation. A platform with a
-                        // key of its own for them turns this off and sets KeyEvent::emojiList
-  kWheelScroll,         // 滾輪捲動候選列: the wheel over the candidate window moves a row at a time (scrollCandidates);
-                        // off on Windows, which does not offer it yet
-  kTypingCandidates,    // show a row of candidates before the user explicitly starts choosing
-  kBoBan,               // ㄅ半: choose and commit one Zhuyin syllable at a time
-  kShowWidthFill,       // fill the floating mode badge according to character width
-  kTraditionalChinese,  // 繁體中文: typed in 中; with 簡體中文 and 日文, at least one is on (TraditionalOn)
-  // 拼音: the syllables the composition keeps open to correction, the words before them sent as typing
-  // goes on; 0 keeps them all.
-  kCompositionLimit,
-  kDigitPicks,  // 拼音: the digit row picks from the row shown while typing, instead of typing tones
-  kJuche,       // 主體紀元: dates and years also offer North Korea's era (Lexicon::setJuche)
-  kEnglishPhraseFirst,  // 整段英文優先: English whose first word also spells a first-tone syllable (up next) is offered
-                        // whole before the reading of that word as Chinese (因next); off, after it
-  kTypingStats,         // local aggregates only, off by default
-  kStatsShape,          // ANSI, ISO or JIS
-  kStatsLegends,        // default, US, German, French, Japanese or blank
-  kSwitchLife,          // presses per key before a reminder, 0 disables it
-  kControlPunctuation,  // Ctrl 輸入標點: in 中, Ctrl with , . ' ; / and Ctrl+Shift with 1 / ; type full-width punctuation
-                        // (Composer::insertPunctuation); off, as apps take those keys for shortcuts
-};
-
-// The folder, under the platform's user data, of the speech model Setting::kSpeechModel names; the
-// settings windows download it from <folder>-YYYY-MM-DD releases.
-inline const char* SpeechFolder(int model) { return model == 1 ? "speech" : "blackbear"; }
-
-class Settings {
- public:
-  virtual ~Settings() = default;
-  virtual std::optional<int> stored(Setting setting) const = 0;
-  virtual void set(Setting setting, int value) = 0;
-  int get(Setting setting) const { return stored(setting).value_or(DefaultValue(setting)); }
-  bool flag(Setting setting) const { return get(setting) != 0; }
-  static int DefaultValue(Setting setting);
-  static const char* Name(Setting setting);
-};
 
 // At startup: an install from before 台灣黑熊 keeps the Qwen3-ASR it downloaded, as does any whose 語音模型 is
 // 台灣黑熊 without it, saved as chosen so the settings windows show it. downloaded(model): whether
@@ -202,22 +36,6 @@ inline void KeepQwen3ASR(Settings& settings, const std::function<bool(int)>& dow
 inline std::shared_ptr<McBopomofo::UserOverrideModel> NewUserModel() {
   return std::make_shared<McBopomofo::UserOverrideModel>(500, 5400.0);
 }
-
-// Dictation under way, shared by the sessions as the one microphone and speech model are
-// (Controller::dictationKey).
-struct DictationState {
-  enum Phase {
-    kIdle,
-    kHolding,       // recording while the key is held
-    kHandsFree,     // recording after a double tap, until the key is pressed again
-    kTranscribing,  // until Controller::insertDictation
-  } phase = kIdle;
-  std::chrono::steady_clock::time_point since;   // recording started
-  std::chrono::steady_clock::time_point tapped;  // a tap ended: a press soon after records hands-free
-  float level = 0;          // the bars', smoothed from the microphone's
-  bool heard = false;       // the microphone rose above kSilentLevel since recording started
-  bool confirming = false;  // Escape once in a long hands-free recording: a second cancels it
-};
 
 enum class InputMode { kChinese, kEnglish, kJapanese };
 
@@ -381,28 +199,6 @@ inline std::string ModeLabel(const Environment& env) {
   return label;
 }
 
-// What the badge draws for a ModeLabel: 繁, 簡, a or A over a fill of its left half (半形) or all of it (全形).
-struct ModeGlyph {
-  std::string glyph;
-  float fill = 0;  // plain glyph, half fill or full fill
-};
-
-// None for anything ModeLabel does not give, such as dictation and status messages.
-inline std::optional<ModeGlyph> ModeGlyphOf(const std::string& label) {
-  // Every character ModeLabel uses is 3 bytes in UTF-8.
-  if (label.size() != 3 && label.size() != 6 && label.size() != 9) return std::nullopt;
-  std::string mode = label.substr(0, 3), suffix = label.substr(3);
-  float fill = 0;
-  if (suffix.starts_with("全") || suffix.starts_with("半")) {
-    fill = suffix.starts_with("全") ? 1.0f : 0.5f;
-    suffix.erase(0, 3);
-  }
-  if (mode == "あ" && suffix.empty()) return ModeGlyph{"あ", fill};
-  if (mode != "Ａ" && mode != "ａ" && mode != "ㄅ" && mode != "拼") return std::nullopt;
-  if (!suffix.empty() && suffix != "簡" && suffix != "繁") return std::nullopt;
-  return ModeGlyph{mode == "Ａ" ? "A" : mode == "ａ" ? "a" : suffix == "簡" ? "簡" : "繁", fill};
-}
-
 // Forgets what the user chose and typed, in memory and in the saved file.
 void ClearChoices(Environment& env);
 // exclude-phrases.txt, beside Environment::userPhrasesPath.
@@ -416,17 +212,6 @@ void ReloadUserPhrases(Environment& env);
 
 // The user's own words (phrases.txt), newest first, that the speech model is asked to spell as they do.
 std::vector<std::string> DictationWords(const Environment& env);
-// A transcription without the fillers said between clauses (嗯、呃、欸), and without spaces at its end;
-// one that is nothing but a filler stays as it is.
-std::string CleanDictation(const std::string& text);
-
-// The longest recording: dictation stops and transcribes at it.
-constexpr std::chrono::seconds kDictationLimit{60};
-// The microphone's RMS level (Microphone::level) below which nothing is being said.
-constexpr float kSilentLevel = 0.006f;  // about -44 dBFS
-// A recording without its silence at either end (kSilentLevel, in 20 ms frames), keeping a little
-// around what was said; empty when it is silent throughout.
-std::vector<float> TrimSilence(const std::vector<float>& samples, int sampleRate);
 
 // OpenCC's table of Traditional characters to Simplified ones (core/data/TSCharacters.txt), each to
 // its first: one-to-one, and only where the UTF-16 length stays, so a composition's caret and
@@ -465,27 +250,6 @@ class SimplifiedClient final : public Client {
 // their next composition. Then removes the downloaded releases it did not choose, except one still
 // downloading. False, leaving env as it was, when that folder's data.txt cannot be loaded.
 bool UseNewestModels(Environment& env, const std::string& bundled, const std::string& downloaded);
-
-enum class Key {
-  kCharacter,  // anything else; see KeyEvent::characters
-  kSpace, kReturn, kTab, kBackspace, kEscape, kLeft, kRight, kUp, kDown,
-  kHome, kEnd, kPageUp, kPageDown, kForwardDelete,
-  kF6, kF7, kF8, kF9, kF10,  // 日's conversions of the whole composition, as every Japanese input method has them
-};
-
-struct KeyEvent {
-  Key key = Key::kCharacter;
-  // What the key types in the system's layout, with Shift and Caps Lock applied: what its key cap says,
-  // as the app would type it; empty for none.
-  std::string characters;
-  bool shift = false, control = false, alt = false, win = false, capsLock = false;
-  bool isP = false;  // the P key, for ⌃⇧P whatever it types
-  bool numpad = false;  // a key on the numeric keypad
-  char digitKey = 0;    // '1' to '9' for the digit row's keys, whatever the layout types with them
-  bool dead = false;    // the system's layout types nothing with it alone, but with the key after it (^ then e: ê)
-  uint8_t physicalKey = 0;  // Linux input code, zero for repeats and synthetic events
-  bool emojiList = false;  // the platform's own key for the emoji groups, which opens them where ~ would (Setting::kEmojiList)
-};
 
 class Controller {
  public:
@@ -615,7 +379,7 @@ class Controller {
   // 日 typed in romaji, with a Zhuyin layout: romaji typed in 英 or 中 is offered as 日.
   bool offersJapanese() const;
   // 日 typed in romaji, with a Zhuyin layout: Zhuyin syllables typed in it are offered as 中.
-  bool keepsTones() const { return japanese_ == 1 && RomanizationOf(keyboardLayout_) == Romanization::kNone; }
+  bool keepsTones() const { return japanese_ == 1 && RomanizationOf(spec_.keyboardLayout) == Romanization::kNone; }
   // The kana romaji keys spell with nothing left open, or none.
   std::optional<std::string> romajiKana(const std::string& keys);
   // Whether the kana are words of 日's lexicon (read if it was not yet), each a reading of two kana or more,
@@ -630,7 +394,7 @@ class Controller {
   std::unique_ptr<Composer> mandarin_;
   // The composer spells syllables in a romanization: Space commits, Return sends the letters.
   bool boBan() const { return !japanese_ && !romanized() && env_.settings->flag(Setting::kBoBan); }
-  bool romanized() const { return !japanese_ && RomanizationOf(keyboardLayout_) != Romanization::kNone; }
+  bool romanized() const { return !japanese_ && RomanizationOf(spec_.keyboardLayout) != Romanization::kNone; }
   // 日: what a key adds to the spelling of a kana: a romaji letter (- for ー, ' after n), or the Zhuyin
   // symbol the layout has on the key; empty for a key that is neither.
   std::string kanaUnit(const KeyEvent& event, char key) const;
@@ -799,11 +563,19 @@ class Controller {
   };
   std::optional<PinnedRow> pinnedRow_;
   std::string shown_;  // the composition as last shown, pending reading included
-  bool composerPersonal_ = true;  // personal_ when composer_ was made
-  bool abbreviated_ = false, omitTones_ = false, fuzzy_ = false, rememberChoices_ = false, openWord_ = false;  // the settings composer_ was made with
-  int keyboardLayout_ = 0;
-  unsigned models_ = 0;                                // and Environment::models
-  uint64_t userPhrasesVersion_ = 0;                    // and Environment::userPhrasesVersion
+  struct ComposerSpec {
+    bool personal = true;
+    bool abbreviated = false;
+    bool omitTones = false;
+    bool fuzzy = false;
+    bool rememberChoices = false;
+    bool openWord = false;
+    int keyboardLayout = 0;
+    int japanese = 0;
+    unsigned models = 0;
+    uint64_t userPhrasesVersion = 0;
+    bool operator==(const ComposerSpec&) const = default;
+  } spec_;
   // What English mode let through since the last other key, so Tab
   // can turn Zhuyin typed in the wrong mode back into a composition.
   std::string englishRun_;

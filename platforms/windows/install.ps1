@@ -1,4 +1,4 @@
-# Installs build\out (or -Source, an unpacked release) into Program Files
+﻿# Installs build\out (or -Source, an unpacked release) into Program Files
 # (where apps in a sandbox can read it), registers the input method, and starts
 # the engine server now and at sign-in, then opens the welcome window, which adds
 # it as a keyboard (the settings app with --welcome, which closes when it is added).
@@ -12,8 +12,13 @@ $ErrorActionPreference = 'Stop'
 $Dest = Join-Path $env:ProgramFiles 'Project Key'
 if (-not $Zip -and -not (Test-Path "$Source\ProjectKey.dll")) { throw 'run .\build.ps1 first' }
 
+function Quote-Arg([string]$s) {
+  '"' + ($s -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"'
+}
+
 if ($Elevated) {
-  $log = Join-Path $env:TEMP 'ProjectKey-install.log'
+  $logDir = Join-Path $env:ProgramData 'Project Key'
+  $log = Join-Path $logDir 'install.log'
   $staging = Join-Path $env:ProgramFiles 'Project Key Update'
   try {
     if ($Zip) {
@@ -67,7 +72,8 @@ if ($Elevated) {
       Set-ItemProperty $entry $flag.Key $flag.Value -Type DWord
     }
   } catch {
-    Set-Content $log "$_"
+    New-Item -ItemType Directory -Force $logDir -ErrorAction SilentlyContinue | Out-Null
+    Set-Content -LiteralPath $log "$_" -ErrorAction SilentlyContinue
     # A failed install leaves the server it found, so the input method keeps working.
     if ($serverAside -and (Test-Path $serverAside) -and -not (Test-Path $serverExe)) { Move-Item $serverAside $serverExe }
     exit 1
@@ -78,11 +84,14 @@ if ($Elevated) {
 }
 
 $pwsh = (Get-Process -Id $PID).Path
-$arguments = '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Elevated'
-$arguments += if ($Zip) { '-Zip', "`"$Zip`"", '-Digest', $Digest } else { '-Source', "`"$Source`"" }
+$arguments = '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Quote-Arg $PSCommandPath), '-Elevated'
+$arguments += if ($Zip) { '-Zip', (Quote-Arg $Zip), '-Digest', (Quote-Arg $Digest) } else { '-Source', (Quote-Arg $Source) }
 # Start-Process fails here only when the administrator prompt is declined or not allowed.
 try { $admin = Start-Process $pwsh -Verb RunAs -Wait -PassThru -ArgumentList $arguments } catch { if ($Setup) { exit 1223 }; throw }
-if ($admin.ExitCode) { throw "installing into $Dest failed: $(Get-Content (Join-Path $env:TEMP 'ProjectKey-install.log') -ErrorAction SilentlyContinue)" }
+if ($admin.ExitCode) {
+  $log = Join-Path $env:ProgramData 'Project Key\install.log'
+  throw "installing into $Dest failed: $(Get-Content -LiteralPath $log -ErrorAction SilentlyContinue)"
+}
 
 # The server runs as the user, not elevated.
 $server = Join-Path $Dest 'ProjectKeyServer.exe'
@@ -106,7 +115,7 @@ Write-Host "installed $Dest"
 # compatible). Builds are deterministic, so the PE header stamp tells versions apart.
 Add-Type -Namespace ProjectKeyInstall -Name Native -MemberDefinition @'
 [DllImport("kernel32.dll")] public static extern System.IntPtr OpenProcess(uint access, bool inherit, int pid);
-[DllImport("kernel32.dll")] public static extern bool ReadProcessMemory(System.IntPtr process, System.IntPtr address, byte[] buffer, int size, out int read);
+[DllImport("kernel32.dll")] public static extern bool ReadProcessMemory(System.IntPtr process, System.IntPtr address, byte[] buffer, System.UIntPtr size, out System.UIntPtr read);
 [DllImport("kernel32.dll")] public static extern bool CloseHandle(System.IntPtr handle);
 '@
 function Get-Stamp([byte[]]$header) { [BitConverter]::ToUInt32($header, [BitConverter]::ToInt32($header, 0x3C) + 8) }
@@ -117,8 +126,8 @@ $stale = Get-Process | ForEach-Object {
   if (-not $module) { return }
   $handle = [ProjectKeyInstall.Native]::OpenProcess(0x0410, $false, $process.Id)
   $header = [byte[]]::new(4096)
-  $read = 0
-  if ([ProjectKeyInstall.Native]::ReadProcessMemory($handle, $module.BaseAddress, $header, 4096, [ref]$read) -and (Get-Stamp $header) -ne $current) {
+  $read = [System.UIntPtr]::Zero
+  if ([ProjectKeyInstall.Native]::ReadProcessMemory($handle, $module.BaseAddress, $header, [System.UIntPtr]4096, [ref]$read) -and (Get-Stamp $header) -ne $current) {
     $process.ProcessName
   }
   [void][ProjectKeyInstall.Native]::CloseHandle($handle)

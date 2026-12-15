@@ -31,6 +31,7 @@ namespace {
 class ClassFactory : public IClassFactory {
  public:
   STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override {
+    if (!ppv) return E_POINTER;
     if (riid == IID_IUnknown || riid == IID_IClassFactory) {
       *ppv = this;
       AddRef();

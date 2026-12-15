@@ -4,7 +4,7 @@
 
 #include <algorithm>
 
-#include "Controller.h"
+#include "Client.h"
 #include "PanelMetrics.h"
 
 NSString *const PKAppearanceKey = @"Appearance";
@@ -214,6 +214,9 @@ NSColor *PKThemePresetColor(NSInteger choice) {
   CGFloat _oldRowTop;
   PanelHit _hover;  // the candidate under the pointer
   NSTrackingArea *_tracking;
+  PKPanelContent *_cellsContent;
+  CGFloat _cellsReservedPageWidth;
+  std::vector<std::vector<CellBox>> _cachedCells;
 }
 
 - (instancetype)initWithFrame:(NSRect)frame {
@@ -280,6 +283,7 @@ NSColor *PKThemePresetColor(NSInteger choice) {
 }
 
 - (std::vector<std::vector<CellBox>>)cells {
+  if (_cellsContent == self.content && self.content != nil && _cellsReservedPageWidth == self.reservedPageWidth) return _cachedCells;
   std::vector<std::vector<CellBox>> rows;
   for (NSArray<NSString *> *row in self.content.rows) {
     std::vector<int> spans;
@@ -291,7 +295,10 @@ NSColor *PKThemePresetColor(NSInteger choice) {
     rows.push_back(self.content.vertical ? ColumnCells(naturalWidths, self.content.pageLabel ? PageLineWidth(self.reservedPageWidth) : 0)
                                          : RowCells(spans, naturalWidths, static_cast<float>(ColumnWidth()), self.content.gridAligned));
   }
-  return rows;
+  _cellsContent = self.content;
+  _cellsReservedPageWidth = self.reservedPageWidth;
+  _cachedCells = rows;
+  return _cachedCells;
 }
 
 - (CGFloat)cellsRight:(const std::vector<std::vector<CellBox>> &)cells {
@@ -899,9 +906,11 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
       CGFloat e = Ease(t);
       const auto bounds = resize.at(e);
       [panel->_panel setFrame:NSMakeRect(bounds.x, bounds.y, bounds.width, bounds.height) display:YES];
-      [panel->_panel invalidateShadow];
       panel->_view.progress = e;
-      if (t >= 1) panel->_morphTimer = nil;
+      if (t >= 1) {
+        [panel->_panel invalidateShadow];
+        panel->_morphTimer = nil;
+      }
     }];
     [NSRunLoop.currentRunLoop addTimer:_morphTimer forMode:NSRunLoopCommonModes];
   } else {
@@ -1032,6 +1041,7 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
 @implementation PKModeGlyphView
 
 - (void)drawRect:(NSRect)dirtyRect {
+  if (self.glyph.length == 0) return;
   NSRect bounds = self.bounds;
   CGFloat size = ([self.glyph isEqualToString:@"A"] || [self.glyph isEqualToString:@"a"]) ? 18 : 17.5;
   NSFont *font = [NSFont fontWithName:@"PingFang TC Semibold" size:size] ?: [NSFont boldSystemFontOfSize:size];

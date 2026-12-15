@@ -3,6 +3,8 @@
 #import <ApplicationServices/ApplicationServices.h>
 #import <Carbon/Carbon.h>
 
+#include "Settings.h"
+
 NSString *const PKProofPreviewKey = @"ProofPreview";
 NSString *const PKChoosingProofKey = @"ChoosingProof";
 NSString *const PKAbbreviatedKey = @"Abbreviated";
@@ -255,66 +257,32 @@ void PKLaunchSettingsApp(BOOL welcome) {
 @implementation PKSettingsWindow
 
 + (void)registerDefaults {
-  [PKDefaults() registerDefaults:@{
-    PKAbbreviatedKey : @NO,
-    PKOmitTonesKey : @NO,
-    PKFuzzySoundsKey : @NO,
-    PKEmojiListKey : @NO,
+  // The engine's defaults (Settings::DefaultValue), except the settings whose absence means unset.
+  NSMutableDictionary *defaults = [NSMutableDictionary dictionary];
+  for (int i = 0; i < static_cast<int>(ProjectKey::Setting::kCount); ++i) {
+    auto setting = static_cast<ProjectKey::Setting>(i);
+    switch (setting) {
+      case ProjectKey::Setting::kProofPreviewLastOn:   // Controller::toggleProof
+      case ProjectKey::Setting::kChoosingProofLastOn:
+      case ProjectKey::Setting::kCustomThemeColor:     // 自訂 is a + until a color is picked
+      case ProjectKey::Setting::kCustomBadgeColor:
+        continue;
+      default:
+        defaults[@(ProjectKey::Settings::Name(setting))] = @(ProjectKey::Settings::DefaultValue(setting));
+    }
+  }
+  [defaults addEntriesFromDictionary:@{
+    PKCandidatePositionKey : @1,  // before the cursor, as the system Zhuyin input does
     PKEmojiKeyCodeKey : @(kVK_ANSI_Grave),
     PKEmojiModifiersKey : @(NSEventModifierFlagShift),
-    PKAssociatedPhrasesKey : @NO,
-    PKRememberChoicesKey : @YES,
-    PKEnglishModeKey : @YES,
-    PKShiftToggleKey : @YES,
-    PKFullWidthToggleKey : @YES,
-    PKModePerAppKey : @NO,
-    PKShowModeOnFocusKey : @YES,
-    PKShowWidthFillKey : @YES,
-    PKCapsLockToggleKey : @NO,
-    PKJapaneseKey : @0,
-    PKEnglishToZhuyinKey : @YES,
-    PKZhuyinToEnglishKey : @YES,
     PKTabInterceptKey : @NO,
-    PKTraditionalChineseKey : @YES,
-    PKSimplifiedKey : @NO,
-    PKSimplifiedToggleKey : @NO,
     PKSimplifiedKeyCodeKey : @(kVK_ANSI_F),
     PKSimplifiedModifiersKey : @(NSEventModifierFlagControl | NSEventModifierFlagShift),
-    PKDictationKey : @NO,
     PKDictationKeyCodeKey : @(kVK_RightOption),
     PKDictationModifiersKey : @0,
-    PKSpeechModelKey : @0,
-    PKCheckForUpdatesKey : @YES,
-    PKAppearanceKey : @3,  // 自動
-    PKThemeColorKey : @0,  // 青綠
-    PKBadgeColorKey : @9,  // 跟隨主題色
-    PKProofPreviewKey : @1,
-    PKChoosingProofKey : @1,
-    PKInputWindowKey : @NO,
-    PKCandidatePositionKey : @1,  // before the cursor, as the system Zhuyin input does
-    PKNextDoubtfulKey : @YES,
-    PKKeypadPicksKey : @YES,
-    PKWheelScrollKey : @YES,
-    PKSpaceActionKey : @0,  // 選字
-    PKReturnActionKey : @0,  // 原樣送出
-    PKGridColumnsKey : @0,
     PKCandidateSizeKey : @0,
-    PKRowWidthKey : @0,
-    @"StatsShape" : @0,
-    @"StatsLegends" : @0,
-    PKTypingStatsKey : @NO,
-    PKSwitchLifeKey : @50000000,
-    PKTypingCandidatesKey : @YES,
-    PKDigitPicksKey : @NO,
-    PKJucheKey : @NO,
-    PKEnglishPhraseFirstKey : @NO,
-    PKControlPunctuationKey : @NO,
-    PKCompositionLimitKey : @0,
-    PKBoBanKey : @NO,
-    PKVerticalKey : @0,
-    PKKeyboardLayoutKey : @0,
-    PKSimplifiedKeyboardLayoutKey : @-1,
   }];
+  [PKDefaults() registerDefaults:defaults];
 }
 
 @end

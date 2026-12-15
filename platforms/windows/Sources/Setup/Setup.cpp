@@ -80,8 +80,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
   // Windows' own tar (libarchive) reads zip files.
   wchar_t system[MAX_PATH];
   GetSystemDirectoryW(system, MAX_PATH);
+  // Keep package.zip so SetupWindow passes -Zip + SHA-256 digest to elevated install.ps1, which copies
+  // and verifies it inside admin-only Program Files before unpacking.
   long unpacked = Run(Quoted(fs::path(system) / L"tar.exe") + L" -xf " + Quoted(zip) + L" -C " + Quoted(dir), CREATE_NO_WINDOW);
-  fs::remove(zip, error);
   if (unpacked != 0) {
     fs::remove_all(dir, error);
     return Fail(L"無法解壓縮安裝檔案，請確認磁碟空間後重試。");

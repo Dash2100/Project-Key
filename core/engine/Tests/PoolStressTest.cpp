@@ -100,6 +100,33 @@ int main(int argc, char** argv) {
   finished = true;
   watchdog.join();
   for (std::thread& hog : hogs) hog.join();
+  // Concurrent callers must also serialize cleanly without clobbering task_/count_/done_.
+  if (!repeated && !missed) {
+    constexpr int kCallers = 4, kRounds = 200;
+    std::atomic<uint64_t> concurrentErrors{0};
+    std::vector<std::thread> callers;
+    for (int t = 0; t < kCallers; t++) {
+      callers.emplace_back([&, t] {
+        std::mt19937 localRand(9000 + t);
+        for (int r = 0; r < kRounds; r++) {
+          int count = 2 + static_cast<int>(localRand() % 30);
+          std::vector<std::atomic<int>> localRan(count);
+          for (auto& a : localRan) a.store(0, std::memory_order_relaxed);
+          ProjectKey::Pool::Shared().run(count, [&](int idx) {
+            localRan[idx].fetch_add(1, std::memory_order_relaxed);
+          });
+          for (int i = 0; i < count; i++) {
+            if (localRan[i].load(std::memory_order_relaxed) != 1) concurrentErrors++;
+          }
+        }
+      });
+    }
+    for (std::thread& c : callers) c.join();
+    if (concurrentErrors) {
+      std::printf("pool: %llu concurrent-caller errors\n", static_cast<unsigned long long>(concurrentErrors.load()));
+      return 1;
+    }
+  }
   std::printf("pool: %llu calls in %d s with %d spinning threads: %llu blocks ran twice or more, %llu did not run\n",
               static_cast<unsigned long long>(calls.load()), seconds, spinners, static_cast<unsigned long long>(repeated.load()),
               static_cast<unsigned long long>(missed.load()));

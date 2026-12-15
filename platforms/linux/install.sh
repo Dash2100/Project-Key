@@ -299,15 +299,15 @@ fi
 step "將 Project Key 加入 Fcitx5 的輸入法"
 profile=$config/fcitx5/profile
 was_running=false
-pgrep -x fcitx5 >/dev/null && was_running=true
+pgrep -u "$(id -u)" -x fcitx5 >/dev/null && was_running=true
 if [ -f "$profile" ] && grep -qx 'Name=projectkey' "$profile"; then
   note "已加入。"
 else
   # Fcitx5 writes the profile as it exits, so it is stopped before the profile changes.
   if [ "$was_running" = true ]; then
     fcitx5-remote -e 2>/dev/null || true
-    for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x fcitx5 >/dev/null || break; sleep 0.5; done
-    pkill -x fcitx5 2>/dev/null || true
+    for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -u "$(id -u)" -x fcitx5 >/dev/null || break; sleep 0.5; done
+    pkill -u "$(id -u)" -x fcitx5 2>/dev/null || true
   fi
   mkdir -p "$config/fcitx5"
   if [ -f "$profile" ]; then

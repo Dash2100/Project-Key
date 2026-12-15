@@ -48,26 +48,13 @@ std::u16string ToUtf16(const std::string& s) {
 
 std::string ToUtf8(const std::u16string& s) {
   std::string out;
+  out.reserve(s.size() * 3);
   for (size_t i = 0; i < s.size(); i++) {
     char32_t cp = s[i];
     if (cp >= 0xd800 && cp < 0xdc00 && i + 1 < s.size() && s[i + 1] >= 0xdc00 && s[i + 1] < 0xe000) {
       cp = 0x10000 + ((cp - 0xd800) << 10) + (s[++i] - 0xdc00);
     }
-    if (cp < 0x80) {
-      out += static_cast<char>(cp);
-    } else if (cp < 0x800) {
-      out += static_cast<char>(0xc0 | cp >> 6);
-      out += static_cast<char>(0x80 | (cp & 0x3f));
-    } else if (cp < 0x10000) {
-      out += static_cast<char>(0xe0 | cp >> 12);
-      out += static_cast<char>(0x80 | (cp >> 6 & 0x3f));
-      out += static_cast<char>(0x80 | (cp & 0x3f));
-    } else {
-      out += static_cast<char>(0xf0 | cp >> 18);
-      out += static_cast<char>(0x80 | (cp >> 12 & 0x3f));
-      out += static_cast<char>(0x80 | (cp >> 6 & 0x3f));
-      out += static_cast<char>(0x80 | (cp & 0x3f));
-    }
+    AppendUtf8(out, static_cast<uint32_t>(cp));
   }
   return out;
 }
@@ -180,7 +167,11 @@ std::string FullWidth(char c) {
 }  // namespace
 
 uint32_t Utf16Length(const std::string& utf8) {
-  return static_cast<uint32_t>(ToUtf16(utf8).size());
+  uint32_t units = 0;
+  for (size_t i = 0; i < utf8.size();) {
+    units += NextCodePoint(utf8, i) >= 0x10000 ? 2u : 1u;
+  }
+  return units;
 }
 
 size_t Utf8Bytes(const std::string& utf8, uint32_t units) {
@@ -190,132 +181,6 @@ size_t Utf8Bytes(const std::string& utf8, uint32_t units) {
     n += cp >= 0x10000 ? 2 : 1;
   }
   return i;
-}
-
-int Settings::DefaultValue(Setting setting) {
-  switch (setting) {
-    case Setting::kProofPreview:
-    case Setting::kChoosingProof:
-      return 1;  // 有可疑字時
-    case Setting::kAppearance:
-#ifdef _WIN32
-      return 5;  // 自動, numbered after Windows' materials
-#else
-      return 3;  // 自動, as macOS registers it
-#endif
-    case Setting::kCapsLockToggle:
-    case Setting::kAbbreviated:
-    case Setting::kBoBan:
-    case Setting::kOmitTones:
-    case Setting::kFuzzySounds:
-    case Setting::kCandidatePosition:
-    case Setting::kGridColumns:
-    case Setting::kRowWidth:
-    case Setting::kKeyboardLayout:
-    case Setting::kAssociatedPhrases:
-    case Setting::kDictation:
-    case Setting::kSimplified:
-    case Setting::kSimplifiedToggle:
-    case Setting::kTraditional:
-    case Setting::kProofPreviewLastOn:
-    case Setting::kChoosingProofLastOn:
-    case Setting::kModePerApp:
-    case Setting::kInputWindow:
-    case Setting::kVertical:
-    case Setting::kJapanese:
-    case Setting::kSpeechModel:
-    case Setting::kSpaceAction:
-    case Setting::kReturnAction:
-    case Setting::kEmojiList:
-    case Setting::kStatsShape:
-    case Setting::kStatsLegends:
-    case Setting::kTypingStats:
-    case Setting::kCompositionLimit:
-    case Setting::kDigitPicks:
-    case Setting::kJuche:
-    case Setting::kEnglishPhraseFirst:
-    case Setting::kControlPunctuation:
-      return 0;
-    case Setting::kSwitchLife: return 50000000;
-    case Setting::kSimplifiedKeyboardLayout:
-      return -1;  // the same as 繁體中文's
-    case Setting::kThemeColor:
-      return 0;  // 青綠
-    case Setting::kCustomThemeColor:
-    case Setting::kCustomBadgeColor:
-      return 0x14806f;
-    case Setting::kBadgeColor:
-      return Metrics::Colors::kFollowTheme;
-    case Setting::kWheelScroll:
-#ifdef _WIN32
-      return 0;
-#else
-      return 1;
-#endif
-    default:
-      return 1;  // every switch is on by default
-  }
-}
-
-const char* Settings::Name(Setting setting) {
-  switch (setting) {
-    case Setting::kProofPreview: return "ProofPreview";
-    case Setting::kChoosingProof: return "ChoosingProof";
-    case Setting::kProofPreviewLastOn: return "ProofPreviewLastOn";
-    case Setting::kChoosingProofLastOn: return "ChoosingProofLastOn";
-    case Setting::kAbbreviated: return "Abbreviated";
-    case Setting::kOmitTones: return "OmitTones";
-    case Setting::kFuzzySounds: return "FuzzySounds";
-    case Setting::kRememberChoices: return "RememberChoices";
-    case Setting::kShiftToggle: return "ShiftToggle";
-    case Setting::kFullWidthToggle: return "FullWidthToggle";
-    case Setting::kCapsLockToggle: return "CapsLockToggle";
-    case Setting::kEnglishToZhuyin: return "EnglishToZhuyin";
-    case Setting::kZhuyinToEnglish: return "ZhuyinToEnglish";
-    case Setting::kAppearance: return "Appearance";
-    case Setting::kCandidatePosition: return "CandidatePosition";
-    case Setting::kNextDoubtful: return "NextDoubtful";
-    case Setting::kKeypadPicks: return "KeypadPicks";
-    case Setting::kGridColumns: return "GridColumns";
-    case Setting::kRowWidth: return "RowWidth";
-    case Setting::kKeyboardLayout: return "KeyboardLayout";
-    case Setting::kAssociatedPhrases: return "AssociatedPhrases";
-    case Setting::kDictation: return "Dictation";
-    case Setting::kSimplified: return "Simplified";
-    case Setting::kSimplifiedToggle: return "SimplifiedToggle";
-    case Setting::kCheckForUpdates: return "CheckForUpdates";
-    case Setting::kTraditional: return "Traditional";
-    case Setting::kSimplifiedKeyboardLayout: return "SimplifiedKeyboardLayout";
-    case Setting::kThemeColor: return "ThemeColor";
-    case Setting::kCustomThemeColor: return "CustomThemeColor";
-    case Setting::kEnglishMode: return "EnglishMode";
-    case Setting::kModePerApp: return "ModePerApp";
-    case Setting::kShowModeOnFocus: return "ShowModeOnFocus";
-    case Setting::kShowWidthFill: return "ShowWidthFill";
-    case Setting::kInputWindow: return "InputWindow";
-    case Setting::kBadgeColor: return "BadgeColor";
-    case Setting::kCustomBadgeColor: return "CustomBadgeColor";
-    case Setting::kVertical: return "Vertical";
-    case Setting::kJapanese: return "Japanese";
-    case Setting::kSpeechModel: return "SpeechModel";
-    case Setting::kSpaceAction: return "SpaceAction";
-    case Setting::kReturnAction: return "ReturnAction";
-    case Setting::kEmojiList: return "EmojiList";
-    case Setting::kWheelScroll: return "WheelScroll";
-    case Setting::kCompositionLimit: return "CompositionLimit";
-    case Setting::kStatsShape: return "StatsShape";
-    case Setting::kStatsLegends: return "StatsLegends";
-    case Setting::kTypingStats: return "TypingStats";
-    case Setting::kSwitchLife: return "SwitchLife";
-    case Setting::kDigitPicks: return "DigitPicks";
-    case Setting::kEnglishPhraseFirst: return "EnglishPhraseFirst";
-    case Setting::kControlPunctuation: return "ControlPunctuation";
-    case Setting::kJuche: return "Juche";
-    case Setting::kBoBan: return "BoBan";
-    case Setting::kTypingCandidates: return "TypingCandidates";
-    case Setting::kTraditionalChinese: return "TraditionalChinese";
-  }
-  return "";
 }
 
 Controller::Controller(Environment& environment, Client& client, bool personal)
@@ -357,40 +222,31 @@ void Controller::makeComposer() {
   ReloadUserPhrases(env_);
   if (env_.lm) env_.lm->setJuche(env_.settings->flag(Setting::kJuche));  // a new composition looks dates up again
   // The composer keeps the words it looked up, so new user phrases need a new one.
-  if (composer_ && abbreviated == abbreviated_ && omitTones == omitTones_ && fuzzy == fuzzy_ && rememberChoices == rememberChoices_ && openWord == openWord_ && keyboardLayout == keyboardLayout_ && env_.models == models_ &&
-      env_.userPhrasesVersion == userPhrasesVersion_ && personal_ == composerPersonal_ && japanese == japanese_) {
-    return;
-  }
+  ComposerSpec next{personal_, abbreviated, omitTones, fuzzy, rememberChoices, openWord, keyboardLayout, japanese,
+                    env_.models, env_.userPhrasesVersion};
+  if (composer_ && next == spec_) return;
+  spec_ = next;
   japanese_ = japanese;
   romaji_.clear();
   mandarin_.reset();
-  userPhrasesVersion_ = env_.userPhrasesVersion;
-  abbreviated_ = abbreviated;
-  omitTones_ = omitTones;
-  fuzzy_ = fuzzy;
-  rememberChoices_ = rememberChoices;
-  openWord_ = openWord;
-  keyboardLayout_ = keyboardLayout;
-  models_ = env_.models;
-  composerPersonal_ = personal_;
   if (japanese_) {  // its lexicon's words by themselves: the other models are Mandarin's, but for the user
     // model, whose kana readings never meet Zhuyin's.
     // On the layout's keys, which trackZhuyin keeps for Tab to make 中 of.
-    composer_ = std::make_unique<Composer>(env_.japanese, env_.japaneseBigram, rememberChoices && personal_ ? env_.userModel : nullptr, Composer::kContextWeight, Composer::kTrigramWeight,
-                                           nullptr, Composer::kCharWeight, nullptr, true, false, false, KeyboardLayout(keyboardLayout));
+    composer_ = std::make_unique<Composer>(env_.japanese, env_.japaneseBigram, spec_.rememberChoices && personal_ ? env_.userModel : nullptr, Composer::kContextWeight, Composer::kTrigramWeight,
+                                           nullptr, Composer::kCharWeight, nullptr, true, false, false, KeyboardLayout(spec_.keyboardLayout));
     loadKana(japanese_);
     return;
   }
   composer_ = makeMandarin();
-  composer_->setOpenWord(openWord_);
+  composer_->setOpenWord(spec_.openWord);
 }
 
 std::unique_ptr<Composer> Controller::makeMandarin() const {
   // An app that is not trusted with what was typed elsewhere neither reads nor teaches the choices either.
-  bool learns = rememberChoices_ && personal_;
+  bool learns = spec_.rememberChoices && personal_;
   auto composer = std::make_unique<Composer>(env_.lm, env_.bigram, learns ? env_.userModel : nullptr, Composer::kContextWeight,
                                              Composer::kTrigramWeight, env_.chars, Composer::kCharWeight, learns ? env_.personal : nullptr,
-                                             abbreviated_, omitTones_, fuzzy_, KeyboardLayout(keyboardLayout_), RomanizationOf(keyboardLayout_));
+                                             spec_.abbreviated, spec_.omitTones, spec_.fuzzy, KeyboardLayout(spec_.keyboardLayout), RomanizationOf(spec_.keyboardLayout));
   composer->setProfile(profile_);
   composer->setDeferredRerank(deferRerank_);
   if (learns && env_.userChoices) composer->setUserChoices(env_.userChoices);
@@ -517,58 +373,6 @@ std::vector<std::string> DictationWords(const Environment& env) {
   return words;
 }
 
-std::string CleanDictation(const std::string& text) {
-  // Fillers are dropped when they make a clause of their own (「嗯，」) or open one (「呃我想」).
-  auto isFiller = [](char32_t c) { return c == U'嗯' || c == U'呃' || c == U'欸'; };
-  auto isBreak = [](char32_t c) {
-    return c == U'，' || c == U'。' || c == U'、' || c == U'！' || c == U'？' || c == U'；' || c == U'：' || c == ',' ||
-           c == '.' || c == '!' || c == '?' || c == ' ';
-  };
-  std::string out;
-  bool clauseStart = true;
-  for (size_t i = 0; i < text.size();) {
-    size_t start = i;
-    char32_t c = NextCodePoint(text, i);
-    if (clauseStart && isFiller(c)) {
-      // The filler's run, and the break after it when it is a clause of its own.
-      size_t end = i;
-      while (end < text.size()) {
-        size_t next = end;
-        char32_t following = NextCodePoint(text, next);
-        if (!isFiller(following) && !isBreak(following)) break;
-        end = next;
-      }
-      i = end;
-      continue;
-    }
-    // A break right after a dropped clause, or at the start, goes with it.
-    if (isBreak(c) && out.empty()) continue;
-    clauseStart = isBreak(c);
-    out.append(text, start, i - start);
-  }
-  while (!out.empty() && out.back() == ' ') out.pop_back();
-  // Nothing but a filler was said on purpose, as an answer.
-  return out.empty() && !text.empty() ? text : out;
-}
-
-std::vector<float> TrimSilence(const std::vector<float>& samples, int sampleRate) {
-  const size_t frame = static_cast<size_t>(sampleRate) / 50;  // 20 ms
-  const size_t before = static_cast<size_t>(sampleRate) / 5, after = static_cast<size_t>(sampleRate) * 3 / 10;  // kept around speech
-  size_t first = samples.size(), last = 0;
-  for (size_t start = 0; frame && start < samples.size(); start += frame) {
-    size_t end = std::min(start + frame, samples.size());
-    double energy = 0;
-    for (size_t i = start; i < end; i++) energy += samples[i] * samples[i];
-    if (std::sqrt(energy / static_cast<double>(end - start)) <= kSilentLevel) continue;
-    first = std::min(first, start);
-    last = end;
-  }
-  if (first >= last) return {};
-  first = first > before ? first - before : 0;
-  last = std::min(last + after, samples.size());
-  return {samples.begin() + static_cast<std::ptrdiff_t>(first), samples.begin() + static_cast<std::ptrdiff_t>(last)};
-}
-
 std::shared_ptr<const std::unordered_map<char32_t, char32_t>> LoadSimplified(const std::string& path) {
   std::ifstream file(Path(path));
   if (!file) return nullptr;
@@ -595,10 +399,7 @@ std::string ToSimplified(const std::unordered_map<char32_t, char32_t>& table, co
       out.append(text, start, i - start);
       continue;
     }
-    char32_t c = found->second;
-    out += ToUtf8(c > 0xffff ? std::u16string{static_cast<char16_t>(0xd800 + ((c - 0x10000) >> 10)),
-                                              static_cast<char16_t>(0xdc00 + ((c - 0x10000) & 0x3ff))}
-                             : std::u16string(1, static_cast<char16_t>(c)));
+    AppendUtf8(out, static_cast<uint32_t>(found->second));
   }
   return out;
 }
@@ -632,7 +433,7 @@ PanelContent SimplifiedClient::convert(const PanelContent& content) const {
 }
 
 void Controller::learn(const std::string& committed) {
-  if (!rememberChoices_ || !personal_ || !env_.personal || japanese_) return;  // the personal model is Mandarin's
+  if (!spec_.rememberChoices || !personal_ || !env_.personal || japanese_) return;  // the personal model is Mandarin's
   env_.personal->learn(committed);
   env_.personalDirty = true;
   SavePersonal(env_, /*force=*/false);
@@ -1122,7 +923,7 @@ bool Controller::handleKeyEvent(const KeyEvent& original) {
     return false;
   }
   // 全拼 types ü as v, which a keyboard with an ü key types with it too, within a syllable (lü: 綠).
-  if (romanized() && RomanizationOf(keyboardLayout_) < Romanization::kMicrosoft && event.characters == "ü" &&
+  if (romanized() && RomanizationOf(spec_.keyboardLayout) < Romanization::kMicrosoft && event.characters == "ü" &&
       composer_->hasPendingReading() && composer_->isReadingKey('v')) {
     event.characters = "v";
   }
@@ -1514,7 +1315,7 @@ void Controller::updateZhuyinOffers() {
   if (!env_.mixedWords) return;
   // A capital the app typed begins the word: Shift+C then ㄓˊ for CP值.
   std::string keys = capital_ ? static_cast<char>(capital_ - 'A' + 'a') + zhuyinKeys_ : zhuyinKeys_;
-  const auto* layout = KeyboardLayout(keyboardLayout_);
+  const auto* layout = KeyboardLayout(spec_.keyboardLayout);
   // Letters (or digits, as in 5G) where a syllable may begin, then whole syllables to the end: cp, then ㄓˊ.
   for (size_t start = 0; start < keys.size() && !(capital_ && start > 0); start++) {
     if (start > 0 && keys[start - 1] != ' ' && !composer_->isToneKey(keys[start - 1])) continue;
@@ -1569,7 +1370,7 @@ void Controller::updateRomanOffers() {
   bool whole = false;
   if (keys.size() <= 64) {
     whole = !roman_.literal && composer_->isSyllableKeys(lower);
-    roman_.offers = words.pinyinMatches(RomanizationOf(keyboardLayout_), lower);
+    roman_.offers = words.pinyinMatches(RomanizationOf(spec_.keyboardLayout), lower);
     mixed = !roman_.offers.empty();
     if (auto name = words.officialCase(lower)) roman_.offers.push_back(*name);
     // Keep common words available on systems without a spelling service.
@@ -1600,7 +1401,7 @@ void Controller::updateRomanOffers() {
   if (explicitCase) roman_.offers.insert(roman_.offers.begin(), keys);
   else roman_.offers.push_back(keys);
   roman_.preferred = roman_.literal || explicitCase || mixed || (roman_.known && !whole);
-  if (!explicitCase && roman_.known && personal_ && rememberChoices_ && env_.userChoices) {
+  if (!explicitCase && roman_.known && personal_ && spec_.rememberChoices && env_.userChoices) {
     double best = 0;
     for (auto it = roman_.offers.begin(); it != roman_.offers.end(); ++it) {
       double score = env_.userChoices->boost("", "", "latin:" + lower, *it);
@@ -1614,7 +1415,7 @@ void Controller::updateRomanOffers() {
 }
 
 void Controller::sendRoman(std::string word, bool learn) {
-  if (learn && roman_.known && personal_ && rememberChoices_ && env_.userChoices) {
+  if (learn && roman_.known && personal_ && spec_.rememberChoices && env_.userChoices) {
     env_.userChoices->observe("", "", "latin:" + Lowercase(roman_.keys), word, roman_.offers.front());
     env_.userChoicesDirty = true;
     SaveUserChoices(env_, false);
@@ -2433,7 +2234,7 @@ void Controller::promoteSelected() {
   }
   std::string word = candidates_[selection_];
   std::string reading = composer_->readingOf(*segment, word, choosesFromEnd());
-  if (reading.empty() && fuzzy_) {  // the only word that has none: one of a near sound, which the typed Zhuyin does not read as
+  if (reading.empty() && spec_.fuzzy) {  // the only word that has none: one of a near sound, which the typed Zhuyin does not read as
     notice_ = "「" + word + "」是近似音，不能加入自訂詞";
     refresh();
     return;
@@ -2546,7 +2347,7 @@ void Controller::pick(int index, bool moveOn) {
     return;
   }
   // A later explicit Chinese pick must be able to undo a remembered preference for English.
-  if (roman_.known && personal_ && rememberChoices_ && env_.userChoices && symbolReading_.empty() && !activeStart_) {
+  if (roman_.known && personal_ && spec_.rememberChoices && env_.userChoices && symbolReading_.empty() && !activeStart_) {
     std::string reading = "latin:" + Lowercase(roman_.keys);
     for (const auto& word : roman_.offers) {
       if (env_.userChoices->boost("", "", reading, word) > 0 && env_.userChoices->forget(reading, word)) {
@@ -2758,7 +2559,7 @@ std::string Controller::kanaUnit(const KeyEvent& event, char key) const {
     bool letter = (key >= 'a' && key <= 'z') || key == '-' || (key == '\'' && romaji_ == std::vector<std::string>{"n"});
     return letter ? std::string(1, key) : "";
   }
-  std::vector<Formosa::Mandarin::BPMF::Component> components = KeyboardLayout(keyboardLayout_)->keyToComponents(key);
+  std::vector<Formosa::Mandarin::BPMF::Component> components = KeyboardLayout(spec_.keyboardLayout)->keyToComponents(key);
   return components.empty() ? "" : Formosa::Mandarin::BPMF(components[0]).composedString();
 }
 
@@ -2959,7 +2760,7 @@ Composer& Controller::mandarin() {
 
 bool Controller::offersJapanese() const {
   return env_.settings->get(Setting::kJapanese) == 1 && env_.settings->flag(Setting::kEnglishMode) &&
-         RomanizationOf(keyboardLayout_) == Romanization::kNone;
+         RomanizationOf(spec_.keyboardLayout) == Romanization::kNone;
 }
 
 // The keys typed after the words sent, whose keys, tone digits and ' go; empty when they don't line up.
@@ -2988,7 +2789,7 @@ void Controller::commitOverflow() {
   insertText(text);
   rememberCommitted(text);
   learn(text);
-  roman_.keys = KeysAfter(roman_.keys, sent, RomanizationOf(keyboardLayout_) >= Romanization::kMicrosoft);
+  roman_.keys = KeysAfter(roman_.keys, sent, RomanizationOf(spec_.keyboardLayout) >= Romanization::kMicrosoft);
   updateRomanOffers();
   pinnedRow_.reset();
 }
@@ -3140,7 +2941,7 @@ void Controller::pickAssociated(int index) {
 }
 
 void Controller::spell(Composition& composition) const {
-  Romanization romanization = RomanizationOf(keyboardLayout_);
+  Romanization romanization = RomanizationOf(spec_.keyboardLayout);
   size_t count = composer_->readingCount(), cursor = composer_->cursor();
   std::u16string text;
   std::vector<uint32_t> starts(count), ends(count);  // each syllable's place in the text
@@ -3236,8 +3037,8 @@ void Controller::refresh() {
   // The syllable still open without a tone shows as its Zhuyin, so what is being typed
   // stays visible (and Enter sends it so); its word shows once the syllable closes, and
   // in the candidates. Not while choosing, where the text is what is chosen, unless the
-  // candidates are always open, nor where Enter sends its word (openWord_).
-  bool showsWord = (choosing_ && !env_.candidatesAlwaysOpen) || (openWord_ && !japanese_);
+  // candidates are always open, nor where Enter sends its word (spec_.openWord).
+  bool showsWord = (choosing_ && !env_.candidatesAlwaysOpen) || (spec_.openWord && !japanese_);
   std::u16string open = showsWord ? u"" : ToUtf16(composer_->shownReading());
   uint32_t openGrowth = 0;
   // That word is a guess, so the proof row shows it marked in the sentence. With no syllable

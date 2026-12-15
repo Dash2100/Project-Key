@@ -17,15 +17,6 @@ constexpr DWORD kLaunchWaitMs = 3000;
 constexpr DWORD kRelaunchAfterFailureMs = 60000;
 constexpr size_t kMaxReply = 1 << 20;  // far beyond any real reply; a bigger one is not the server's
 
-bool InAppContainer() {
-  HANDLE token = nullptr;
-  if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return false;
-  DWORD isAppContainer = 0, size = sizeof(isAppContainer);
-  GetTokenInformation(token, TokenIsAppContainer, &isAppContainer, size, &size);
-  CloseHandle(token);
-  return isAppContainer != 0;
-}
-
 // Whether this process runs as the user signs in: medium integrity, not elevated.
 bool PlainUser() {
   HANDLE token = nullptr;
@@ -69,8 +60,10 @@ bool EngineClient::connect() {
   if (pipe_ != INVALID_HANDLE_VALUE) return true;
   const std::wstring& name = pipeName_;
   for (int attempt = 0; attempt < 2; attempt++) {
-    // The server may identify this client but not act as it.
-    pipe_ = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+    // The server may identify this client but not act as it. Request client R/W rights without
+    // FILE_CREATE_PIPE_INSTANCE so AppContainers matching the 0x12019b ACE succeed.
+    constexpr DWORD kPipeClientAccess = (FILE_GENERIC_READ | FILE_GENERIC_WRITE) & ~FILE_CREATE_PIPE_INSTANCE;
+    pipe_ = CreateFileW(name.c_str(), kPipeClientAccess, 0, nullptr, OPEN_EXISTING,
                         FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr);
     if (pipe_ != INVALID_HANDLE_VALUE) break;
     DWORD error = GetLastError();
@@ -102,7 +95,8 @@ bool EngineClient::connect() {
   // has only the pipe's own access rules.
   ULONG server = 0;
   std::wstring image = GetNamedPipeServerProcessId(pipe_, &server) ? ProcessImage(server) : L"?";
-  if (!image.empty() && !SamePath(image, ModuleDirectory(gInstance) + kServerExe)) {
+  // Fail closed for normal processes: only an AppContainer sandbox is permitted an unreadable server image.
+  if ((image.empty() && !InAppContainer()) || (!image.empty() && !SamePath(image, ModuleDirectory(gInstance) + kServerExe))) {
     disconnect();
     return false;
   }
@@ -111,6 +105,10 @@ bool EngineClient::connect() {
   DWORD mode = PIPE_READMODE_MESSAGE;
   SetNamedPipeHandleState(pipe_, &mode, nullptr, nullptr);
   if (!event_) event_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+  if (!event_) {
+    disconnect();
+    return false;
+  }
   return true;
 }
 
@@ -122,10 +120,13 @@ void EngineClient::disconnect() {
 std::optional<std::string> EngineClient::transact(const std::string& request, DWORD timeoutMs) {
   enum Result { kDone, kMore, kFailed };
   timedOut_ = false;
-  // Waits for an overlapped operation, at most timeoutMs.
+  const ULONGLONG deadline = GetTickCount64() + timeoutMs;
+  // Waits for an overlapped operation within the total remaining deadline.
   auto finish = [&](BOOL ok, OVERLAPPED& overlapped, DWORD& transferred) {
     if (!ok && GetLastError() == ERROR_IO_PENDING) {
-      if (WaitForSingleObject(event_, timeoutMs) != WAIT_OBJECT_0) {
+      ULONGLONG now = GetTickCount64();
+      DWORD remaining = now < deadline ? static_cast<DWORD>(deadline - now) : 0;
+      if (WaitForSingleObject(event_, remaining) != WAIT_OBJECT_0) {
         timedOut_ = true;
         CancelIoEx(pipe_, &overlapped);
         GetOverlappedResult(pipe_, &overlapped, &transferred, TRUE);

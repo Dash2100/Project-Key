@@ -10,7 +10,8 @@
 #include <string>
 #include <vector>
 
-#include "Controller.h"
+#include "Client.h"
+#include "Settings.h"
 
 namespace ProjectKey::Protocol {
 

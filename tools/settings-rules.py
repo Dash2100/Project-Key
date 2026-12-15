@@ -1,5 +1,8 @@
-"""Generate the shared desktop setting dependencies. Native code supplies the inputs."""
+"""Generate the shared desktop setting dependencies. Native code supplies the inputs.
+
+With --check, also checks that the Windows and iOS settings windows match core/engine/Settings.cpp defaults."""
 import argparse
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,9 +45,79 @@ def generate(target, template):
         path.write_text(result)
 
 
+def engine_defaults(win32=True):
+    """Settings::DefaultValue as built on Windows (win32=True) or POSIX (win32=False), by setting name."""
+    source = (ROOT / "core/engine/Settings.cpp").read_text()
+    body, names = source.split("const char* Settings::Name")
+    names = dict(re.findall(r'case Setting::(k\w+): return "(\w+)";', names))
+    defaults, pending, stack, fallback, in_default = {}, [], [], None, False
+    for line in body.split("\n"):
+        line = line.strip()
+        if line.startswith("#ifdef _WIN32"):
+            stack.append(win32)
+            continue
+        if line.startswith("#else"):
+            if stack:
+                stack[-1] = not stack[-1]
+            continue
+        if line.startswith("#endif"):
+            if stack:
+                stack.pop()
+            continue
+        if line.startswith("#"):
+            continue
+        if not all(stack):
+            continue
+        pending += re.findall(r"case Setting::(k\w+):", line)
+        in_default = in_default or line.startswith("default:")
+        returned = re.search(r"return ([^;]+);", line)
+        if returned:
+            value = int(returned.group(1), 0) if re.fullmatch(r"-?(0x)?[0-9a-f]+", returned.group(1)) else None
+            if in_default:
+                fallback, in_default = value, False
+            for setting in pending:
+                defaults[names[setting]] = value
+            pending = []
+    return {name: defaults.get(name, fallback) for name in names.values()}
+
+
+def check_windows_defaults():
+    source = (ROOT / "platforms/windows/Settings/MainWindow.xaml.cs").read_text()
+    defaults = engine_defaults(win32=True)
+    wrong = []
+    for name, fallback in re.findall(r'Bind\(\w+, "(\w+)"(?:, (true|false|-?\d+))?', source):
+        value = {"": 1, "true": 1, "false": 0}.get(fallback)
+        value = int(fallback) if value is None else value
+        if name in defaults and defaults[name] is not None and defaults[name] != value:
+            wrong.append(f"{name}: {value}, the engine's {defaults[name]}")
+    if wrong:
+        raise SystemExit("MainWindow.xaml.cs defaults differ from core/engine/Settings.cpp:\n  " + "\n  ".join(wrong))
+
+
+def check_ios_defaults():
+    # KeyboardViewController.mm intentionally overrides these two settings to ON on iOS.
+    ios_overrides = {"Abbreviated": 1, "AssociatedPhrases": 1}
+    source = (ROOT / "platforms/ios/App/ProjectKeyApp.swift").read_text()
+    defaults = engine_defaults(win32=False)
+    wrong = []
+    for name, fallback in re.findall(r'@AppStorage\("(\w+)",\s*store:\s*sharedDefaults\)\s*private var \w+\s*=\s*(true|false|-?\d+)', source):
+        if name not in defaults:
+            continue
+        expected = ios_overrides.get(name, defaults[name])
+        value = {"true": 1, "false": 0}.get(fallback)
+        value = int(fallback) if value is None else value
+        if expected is not None and expected != value:
+            wrong.append(f"{name}: {value}, expected {expected}")
+    if wrong:
+        raise SystemExit("ProjectKeyApp.swift defaults differ from core/engine/Settings.cpp:\n  " + "\n  ".join(wrong))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     for target, template in TARGETS.items():
         generate(target, template)
+    if args.check:
+        check_windows_defaults()
+        check_ios_defaults()

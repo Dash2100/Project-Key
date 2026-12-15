@@ -258,7 +258,16 @@ STDMETHODIMP TextService::Deactivate() {
     UnhookWindowsHookEx(keyHook_);
     keyHook_ = nullptr;
   }
-  if (activeService_ == this) activeService_ = previousActive_;
+  if (activeService_ == this) {
+    activeService_ = previousActive_;
+  } else {
+    for (TextService* cur = activeService_; cur; cur = cur->previousActive_) {
+      if (cur->previousActive_ == this) {
+        cur->previousActive_ = previousActive_;
+        break;
+      }
+    }
+  }
   previousActive_ = nullptr;
   if (dictatingService_ == this) dictatingService_ = nullptr;
   if (dictationTimer_) KillTimer(clickWindow_, dictationTimer_);
@@ -1031,6 +1040,7 @@ STDMETHODIMP TextService::OnLayoutChange(ITfContext* context, TfLayoutCode code,
   context->AddRef();
   std::shared_ptr<ITfContext> held(context, [](ITfContext* c) { c->Release(); });  // the session may run after this returns
   editSession(context, TF_ES_READ, [this, held](TfEditCookie cookie) {
+    if (!threadMgr_) return;
     HWND window = nullptr;
     RECT anchor = anchorRect(cookie, held.get(), &window);
     if (anchor.bottom > anchor.top) place(&anchor, window, false);  // no operations: the windows shown move

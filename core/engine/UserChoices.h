@@ -73,9 +73,12 @@ class UserChoices {
               int64_t day);
   void halve(const std::string& contextKey, const std::string& reading, const std::string& word, int64_t day);
   void prune(int64_t day);
+  void rebuildNewWordsIndex();
 
   // Keyed by contextKey + '\t' + reading + '\t' + word.
   std::unordered_map<std::string, Entry> entries_;
+  // Secondary index for `#` (new-word) entries: reading -> list of keys in entries_, for O(1) hot-path lookups.
+  std::unordered_map<std::string, std::vector<std::string>> newWordsByReading_;
   uint64_t version_ = 0;
 };
 
