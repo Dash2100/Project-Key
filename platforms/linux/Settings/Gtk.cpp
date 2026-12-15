@@ -1182,13 +1182,15 @@ void Restore(AdwAlertDialog*, const char* response, gpointer data) {
   }, old);
 }
 
-// Some icon themes alias both keyboard icons to the same Command glyph.
-// Draw the keyboard and shortcut key in the row's foreground, as Qt does.
+// Some icon themes alias both keyboard icons to the same Command glyph, and some have no
+// view-statistics, falling back to a signal meter. Draw them in the row's foreground, as Qt does.
 GtkWidget* SidebarIcon(const char* name) {
-  bool keyboard = std::strcmp(name, "input-keyboard-symbolic") == 0;
-  if (!keyboard && std::strcmp(name, "preferences-desktop-keyboard-shortcuts-symbolic") != 0) {
-    return gtk_image_new_from_icon_name(name);
-  }
+  enum Drawn { kShortcut, kKeyboard, kStatistics };
+  Drawn drawn;
+  if (std::strcmp(name, "input-keyboard-symbolic") == 0) drawn = kKeyboard;
+  else if (std::strcmp(name, "preferences-desktop-keyboard-shortcuts-symbolic") == 0) drawn = kShortcut;
+  else if (std::strcmp(name, "view-statistics-symbolic") == 0) drawn = kStatistics;
+  else return gtk_image_new_from_icon_name(name);
   GtkWidget* icon = gtk_drawing_area_new();
   gtk_widget_set_size_request(icon, 16, 16);
   gtk_widget_set_valign(icon, GTK_ALIGN_CENTER);
@@ -1201,7 +1203,12 @@ GtkWidget* SidebarIcon(const char* name) {
         cairo_translate(cr, (width - 16) / 2., (height - 16) / 2.);
         cairo_set_line_width(cr, 1.35);
         cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
-        if (GPOINTER_TO_INT(data)) {
+        if (GPOINTER_TO_INT(data) == kStatistics) {
+          for (auto [x, top] : std::initializer_list<std::pair<int, int>>{{2, 14}, {4, 9}, {8, 4}, {12, 7}}) {
+            cairo_move_to(cr, x, 14);
+            cairo_line_to(cr, x == 2 ? 14 : x, top);
+          }
+        } else if (GPOINTER_TO_INT(data) == kKeyboard) {
           cairo_arc(cr, 13, 5, 2, -G_PI_2, 0);
           cairo_arc(cr, 13, 11, 2, 0, G_PI_2);
           cairo_arc(cr, 3, 11, 2, G_PI_2, G_PI);
@@ -1226,7 +1233,7 @@ GtkWidget* SidebarIcon(const char* name) {
         }
         cairo_stroke(cr);
       },
-      GINT_TO_POINTER(keyboard), nullptr);
+      GINT_TO_POINTER(drawn), nullptr);
   return icon;
 }
 
