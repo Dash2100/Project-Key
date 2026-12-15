@@ -103,6 +103,9 @@ void SuppressAltMenu() {
 std::string LayoutText(WPARAM vk, UINT scanCode, bool* dead) {
   BYTE state[256];
   if (!GetKeyboardState(state)) return {};
+  // With Ctrl the layout types no , or . at all; the key's own character is what the engine looks up
+  // (Setting::kControlPunctuation). Ctrl with Alt is AltGr, part of the character.
+  if ((state[VK_CONTROL] & 0x80) && !(state[VK_MENU] & 0x80)) state[VK_CONTROL] = state[VK_LCONTROL] = state[VK_RCONTROL] = 0;
   wchar_t text[8];
   // 4: leaves the keyboard state as it is, a dead key waiting in it among the rest.
   int length = ToUnicodeEx(static_cast<UINT>(vk), scanCode, state, text, 8, 4, GetKeyboardLayout(0));

@@ -112,6 +112,7 @@ public sealed partial class MainWindow : Window {
     Bind(CapsLockToggle, "CapsLockToggle", false);
     Bind(ShiftToggle, "ShiftToggle");
     Bind(FullWidthToggle, "FullWidthToggle");
+    Bind(ControlPunctuation, "ControlPunctuation", false);
     Bind(ModePerApp, "ModePerApp", false);
     Bind(ShowModeOnFocus, "ShowModeOnFocus", true);
     Bind(ShowWidthFill, "ShowWidthFill", true);

@@ -839,6 +839,27 @@ int main(int argc, char** argv) {
   assert(controller.handleKey(Shifted("A")));
   assert(HasSuffix(client.committed, "A") && Utf16Length(client.committed) == committed + 3 && client.marked.empty());
 
+  // Ctrl 輸入標點: off, Ctrl+, is a shortcut too; on, it types ， after the syllable, its key ㄝ though it is,
+  // Ctrl+Shift+/ and ; type ？ and ：, and other shortcuts still pass through.
+  auto control = [](std::string characters, bool shift = false) {
+    KeyEvent event = Press(std::move(characters));
+    event.control = true;
+    event.shift = shift;
+    return event;
+  };
+  committed = Utf16Length(client.committed);
+  Type(controller, "rup ");
+  assert(!controller.handleKey(control(",")));
+  assert(Utf16Length(client.committed) == committed + 1 && client.marked.empty());
+  settings.set(Setting::kControlPunctuation, 1);
+  Type(controller, "rup ");
+  assert(controller.handleKey(control(",")) && controller.handleKey(control(".")) && controller.handleKey(control("?", true)) &&
+         controller.handleKey(control(":", true)) && controller.handleKey(control("!", true)));
+  assert(HasSuffix(client.marked, "，。？：！") && Utf16Length(client.marked) == 6);
+  assert(!controller.handleKey(copy));
+  assert(Utf16Length(client.committed) == committed + 7 && client.marked.empty());
+  settings.remove(Setting::kControlPunctuation);
+
   // Tapping Shift switches to English: keys pass through; tapping again switches back.
   client.indicator.clear();
   controller.showMode();  // focus only reports the mode

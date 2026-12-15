@@ -234,6 +234,7 @@ int Settings::DefaultValue(Setting setting) {
     case Setting::kDigitPicks:
     case Setting::kJuche:
     case Setting::kEnglishPhraseFirst:
+    case Setting::kControlPunctuation:
       return 0;
     case Setting::kSwitchLife: return 50000000;
     case Setting::kSimplifiedKeyboardLayout:
@@ -308,6 +309,7 @@ const char* Settings::Name(Setting setting) {
     case Setting::kSwitchLife: return "SwitchLife";
     case Setting::kDigitPicks: return "DigitPicks";
     case Setting::kEnglishPhraseFirst: return "EnglishPhraseFirst";
+    case Setting::kControlPunctuation: return "ControlPunctuation";
     case Setting::kJuche: return "Juche";
     case Setting::kBoBan: return "BoBan";
     case Setting::kTypingCandidates: return "TypingCandidates";
@@ -1145,7 +1147,11 @@ bool Controller::handleKeyEvent(const KeyEvent& original) {
   if (event.emojiList && !env_.englishMode && !choosing_ && !composer_->hasPendingReading() && openSymbolList("_emoji_groups_alone")) {
     return true;
   }
-  if (event.control || event.alt || event.win) {
+  // Ctrl 輸入標點: it goes on as Shift's punctuation does, the Ctrl in the event keeping the key from typing Zhuyin.
+  bool controlPunctuation = event.control && !event.alt && !event.win && CurrentMode(env_) == InputMode::kChinese &&
+                            env_.settings->flag(Setting::kControlPunctuation) &&
+                            composer_->hasPunctuation(SingleCharacter(event), /*control=*/true);
+  if ((event.control || event.alt || event.win) && !controlPunctuation) {
     forgetEnglishRun();
     bool proofToggle = event.control && event.shift && event.isP;
     if (proofToggle && !composer_->isEmpty()) {
@@ -1175,7 +1181,8 @@ bool Controller::handleKeyEvent(const KeyEvent& original) {
   if (plainTab && convertComposition()) return true;
   // Accept the highlighted word before tracking the next Zhuyin syllable. Numbered
   // choices take priority over the same keys on the phonetic layout.
-  if (choosing_ && boBan() && symbolReading_.empty() && event.key == Key::kCharacter && !event.shift && !event.numpad) {
+  if (choosing_ && boBan() && symbolReading_.empty() && event.key == Key::kCharacter && !event.shift && !event.control &&
+      !event.numpad) {
     char c = SingleCharacter(event);
     if (c && !(c >= '1' && c < '1' + columns()) && composer_->isReadingKey(c) && !composer_->isToneKey(c)) {
       pick(selection_);
@@ -1268,7 +1275,7 @@ void Controller::showEnglishHint() {
 
 void Controller::trackZhuyin(const KeyEvent& event) {
   char c = SingleCharacter(event);
-  bool typing = !choosing_ && !event.shift && !event.numpad &&
+  bool typing = !choosing_ && !event.shift && !event.control && !event.numpad &&
                 (event.key == Key::kSpace ? composer_->hasPendingReading() : c && composer_->isReadingKey(c));
   // Shift+letter commits and the app types the capital, which may begin the word the keys go on to spell.
   if (!choosing_ && event.shift && c >= 'A' && c <= 'Z' && !env_.fullWidth) {
@@ -1839,9 +1846,9 @@ bool Controller::handleComposing(const KeyEvent& event) {
     }
     endRomaji();
     bool letter = (key >= 'a' && key <= 'z') || (key >= 'A' && key <= 'Z');
-    bool run = romanized() && (empty || !roman_.keys.empty()) &&
+    bool run = romanized() && !event.control && (empty || !roman_.keys.empty()) &&
                (letter || (!roman_.literal && !empty && composer_->isReadingKey(key)));
-    if (run || (!japanese_ && !event.shift && composer_->isReadingKey(key))) {
+    if (run || (!japanese_ && !event.shift && !event.control && composer_->isReadingKey(key))) {
       if (empty) {
         std::string before = client_.textBeforeCaret();
         if (before.empty() && !client_.knowsTextBeforeCaret()) before = recentText_;
@@ -1875,7 +1882,7 @@ bool Controller::handleComposing(const KeyEvent& event) {
     // Apple's Zhuyin keyboard prints 、 on the \ key; McBopomofo's table has it on ', where ' is no Zhuyin.
     if (key == '\\' && !event.shift && !composer_->isReadingKey('\'')) key = '\'';
     if (japanese_ == 3) key = KanaPunctuationKey(key);
-    if (composer_->insertPunctuation(key)) {
+    if (composer_->insertPunctuation(key, event.control)) {
       // A romanization's punctuation sends the sentence with it, as pinyin input methods do: the
       // composition shows letters, so punctuation kept in it would open the window for itself.
       if (romanized() || boBan()) {

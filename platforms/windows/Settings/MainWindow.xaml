@@ -132,6 +132,10 @@
           <tk:SettingsCard Header="Shift+Space 切換全形" Description="全形時英數與符號打成全形">
             <ToggleSwitch x:Name="FullWidthToggle" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
+          <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="標點符號" />
+          <tk:SettingsCard Header="Ctrl 輸入標點" Description="Ctrl+, 成「，」、Ctrl+. 成「。」，取代 App 的同組快捷鍵">
+            <ToggleSwitch x:Name="ControlPunctuation" OffContent="關閉" OnContent="開啟" />
+          </tk:SettingsCard>
           <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="表情符號" />
           <tk:SettingsCard x:Name="EmojiListCard" Header="表情符號表" Description="按 ~ 開啟；關閉時直接打出～">
             <ToggleSwitch x:Name="EmojiList" OffContent="關閉" OnContent="開啟" />

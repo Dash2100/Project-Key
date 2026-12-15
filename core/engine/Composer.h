@@ -154,8 +154,11 @@ class Composer {
   KeyResult typeReadingKey(char key, bool singleSyllable = false);
   // Completes the pending syllable with tone 1 (the space bar).
   KeyResult completeWithFirstTone();
-  // Inserts a punctuation reading such as "<" for "，". False if unknown.
-  bool insertPunctuation(char key);
+  // Inserts a punctuation reading such as "<" for "，", or with control that key's with Ctrl ("," for "，"). False if
+  // unknown.
+  bool insertPunctuation(char key, bool control = false);
+  // Whether insertPunctuation knows the key.
+  bool hasPunctuation(char key, bool control = false) const { return !punctuationReading(key, control).empty(); }
   // Inserts a reading of symbols, such as "_punctuation_list" for the list ` opens, or 日's kana with the
   // letters typed for it (typedLetters). False if unknown.
   bool insertSymbols(const std::string& reading, const std::string& letters = "");
@@ -288,6 +291,7 @@ class Composer {
   bool choose(const Segment& segment, const std::string& value, bool fromEnd = false);
 
  private:
+  std::string punctuationReading(char key, bool control) const;
   KeyResult insertPendingSyllable(const Reading& untoned);
   bool startsSyllable(char key) const;
   bool moveInitialForward(char key);

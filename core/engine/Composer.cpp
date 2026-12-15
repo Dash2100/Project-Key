@@ -1435,12 +1435,23 @@ void Composer::endOpenSyllable() {
   walk();
 }
 
-bool Composer::insertPunctuation(char key) {
+std::string Composer::punctuationReading(char key, bool control) const {
+  // McBopomofo's Ctrl readings are every layout's. Microsoft 注音's Ctrl+Shift+/ and Ctrl+Shift+; type ？ and ：,
+  // which are what those keys type with Shift alone.
+  if (control && key != '?' && key != ':') {
+    std::string reading = "_ctrl_punctuation_" + std::string(1, key);
+    return lm_->hasUnigrams(reading) ? reading : "";
+  }
   // The layout's own first, as McBopomofo: its Zhuyin keys leave other keys for punctuation.
   for (const std::string& prefix : {"_punctuation_" + reading_.keyboardLayout()->name() + "_", std::string("_punctuation_")}) {
-    if (insertSymbols(prefix + std::string(1, key))) return true;
+    if (lm_->hasUnigrams(prefix + std::string(1, key))) return prefix + std::string(1, key);
   }
-  return false;
+  return "";
+}
+
+bool Composer::insertPunctuation(char key, bool control) {
+  std::string reading = punctuationReading(key, control);
+  return !reading.empty() && insertSymbols(reading);
 }
 
 bool Composer::insertLiteral(const std::string& text) { return insertSymbols(kLiteral + text); }

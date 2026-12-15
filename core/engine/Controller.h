@@ -171,6 +171,8 @@ enum class Setting {
   kStatsShape,          // ANSI, ISO or JIS
   kStatsLegends,        // default, US, German, French, Japanese or blank
   kSwitchLife,          // presses per key before a reminder, 0 disables it
+  kControlPunctuation,  // Ctrl 輸入標點: in 中, Ctrl with , . ' ; / and Ctrl+Shift with 1 / ; type full-width punctuation
+                        // (Composer::insertPunctuation); off, as apps take those keys for shortcuts
 };
 
 // The folder, under the platform's user data, of the speech model Setting::kSpeechModel names; the

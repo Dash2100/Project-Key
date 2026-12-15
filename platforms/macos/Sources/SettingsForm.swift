@@ -288,6 +288,7 @@ struct SettingsForm: View {
   @AppStorage(PKEnglishToZhuyinKey) private var englishToZhuyin = true
   @AppStorage(PKZhuyinToEnglishKey) private var zhuyinToEnglish = true
   @AppStorage(PKEnglishPhraseFirstKey) private var englishPhraseFirst = false
+  @AppStorage(PKControlPunctuationKey) private var controlPunctuation = false
   @AppStorage(PKTabInterceptKey) private var tabIntercept = false
   @AppStorage(PKDictationKey) private var dictation = false
   @AppStorage(PKDictationKeyCodeKey) private var dictationKeyCode = Int(kVK_RightOption)
@@ -558,6 +559,12 @@ struct SettingsForm: View {
         Toggle(isOn: $fullWidthToggle) {
           Text("⇧ Space 切換全形")
           Text("全形時英數與符號打成全形")
+        }
+      }
+      Section("標點符號") {
+        Toggle(isOn: $controlPunctuation) {
+          Text("⌃ 輸入標點")
+          Text("⌃, 成「，」、⌃. 成「。」，取代 App 的同組快捷鍵")
         }
       }
       Section("表情符號") {

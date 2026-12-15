@@ -812,6 +812,8 @@ inline const std::vector<Group>& Groups() {
            {Row::kShortcut, "SimplifiedKey", "繁簡切換鍵", nullptr, {}, {}, "SimplifiedToggle"},
            {Row::kHeading, "", "全半形"},
            {Row::kToggle, "FullWidthToggle", "Shift+Space 切換全形", "全形時英數與符號打成全形"},
+           {Row::kHeading, "", "標點符號"},
+           {Row::kToggle, "ControlPunctuation", "Ctrl 輸入標點", "Ctrl+, 成「，」、Ctrl+. 成「。」，取代 App 的同組快捷鍵"},
            {Row::kHeading, "", "表情符號"},
            {Row::kToggle, "EmojiList", "表情符號表"},
            {Row::kShortcut, "EmojiKey", "表情符號表鍵", nullptr, {}, {}, "EmojiList"},
