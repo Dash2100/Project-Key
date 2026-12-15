@@ -675,6 +675,7 @@ NSColor *PKThemePresetColor(NSInteger choice) {
   NSString *_announced;  // what VoiceOver last read of the selection; nil while typing or hidden
   CGFloat _scale;  // the size the container's corners were made for
   CGFloat _wheelRest;  // what the wheel or swipe moved short of a row
+  NSUInteger _autoHideGeneration;
 }
 
 + (instancetype)shared {
@@ -778,6 +779,7 @@ NSColor *PKThemePresetColor(NSInteger choice) {
 }
 
 - (void)show:(PKPanelContent *)content beside:(PKCandidatePanel *)panel {
+  NSUInteger generation = ++_autoHideGeneration;
   [self useCurrentAppearanceFor:content];
   _view.content = content;
   NSSize size = [_view fittingSize];
@@ -788,6 +790,16 @@ NSColor *PKThemePresetColor(NSInteger choice) {
   [_panel invalidateShadow];
   _view.needsDisplay = YES;
   [self orderFront];
+  if (content.transient) {
+    constexpr CGFloat kHold = (kBadgeFadeInMs + kBadgeHoldMs) / 1000.0;
+    __weak PKCandidatePanel *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kHold * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+      PKCandidatePanel *strongSelf = weakSelf;
+      if (strongSelf && strongSelf->_autoHideGeneration == generation) {
+        [strongSelf hideWithDuration:kBadgeFadeOutMs / 1000.0];
+      }
+    });
+  }
 }
 
 - (void)orderFront {
@@ -943,7 +955,8 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
   });
 }
 
-- (void)hide {
+- (void)hideWithDuration:(NSTimeInterval)duration {
+  ++_autoHideGeneration;
   if (!self.isVisible) return;
   _announced = nil;
   _hiding = YES;
@@ -953,11 +966,15 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
     return;
   }
   [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
-    context.duration = kWindowFadeDuration;
+    context.duration = duration;
     self->_panel.animator.alphaValue = 0;
   } completionHandler:^{
     if (self->_fades == fade) [self->_panel orderOut:nil];
   }];
+}
+
+- (void)hide {
+  [self hideWithDuration:kWindowFadeDuration];
 }
 
 - (NSRect)frame {

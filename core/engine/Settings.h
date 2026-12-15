@@ -76,6 +76,7 @@ enum class Setting {
   kSwitchLife,          // presses per key before a reminder, 0 disables it
   kControlPunctuation,  // Ctrl 輸入標點: in 中, Ctrl with , . ' ; / and Ctrl+Shift with 1 / ; type full-width punctuation
                         // (Composer::insertPunctuation); off, as apps take those keys for shortcuts
+  kAddWordCursor,       // 加詞後游標: after Shift+arrow + Enter adds a word: 0 移到選取尾端, 1 移到句尾, 2 停在原地
   kCount,               // not a setting: how many there are, for a platform that registers every default
 };
 

@@ -57,7 +57,7 @@ class Panel {
   // The Tab hint in a window of its own beside the candidate window, away from
   // the text (Environment::hintWindow); after show, which it is placed from.
   void showHint(fcitx::InputContext& ic, const PanelContent& hint);
-  void hideHint();
+  void hideHint(int durationMs = Metrics::kWindowFadeMs);
   // A click on a candidate or the chevron of the window ic shows.
   std::function<void(fcitx::InputContext& ic, const Metrics::PanelHit& hit)> clicked;
   // The wheel over that window: rows to go on, or back when negative.
@@ -86,9 +86,10 @@ class Panel {
   struct Fade {
     uint64_t start = 0;
     float from = 0, to = 1;
+    int durationMs = Metrics::kWindowFadeMs;
     bool hiding() const { return start && to == 0; }
   };
-  bool startFade(Fade& fade, float to);
+  bool startFade(Fade& fade, float to, int durationMs = Metrics::kWindowFadeMs);
   float fadeAlpha(const Fade& fade) const;
   static bool endFade(Fade& fade, uint64_t now);
   void finishHide();
@@ -191,6 +192,7 @@ class Panel {
   std::optional<PanelContent> hintContent_;
   std::optional<PanelContent> fadingHint_;  // what the hint shows as it fades out
   Fade hintFade_;
+  std::unique_ptr<fcitx::EventSourceTime> hintHoldTimer_;
 
   // The proof row beyond the candidates in either layout.
   std::unique_ptr<Window> proof_;

@@ -92,6 +92,7 @@ PKPanelContent *Content(const ProjectKey::PanelContent &panel) {
   content.gridAligned = panel.gridAligned;
   content.excluding = panel.excluding;
   content.vertical = panel.vertical;
+  content.transient = panel.transient;
   return content;
 }
 

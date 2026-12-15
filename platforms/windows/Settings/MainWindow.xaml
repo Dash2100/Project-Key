@@ -332,6 +332,13 @@
               <x:String>送出整句</x:String>
             </ComboBox>
           </tk:SettingsCard>
+          <tk:SettingsCard x:Name="AddWordCursorCard" Header="加詞後游標" Description="組字時用 Shift+方向鍵加入自訂詞後的游標位置">
+            <ComboBox x:Name="AddWordCursor" MinWidth="160">
+              <x:String>移到選取尾端</x:String>
+              <x:String>移到句尾</x:String>
+              <x:String>停在原地</x:String>
+            </ComboBox>
+          </tk:SettingsCard>
         </StackPanel>
         <StackPanel x:Name="WordsPage" Spacing="4" Visibility="Collapsed">
           <TextBlock Margin="0,0,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="個人化學習" />

@@ -188,6 +188,18 @@ static void CheckCandidateAnchor() {
     }
     [PKCandidatePanel.proof hide];
   }
+  [panel show:shortPage proof:proof below:line];
+  NSArray<NSString *> *beforeProof = PKCandidatePanel.proof.content.segments;
+  PKPanelContent *toast = [PKPanelContent new];
+  toast.showsProof = YES;
+  toast.segments = @[@"已加入自訂詞「七」"];
+  toast.transient = YES;
+  [PKCandidatePanel.hint show:toast beside:PKCandidatePanel.proof];
+  assert(PKCandidatePanel.hint.visible);
+  assert([PKCandidatePanel.proof.content.segments isEqualToArray:beforeProof]);
+  [PKCandidatePanel.hint hide];
+  assert(!PKCandidatePanel.hint.visible);
+  [PKCandidatePanel.proof hide];
   [panel hide];
 }
 

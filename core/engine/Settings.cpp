@@ -47,6 +47,7 @@ int Settings::DefaultValue(Setting setting) {
     case Setting::kJuche:
     case Setting::kEnglishPhraseFirst:
     case Setting::kControlPunctuation:
+    case Setting::kAddWordCursor:
       return 0;
     case Setting::kSwitchLife: return 50000000;
     case Setting::kSimplifiedKeyboardLayout:
@@ -126,6 +127,7 @@ const char* Settings::Name(Setting setting) {
     case Setting::kBoBan: return "BoBan";
     case Setting::kTypingCandidates: return "TypingCandidates";
     case Setting::kTraditionalChinese: return "TraditionalChinese";
+    case Setting::kAddWordCursor: return "AddWordCursor";
     case Setting::kCount: break;
   }
   return "";

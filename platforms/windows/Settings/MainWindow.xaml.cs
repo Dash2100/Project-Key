@@ -107,6 +107,7 @@ public sealed partial class MainWindow : Window {
     Bind(KeypadPicks, "KeypadPicks");
     Bind(SpaceAction, "SpaceAction", 0);
     Bind(ReturnAction, "ReturnAction", 0);
+    Bind(AddWordCursor, "AddWordCursor", 0);
     Bind(RememberChoices, "RememberChoices");
     Bind(EnglishMode, "EnglishMode");
     Bind(CapsLockToggle, "CapsLockToggle", false);
@@ -186,7 +187,7 @@ public sealed partial class MainWindow : Window {
       OmitTonesCard.IsEnabled = canOmitTones;
       AbbreviatedCard.IsEnabled = AssociatedPhrasesCard.IsEnabled = chineseSentence;
       SpaceActionCard.IsEnabled = zhuyinSentence;
-      CandidatePositionCard.IsEnabled = ReturnActionCard.IsEnabled = TypingCandidatesCard.IsEnabled = sentenceInput;
+      CandidatePositionCard.IsEnabled = ReturnActionCard.IsEnabled = AddWordCursorCard.IsEnabled = TypingCandidatesCard.IsEnabled = sentenceInput;
       KeypadPicksCard.IsEnabled = canPickByKeypad;
       NextDoubtfulCard.IsEnabled = doubtfulInput;
       ProofPreviewCard.IsEnabled = ChoosingProofCard.IsEnabled = doubtfulInput && !InputWindow.IsOn;

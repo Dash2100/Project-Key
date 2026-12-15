@@ -276,6 +276,7 @@ struct SettingsForm: View {
   @AppStorage(PKWheelScrollKey) private var wheelScroll = true
   @AppStorage(PKSpaceActionKey) private var spaceAction = 0
   @AppStorage(PKReturnActionKey) private var returnAction = 0
+  @AppStorage(PKAddWordCursorKey) private var addWordCursor = 0
   @AppStorage(PKRememberChoicesKey) private var rememberChoices = true
   @AppStorage(PKEnglishModeKey) private var englishMode = true
   @AppStorage(PKShiftToggleKey) private var shiftToggle = true
@@ -835,6 +836,15 @@ struct SettingsForm: View {
         } label: {
           Text("Enter 鍵").foregroundStyle(sentenceLabel)
           Text("組字時按 Enter 的動作；送出整句會把沒加聲調的音節也換成字")
+        }
+        .disabled(!sentenceInput)
+        Picker(selection: $addWordCursor) {
+          Text("移到選取尾端").tag(0)
+          Text("移到句尾").tag(1)
+          Text("停在原地").tag(2)
+        } label: {
+          Text("加詞後游標").foregroundStyle(sentenceLabel)
+          Text("組字時用 ⇧+方向鍵加入自訂詞後的游標位置")
         }
         .disabled(!sentenceInput)
       }

@@ -113,7 +113,7 @@ int main() {
   config["Abbreviated"] = "False";
   assert(enabled("OmitTones") && config["OmitTones"] == "True");
   config["BoBan"] = "True";
-  for (auto key : {"CandidatePosition", "SpaceAction", "ReturnAction", "OmitTones", "Abbreviated", "TypingCandidates",
+  for (auto key : {"CandidatePosition", "SpaceAction", "ReturnAction", "AddWordCursor", "OmitTones", "Abbreviated", "TypingCandidates",
                    "KeypadPicks", "NextDoubtful", "AssociatedPhrases"}) {
     assert(!enabled(key));
   }
@@ -125,7 +125,7 @@ int main() {
   assert(enabled("NextDoubtful") && enabled("ProofPreview") && enabled("ChoosingProof"));
   config["KeyboardLayout"] = "微軟雙拼";
   assert(!enabled("NextDoubtful") && !enabled("ProofPreview") && !enabled("ChoosingProof"));
-  assert(!enabled("BoBan") && enabled("ReturnAction"));
+  assert(!enabled("BoBan") && enabled("ReturnAction") && enabled("AddWordCursor"));
   config["InputWindow"] = "True";
   assert(!enabled("ProofPreview") && !enabled("ChoosingProof"));
   config["Vertical"] = "直式";

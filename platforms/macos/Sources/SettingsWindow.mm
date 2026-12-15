@@ -43,6 +43,7 @@ NSString *const PKKeypadPicksKey = @"KeypadPicks";
 NSString *const PKWheelScrollKey = @"WheelScroll";
 NSString *const PKSpaceActionKey = @"SpaceAction";
 NSString *const PKReturnActionKey = @"ReturnAction";
+NSString *const PKAddWordCursorKey = @"AddWordCursor";
 NSString *const PKGridColumnsKey = @"GridColumns";
 NSString *const PKRowWidthKey = @"RowWidth";
 NSString *const PKTypingStatsKey = @"TypingStats";

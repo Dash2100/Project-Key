@@ -98,6 +98,8 @@ enum class SpaceAction { Choose, Space, Commit, Nothing };  // Setting::kSpaceAc
 FCITX_CONFIG_ENUM_NAME_WITH_I18N(SpaceAction, N_("選字"), N_("輸入空白"), N_("送出整句"), N_("無動作"));
 enum class ReturnAction { AsShown, Commit };  // Setting::kReturnAction
 FCITX_CONFIG_ENUM_NAME_WITH_I18N(ReturnAction, N_("原樣送出"), N_("送出整句"));
+enum class AddWordCursor { SelectionEnd, CompositionEnd, Stay };  // Setting::kAddWordCursor
+FCITX_CONFIG_ENUM_NAME_WITH_I18N(AddWordCursor, N_("移到選取尾端"), N_("移到句尾"), N_("停在原地"));
 enum class RowWidth { Auto, Fixed };  // Setting::kRowWidth
 FCITX_CONFIG_ENUM_NAME_WITH_I18N(RowWidth, N_("自動"), N_("固定"));
 enum class Arrangement { Horizontal, Vertical };  // Setting::kVertical
@@ -193,6 +195,8 @@ FCITX_CONFIGURATION(
         this, "SpaceAction", "空白鍵", static_cast<SpaceAction>(Settings::DefaultValue(Setting::kSpaceAction))};
     fcitx::OptionWithAnnotation<ReturnAction, ReturnActionI18NAnnotation> returnAction{
         this, "ReturnAction", "Enter 鍵", static_cast<ReturnAction>(Settings::DefaultValue(Setting::kReturnAction))};
+    fcitx::OptionWithAnnotation<AddWordCursor, AddWordCursorI18NAnnotation> addWordCursor{
+        this, "AddWordCursor", "加詞後游標", static_cast<AddWordCursor>(Settings::DefaultValue(Setting::kAddWordCursor))};
     fcitx::Option<bool> rememberChoices{this, "RememberChoices", "記住選過的字", DefaultFlag(Setting::kRememberChoices)};
     fcitx::OptionWithAnnotation<ProofMode, ProofModeI18NAnnotation> proofPreview{
         this, "ProofPreview", "輸入時的整句預覽", static_cast<ProofMode>(Settings::DefaultValue(Setting::kProofPreview))};
@@ -265,6 +269,7 @@ class ConfigSettings : public Settings {
       case Setting::kKeypadPicks: return *config_.keypadPicks;
       case Setting::kSpaceAction: return static_cast<int>(*config_.spaceAction);
       case Setting::kReturnAction: return static_cast<int>(*config_.returnAction);
+      case Setting::kAddWordCursor: return static_cast<int>(*config_.addWordCursor);
       case Setting::kRememberChoices: return *config_.rememberChoices;
       case Setting::kEnglishMode: return *config_.englishMode;
       case Setting::kShiftToggle: return *config_.shiftToggle;
@@ -523,6 +528,10 @@ class Session : public fcitx::InputContextProperty, public Client {
   void showHint(const PanelContent& hint) override {
     if (ownPanel()) {
       panel_.showHint(ic_, hint);
+      return;
+    }
+    if (hint.transient && !hint.segments.empty()) {
+      showIndicator(hint.segments[0]);
       return;
     }
     PanelContent merged = hint;

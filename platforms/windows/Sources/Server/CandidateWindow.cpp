@@ -22,6 +22,7 @@ namespace {
 constexpr wchar_t kCandidateClass[] = L"IME_Candidate_Window";  // the class name the IME requirements ask for
 constexpr wchar_t kBadgeClass[] = L"ProjectKeyModeBadge";
 constexpr UINT_PTR kAnimationTimer = 1;
+constexpr UINT_PTR kAutoHideTimer = 2;
 constexpr UINT kFrameMs = 8;
 
 D2D1_COLOR_F Color(uint32_t rgb, float alpha = 1) {
@@ -196,6 +197,10 @@ LRESULT CALLBACK CandidateWindow::WindowProc(HWND hwnd, UINT message, WPARAM wPa
       return 1;
     case WM_TIMER:
       if (self && wParam == kAnimationTimer) self->tick();
+      else if (self && wParam == kAutoHideTimer) {
+        KillTimer(hwnd, kAutoHideTimer);
+        self->hide(kBadgeFadeOutMs);
+      }
       return 0;
     case WM_NCHITTEST: {
       // Only what a click does something on takes it; elsewhere it goes to the app.
@@ -492,6 +497,7 @@ void CandidateWindow::showBeside(const PanelContent& content, const CandidateWin
   if (!ensureWindow()) return;
   useAppearance(appearance);
   bool wasVisible = visible();
+  bool sameTransient = wasVisible && content.transient && content_ && content_->transient && content_->segments == content.segments;
   content_ = content;
   cells_.clear();
   proofBelow_ = false;
@@ -511,6 +517,10 @@ void CandidateWindow::showBeside(const PanelContent& content, const CandidateWin
   UpdateWindow(hwnd_);
   if (!wasVisible) appear();
   if (fading_) SetTimer(hwnd_, kAnimationTimer, kFrameMs, nullptr);
+  if (!sameTransient) {
+    KillTimer(hwnd_, kAutoHideTimer);
+    if (content.transient) SetTimer(hwnd_, kAutoHideTimer, kBadgeFadeInMs + kBadgeHoldMs, nullptr);
+  }
 }
 
 void CandidateWindow::showProof(const PanelContent& proof, CandidateWindow& column, const PanelContent& rows, const RECT& anchor,
@@ -554,6 +564,7 @@ void CandidateWindow::prepareToAppear() {
   fadeTo_ = 1;
   hiding_ = false;
   fading_ = !ReducesMotion();
+  fadeDurationMs_ = kWindowFadeMs;
   fadeStart_ = GetTickCount64();
   applyFade();
 }
@@ -567,7 +578,7 @@ void CandidateWindow::appear() {
 
 float CandidateWindow::fadeAlpha() const {
   if (!fading_) return 1;
-  float t = std::min(1.f, static_cast<float>(GetTickCount64() - fadeStart_) / kWindowFadeMs);
+  float t = std::min(1.f, static_cast<float>(GetTickCount64() - fadeStart_) / fadeDurationMs_);
   return fadeFrom_ + (fadeTo_ - fadeFrom_) * t;
 }
 
@@ -578,7 +589,7 @@ void CandidateWindow::applyFade() {
 void CandidateWindow::tick() {
   ULONGLONG now = GetTickCount64();
   bool wasFading = fading_;
-  if (fading_ && now - fadeStart_ >= static_cast<ULONGLONG>(kWindowFadeMs)) {
+  if (fading_ && now - fadeStart_ >= static_cast<ULONGLONG>(fadeDurationMs_)) {
     fading_ = false;
     if (hiding_) {
       finishHide();
@@ -603,7 +614,8 @@ void CandidateWindow::tick() {
   if (!sliding_ && !resizing_ && !fading_) KillTimer(hwnd_, kAnimationTimer);
 }
 
-void CandidateWindow::hide() {
+void CandidateWindow::hide(int durationMs) {
+  if (hwnd_) KillTimer(hwnd_, kAutoHideTimer);
   if (!visible()) return;
   announced_.clear();
   NotifyWinEvent(EVENT_OBJECT_IME_HIDE, hwnd_, OBJID_CLIENT, CHILDID_SELF);
@@ -612,6 +624,7 @@ void CandidateWindow::hide() {
     return;
   }
   fadeFrom_ = fadeAlpha();
+  fadeDurationMs_ = durationMs;
   fadeTo_ = 0;
   fadeStart_ = GetTickCount64();
   fading_ = hiding_ = true;
@@ -620,6 +633,7 @@ void CandidateWindow::hide() {
 
 void CandidateWindow::finishHide() {
   KillTimer(hwnd_, kAnimationTimer);
+  KillTimer(hwnd_, kAutoHideTimer);
   sliding_ = resizing_ = fading_ = hiding_ = false;
   oldContent_.reset();
   progress_ = 1;

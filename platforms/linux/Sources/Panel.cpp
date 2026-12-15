@@ -683,22 +683,22 @@ void Panel::hoverPanel(int x, int y) {
 
 // From where the window is now, so one fading out turns back. False without a
 // compositor, as a window then has no alpha to fade with, and with reduced motion.
-bool Panel::startFade(Fade& fade, float to) {
+bool Panel::startFade(Fade& fade, float to, int durationMs) {
   if (!screen_->composited() || ReducesMotion()) return false;
   float from = fade.start ? fadeAlpha(fade) : to > 0 ? 0 : 1;
-  fade = {NowMs(), from, to};
+  fade = {NowMs(), from, to, durationMs};
   return true;
 }
 
 float Panel::fadeAlpha(const Fade& fade) const {
   if (!fade.start) return 1;
-  float t = std::min(1.f, static_cast<float>(NowMs() - fade.start) / kWindowFadeMs);
+  float t = std::min(1.f, static_cast<float>(NowMs() - fade.start) / fade.durationMs);
   return fade.from + (fade.to - fade.from) * t;
 }
 
 // Ends a fade whose time is up; whether that was a window fading out.
 bool Panel::endFade(Fade& fade, uint64_t now) {
-  if (!fade.start || now - fade.start < static_cast<uint64_t>(kWindowFadeMs)) return false;
+  if (!fade.start || now - fade.start < static_cast<uint64_t>(fade.durationMs)) return false;
   bool out = fade.hiding();
   fade = {};
   return out;
@@ -781,10 +781,12 @@ void Panel::releaseFonts() {
 
 void Panel::showHint(fcitx::InputContext& ic, const PanelContent& hint) {
   if (!ok() || !panel_ || !panel_->mapped || &ic != owner_) return;
+  if (hint.transient && hintContent_ && hintContent_->transient && hintContent_->segments == hint.segments) return;
+  if (hintHoldTimer_) hintHoldTimer_->setEnabled(false);
   if (needsRowWindows() && !hint_) hint_ = screen_->createWindow([this] { paintHint(); }, [this] { paintHint(); });
   if (!hintContent_ || hintFade_.hiding()) {
     if (hint_) hint_->setBlur(blurs());
-    startFade(hintFade_, 1);
+    startFade(hintFade_, 1, hint.transient ? kBadgeFadeInMs : kWindowFadeMs);
   }
   fadingHint_.reset();
   bool reflow = !hintContent_ || proofWidth(*hintContent_) != proofWidth(hint);
@@ -794,22 +796,41 @@ void Panel::showHint(fcitx::InputContext& ic, const PanelContent& hint) {
   else if (screen_->compositorPlaces()) paintPanel();
   else paintHint();
   if (hintFade_.start) startTimer(panelTimer_, &Panel::tickPanel);
+  if (hint.transient) {
+    try {
+      uint64_t fireAt = fcitx::now(CLOCK_MONOTONIC) + static_cast<uint64_t>(kBadgeFadeInMs + kBadgeHoldMs) * 1000;
+      if (hintHoldTimer_) {
+        hintHoldTimer_->setTime(fireAt);
+        hintHoldTimer_->setOneShot();
+      } else {
+        hintHoldTimer_ = loop_.addTimeEvent(
+            CLOCK_MONOTONIC, fireAt, 0, [this](fcitx::EventSourceTime*, uint64_t) {
+              if (hintContent_ && hintContent_->transient) hideHint(kBadgeFadeOutMs);
+              return true;
+            });
+      }
+    } catch (const fcitx::EventLoopException&) {
+    }
+  }
   screen_->sync();
 }
 
-void Panel::hideHint() {
+void Panel::hideHint(int durationMs) {
+  if (hintHoldTimer_) hintHoldTimer_->setEnabled(false);
   if (!hintContent_ || hintFade_.hiding()) return;
   fadingHint_ = std::move(hintContent_);
   hintContent_.reset();
-  if (startFade(hintFade_, 0)) {
+  if (startFade(hintFade_, 0, durationMs)) {
     startTimer(panelTimer_, &Panel::tickPanel);
     return;
   }
   finishHideHint();
   if (screen_->compositorPlaces()) paintPanel();
+  screen_->sync();
 }
 
 void Panel::finishHideHint() {
+  if (hintHoldTimer_) hintHoldTimer_->setEnabled(false);
   hintFade_ = {};
   panel_->hintFrame = {};
   if (hint_) hint_->unmap();

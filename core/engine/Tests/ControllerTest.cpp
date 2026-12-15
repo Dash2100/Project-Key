@@ -2233,7 +2233,8 @@ int main(int argc, char** argv) {
     std::ofstream(env.userPhrasesPath) << "林X楓\n";
     assert(controller.handleKey(Press("j")));
     assert(controller.panel() && !controller.panel()->segments.empty() &&
-           controller.panel()->segments[0] == "自訂詞第 1 行的「X」查不到讀音，請手動附上注音，否則不會出現");
+           controller.panel()->segments[0] == "自訂詞第 1 行的「X」查不到讀音，請手動附上注音，否則不會出現" &&
+           controller.panel()->keyHint.empty());
     EscapeAll(controller, client);
     std::filesystem::remove(env.userPhrasesPath);
 
@@ -2444,19 +2445,82 @@ int main(int argc, char** argv) {
   std::filesystem::remove(env.userPhrasesPath);
 
   // Shift+Left and Shift+Right select syllables, marked as a chosen word is, and Enter adds them as a word
-  // of the user's own instead of committing; a single syllable is refused.
+  // of the user's own instead of committing; a single syllable is refused. Adding a word never overwrites
+  // the proof row or shows a Tab keycap: when the panel stays visible with hintWindow it shows a transient
+  // hint beside the panel, and when hidden or without hintWindow it shows the badge indicator instead.
   std::filesystem::remove(env.userPhrasesPath);
-  Type(controller, "vul3ru04");  // 小鍵: the dictionary has 小 and 鍵 apart or together
   KeyEvent shiftLeft = Special(ProjectKey::Key::kLeft);
   shiftLeft.shift = true;
-  assert(controller.handleKey(shiftLeft) && controller.handleKey(shiftLeft));
-  assert(client.activeLength == 2);
-  assert(controller.handleKey(Special(ProjectKey::Key::kReturn)) && client.committed.find("小鍵") == std::string::npos);
-  std::string typedWord = ReadFileText(env.userPhrasesPath);
-  assert(typedWord == client.marked + " ㄒㄧㄠˇ-ㄐㄧㄢˋ\n");
-  assert(controller.panel() && controller.panel()->segments[0] == "已加入自訂詞「" + client.marked + "」");
-  EscapeAll(controller, client);
-  std::filesystem::remove(env.userPhrasesPath);
+  {
+    settings.set(Setting::kProofPreview, 0);
+    env.hintWindow = true;
+    client.hint.reset();
+    client.indicator.clear();
+    Type(controller, "vul3ru04");  // 小鍵
+    assert(controller.handleKey(shiftLeft) && controller.handleKey(shiftLeft));
+    assert(client.activeLength == 2);
+    assert(controller.handleKey(Special(ProjectKey::Key::kReturn)) && client.committed.find("小鍵") == std::string::npos);
+    std::string typedWord = ReadFileText(env.userPhrasesPath);
+    assert(typedWord == client.marked + " ㄒㄧㄠˇ-ㄐㄧㄢˋ\n");
+    assert(controller.panel() && Joined(controller.panel()->segments) == client.marked);
+    assert(client.hint && client.hint->segments == std::vector<std::string>{"已加入自訂詞「" + client.marked + "」"} &&
+           client.hint->transient && client.hint->keyHint.empty());
+    controller.refine();
+    assert(client.hint.has_value());
+    assert(controller.handleKey(Special(ProjectKey::Key::kLeft)) && !client.hint.has_value());
+    EscapeAll(controller, client);
+    std::filesystem::remove(env.userPhrasesPath);
+
+    // When the proof preview is doubtful-only and adding the word resolves it, the panel hides and the badge reports it.
+    settings.set(Setting::kProofPreview, 1);
+    client.hint.reset();
+    client.indicator.clear();
+    Type(controller, "vul3ru04");
+    assert(controller.handleKey(shiftLeft) && controller.handleKey(shiftLeft));
+    assert(controller.handleKey(Special(ProjectKey::Key::kReturn)));
+    assert(!controller.panel() && !client.panelVisible);
+    assert(!client.hint.has_value() && client.indicator == "已加入自訂詞「" + client.marked + "」");
+    EscapeAll(controller, client);
+    std::filesystem::remove(env.userPhrasesPath);
+
+    // Without hintWindow while the panel stays visible, the proof row keeps the composition and the badge reports it.
+    settings.set(Setting::kProofPreview, 0);
+    env.hintWindow = false;
+    client.hint.reset();
+    client.indicator.clear();
+    Type(controller, "vul3ru04");
+    assert(controller.handleKey(shiftLeft) && controller.handleKey(shiftLeft));
+    assert(controller.handleKey(Special(ProjectKey::Key::kReturn)));
+    assert(controller.panel() && Joined(controller.panel()->segments) == client.marked);
+    assert(!client.hint.has_value() && client.indicator == "已加入自訂詞「" + client.marked + "」");
+    EscapeAll(controller, client);
+    std::filesystem::remove(env.userPhrasesPath);
+
+    // Setting::kAddWordCursor: 0 moves to selection end (default), 1 moves to composition end, 2 stays put.
+    for (auto [mode, expectedCaret] : {std::pair{0, 3u}, std::pair{1, 4u}, std::pair{2, 1u}}) {
+      settings.set(Setting::kAddWordCursor, mode);
+      Type(controller, "ji3vul3ru04cl3");  // 我小鍵好 (4 syllables)
+      assert(controller.handleKey(Special(ProjectKey::Key::kLeft)));
+      assert(controller.handleKey(shiftLeft) && controller.handleKey(shiftLeft));  // selects [1, 3), cursor at 1
+      assert(controller.handleKey(Special(ProjectKey::Key::kReturn)));
+      assert(client.caret == expectedCaret);
+      EscapeAll(controller, client);
+      std::filesystem::remove(env.userPhrasesPath);
+    }
+    // Default (mode 0) after selecting back from the end lets typing continue at the end.
+    settings.remove(Setting::kAddWordCursor);
+    Type(controller, "vul3ru04");
+    assert(controller.handleKey(shiftLeft) && controller.handleKey(shiftLeft));
+    assert(controller.handleKey(Special(ProjectKey::Key::kReturn)) && client.caret == 2);
+    std::string addedWord = client.marked;
+    Type(controller, "cl3");  // 好
+    assert(client.marked == addedWord + "好");
+    EscapeAll(controller, client);
+    std::filesystem::remove(env.userPhrasesPath);
+
+    settings.remove(Setting::kProofPreview);
+    env.hintWindow = false;
+  }
   Type(controller, "vul3ru04");
   assert(controller.handleKey(shiftLeft) && controller.handleKey(Special(ProjectKey::Key::kReturn)));  // one syllable
   assert(!std::filesystem::exists(env.userPhrasesPath));

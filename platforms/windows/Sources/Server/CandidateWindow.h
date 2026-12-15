@@ -37,7 +37,7 @@ class CandidateWindow {
   // Place the proof beyond the candidates.
   void showProof(const PanelContent& proof, CandidateWindow& column, const PanelContent& rows, const RECT& anchor, HWND owner,
                  int appearance);
-  void hide();
+  void hide(int durationMs = Metrics::kWindowFadeMs);
   // Destroys the window; the next show makes a new one. On the thread that showed it.
   void close();
   bool visible() const { return hwnd_ && IsWindowVisible(hwnd_) && !cloaked_ && !hiding_; }
@@ -106,6 +106,7 @@ class CandidateWindow {
   bool fading_ = false, hiding_ = false;  // hiding_: fading out, already gone to the text service
   float fadeFrom_ = 0, fadeTo_ = 1;
   ULONGLONG fadeStart_ = 0;
+  int fadeDurationMs_ = Metrics::kWindowFadeMs;
   Metrics::PanelHit pressed_;  // what the left button went down on
   Metrics::PanelHit hover_;
   int wheelRest_ = 0;  // what the wheel turned short of a notch (WHEEL_DELTA), as a precise touchpad sends it

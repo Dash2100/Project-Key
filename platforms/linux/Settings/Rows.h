@@ -712,7 +712,7 @@ bool RowEnabled(const Row& row, Value value) {
   if (key == "FuzzySounds") return chinese;
   if (key == "Abbreviated" || key == "AssociatedPhrases") return chineseSentence;
   if (key == "KeypadPicks") return canPickByKeypad;
-  if (key == "CandidatePosition" || key == "TypingCandidates" || key == "ReturnAction") return sentenceInput;
+  if (key == "CandidatePosition" || key == "TypingCandidates" || key == "ReturnAction" || key == "AddWordCursor") return sentenceInput;
   if (key == "NextDoubtful") return doubtfulInput;
   if (key == "ProofPreview" || key == "ChoosingProof") return doubtfulInput && !on("InputWindow");
   return true;
@@ -930,6 +930,7 @@ inline const std::vector<Group>& Groups() {
            {Row::kChoice, "SpaceAction", "空白鍵", "組字時按空白鍵的動作；注音還沒打完時一律當作一聲，選「無動作」時按 ↓ 選字",
             {"選字", "輸入空白", "送出整句", "無動作"}},
            {Row::kChoice, "ReturnAction", "Enter 鍵", "組字時按 Enter 的動作；送出整句會把沒加聲調的音節也換成字", {"原樣送出", "送出整句"}},
+           {Row::kChoice, "AddWordCursor", "加詞後游標", "組字時用 Shift+方向鍵加入自訂詞後的游標位置", {"移到選取尾端", "移到句尾", "停在原地"}},
        }},
       {"詞庫", "accessories-dictionary-symbolic",
        {
