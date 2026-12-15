@@ -1255,6 +1255,14 @@ int main(int argc, char** argv) {
       assert(hanyu.choose(yue, "餘額") && hanyu.text() == "餘額" && readings(hanyu) == "ㄩˊ-ㄜˊ");
       assert(hanyu.readingCount() == 2 && hanyu.cursor() == 2);
     }
+    // A split more of a guess, an initial completed as any syllable (hua n… for huan), waits for the syllable's own words.
+    hanyu.clear();
+    type(hanyu, "huan");
+    {
+      std::vector<std::string> words = hanyu.candidates(hanyu.segments().front());
+      auto at = [&](const char* word) { return std::find(words.begin(), words.end(), word) - words.begin(); };
+      assert(at("花鳥") < static_cast<std::ptrdiff_t>(words.size()) && at("換") < at("花鳥"));
+    }
     hanyu.clear();
     type(hanyu, "yue4");
     {

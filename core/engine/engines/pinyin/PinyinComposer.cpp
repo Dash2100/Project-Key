@@ -1090,6 +1090,10 @@ std::vector<PinyinComposer::CandidateInfo> PinyinComposer::gatherCandidates(cons
       }
     }
 
+    // A split more of a guess than the segment's own (hua n… for huan, its n completed as any syllable)
+    // waits until the segment's own words are offered.
+    auto moreGuessed = [&](const HarvestedSpan* sp) { return winningSpan && sp->splitPenalty < winningSpan->splitPenalty; };
+
     // 1. Lead with engine's predicted word (#1) unless overridden.
     std::optional<std::string> leadWord;
     if (!segment.chosen && !segment.text.empty() && winningSpan) {
@@ -1125,11 +1129,16 @@ std::vector<PinyinComposer::CandidateInfo> PinyinComposer::gatherCandidates(cons
 
     for (const HarvestedSpan* sp : longer) emitSpanWords(*sp, nullptr, false);
     // 3. Alternative syllable splits covering the exact same atom span (e.g. 西安 for xian, 餘額 for yue, 反感 for fangan, 幫手 for bangs).
-    for (const HarvestedSpan* sp : sameAlt) emitSpanWords(*sp, nullptr, false);
+    for (const HarvestedSpan* sp : sameAlt) {
+      if (!moreGuessed(sp)) emitSpanWords(*sp, nullptr, false);
+    }
     // 4. Remaining words of the winning segment (contextual order first, then other tones).
     if (winningSpan) {
       emitSpanWords(*winningSpan, leadWord ? &*leadWord : nullptr, true);
       emitOtherToneFallback(*winningSpan);
+    }
+    for (const HarvestedSpan* sp : sameAlt) {
+      if (moreGuessed(sp)) emitSpanWords(*sp, nullptr, false);
     }
     // 5. Shorter spans (e.g. 這 from 這是).
     for (const HarvestedSpan* sp : shorter) {
@@ -1172,6 +1181,7 @@ std::vector<PinyinComposer::CandidateInfo> PinyinComposer::gatherCandidates(cons
     }
   }
 
+  auto moreGuessed = [&](const HarvestedSpan* sp) { return winningSpan && sp->splitPenalty < winningSpan->splitPenalty; };
   std::vector<const HarvestedSpan*> longer, sameAlt, shorter;
   for (const HarvestedSpan& sp : endingHere) {
     if (&sp == winningSpan) continue;
@@ -1190,10 +1200,15 @@ std::vector<PinyinComposer::CandidateInfo> PinyinComposer::gatherCandidates(cons
   std::stable_sort(shorter.begin(), shorter.end(), byStartAsc);
 
   for (const HarvestedSpan* sp : longer) emitSpanWords(*sp, nullptr, false);
-  for (const HarvestedSpan* sp : sameAlt) emitSpanWords(*sp, nullptr, false);
+  for (const HarvestedSpan* sp : sameAlt) {
+    if (!moreGuessed(sp)) emitSpanWords(*sp, nullptr, false);
+  }
   if (winningSpan) {
     emitSpanWords(*winningSpan, leadWord ? &*leadWord : nullptr, true);
     emitOtherToneFallback(*winningSpan);
+  }
+  for (const HarvestedSpan* sp : sameAlt) {
+    if (moreGuessed(sp)) emitSpanWords(*sp, nullptr, false);
   }
   for (const HarvestedSpan* sp : shorter) {
     emitSpanWords(*sp, nullptr, false);
