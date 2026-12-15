@@ -199,6 +199,13 @@ $dllObjects = @(Compile 'textservice' $dllSources)
 Invoke-Native link.exe @LinkFlags /DLL "/DEF:$PSScriptRoot\Sources\TextService\ProjectKey.def" "/OUT:$Out\ProjectKey.dll" `
   @dllObjects @commonObjects "$Obj\ProjectKey.res" @SystemLibs
 
+# The installer stub, outside out\: release.yml appends the packaged out\ to it as ProjectKey-<version>-windows-<arch>-setup.exe.
+# Its embedded manifest asks for no administrator rights, which Windows would otherwise ask of a program named *setup*.
+Invoke-Native rc.exe /nologo /c65001 /i $Obj "/fo$Obj\Setup.res" "$PSScriptRoot\Sources\Setup\Setup.rc"
+$setupObjects = @(Compile 'setup' @("$PSScriptRoot\Sources\Setup\Setup.cpp"))
+Invoke-Native link.exe @LinkFlags /SUBSYSTEM:WINDOWS /MANIFEST:EMBED "/MANIFESTUAC:level='asInvoker' uiAccess='false'" "/OUT:$Build\ProjectKeySetup.exe" `
+  @setupObjects "$Obj\Setup.res" user32.lib
+
 # The settings window (WinUI 3, .NET), into Settings\ beside the text service.
 $dotnet = (Get-Command dotnet -ErrorAction SilentlyContinue).Source
 if (-not $dotnet) { $dotnet = "$env:ProgramFiles\dotnet\dotnet.exe" }

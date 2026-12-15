@@ -5,7 +5,9 @@
 # -Update: run by the settings window's 更新 button, which it stops; opens it again instead.
 # -Zip and -Digest: a downloaded release and its SHA-256 (sha256:<hex>), unpacked only once
 # elevated, in a folder under Program Files that only administrators can change.
-param([string]$Source = (Join-Path $PSScriptRoot 'build\out'), [string]$Zip, [string]$Digest, [switch]$Elevated, [switch]$Update)
+# -Setup: run by the setup window (ProjectKeySettings --setup), which adds the keyboard itself and
+# shows the result: opens no window, and exits 1223 (ERROR_CANCELLED) when the administrator prompt is declined.
+param([string]$Source = (Join-Path $PSScriptRoot 'build\out'), [string]$Zip, [string]$Digest, [switch]$Elevated, [switch]$Update, [switch]$Setup)
 $ErrorActionPreference = 'Stop'
 $Dest = Join-Path $env:ProgramFiles 'Project Key'
 if (-not $Zip -and -not (Test-Path "$Source\ProjectKey.dll")) { throw 'run .\build.ps1 first' }
@@ -34,7 +36,8 @@ if ($Elevated) {
     $serverExe = "$Dest\ProjectKeyServer.exe"
     $serverAside = "$Dest\ProjectKeyServer.$([guid]::NewGuid()).old"
     if (Test-Path $serverExe) { Move-Item $serverExe $serverAside }
-    Get-Process ProjectKeyServer, ProjectKeySettings -ErrorAction SilentlyContinue | Stop-Process -Force
+    # Only the installed ones: the setup window runs a ProjectKeySettings from the unpacked release.
+    Get-Process ProjectKeyServer, ProjectKeySettings -ErrorAction SilentlyContinue | Where-Object Path -like "$Dest\*" | Stop-Process -Force
     Start-Sleep -Milliseconds 300
     New-Item -ItemType Directory -Force $Dest | Out-Null
     Get-ChildItem $Dest -Filter '*.old' | ForEach-Object { Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue }
@@ -52,6 +55,17 @@ if ($Elevated) {
     # A GUI program: & would not wait for it, nor set its exit code.
     $register = Start-Process "$env:SystemRoot\System32\regsvr32.exe" -ArgumentList '/s', "`"$Dest\ProjectKey.dll`"" -Wait -PassThru
     if ($register.ExitCode) { throw "regsvr32 failed with exit code $($register.ExitCode)" }
+    # Apps & Features lists it, and removes it with the setup window (uninstall.ps1 deletes the entry).
+    $entry = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ProjectKey'
+    New-Item $entry -Force | Out-Null
+    $settingsExe = "$Dest\Settings\ProjectKeySettings.exe"
+    @{ DisplayName = 'Project Key'; DisplayVersion = (Get-Item "$Dest\ProjectKey.dll").VersionInfo.ProductVersion; Publisher = 'KoukeNeko'
+       DisplayIcon = "$Dest\Settings\ProjectKey.ico"; InstallLocation = $Dest; URLInfoAbout = 'https://github.com/KoukeNeko/Project-Key'
+       UninstallString = "`"$settingsExe`" --uninstall" }.GetEnumerator() | ForEach-Object { Set-ItemProperty $entry $_.Key $_.Value }
+    $size = (Get-ChildItem $Dest -Recurse -File | Measure-Object Length -Sum).Sum
+    foreach ($flag in @{ NoModify = 1; NoRepair = 1; EstimatedSize = [int]($size / 1KB) }.GetEnumerator()) {
+      Set-ItemProperty $entry $flag.Key $flag.Value -Type DWord
+    }
   } catch {
     Set-Content $log "$_"
     # A failed install leaves the server it found, so the input method keeps working.
@@ -66,7 +80,8 @@ if ($Elevated) {
 $pwsh = (Get-Process -Id $PID).Path
 $arguments = '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Elevated'
 $arguments += if ($Zip) { '-Zip', "`"$Zip`"", '-Digest', $Digest } else { '-Source', "`"$Source`"" }
-$admin = Start-Process $pwsh -Verb RunAs -Wait -PassThru -ArgumentList $arguments
+# Start-Process fails here only when the administrator prompt is declined or not allowed.
+try { $admin = Start-Process $pwsh -Verb RunAs -Wait -PassThru -ArgumentList $arguments } catch { if ($Setup) { exit 1223 }; throw }
 if ($admin.ExitCode) { throw "installing into $Dest failed: $(Get-Content (Join-Path $env:TEMP 'ProjectKey-install.log') -ErrorAction SilentlyContinue)" }
 
 # The server runs as the user, not elevated.
@@ -83,7 +98,7 @@ if ($Update) {
   Start-Process $settings
   exit 0  # nobody sees the apps still on the old version; they switch when they restart
 }
-Start-Process $settings '--welcome'
+if (-not $Setup) { Start-Process $settings '--welcome' }
 Write-Host "installed $Dest"
 
 # A loaded DLL cannot be replaced: apps keep the version they loaded until they

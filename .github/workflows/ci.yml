@@ -85,10 +85,13 @@ jobs:
           Get-ChildItem package -Recurse -Include *.lib, *.exp | Remove-Item
           Copy-Item platforms/windows/install.ps1, platforms/windows/uninstall.ps1 package
           Compress-Archive package/* "ProjectKey-windows-${{ matrix.arch }}.zip"
+          cmd /c copy /b platforms\windows\build\ProjectKeySetup.exe + "ProjectKey-windows-${{ matrix.arch }}.zip" "ProjectKey-windows-${{ matrix.arch }}-setup.exe"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows-${{ matrix.arch }}
-          path: ProjectKey-windows-${{ matrix.arch }}.zip
+          path: |
+            ProjectKey-windows-${{ matrix.arch }}.zip
+            ProjectKey-windows-${{ matrix.arch }}-setup.exe
           retention-days: 14
 
   # Builds the Fcitx5 addon and settings window, runs tests, and uploads install tree tarball.

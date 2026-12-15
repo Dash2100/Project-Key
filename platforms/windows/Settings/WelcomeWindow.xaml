@@ -9,16 +9,6 @@
     <MicaBackdrop />
   </Window.SystemBackdrop>
   <StackPanel x:Name="Root" VerticalAlignment="Top">
-    <StackPanel.Resources>
-      <Style x:Key="Keycap" TargetType="Border">
-        <Setter Property="MinWidth" Value="24" />
-        <Setter Property="Padding" Value="6,1,6,2" />
-        <Setter Property="CornerRadius" Value="4" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="BorderBrush" Value="{ThemeResource ControlStrokeColorDefaultBrush}" />
-        <Setter Property="Background" Value="{ThemeResource ControlFillColorDefaultBrush}" />
-      </Style>
-    </StackPanel.Resources>
     <Grid x:Name="TitleBar" Height="32" />
     <StackPanel Padding="24,0,24,24" Spacing="20">
       <StackPanel Orientation="Horizontal" Spacing="12">

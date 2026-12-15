@@ -13,7 +13,8 @@ namespace ProjectKey.Settings;
 // keyboard, waits for the user to switch to it, and offers a box to try it in.
 public sealed partial class WelcomeWindow : Window {
   // Globals.h's kClsid and kProfile under Chinese (Taiwan), as the user's language list names it.
-  private const string Tip = "0404:{A11BBC41-85CF-449F-96B0-F1C5DBDB2213}{570A6239-8C24-43D1-A2E9-C7C45C7512DA}";
+  internal const string Tip = "0404:{A11BBC41-85CF-449F-96B0-F1C5DBDB2213}{570A6239-8C24-43D1-A2E9-C7C45C7512DA}";
+  internal const string AddFailed = "無法加入，請到「設定 > 時間與語言 > 語言與地區」新增鍵盤";
   private static readonly Guid Clsid = new("A11BBC41-85CF-449F-96B0-F1C5DBDB2213");
   private static readonly Guid KeyboardCategory = new("34745C63-B2F0-4784-8B67-5E12C8701A31");  // GUID_TFCAT_TIP_KEYBOARD
   private readonly DispatcherTimer poll = new() { Interval = TimeSpan.FromMilliseconds(500) };
@@ -86,7 +87,7 @@ public sealed partial class WelcomeWindow : Window {
   }
 
   private void OnAdd(object sender, RoutedEventArgs e) {
-    if (!InstallLayoutOrTip(Tip, 0)) AddCard.Description = "無法加入，請到「設定 > 時間與語言 > 語言與地區」新增鍵盤";
+    if (!InstallLayoutOrTip(Tip, 0)) AddCard.Description = AddFailed;
     Refresh();
   }
 
@@ -97,7 +98,7 @@ public sealed partial class WelcomeWindow : Window {
   private void OnDone(object sender, RoutedEventArgs e) => Close();
 
   [DllImport("input.dll", CharSet = CharSet.Unicode)]
-  private static extern bool InstallLayoutOrTip(string profile, uint flags);
+  internal static extern bool InstallLayoutOrTip(string profile, uint flags);
 
   [StructLayout(LayoutKind.Sequential)]
   private struct Profile {

@@ -32,7 +32,7 @@
 
 ## 建置與安裝
 
-發行版（Windows 11，x64 或 ARM64）：
+發行版（Windows 11，x64 或 ARM64）：執行發行版的 `ProjectKey-<版本>-windows-<x64|arm64>-setup.exe`，或以 Scoop 安裝：
 
 ```powershell
 scoop bucket add koukeneko https://github.com/KoukeNeko/scoop-bucket
@@ -48,10 +48,11 @@ platforms\windows\install.ps1    # 安裝到 C:\Program Files\Project Key 並註
 
 - 納入上下文模型：先以 Git Bash 執行 `tools/bigram-trainer/fetch-models.sh` 再建置。
 - 納入語音輸入：以 `-Llama <llama.cpp 路徑>` 或環境變數 `PROJECTKEY_LLAMA` 執行 `build.ps1`。
-- 移除方式：執行 `platforms\windows\uninstall.ps1`（設定保留於 `HKCU\Software\ProjectKey`）。
+- 移除方式：「設定 > 應用程式」移除 Project Key，或執行 `platforms\windows\uninstall.ps1`（設定保留於 `HKCU\Software\ProjectKey`）。
+- 安裝程式：`build.ps1` 另外輸出 `build\ProjectKeySetup.exe`（`Sources\Setup`），後面接上發行版 zip 即成安裝程式（見 `release.yml`）；它解壓到 `%TEMP%`，以 `--setup` 開啟其中的設定程式，由安裝視窗執行 `install.ps1 -Setup` 並加入鍵盤。
 - 若啟用「智慧型應用程式控制」（Smart App Control），未簽章的本機建置可能遭到封鎖，`build.ps1` 會提示而不視為測試失敗。
 
-安裝後開啟歡迎視窗按「加入」即可加入鍵盤清單，以 `Win+Space` 切換；更新後已開啟的 App 不必重新開啟：選字、排序與視窗外觀隨伺服器立即更新，新版 DLL 於 App 下次開啟時載入。
+以 `install.ps1` 安裝後開啟歡迎視窗按「加入」即可加入鍵盤清單（安裝程式會自動加入），以 `Win+Space` 切換；更新後已開啟的 App 不必重新開啟：選字、排序與視窗外觀隨伺服器立即更新，新版 DLL 於 App 下次開啟時載入。
 
 ## 測試
 

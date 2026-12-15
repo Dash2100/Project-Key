@@ -39,6 +39,8 @@ brew install --cask koukeneko/tap/project-key
 
 **Windows 11，x64 或 ARM64**
 
+執行[最新發行版](https://github.com/KoukeNeko/Project-Key/releases/latest)的 `ProjectKey-<版本>-windows-x64-setup.exe`（ARM64 電腦用 `arm64` 版），或以 Scoop 安裝：
+
 ```sh
 scoop bucket add koukeneko https://github.com/KoukeNeko/scoop-bucket
 scoop install koukeneko/project-key
@@ -65,7 +67,7 @@ curl -fsSL https://github.com/KoukeNeko/Project-Key/releases/latest/download/ins
 
 **iOS 17 以上：** 從原始碼建置，見 [platforms/ios](platforms/ios/README.md)。
 
-安裝後開啟歡迎視窗，按「加入」即可加入系統輸入法並自動下載最新的選字模型（Linux 安裝指令已自動加入）。
+安裝後開啟歡迎視窗，按「加入」即可加入系統輸入法並自動下載最新的選字模型（Linux 安裝指令與 Windows 安裝程式已自動加入）。
 
 <details>
 <summary><strong>其他安裝方式</strong></summary>
@@ -150,7 +152,7 @@ curl -fsSL https://github.com/KoukeNeko/Project-Key/releases/latest/download/ins
 | | 更新 | 移除 |
 |---|---|---|
 | macOS | `brew upgrade --cask project-key` | `brew uninstall --cask project-key` |
-| Windows | `scoop update project-key` | `scoop uninstall project-key` |
+| Windows | 執行新版安裝程式，或 `scoop update project-key` | 「設定 > 應用程式」移除 Project Key，或 `scoop uninstall project-key` |
 | Linux | 再執行一次安裝指令（或 `apt`／`dnf upgrade`） | `curl -fsSL https://raw.githubusercontent.com/KoukeNeko/Project-Key/main/platforms/linux/uninstall.sh \| sh` |
 
 有新版本時輸入法選單會提示更新；選字模型可於設定的「關於 > 選字模型」直接更新。自訂詞、排除詞、選字紀錄與設定於更新與移除後皆保留。
