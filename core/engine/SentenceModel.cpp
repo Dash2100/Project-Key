@@ -118,6 +118,8 @@ const float* Halves() {
   return table.data();
 }
 
+void (*gWorkerStart)() = nullptr;
+
 // Runs task(0..count-1) on the calling thread and a few that wait for work between calls.
 class Pool {
  public:
@@ -185,6 +187,7 @@ class Pool {
   explicit Pool(int threads) {
     for (int i = 0; i < threads; i++) {
       workers_.emplace_back([this] {
+        if (gWorkerStart) gWorkerStart();
         unsigned seen = 0;
         for (;;) {
           wakeSpin(seen);
@@ -907,6 +910,10 @@ bool ValidateDimensions(int vocab, int layers, int heads, int embd, int context)
 }
 
 }  // namespace
+
+void SentenceModel::SetWorkerStart(void (*start)()) {
+  gWorkerStart = start;
+}
 
 void SentenceModel::releasePages() const {
   // The pages stay in the system's file cache, so the next composition maps them back cheaply.

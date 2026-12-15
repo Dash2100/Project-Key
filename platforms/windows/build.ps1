@@ -152,6 +152,13 @@ $commonObjects = @(Compile 'common' @("$PSScriptRoot\Sources\Common\Layout.cpp",
 $SystemLibs = @('ole32.lib', 'oleaut32.lib', 'uuid.lib', 'advapi32.lib', 'user32.lib', 'gdi32.lib', 'shell32.lib', 'dwrite.lib', 'd2d1.lib',
   'dwmapi.lib')
 
+# The text service's connection, against a server of the test's own. It trusts only a ProjectKeyServer.exe beside
+# it, so the test is linked under that name.
+$clientTest = Join-Path $Obj 'engineclienttest'
+$clientObjects = @(Compile 'engineclienttest' @("$PSScriptRoot\Tests\EngineClientTest.cpp", "$PSScriptRoot\Sources\TextService\EngineClient.cpp"))
+Invoke-Native link.exe @LinkFlags "/OUT:$clientTest\ProjectKeyServer.exe" @clientObjects @commonObjects @SystemLibs
+$tests += @{ Name = 'EngineClientTest'; Exe = "$clientTest\ProjectKeyServer.exe" }
+
 # The engine server.
 $serverObjects = @(Compile 'server' @("$PSScriptRoot\Sources\Server\Server.cpp", "$PSScriptRoot\Sources\Server\Panels.cpp",
   "$PSScriptRoot\Sources\Server\CandidateWindow.cpp"))
@@ -243,7 +250,8 @@ if (Test-Path "$Trained\japanese.txt") {
 foreach ($test in $tests) {
   try {
     $testArgs = @($Data) + @($test.Args | Where-Object { $_ })
-    Invoke-Native "$Obj\$($test.Name).exe" @testArgs
+    $exe = if ($test.Exe) { $test.Exe } else { "$Obj\$($test.Name).exe" }
+    Invoke-Native $exe @testArgs
   } catch {
     if ("$_" -notmatch 'Application Control policy') { throw }
     Write-Warning "$($test.Name) was not run: Windows Application Control (Smart App Control) blocks unsigned programs on this computer."

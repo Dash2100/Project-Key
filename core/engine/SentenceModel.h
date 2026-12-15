@@ -37,6 +37,9 @@ class SentenceModel {
   uint32_t flags() const { return flags_; }
   // Advises the OS to drop read-only mapped weight pages between compositions.
   void releasePages() const;
+  // Called on each thread of the pool the matrix products share, as it starts, so that a platform can
+  // schedule them like the thread that waits on them. Set it before the first call to a model.
+  static void SetWorkerStart(void (*start)());
 
   // Token ids for Han characters, or nullopt when one is outside the vocabulary.
   std::optional<std::vector<uint32_t>> encode(const std::vector<uint32_t>& codePoints) const;

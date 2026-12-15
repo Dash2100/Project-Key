@@ -7,7 +7,11 @@ namespace ProjectKey {
 
 namespace {
 
-constexpr DWORD kTimeoutMs = 500;
+constexpr DWORD kBusyPipeWaitMs = 500;
+// A server on a busy computer can take far longer than usual and still answer, so a reply is waited for
+// this long; after one that never came, only briefly, so a hung server does not stop every key this long.
+constexpr DWORD kReplyTimeoutMs = 2000;
+constexpr DWORD kStalledReplyTimeoutMs = 500;
 constexpr DWORD kLaunchWaitMs = 3000;
 // After a server that did not come up, keys are not held up again by another try for this long.
 constexpr DWORD kRelaunchAfterFailureMs = 60000;
@@ -63,7 +67,7 @@ HANDLE LaunchServer() {
 
 bool EngineClient::connect() {
   if (pipe_ != INVALID_HANDLE_VALUE) return true;
-  std::wstring name = PipeName();
+  const std::wstring& name = pipeName_;
   for (int attempt = 0; attempt < 2; attempt++) {
     // The server may identify this client but not act as it.
     pipe_ = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
@@ -71,7 +75,7 @@ bool EngineClient::connect() {
     if (pipe_ != INVALID_HANDLE_VALUE) break;
     DWORD error = GetLastError();
     if (error == ERROR_PIPE_BUSY) {
-      if (!WaitNamedPipeW(name.c_str(), kTimeoutMs)) return false;
+      if (!WaitNamedPipeW(name.c_str(), kBusyPipeWaitMs)) return false;
       continue;
     }
     // No server: start one, at most every few seconds (every minute after one that failed), and
@@ -117,10 +121,12 @@ void EngineClient::disconnect() {
 
 std::optional<std::string> EngineClient::transact(const std::string& request, DWORD timeoutMs) {
   enum Result { kDone, kMore, kFailed };
+  timedOut_ = false;
   // Waits for an overlapped operation, at most timeoutMs.
   auto finish = [&](BOOL ok, OVERLAPPED& overlapped, DWORD& transferred) {
     if (!ok && GetLastError() == ERROR_IO_PENDING) {
       if (WaitForSingleObject(event_, timeoutMs) != WAIT_OBJECT_0) {
+        timedOut_ = true;
         CancelIoEx(pipe_, &overlapped);
         GetOverlappedResult(pipe_, &overlapped, &transferred, TRUE);
         return kFailed;
@@ -161,17 +167,25 @@ std::optional<std::string> EngineClient::transact(const std::string& request, DW
 
 std::optional<Protocol::Reply> EngineClient::send(const Protocol::Message& message) {
   std::string request = Protocol::WriteMessage(message);
-  // Opening the audio capture device on kDictationKey can take slightly longer than kTimeoutMs.
-  DWORD timeoutMs = message.type == Protocol::Request::kDictationKey ? 2000 : kTimeoutMs;
+  // Opening the audio capture device on kDictationKey takes a while even on a server that answers.
+  DWORD timeoutMs = stalled_ && message.type != Protocol::Request::kDictationKey ? kStalledReplyTimeoutMs : kReplyTimeoutMs;
   // A server restarted since the last request drops the old connection: reconnect once.
   for (int attempt = 0; attempt < 2; attempt++) {
     if (!connect()) return std::nullopt;
     std::optional<std::string> bytes = transact(request, timeoutMs);
     if (bytes) {
       Protocol::Reply reply;
-      if (Protocol::ReadReply(*bytes, reply)) return reply;
+      if (Protocol::ReadReply(*bytes, reply)) {
+        stalled_ = false;
+        return reply;
+      }
     }
     disconnect();
+    // A slow server still has the request and will act on it: sending it again would type the key twice.
+    if (timedOut_) {
+      stalled_ = true;
+      break;
+    }
   }
   return std::nullopt;
 }

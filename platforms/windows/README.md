@@ -55,7 +55,7 @@ platforms\windows\install.ps1    # 安裝到 C:\Program Files\Project Key 並註
 
 ## 測試
 
-`build.ps1` 自動執行 `ComposerTest`、`ControllerTest` 與 `ProtocolTest`。安裝後於已解鎖桌面可執行 `Tests\ServerTest.ps1`、`Tests\TypingTest.ps1`、`Tests\BrowserTest.ps1` 與 `Tests\RestoreKeyboard.ps1`，詳見 [Wiki：macOS 與 Windows 平台細節](https://github.com/KoukeNeko/Project-Key/wiki/Windows-and-macOS-Notes)。
+`build.ps1` 自動執行 `ComposerTest`、`ControllerTest`、`ProtocolTest` 與 `EngineClientTest`。安裝後於已解鎖桌面可執行 `Tests\ServerTest.ps1`、`Tests\TypingTest.ps1`、`Tests\BrowserTest.ps1` 與 `Tests\RestoreKeyboard.ps1`，詳見 [Wiki：macOS 與 Windows 平台細節](https://github.com/KoukeNeko/Project-Key/wiki/Windows-and-macOS-Notes)。
 
 ## 文件與詳細說明
 

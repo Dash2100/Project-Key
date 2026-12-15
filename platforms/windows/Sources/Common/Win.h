@@ -24,6 +24,15 @@ inline std::string Narrow(const std::wstring& w) {
   return s;
 }
 
+// For the server's threads a key waits on. They sleep between keys, so running them ahead of a busy
+// computer's other work costs it little; a process without a window in front is also slowed to save
+// power unless it says otherwise. Either call failing leaves the thread as it was.
+inline void PrioritizeTypingThread() {
+  SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+  THREAD_POWER_THROTTLING_STATE unthrottled{THREAD_POWER_THROTTLING_CURRENT_VERSION, THREAD_POWER_THROTTLING_EXECUTION_SPEED, 0};
+  SetThreadInformation(GetCurrentThread(), ThreadPowerThrottling, &unthrottled, sizeof(unthrottled));
+}
+
 // The user's SID as a string, from the process token; also correct inside an
 // app container, whose token keeps the user.
 std::wstring UserSid();
