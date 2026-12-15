@@ -10,7 +10,7 @@
 
 #include <string>
 
-#include "PanelMetrics.h"
+#include "common/PanelMetrics.h"
 
 namespace ProjectKey::Layout {
 

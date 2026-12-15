@@ -30,7 +30,7 @@ if [ "${1:-}" = --require-models ]; then
 fi
 BUILD=build
 CORE=../../core/engine  # the engine shared with Windows
-ENGINE="$CORE/Lexicon.cpp $CORE/LatticeDecoder.cpp $CORE/Composer.cpp $CORE/zhuyin/ZhuyinComposer.cpp $CORE/pinyin/Reading.cpp $CORE/pinyin/PinyinIndex.cpp $CORE/pinyin/PinyinComposer.cpp $CORE/japanese/JapaneseComposer.cpp $CORE/Bigram.cpp $CORE/CharModel.cpp $CORE/SentenceModel.cpp $CORE/PersonalModel.cpp $CORE/UserChoices.cpp $CORE/MixedWords.cpp $CORE/Controller.cpp $CORE/Settings.cpp $CORE/InputMacro.cpp"
+ENGINE="$CORE/model/Lexicon.cpp $CORE/model/LatticeDecoder.cpp $CORE/engines/Composer.cpp $CORE/engines/zhuyin/ZhuyinComposer.cpp $CORE/engines/pinyin/Reading.cpp $CORE/engines/pinyin/PinyinIndex.cpp $CORE/engines/pinyin/PinyinComposer.cpp $CORE/engines/japanese/JapaneseComposer.cpp $CORE/model/Bigram.cpp $CORE/model/CharModel.cpp $CORE/model/SentenceModel.cpp $CORE/model/PersonalModel.cpp $CORE/model/UserChoices.cpp $CORE/model/MixedWords.cpp $CORE/controller/Controller.cpp $CORE/common/Settings.cpp $CORE/model/InputMacro.cpp"
 MCB=$BUILD/mcbopomofo
 APP=$BUILD/ProjectKey.app
 CXXFLAGS="-std=c++20 -O2 -Wall -mmacosx-version-min=13.0 -I$MCB/Source/Engine -I$CORE -I$BUILD"
@@ -55,12 +55,12 @@ if [ -n "${PROJECTKEY_LLAMA:-}" ]; then
     -DGGML_NATIVE=OFF -DGGML_METAL=OFF -DGGML_BLAS=OFF -DGGML_ACCELERATE=OFF -DGGML_OPENMP=OFF $X86 \
     -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_CURL=OFF \
     -DLLAMA_BUILD_MTMD=ON -DMTMD_VIDEO=OFF >/dev/null
-  # mtmd, llama.cpp's audio input, for the speech helper (core/engine/SpeechModel.h); the microphone
-  # (core/engine/Microphone.h) stays in the input method through the miniaudio header llama.cpp vendors.
+  # mtmd, llama.cpp's audio input, for the speech helper (core/engine/speech/SpeechModel.h); the microphone
+  # (core/engine/speech/Microphone.h) stays in the input method through the miniaudio header llama.cpp vendors.
   cmake --build "$BUILD/llama" --target llama mtmd >/dev/null
   CXXFLAGS="$CXXFLAGS -DPROJECTKEY_ADVANCED_MODEL"
   IME_CXXFLAGS="-I$PROJECTKEY_LLAMA/vendor"
-  IME_SPEECH="$CORE/Microphone.cpp"
+  IME_SPEECH="$CORE/speech/Microphone.cpp"
   SPEECH_CXXFLAGS="-I$PROJECTKEY_LLAMA/include -I$PROJECTKEY_LLAMA/ggml/include -I$PROJECTKEY_LLAMA/tools/mtmd -I$PROJECTKEY_LLAMA/vendor"
   LLAMA_LIBS="$BUILD/llama/tools/mtmd/libmtmd.a $BUILD/llama/vendor/hash/libvendor-hash.a $BUILD/llama/src/libllama.a $BUILD/llama/ggml/src/libggml.a $BUILD/llama/ggml/src/libggml-cpu.a $BUILD/llama/ggml/src/libggml-base.a"
 fi
@@ -125,7 +125,7 @@ SETTINGS="$BUILD/Project Key 設定.app"
 rm -rf "$SETTINGS"
 mkdir -p "$SETTINGS/Contents/MacOS" "$SETTINGS/Contents/Resources"
 # shellcheck disable=SC2086
-c++ $CXXFLAGS -fobjc-arc -ISources Sources/SettingsApp/main.mm Sources/SettingsWindow.mm Sources/CandidatePanel.mm $CORE/Settings.cpp $SWIFT_LINK \
+c++ $CXXFLAGS -fobjc-arc -ISources Sources/SettingsApp/main.mm Sources/SettingsWindow.mm Sources/CandidatePanel.mm $CORE/common/Settings.cpp $SWIFT_LINK \
   -framework Cocoa -framework QuartzCore -framework Carbon -framework ApplicationServices -o "$SETTINGS/Contents/MacOS/ProjectKeySettings"
 cp Resources/SettingsApp/Info.plist "$SETTINGS/Contents/"
 for key in CFBundleShortVersionString CFBundleVersion; do  # the input method's, which it updates with
@@ -144,7 +144,7 @@ mkdir -p "$APP/Contents/Helpers"
 cp -R "$SETTINGS" "$APP/Contents/Helpers/"
 if [ -n "${PROJECTKEY_LLAMA:-}" ]; then
   # shellcheck disable=SC2086
-  c++ $CXXFLAGS $SPEECH_CXXFLAGS $CORE/SpeechModel.cpp $CORE/BlackBear.cpp Sources/SpeechHelper/main.cpp $LLAMA_LIBS \
+  c++ $CXXFLAGS $SPEECH_CXXFLAGS $CORE/speech/SpeechModel.cpp $CORE/speech/BlackBear.cpp Sources/SpeechHelper/main.cpp $LLAMA_LIBS \
     -framework Accelerate -o "$APP/Contents/Helpers/ProjectKeySpeech"
   # shellcheck disable=SC2086
   codesign --force $SIGN "$APP/Contents/Helpers/ProjectKeySpeech"

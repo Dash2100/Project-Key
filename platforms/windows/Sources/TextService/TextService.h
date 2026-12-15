@@ -15,7 +15,7 @@
 
 #include "Common/DictationKey.h"
 #include "Common/Protocol.h"
-#include "PanelMetrics.h"
+#include "common/PanelMetrics.h"
 #include "TextService/CandidateList.h"
 #include "TextService/EngineClient.h"
 

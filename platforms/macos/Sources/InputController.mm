@@ -25,14 +25,14 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#include "Microphone.h"
+#include "speech/Microphone.h"
 #include "SpeechHelper/SpeechProtocol.h"
 #endif
-#include "Controller.h"
+#include "controller/Controller.h"
 #include "DiagLog.h"
-#include "InputMenu.h"
-#include "Models.h"
-#include "Update.h"
+#include "common/InputMenu.h"
+#include "model/Models.h"
+#include "common/Update.h"
 
 using ProjectKey::Key;
 
@@ -142,7 +142,7 @@ NSURL *DownloadedModels() {
   return [PKSupportDirectory() URLByAppendingPathComponent:@"models" isDirectory:YES];
 }
 
-// A speech model the settings window downloads, beside the models: in SpeechFolder's folder (core/engine/Controller.h).
+// A speech model the settings window downloads, beside the models: in SpeechFolder's folder (core/engine/controller/Controller.h).
 NSURL *DownloadedSpeech(NSString *folder) {
   return [PKSupportDirectory() URLByAppendingPathComponent:folder isDirectory:YES];
 }

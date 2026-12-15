@@ -35,8 +35,8 @@ fetch "$CACHE/roads.csv" "$ROADS_URL"
 [ -x "$CACHE/venv/bin/python" ] || { python3 -m venv "$CACHE/venv"; "$CACHE/venv/bin/pip" install -q pyarrow; }
 
 MCB_ENGINE=../../platforms/macos/build/mcbopomofo/Source/Engine  # the models map their files with its MemoryMappedFile
-c++ -std=c++20 -O2 -I../../core/engine -I$MCB_ENGINE train.cpp ../../core/engine/Bigram.cpp $MCB_ENGINE/MemoryMappedFile.cpp -o "$CACHE/train"
-c++ -std=c++20 -O2 -I../../core/engine -I$MCB_ENGINE chars.cpp ../../core/engine/CharModel.cpp $MCB_ENGINE/MemoryMappedFile.cpp -o "$CACHE/chars"
+c++ -std=c++20 -O2 -I../../core/engine -I$MCB_ENGINE train.cpp ../../core/engine/model/Bigram.cpp $MCB_ENGINE/MemoryMappedFile.cpp -o "$CACHE/train"
+c++ -std=c++20 -O2 -I../../core/engine -I$MCB_ENGINE chars.cpp ../../core/engine/model/CharModel.cpp $MCB_ENGINE/MemoryMappedFile.cpp -o "$CACHE/chars"
 c++ -std=c++20 -O2 -I../../core/engine mine.cpp -o "$CACHE/mine"
 if [ ! -f "$TEXT" ]; then
   # Each step writes a file of its own: in a pipe, a step that failed part way would leave a

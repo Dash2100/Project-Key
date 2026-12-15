@@ -3,7 +3,7 @@
 #import <ApplicationServices/ApplicationServices.h>
 #import <Carbon/Carbon.h>
 
-#include "Settings.h"
+#include "common/Settings.h"
 
 NSString *const PKProofPreviewKey = @"ProofPreview";
 NSString *const PKChoosingProofKey = @"ChoosingProof";

@@ -27,7 +27,7 @@ using Rectangle = Microsoft.UI.Xaml.Shapes.Rectangle;
 namespace ProjectKey.Settings;
 
 // Edits the settings the engine server reads: DWORDs under
-// HKCU\Software\ProjectKey, named and defaulted as in core/engine/Settings.cpp (tools/settings-rules.py --check).
+// HKCU\Software\ProjectKey, named and defaulted as in core/engine/common/Settings.cpp (tools/settings-rules.py --check).
 // Changes are written at once, as on macOS; there is no Apply button.
 public sealed partial class MainWindow : Window {
   private const string Key = @"Software\ProjectKey";
@@ -399,7 +399,7 @@ public sealed partial class MainWindow : Window {
   }
 
   // The models build.ps1 installed beside the text service, and newer releases this window downloads
-  // beside personal.txt; the engine uses the newest, as core/engine/Models.h chooses.
+  // beside personal.txt; the engine uses the newest, as core/engine/model/Models.h chooses.
   private static readonly string InstalledModels = Path.Combine(AppContext.BaseDirectory, "..");
   private static readonly string DownloadedModels = Path.Combine(UserDataFolder(), "models");
 
@@ -427,12 +427,12 @@ public sealed partial class MainWindow : Window {
   }
 
   // A model downloaded apart from the models that nothing installs: a speech model
-  // (core/engine/SpeechModel.h), in a folder of its own, from <Prefix>YYYY-MM-DD releases with all its files.
+  // (core/engine/speech/SpeechModel.h), in a folder of its own, from <Prefix>YYYY-MM-DD releases with all its files.
   internal sealed record AddOn(string Folder, string Prefix, string[] Files, string RemoveTitle, string RemoveBody);
 
   private static string UserFolder(string name) => Path.Combine(UserDataFolder(), name);
 
-  // The speech models Setting::kSpeechModel chooses between, in SpeechFolder's folders (core/engine/Controller.h).
+  // The speech models Setting::kSpeechModel chooses between, in SpeechFolder's folders (core/engine/controller/Controller.h).
   internal static readonly AddOn BlackBearModel =
       new(UserFolder("blackbear"), "blackbear-", ["speech.gguf", "speech-encoder.gguf"], "移除台灣黑熊？", "將刪除此模型的所有版本與未完成的下載。重新下載後即可再次使用。");
   internal static readonly AddOn QwenModel =
@@ -793,7 +793,7 @@ public sealed partial class MainWindow : Window {
     if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
     try {
       // The server keeps the model's file open. Without its version file a folder is no longer one to
-      // load (core/engine/Models.h), so the server lets go of it on Request::kReloadModels, and then it can go.
+      // load (core/engine/model/Models.h), so the server lets go of it on Request::kReloadModels, and then it can go.
       using var lease = LockModels(addOn.Folder);
       foreach (string dir in Directory.Exists(addOn.Folder) ? Directory.GetDirectories(addOn.Folder) : []) {
         File.Delete(Path.Combine(dir, "models-version.txt"));
@@ -967,7 +967,7 @@ public sealed partial class MainWindow : Window {
     showDefaults.Add(() => box.SelectedIndex = IndexOf(fallback));
   }
 
-  // 主題色 (ThemeColor): the presets of Metrics::Colors::ThemeOf in core/engine/PanelMetrics.h, shown in
+  // 主題色 (ThemeColor): the presets of Metrics::Colors::ThemeOf in core/engine/common/PanelMetrics.h, shown in
   // their accents, after 跟隨系統 (7) as in the design, then 自訂 (8), the color picker's CustomThemeColor.
   private static readonly (string Name, int Value, int Color)[] ThemeColorChoices = [
     ("跟隨系統", 7, 0), ("青綠", 0, 0x14806f), ("藍", 1, 0x1f6fd1), ("紫", 2, 0x7a4fc9), ("粉", 3, 0xb8336f),

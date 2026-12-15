@@ -62,14 +62,14 @@ FOUNDATION_EXPORT NSString *const PKSpeechModelKey;        // 語音模型: 0 �
 FOUNDATION_EXPORT NSString *const PKCheckForUpdatesKey;    // the input method asks GitHub for a newer release daily, offered in its menu
 
 // The dictionary and context models the engine uses, and where the settings window puts a
-// newer release for it (core/engine/Models.h).
+// newer release for it (core/engine/model/Models.h).
 @protocol PKModels <NSObject>
 @property(readonly, copy) NSString *version;  // models-version.txt of the models in use; empty when they have none
 @property(readonly) BOOL loaded;              // bigram.bin and chars.bin are in use
 @property(readonly, copy) NSURL *downloads;
 - (BOOL)reload;  // switches to the newest release in downloads; NO when it cannot be loaded
-// The speech models for dictation (core/engine/SpeechModel.h), each downloaded apart from them into
-// its own folder (SpeechFolder in core/engine/Controller.h) as they are; nothing bundles them.
+// The speech models for dictation (core/engine/speech/SpeechModel.h), each downloaded apart from them into
+// its own folder (SpeechFolder in core/engine/controller/Controller.h) as they are; nothing bundles them.
 @property(readonly) BOOL advancedSupported;  // this input method was built with llama.cpp (speech model)
 - (NSString *)speechVersionIn:(NSString *)folder NS_SWIFT_NAME(speechVersion(in:));
 - (NSURL *)speechDownloadsIn:(NSString *)folder NS_SWIFT_NAME(speechDownloads(in:));

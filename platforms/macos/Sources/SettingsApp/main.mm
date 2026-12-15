@@ -8,8 +8,8 @@
 
 #import "ProjectKey-Swift.h"
 #import "SettingsWindow.h"
-#include "Models.h"
-#include "TypingStats.h"
+#include "model/Models.h"
+#include "common/TypingStats.h"
 
 NSData *PKTypingReport(NSInteger shape, NSInteger legends) {
   NSURL *file = [PKSupportDirectory() URLByAppendingPathComponent:@"typing-stats.txt"];

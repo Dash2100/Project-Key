@@ -13,7 +13,7 @@
 #include <string>
 #include <unordered_map>
 
-#include "Controller.h"
+#include "controller/Controller.h"
 #include "KeyOdds.h"
 
 using ProjectKey::Key;

@@ -55,13 +55,13 @@
 #include <vector>
 
 #ifdef PROJECTKEY_ADVANCED_MODEL
-#include "Microphone.h"
-#include "SpeechModel.h"
+#include "speech/Microphone.h"
+#include "speech/SpeechModel.h"
 #endif
-#include "Controller.h"
+#include "controller/Controller.h"
 #include "DictationShortcut.h"
-#include "InputMenu.h"
-#include "Update.h"
+#include "common/InputMenu.h"
+#include "common/Update.h"
 #include "Panel.h"
 #include "../Settings/Rows.h"
 
@@ -794,7 +794,7 @@ class UpdateCheck {
 };
 
 // Dictation (Setting::kDictation): the microphone records on Fcitx5's thread while the dictation key is
-// held, and the speech model (core/engine/SpeechModel.h) the settings windows download transcribes
+// held, and the speech model (core/engine/speech/SpeechModel.h) the settings windows download transcribes
 // on a thread of its own; what was said goes back on Fcitx5's thread. Built without llama.cpp,
 // there is never a model, and the dictation key stays an ordinary key.
 class Dictation {

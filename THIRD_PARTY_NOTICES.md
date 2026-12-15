@@ -71,12 +71,12 @@ SOFTWARE.
   - **上游來源**：<https://github.com/ggml-org/llama.cpp>
   - **鎖定版本**：[`b12283`](LLAMA_RELEASE)
   - **授權條款**：`MIT`
-  - **使用說明**：當建置目標啟用本機語音／進階模型支援（`PROJECTKEY_LLAMA`、Windows `build.ps1 -Llama` 或發行版建置）時，建置腳本會依 [`LLAMA_RELEASE`](LLAMA_RELEASE) 取得原始碼並靜態連結其 CPU 後端與多模態音訊模組 `mtmd`，用於執行語音辨識推論（`core/engine/SpeechModel.h`）。
+  - **使用說明**：當建置目標啟用本機語音／進階模型支援（`PROJECTKEY_LLAMA`、Windows `build.ps1 -Llama` 或發行版建置）時，建置腳本會依 [`LLAMA_RELEASE`](LLAMA_RELEASE) 取得原始碼並靜態連結其 CPU 後端與多模態音訊模組 `mtmd`，用於執行語音辨識推論（`core/engine/speech/SpeechModel.h`）。
 - **miniaudio**
   - **上游來源**：<https://github.com/mackron/miniaudio>（隨 llama.cpp 原始碼樹提供）
   - **著作權人**：David Reid
   - **授權條款**：`Unlicense OR MIT-0`（Public Domain 或 MIT No Attribution）
-  - **使用說明**：隨上述 `llama.cpp` 一同建置並靜態連結，供語音輸入擷取麥克風音訊（`core/engine/Microphone.h`）。
+  - **使用說明**：隨上述 `llama.cpp` 一同建置並靜態連結，供語音輸入擷取麥克風音訊（`core/engine/speech/Microphone.h`）。
 
 ### 1.3 OpenCC 繁簡轉換表
 
@@ -178,7 +178,7 @@ SOFTWARE.
 **台灣黑熊 BlackBear-ASR（預設）**
 
 - **上游來源**：[`OpenFormosa/blackbear-asr`](https://huggingface.co/OpenFormosa/blackbear-asr)（OpenFormosa；語言模型為 [`OpenFormosa/Barbet`](https://github.com/OpenFormosa/Barbet)，程式碼見 [`OpenFormosa/blackbear-asr`](https://github.com/OpenFormosa/blackbear-asr)）
-- **轉換來源**：以 [`tools/speech-model/convert_blackbear.py`](tools/speech-model/convert_blackbear.py) 轉為 GGUF（語言模型 `Q8_0`、聲學編碼器 `F16`），由本專案的 [`core/engine/BlackBear.cpp`](core/engine/BlackBear.cpp) 以 ggml 推論
+- **轉換來源**：以 [`tools/speech-model/convert_blackbear.py`](tools/speech-model/convert_blackbear.py) 轉為 GGUF（語言模型 `Q8_0`、聲學編碼器 `F16`），由本專案的 [`core/engine/speech/BlackBear.cpp`](core/engine/speech/BlackBear.cpp) 以 ggml 推論
 - **授權條款**：`Apache-2.0`
 - **取得與使用方式**：設定視窗於使用者選擇下載時，自 `blackbear-YYYY-MM-DD` GitHub Release 取得模型與上游 `LICENSE`、`NOTICE`，供離線語音辨識使用（錄音不上傳至外部伺服器）。
 

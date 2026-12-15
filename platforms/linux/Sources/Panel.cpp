@@ -20,8 +20,8 @@
 #include <string>
 #include <string_view>
 
-#include "Controller.h"
-#include "PanelMetrics.h"
+#include "controller/Controller.h"
+#include "common/PanelMetrics.h"
 
 namespace ProjectKey {
 

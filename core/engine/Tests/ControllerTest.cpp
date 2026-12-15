@@ -25,17 +25,17 @@
 #ifdef __linux__
 #include <csignal>
 #include <sys/resource.h>
-#include "UserChoices.h"
+#include "model/UserChoices.h"
 #endif
 
-#include "Controller.h"
-#include "LearningStore.h"
-#include "PhraseFile.h"
-#include "InputMenu.h"
-#include "Models.h"
-#include "PanelMetrics.h"
-#include "TypingStats.h"
-#include "Update.h"
+#include "controller/Controller.h"
+#include "controller/LearningStore.h"
+#include "common/PhraseFile.h"
+#include "common/InputMenu.h"
+#include "model/Models.h"
+#include "common/PanelMetrics.h"
+#include "common/TypingStats.h"
+#include "common/Update.h"
 
 using namespace ProjectKey;
 

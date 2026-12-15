@@ -34,23 +34,23 @@ targets:
     platform: iOS
     sources:
       - Keyboard
-      - path: ../../core/engine/Lexicon.cpp
-      - path: ../../core/engine/LatticeDecoder.cpp
-      - path: ../../core/engine/Composer.cpp
-      - path: ../../core/engine/zhuyin/ZhuyinComposer.cpp
-      - path: ../../core/engine/pinyin/Reading.cpp
-      - path: ../../core/engine/pinyin/PinyinIndex.cpp
-      - path: ../../core/engine/pinyin/PinyinComposer.cpp
-      - path: ../../core/engine/japanese/JapaneseComposer.cpp
-      - path: ../../core/engine/Controller.cpp
-      - path: ../../core/engine/Settings.cpp
-      - path: ../../core/engine/Bigram.cpp
-      - path: ../../core/engine/CharModel.cpp
-      - path: ../../core/engine/SentenceModel.cpp
-      - path: ../../core/engine/PersonalModel.cpp
-      - path: ../../core/engine/UserChoices.cpp
-      - path: ../../core/engine/MixedWords.cpp
-      - path: ../../core/engine/InputMacro.cpp
+      - path: ../../core/engine/model/Lexicon.cpp
+      - path: ../../core/engine/model/LatticeDecoder.cpp
+      - path: ../../core/engine/engines/Composer.cpp
+      - path: ../../core/engine/engines/zhuyin/ZhuyinComposer.cpp
+      - path: ../../core/engine/engines/pinyin/Reading.cpp
+      - path: ../../core/engine/engines/pinyin/PinyinIndex.cpp
+      - path: ../../core/engine/engines/pinyin/PinyinComposer.cpp
+      - path: ../../core/engine/engines/japanese/JapaneseComposer.cpp
+      - path: ../../core/engine/controller/Controller.cpp
+      - path: ../../core/engine/common/Settings.cpp
+      - path: ../../core/engine/model/Bigram.cpp
+      - path: ../../core/engine/model/CharModel.cpp
+      - path: ../../core/engine/model/SentenceModel.cpp
+      - path: ../../core/engine/model/PersonalModel.cpp
+      - path: ../../core/engine/model/UserChoices.cpp
+      - path: ../../core/engine/model/MixedWords.cpp
+      - path: ../../core/engine/model/InputMacro.cpp
       - path: build/mcbopomofo/Source/Engine/AssociatedPhrasesV2.cpp
       - path: build/mcbopomofo/Source/Engine/ByteBlockBackedDictionary.cpp
       - path: build/mcbopomofo/Source/Engine/McBopomofoLM.cpp

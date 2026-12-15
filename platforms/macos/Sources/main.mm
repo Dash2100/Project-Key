@@ -7,10 +7,10 @@
 #include <unistd.h>
 #include <vector>
 
-#include "Composer.h"
+#include "engines/Composer.h"
 #include "DiagLog.h"
-#include "MixedWords.h"
-#include "UserChoices.h"
+#include "model/MixedWords.h"
+#include "model/UserChoices.h"
 
 // Whether Project Key is already an enabled input source, checked without loading SwiftUI.
 static bool IsInputSourceEnabled(NSString *bundleID) {

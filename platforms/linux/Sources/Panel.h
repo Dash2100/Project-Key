@@ -18,9 +18,9 @@
 #include <string>
 #include <vector>
 
-#include "Client.h"
-#include "Settings.h"
-#include "PanelMetrics.h"
+#include "common/Client.h"
+#include "common/Settings.h"
+#include "common/PanelMetrics.h"
 #include "Screen.h"
 
 namespace ProjectKey {

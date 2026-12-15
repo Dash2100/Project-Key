@@ -12,7 +12,7 @@
 
 #include "Common/Layout.h"
 #include "Common/Win.h"
-#include "InputMenu.h"
+#include "common/InputMenu.h"
 #include "TextService/Globals.h"
 #include "TextService/TextService.h"
 

@@ -12,7 +12,7 @@
 #      .cache/data.txt .cache/bigram.bin .cache/chars.bin .cache/sentence.bin MODELS-NOTICE.txt LICENSE-LGPL-2.1.txt
 #    From then on the settings windows offer it to anyone with older models: they take the newest
 #    models-* release with data.txt, bigram.bin and chars.bin, check each file against the SHA-256
-#    GitHub lists, and the engine switches to it (core/engine/Models.h). The models' file formats
+#    GitHub lists, and the engine switches to it (core/engine/model/Models.h). The models' file formats
 #    must stay readable by the releases already installed; a format change needs a new tag prefix.
 # 3. Set TAG below to the new tag, so new installs bundle it, update the checksums with
 #    (cd .cache && shasum -a 256 data.txt bigram.bin chars.bin sentence.bin) > models.sha256

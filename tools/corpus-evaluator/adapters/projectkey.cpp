@@ -17,7 +17,7 @@
 #include <string>
 #include <vector>
 
-#include "Composer.h"
+#include "engines/Composer.h"
 
 int main(int argc, char** argv) {
   if (argc < 2) {

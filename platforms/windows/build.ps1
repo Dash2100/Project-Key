@@ -105,8 +105,8 @@ if ($Llama) {
     -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DGGML_NATIVE=OFF @LlamaCpu `
     -DGGML_OPENMP=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_CURL=OFF `
     -DLLAMA_BUILD_MTMD=ON -DMTMD_VIDEO=OFF
-  # mtmd, llama.cpp's audio input, for the speech model (core/engine/SpeechModel.h); the microphone
-  # (core/engine/Microphone.h) through the miniaudio llama.cpp vendors.
+  # mtmd, llama.cpp's audio input, for the speech model (core/engine/speech/SpeechModel.h); the microphone
+  # (core/engine/speech/Microphone.h) through the miniaudio llama.cpp vendors.
   Invoke-Native cmake --build $LlamaBuild --target llama mtmd
   $CxxFlags += '/DPROJECTKEY_ADVANCED_MODEL', "/I$Llama\include", "/I$Llama\ggml\include", "/I$Llama\tools\mtmd", "/I$Llama\vendor"
   $LlamaLibs = @("$LlamaBuild\tools\mtmd\mtmd.lib", "$LlamaBuild\vendor\hash\vendor-hash.lib", "$LlamaBuild\src\llama.lib",
@@ -130,8 +130,8 @@ $engineSources = @('AssociatedPhrasesV2', 'ByteBlockBackedDictionary', 'McBopomo
   ForEach-Object { "$Engine\$_.cpp" }
 $engineSources += "$Engine\gramambular2\reading_grid.cpp", "$Engine\Mandarin\Mandarin.cpp"
 $engineObjects = @(Compile 'mcbopomofo' $engineSources @('/W0'))
-$coreSources = @("$Core\Lexicon.cpp", "$Core\LatticeDecoder.cpp", "$Core\Composer.cpp", "$Core\zhuyin\ZhuyinComposer.cpp", "$Core\pinyin\Reading.cpp", "$Core\pinyin\PinyinIndex.cpp", "$Core\pinyin\PinyinComposer.cpp", "$Core\japanese\JapaneseComposer.cpp", "$Core\Bigram.cpp", "$Core\CharModel.cpp", "$Core\SentenceModel.cpp", "$Core\PersonalModel.cpp", "$Core\UserChoices.cpp", "$Core\MixedWords.cpp", "$Core\Controller.cpp", "$Core\Settings.cpp", "$Core\InputMacro.cpp")
-if ($Llama) { $coreSources += "$Core\SpeechModel.cpp", "$Core\BlackBear.cpp", "$Core\Microphone.cpp" }
+$coreSources = @("$Core\model\Lexicon.cpp", "$Core\model\LatticeDecoder.cpp", "$Core\engines\Composer.cpp", "$Core\engines\zhuyin\ZhuyinComposer.cpp", "$Core\engines\pinyin\Reading.cpp", "$Core\engines\pinyin\PinyinIndex.cpp", "$Core\engines\pinyin\PinyinComposer.cpp", "$Core\engines\japanese\JapaneseComposer.cpp", "$Core\model\Bigram.cpp", "$Core\model\CharModel.cpp", "$Core\model\SentenceModel.cpp", "$Core\model\PersonalModel.cpp", "$Core\model\UserChoices.cpp", "$Core\model\MixedWords.cpp", "$Core\controller\Controller.cpp", "$Core\common\Settings.cpp", "$Core\model\InputMacro.cpp")
+if ($Llama) { $coreSources += "$Core\speech\SpeechModel.cpp", "$Core\speech\BlackBear.cpp", "$Core\speech\Microphone.cpp" }
 $engineObjects += Compile 'engine' $coreSources
 Invoke-Native lib.exe /nologo "/OUT:$Obj\engine.lib" @engineObjects
 

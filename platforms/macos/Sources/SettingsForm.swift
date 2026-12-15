@@ -1771,7 +1771,7 @@ private func run(_ program: String, _ arguments: [String]) async throws {
 // Models (tools/bigram-trainer) newer than the ones in use, from the GitHub releases
 // fetch-models.sh publishes as models-YYYY-MM-DD, downloaded when the user asks or by the welcome
 // window; the advanced model (core/engine/AdvancedModel.h) from advanced-YYYY-MM-DD releases and the
-// speech model (core/engine/SpeechModel.h) from speech-YYYY-MM-DD ones, which can also be removed.
+// speech model (core/engine/speech/SpeechModel.h) from speech-YYYY-MM-DD ones, which can also be removed.
 // GitHub gives each file's SHA-256. One of each for all settings and welcome windows, so a download
 // outlives the window.
 @MainActor
@@ -1791,7 +1791,7 @@ final class ModelsUpdater: ObservableObject {
     case current, available(Release), downloading(Double), checkFailed, failed
   }
 
-  // speech: in its folder, SpeechFolder's (core/engine/Controller.h), from <folder>-YYYY-MM-DD releases.
+  // speech: in its folder, SpeechFolder's (core/engine/controller/Controller.h), from <folder>-YYYY-MM-DD releases.
   enum Kind: Equatable { case models, speech(String) }
 
   private static var shared: ModelsUpdater?
@@ -1951,7 +1951,7 @@ final class ModelsUpdater: ObservableObject {
           }
           done += file.size
         }
-        // Written last: a folder with it is complete (core/engine/Models.h).
+        // Written last: a folder with it is complete (core/engine/model/Models.h).
         try Data((release.date + "\n").utf8).write(to: partial.appendingPathComponent("models-version.txt"))
         let target = downloads.appendingPathComponent(release.date, isDirectory: true)
         if fileManager.fileExists(atPath: target.path) {

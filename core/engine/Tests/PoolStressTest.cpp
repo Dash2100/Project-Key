@@ -9,7 +9,7 @@
 // SentenceModel.cpp is included whole so that the test exercises the real Pool (it lives in an
 // anonymous namespace), not a copy of it.
 #undef NDEBUG
-#include "../SentenceModel.cpp"
+#include "model/SentenceModel.cpp"
 
 #include <chrono>
 #include <cstdio>

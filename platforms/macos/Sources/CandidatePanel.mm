@@ -4,8 +4,8 @@
 
 #include <algorithm>
 
-#include "Client.h"
-#include "PanelMetrics.h"
+#include "common/Client.h"
+#include "common/PanelMetrics.h"
 
 NSString *const PKAppearanceKey = @"Appearance";
 NSString *const PKCandidateSizeKey = @"CandidateSize";

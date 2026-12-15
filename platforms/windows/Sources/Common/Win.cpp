@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <memory>
 
-#include "PanelMetrics.h"
+#include "common/PanelMetrics.h"
 
 namespace ProjectKey {
 

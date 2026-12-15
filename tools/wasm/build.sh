@@ -33,21 +33,21 @@ MCB_SRC="
   $MCB/Source/Engine/gramambular2/reading_grid.cpp
 "
 CORE_SRC="
-  ../../core/engine/Lexicon.cpp
-  ../../core/engine/LatticeDecoder.cpp
-  ../../core/engine/Composer.cpp
-  ../../core/engine/zhuyin/ZhuyinComposer.cpp
-  ../../core/engine/pinyin/Reading.cpp
-  ../../core/engine/pinyin/PinyinIndex.cpp
-  ../../core/engine/pinyin/PinyinComposer.cpp
-  ../../core/engine/japanese/JapaneseComposer.cpp
-  ../../core/engine/Bigram.cpp
-  ../../core/engine/CharModel.cpp
-  ../../core/engine/SentenceModel.cpp
-  ../../core/engine/PersonalModel.cpp
-  ../../core/engine/UserChoices.cpp
-  ../../core/engine/MixedWords.cpp
-  ../../core/engine/InputMacro.cpp
+  ../../core/engine/model/Lexicon.cpp
+  ../../core/engine/model/LatticeDecoder.cpp
+  ../../core/engine/engines/Composer.cpp
+  ../../core/engine/engines/zhuyin/ZhuyinComposer.cpp
+  ../../core/engine/engines/pinyin/Reading.cpp
+  ../../core/engine/engines/pinyin/PinyinIndex.cpp
+  ../../core/engine/engines/pinyin/PinyinComposer.cpp
+  ../../core/engine/engines/japanese/JapaneseComposer.cpp
+  ../../core/engine/model/Bigram.cpp
+  ../../core/engine/model/CharModel.cpp
+  ../../core/engine/model/SentenceModel.cpp
+  ../../core/engine/model/PersonalModel.cpp
+  ../../core/engine/model/UserChoices.cpp
+  ../../core/engine/model/MixedWords.cpp
+  ../../core/engine/model/InputMacro.cpp
 "
 
 # shellcheck disable=SC2086

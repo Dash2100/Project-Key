@@ -11,10 +11,10 @@
 #include <string>
 #include <vector>
 
-#include "Composer.h"
-#include "Controller.h"
-#include "InputMacro.h"
-#include "zhuyin/ZhuyinComposer.h"
+#include "engines/Composer.h"
+#include "controller/Controller.h"
+#include "model/InputMacro.h"
+#include "engines/zhuyin/ZhuyinComposer.h"
 
 #ifdef __APPLE__
 #include <mach/mach.h>

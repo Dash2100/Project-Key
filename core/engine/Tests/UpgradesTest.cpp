@@ -18,11 +18,11 @@
 #include <string>
 #include <vector>
 
-#include "Composer.h"
-#include "Controller.h"
+#include "engines/Composer.h"
+#include "controller/Controller.h"
 #include "KeyOdds.h"
-#include "MixedWords.h"
-#include "UserChoices.h"
+#include "model/MixedWords.h"
+#include "model/UserChoices.h"
 #include "../../platforms/macos/Sources/DiagLog.h"
 
 extern "C" {

@@ -19,10 +19,10 @@
 #include <utility>
 #include <vector>
 
-#include "Models.h"
-#include "TypingStats.h"
-#include "PanelMetrics.h"
-#include "Update.h"
+#include "model/Models.h"
+#include "common/TypingStats.h"
+#include "common/PanelMetrics.h"
+#include "common/Update.h"
 
 namespace ProjectKey::SettingsRows {
 
@@ -65,14 +65,14 @@ inline std::filesystem::path UserData() {
 }
 
 // Where the models the settings windows download go; the engine uses the newest of them
-// and the installed ones (core/engine/Models.h).
+// and the installed ones (core/engine/model/Models.h).
 inline std::filesystem::path DownloadedModels() {
   std::filesystem::path data = UserData();
   return data.empty() ? data : data / "models";
 }
 
 // A model downloaded apart from the 選字模型 and never bundled: a speech model
-// (core/engine/SpeechModel.h). It goes in a folder of its own, a release per folder as for the
+// (core/engine/speech/SpeechModel.h). It goes in a folder of its own, a release per folder as for the
 // models, and the addon uses the newest (NewestDownload). Its row offers <prefix>YYYY-MM-DD
 // releases published with all its files.
 struct AddOn {
@@ -87,7 +87,7 @@ struct AddOn {
   }
 };
 // The speech models Setting::kSpeechModel chooses between, in its order, in SpeechFolder's folders
-// (core/engine/Controller.h).
+// (core/engine/controller/Controller.h).
 inline const AddOn kSpeechModels[] = {
     {"台灣黑熊 BlackBear-ASR", "blackbear", "blackbear-", {"speech.gguf", "speech-encoder.gguf"}, "移除台灣黑熊？", "將刪除此模型的所有版本與未完成的下載。重新下載後即可再次使用。"},
     {"Qwen3-ASR 0.6B", "speech", "speech-", {"speech.gguf", "speech-encoder.gguf"}, "移除 Qwen3-ASR？", "將刪除此模型的所有版本與未完成的下載。重新下載後即可再次使用。"},

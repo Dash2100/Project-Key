@@ -15,8 +15,8 @@
 #include <string>
 
 #include "Common/Layout.h"
-#include "Client.h"
-#include "Settings.h"
+#include "common/Client.h"
+#include "common/Settings.h"
 
 namespace ProjectKey {
 

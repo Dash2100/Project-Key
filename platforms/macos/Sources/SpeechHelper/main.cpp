@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-#include "SpeechModel.h"
+#include "speech/SpeechModel.h"
 #include "SpeechProtocol.h"
 
 int main(int argc, char* argv[]) {

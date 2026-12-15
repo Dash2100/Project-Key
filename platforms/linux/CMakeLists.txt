@@ -44,7 +44,7 @@ add_subdirectory("${MCBOPOMOFO}/Source/Engine" mcbopomofo EXCLUDE_FROM_ALL)
 target_compile_options(McBopomofoLMLib PRIVATE "SHELL:-include iterator")
 
 # The engine shared with macOS, Windows and iOS.
-add_library(engine STATIC "${CORE}/Lexicon.cpp" "${CORE}/LatticeDecoder.cpp" "${CORE}/Composer.cpp" "${CORE}/zhuyin/ZhuyinComposer.cpp" "${CORE}/pinyin/Reading.cpp" "${CORE}/pinyin/PinyinIndex.cpp" "${CORE}/pinyin/PinyinComposer.cpp" "${CORE}/japanese/JapaneseComposer.cpp" "${CORE}/Bigram.cpp" "${CORE}/CharModel.cpp" "${CORE}/SentenceModel.cpp" "${CORE}/PersonalModel.cpp" "${CORE}/UserChoices.cpp" "${CORE}/MixedWords.cpp" "${CORE}/Controller.cpp" "${CORE}/Settings.cpp" "${CORE}/InputMacro.cpp")
+add_library(engine STATIC "${CORE}/model/Lexicon.cpp" "${CORE}/model/LatticeDecoder.cpp" "${CORE}/engines/Composer.cpp" "${CORE}/engines/zhuyin/ZhuyinComposer.cpp" "${CORE}/engines/pinyin/Reading.cpp" "${CORE}/engines/pinyin/PinyinIndex.cpp" "${CORE}/engines/pinyin/PinyinComposer.cpp" "${CORE}/engines/japanese/JapaneseComposer.cpp" "${CORE}/model/Bigram.cpp" "${CORE}/model/CharModel.cpp" "${CORE}/model/SentenceModel.cpp" "${CORE}/model/PersonalModel.cpp" "${CORE}/model/UserChoices.cpp" "${CORE}/model/MixedWords.cpp" "${CORE}/controller/Controller.cpp" "${CORE}/common/Settings.cpp" "${CORE}/model/InputMacro.cpp")
 target_include_directories(engine PUBLIC "${CORE}" "${MCBOPOMOFO}/Source/Engine")
 find_package(Threads REQUIRED)  # SentenceModel's matrix products
 target_link_libraries(engine PUBLIC McBopomofoLMLib MandarinLib gramambular2_lib Threads::Threads)
@@ -57,7 +57,7 @@ if(PROJECTKEY_LLAMA)
   foreach(option GGML_NATIVE GGML_OPENMP LLAMA_BUILD_TESTS LLAMA_BUILD_EXAMPLES LLAMA_BUILD_TOOLS LLAMA_BUILD_SERVER LLAMA_CURL MTMD_VIDEO)
     set(${option} OFF CACHE BOOL "" FORCE)
   endforeach()
-  # mtmd, llama.cpp's audio input, for the speech model (core/engine/SpeechModel.h).
+  # mtmd, llama.cpp's audio input, for the speech model (core/engine/speech/SpeechModel.h).
   set(LLAMA_BUILD_MTMD ON CACHE BOOL "" FORCE)
   if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
     foreach(option GGML_AVX GGML_AVX2 GGML_FMA GGML_F16C GGML_BMI2)
@@ -65,7 +65,7 @@ if(PROJECTKEY_LLAMA)
     endforeach()
   endif()
   add_subdirectory("${PROJECTKEY_LLAMA}" llama EXCLUDE_FROM_ALL)
-  target_sources(engine PRIVATE "${CORE}/SpeechModel.cpp" "${CORE}/BlackBear.cpp" "${CORE}/Microphone.cpp")
+  target_sources(engine PRIVATE "${CORE}/speech/SpeechModel.cpp" "${CORE}/speech/BlackBear.cpp" "${CORE}/speech/Microphone.cpp")
   target_compile_definitions(engine PUBLIC PROJECTKEY_ADVANCED_MODEL)
   target_link_libraries(engine PUBLIC llama mtmd PRIVATE vendor::miniaudio ${CMAKE_DL_LIBS})
 endif()

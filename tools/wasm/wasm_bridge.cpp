@@ -7,8 +7,8 @@
 #include <string>
 #include <vector>
 
-#include "Composer.h"
-#include "UserChoices.h"
+#include "engines/Composer.h"
+#include "model/UserChoices.h"
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>

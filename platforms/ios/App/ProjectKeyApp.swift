@@ -19,7 +19,7 @@ private let sharedDefaults: UserDefaults? = {
 struct ContentView: View {
   @State private var text = ""
   @State private var cleared = false
-  // The names and defaults of the engine's settings (core/engine/Settings.cpp, Settings::Name and
+  // The names and defaults of the engine's settings (core/engine/common/Settings.cpp, Settings::Name and
   // DefaultValue), except 簡拼 and 聯想詞, on by default here as the keyboard has them.
   // Setting::kKeyboardLayout: 大千, which the Zhuyin keys are, or a romanization, 5 on in Romanization's order.
   @AppStorage("KeyboardLayout", store: sharedDefaults) private var keyboardLayout = 0

@@ -1,6 +1,6 @@
 """Generate the shared desktop setting dependencies. Native code supplies the inputs.
 
-With --check, also checks that the Windows and iOS settings windows match core/engine/Settings.cpp defaults."""
+With --check, also checks that the Windows and iOS settings windows match core/engine/common/Settings.cpp defaults."""
 import argparse
 import re
 from pathlib import Path
@@ -47,7 +47,7 @@ def generate(target, template):
 
 def engine_defaults(win32=True):
     """Settings::DefaultValue as built on Windows (win32=True) or POSIX (win32=False), by setting name."""
-    source = (ROOT / "core/engine/Settings.cpp").read_text()
+    source = (ROOT / "core/engine/common/Settings.cpp").read_text()
     body, names = source.split("const char* Settings::Name")
     names = dict(re.findall(r'case Setting::(k\w+): return "(\w+)";', names))
     defaults, pending, stack, fallback, in_default = {}, [], [], None, False
@@ -91,7 +91,7 @@ def check_windows_defaults():
         if name in defaults and defaults[name] is not None and defaults[name] != value:
             wrong.append(f"{name}: {value}, the engine's {defaults[name]}")
     if wrong:
-        raise SystemExit("MainWindow.xaml.cs defaults differ from core/engine/Settings.cpp:\n  " + "\n  ".join(wrong))
+        raise SystemExit("MainWindow.xaml.cs defaults differ from core/engine/common/Settings.cpp:\n  " + "\n  ".join(wrong))
 
 
 def check_ios_defaults():
@@ -109,7 +109,7 @@ def check_ios_defaults():
         if expected is not None and expected != value:
             wrong.append(f"{name}: {value}, expected {expected}")
     if wrong:
-        raise SystemExit("ProjectKeyApp.swift defaults differ from core/engine/Settings.cpp:\n  " + "\n  ".join(wrong))
+        raise SystemExit("ProjectKeyApp.swift defaults differ from core/engine/common/Settings.cpp:\n  " + "\n  ".join(wrong))
 
 
 if __name__ == "__main__":

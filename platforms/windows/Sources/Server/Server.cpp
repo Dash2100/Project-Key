@@ -33,12 +33,12 @@
 #include "Common/Win.h"
 #include "Server/Panels.h"
 #ifdef PROJECTKEY_ADVANCED_MODEL
-#include "Microphone.h"
-#include "SpeechModel.h"
+#include "speech/Microphone.h"
+#include "speech/SpeechModel.h"
 #endif
-#include "Controller.h"
-#include "Models.h"
-#include "Update.h"
+#include "controller/Controller.h"
+#include "model/Models.h"
+#include "common/Update.h"
 
 using Microsoft::WRL::ComPtr;
 using namespace ProjectKey;
@@ -308,7 +308,7 @@ bool UseNewestModels() {
 }
 
 // Dictation (Request::kDictationKey, kDictated): the microphone records while the right Alt is held
-// in whichever app has it, and the speech model (core/engine/SpeechModel.h) the settings app
+// in whichever app has it, and the speech model (core/engine/speech/SpeechModel.h) the settings app
 // downloads transcribes on a thread of its own. Built without llama.cpp, there is never a model,
 // and the right Alt stays an Alt.
 #ifdef PROJECTKEY_ADVANCED_MODEL
