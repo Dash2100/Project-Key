@@ -1075,7 +1075,24 @@ int main(int argc, char** argv) {
       std::vector<std::string> words = hanyu.candidates(hanyu.segments().front());
       return std::find(words.begin(), words.end(), word) != words.end();
     };
-    assert(offers("fangan", "反感") && offers("xinge", "性惡") && !offers("fang'an", "反感"));
+    assert(offers("fangan", "反感") && offers("xinge", "性惡") && !offers("fang'an", "反感") && !offers("fang'an'", "反感"));
+    // A cut whose first syllable has no words of its own, all excluded, would lose its letters.
+    {
+      std::string excluded = tempPath("ComposerTest-exclude-san.txt");
+      {
+        std::ofstream file(excluded);
+        for (const char* tone : {"", "ˊ", "ˇ", "ˋ", "˙"}) {
+          std::string reading = std::string("ㄙㄢ") + tone;
+          for (const auto& word : lm->getUnigrams(reading)) file << word.value() << " " << reading << "\n";
+        }
+      }
+      lm->loadUserPhrases("", excluded);
+      Composer without = pinyin(Romanization::kHanyu);
+      type(without, "sange");
+      assert(without.readingCount() == 2 && without.typedLetters(0) == "sang" && without.typedLetters(1) == "e");
+      lm->loadUserPhrases("", "");
+      std::filesystem::remove(excluded);
+    }
     hanyu.clear();
     type(hanyu, "fangan");
     assert(hanyu.choose(hanyu.segments().front(), "反感") && hanyu.text() == "反感" && readings(hanyu) == "ㄈㄢˇ-ㄍㄢˇ");

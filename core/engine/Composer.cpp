@@ -1170,7 +1170,12 @@ bool Composer::chosenAt(size_t at) const {
 std::vector<std::pair<std::string, std::string>> Composer::shiftedCuts(const std::string& first, const std::string& second) const {
   std::vector<std::pair<std::string, std::string>> cuts;
   auto offer = [&](const std::string& head, const std::string& tail) {
-    if (!wholeReading(head).empty() && !wholeReading(tail).empty()) cuts.emplace_back(head, tail);
+    // Words excluded may leave a syllable with none, which the grid would not take.
+    auto goesIn = [this](const std::string& letters) {
+      const std::string reading = wholeReading(letters);
+      return !reading.empty() && dictionary_->hasUnigrams(reading);
+    };
+    if (goesIn(head) && goesIn(tail)) cuts.emplace_back(head, tail);
   };
   if (movesBetweenSyllables(first.back())) offer(first.substr(0, first.size() - 1), first.back() + second);
   if (movesBetweenSyllables(second.front())) offer(first + second.front(), second.substr(1));
@@ -1179,7 +1184,8 @@ std::vector<std::pair<std::string, std::string>> Composer::shiftedCuts(const std
 
 std::vector<std::string> Composer::shiftedReadings(size_t at) const {
   std::vector<std::string> readings;
-  if (!cutsByLetters() || apostropheCursor_ == at + 1 || !asTyped(at) || !asTyped(at + 1)) return readings;  // ' said where they part
+  // Only the last ' is remembered, so nothing before it moves.
+  if (!cutsByLetters() || at < apostropheCursor_ || !asTyped(at) || !asTyped(at + 1)) return readings;
   for (const auto& [head, tail] : shiftedCuts(typed_[at], typed_[at + 1])) {
     readings.push_back(wholeReading(head) + kSeparator + wholeReading(tail));
   }
@@ -1212,7 +1218,7 @@ void Composer::retype(size_t before, const std::vector<std::string>& cut) {
 void Composer::settleBoundary() {
   if (!cutsByLetters() || !readingShown_ || afterApostrophe_ || grid_.cursor() < 2) return;
   size_t previous = grid_.cursor() - 2;
-  if (apostropheCursor_ == previous + 1 || chosenAt(previous) || !asTyped(previous)) return;
+  if (previous < apostropheCursor_ || chosenAt(previous) || !asTyped(previous)) return;
   const std::string first = typed_[previous], second = reading_.composedString();
   const std::string firstReading = wholeReading(first), secondReading = wholeReading(second);
   if (firstReading.empty() || secondReading.empty()) return;
