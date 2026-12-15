@@ -1126,6 +1126,12 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
   return self;
 }
 
+// A caret/line rect from IMK has positive height and a real screen origin; apps with no
+// focused text field (e.g. Chrome right after window activation) report NSZeroRect or (0, 0).
+static BOOL HasValidLineRect(NSRect lineRect) {
+  return NSHeight(lineRect) > 0 && !NSEqualPoints(lineRect.origin, NSZeroPoint);
+}
+
 // The badge's frame moved beside `rect` when it overlaps it: right of it, or
 // left when the screen ends. Both hang from the text, so their tops already line up.
 static NSRect Beside(NSRect badge, NSRect rect) {
@@ -1181,12 +1187,19 @@ static NSRect Beside(NSRect badge, NSRect rect) {
   _bars.needsDisplay = YES;
   CGFloat labelLeft = levels.count ? left + kBarsWidth + kBarLabelGap : 0;
   _label.frame = NSMakeRect(labelLeft, (kSide - NSHeight(_label.frame)) / 2, levels.count ? labelWidth : width, NSHeight(_label.frame));
-  NSRect frame = NSMakeRect(NSMinX(lineRect), NSMinY(lineRect) - kGapToText - kSide, width, kSide);
-  NSScreen *screen = NSScreen.mainScreen;
-  for (NSScreen *candidate in NSScreen.screens) {
-    if (NSPointInRect(lineRect.origin, candidate.frame)) screen = candidate;
+  NSRect frame;
+  if (HasValidLineRect(lineRect)) {
+    frame = NSMakeRect(NSMinX(lineRect), NSMinY(lineRect) - kGapToText - kSide, width, kSide);
+    NSScreen *screen = NSScreen.mainScreen;
+    for (NSScreen *candidate in NSScreen.screens) {
+      if (NSPointInRect(lineRect.origin, candidate.frame)) screen = candidate;
+    }
+    if (NSMinY(frame) < NSMinY(screen.visibleFrame)) frame.origin.y = NSMaxY(lineRect) + kGapToText;
+  } else {
+    NSScreen *screen = NSScreen.mainScreen ?: NSScreen.screens.firstObject;
+    NSRect visible = screen ? screen.visibleFrame : NSMakeRect(0, 0, 800, 600);
+    frame = NSMakeRect(round(NSMidX(visible) - width / 2), NSMinY(visible) + 48, width, kSide);
   }
-  if (NSMinY(frame) < NSMinY(screen.visibleFrame)) frame.origin.y = NSMaxY(lineRect) + kGapToText;
   if (PKCandidatePanel.shared.visible) frame = Beside(frame, PKCandidatePanel.shared.frame);
   if (PKCandidatePanel.proof.visible) frame = Beside(frame, PKCandidatePanel.proof.frame);
   [_panel setFrame:frame display:YES];
@@ -1237,7 +1250,25 @@ static NSRect Beside(NSRect badge, NSRect rect) {
   [layer addAnimation:breath forKey:@"breath"];
 }
 
+- (BOOL)isVisible {
+  return _panel.visible;
+}
+
+- (NSRect)frame {
+  return _panel.frame;
+}
+
+- (void)hide {
+  ++_generation;
+  _dictating = NO;
+  _said = nil;
+  [_panel orderOut:nil];
+}
+
 - (void)show:(NSString *)label below:(NSRect)lineRect {
+  // Skip the mode badge when the app has no valid caret rect (matching Windows) so switching
+  // to a window without a focused text field never flashes it at the bottom-left corner.
+  if (!HasValidLineRect(lineRect) && ProjectKey::ModeGlyphOf(label.UTF8String ?: "").has_value()) return;
   _dictating = NO;
   [self breathe:NO];
   [self setLabel:label levels:@[] below:lineRect];

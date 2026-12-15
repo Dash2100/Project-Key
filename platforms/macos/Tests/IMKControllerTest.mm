@@ -191,10 +191,48 @@ static void CheckCandidateAnchor() {
   [panel hide];
 }
 
+// Mode badge skips invalid caret rects (e.g. Chrome window activation before an input box is
+// focused) so it never flashes at the bottom-left corner, while non-mode status messages and
+// dictation fall back to bottom-center of the visible screen.
+static void CheckModeIndicatorAnchor() {
+  NSRect screen = NSScreen.mainScreen.visibleFrame;
+  PKModeIndicator *badge = PKModeIndicator.shared;
+  [badge hide];
+  assert(!badge.visible);
+
+  for (NSRect invalid : {NSZeroRect, NSMakeRect(0, 0, 0, 20), NSMakeRect(200, 600, 0, 0)}) {
+    [badge show:@"繁" below:invalid];
+    assert(!badge.visible);
+  }
+  [badge show:@"a" below:NSZeroRect];
+  assert(!badge.visible);
+
+  NSRect line = NSMakeRect(NSMidX(screen), NSMidY(screen), 0, 20);
+  [badge show:@"繁" below:line];
+  assert(badge.visible && NSMinX(badge.frame) == NSMinX(line) && NSMaxY(badge.frame) < NSMinY(line));
+  [badge hide];
+
+  // Negative coordinates on a secondary display to the left of the primary screen are still valid.
+  NSRect leftDisplay = NSMakeRect(-400, NSMidY(screen), 0, 20);
+  [badge show:@"繁" below:leftDisplay];
+  assert(badge.visible && NSMinX(badge.frame) == -400);
+  [badge hide];
+
+  // Non-mode messages and dictation still appear at a fallback anchor instead of (0, 0).
+  [badge show:@"未下載語音模型" below:NSZeroRect];
+  assert(badge.visible && NSMinX(badge.frame) > NSMinX(screen) && NSMinY(badge.frame) >= NSMinY(screen) + 48);
+  [badge hide];
+
+  [badge showDictationLevels:@[@0.5] label:@"" below:NSZeroRect];
+  assert(badge.visible && NSMinX(badge.frame) > NSMinX(screen) && NSMinY(badge.frame) >= NSMinY(screen) + 48);
+  [badge hide];
+}
+
 int main() {
   @autoreleasepool {
     [NSApplication sharedApplication];
     CheckCandidateAnchor();
+    CheckModeIndicatorAnchor();
     [NSUserDefaults.standardUserDefaults removeObjectForKey:@"ProofPreview"];
     // These steps choose after the cursor; macOS defaults to before it.
     [NSUserDefaults.standardUserDefaults setInteger:0 forKey:@"CandidatePosition"];
@@ -543,6 +581,33 @@ int main() {
     while (client.marked.length) assert([controller handleEvent:Key(@"\x1b", kVK_Escape) client:client]);
     client.lineRectForIndex = nil;
     [NSUserDefaults.standardUserDefaults removeObjectForKey:@"ProofPreview"];
+
+    // Switching to an app (e.g. Chrome) before an input field is focused fires activateServer:
+    // with an invalid lineRect: the mode indicator must not flash at the bottom-left corner,
+    // and should appear once when the user subsequently clicks an input field.
+    id savedShowMode = [NSUserDefaults.standardUserDefaults objectForKey:PKShowModeOnFocusKey];
+    [NSUserDefaults.standardUserDefaults setBool:YES forKey:PKShowModeOnFocusKey];
+    [PKModeIndicator.shared hide];
+    client.lineRectForIndex = ^NSRect(NSUInteger) { return NSZeroRect; };
+    [controller activateServer:client];
+    assert(!PKModeIndicator.shared.visible);
+    client.lineRectForIndex = ^NSRect(NSUInteger) { return NSMakeRect(0, 0, 0, 20); };
+    [controller activateServer:client];
+    assert(!PKModeIndicator.shared.visible);
+    client.throwOnLineRect = YES;
+    [controller activateServer:client];
+    assert(!PKModeIndicator.shared.visible);
+    client.throwOnLineRect = NO;
+    client.lineRectForIndex = ^NSRect(NSUInteger) { return NSMakeRect(320, 520, 0, 20); };
+    [controller activateServer:client];
+    assert(PKModeIndicator.shared.visible && NSMinX(PKModeIndicator.shared.frame) == 320);
+    [PKModeIndicator.shared hide];
+    client.lineRectForIndex = nil;
+    if (savedShowMode) {
+      [NSUserDefaults.standardUserDefaults setObject:savedShowMode forKey:PKShowModeOnFocusKey];
+    } else {
+      [NSUserDefaults.standardUserDefaults removeObjectForKey:PKShowModeOnFocusKey];
+    }
 
     // deactivateServer: drops the retained client proxy so a stale Tab intercept cannot touch it.
     Type(controller, client, @"hello");

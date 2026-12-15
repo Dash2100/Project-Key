@@ -74,6 +74,9 @@ extern const NSInteger PKMaxGridColumns;
 @interface PKModeIndicator : NSObject
 + (instancetype)shared;
 - (void)show:(NSString *)label below:(NSRect)lineRect;
+- (void)hide;
+@property(nonatomic, readonly, getter=isVisible) BOOL visible;
+@property(nonatomic, readonly) NSRect frame;
 // Dictation (DictationView) in the badge's place: the bars at levels (none while transcribing), then
 // the label. It stays, changing with each call, until hideDictation fades it out.
 - (void)showDictationLevels:(NSArray<NSNumber *> *)levels label:(NSString *)label below:(NSRect)lineRect;
