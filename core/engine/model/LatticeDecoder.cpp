@@ -28,6 +28,7 @@ constexpr size_t kRecurrenceBeforeLength = 64;
 constexpr size_t kMaxSandhiCandidates = 3;
 constexpr double kCoveredSingleBigramDiscount = 0.75;
 constexpr double kCoveredSingleSplitPenalty = 0.3;
+constexpr double kDetachedSuffixPenalty = 1.0;
 constexpr double kNoCharModel = 1e-4;
 constexpr double kSoftSingleUserBoost = 1.0;
 
@@ -761,13 +762,32 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
     std::sort(paths.begin(), paths.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
 
     const double backoff = std::log10(1 - contextWeight_);
+    // A sentence model can prefer a common homophone detached from a longer
+    // dictionary word (候選字 -> 候選 + 資). Require stronger evidence only
+    // when the walk's prefix and input span are unchanged.
+    std::vector<int> longWordAt(n, -1);
+    for (int c : path) {
+      const Choice& word = choices[c];
+      if (word.unitCount >= 3 && !word.node->punctuation && !word.node->overridden)
+        longWordAt[word.start] = c;
+    }
     auto adjustedWalk = [&](double walkScore, const std::vector<int>& candidate) {
       double adjusted = walkScore;
       for (size_t i = 1; i < candidate.size(); i++) {
         const Choice& previous = choices[candidate[i - 1]];
         const Choice& current = choices[candidate[i]];
-        if (previous.unitCount != 1 || current.unitCount != 1 || current.node->overridden ||
+        if (current.unitCount != 1 || current.node->overridden ||
             previous.node->punctuation || current.node->punctuation || learned(candidate[i - 1], current)) {
+          continue;
+        }
+        if (previous.unitCount != 1) {
+          int original = longWordAt[previous.start];
+          if (original >= 0 && !previous.node->overridden) {
+            const Choice& word = choices[original];
+            if (word.length == previous.length + current.length && word.unitCount == previous.unitCount + 1 &&
+                word.value.starts_with(previous.value) && std::string_view(word.value).substr(previous.value.size()) != current.value)
+              adjusted -= kDetachedSuffixPenalty;
+          }
           continue;
         }
         uint64_t spanKey = PairKey(static_cast<uint32_t>(previous.start),

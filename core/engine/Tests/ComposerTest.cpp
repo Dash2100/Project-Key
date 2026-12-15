@@ -513,6 +513,18 @@ int main(int argc, char** argv) {
   reranked.setSentenceModel(favoring);
   type(reranked, "c.4vm03y4");
   assert(reranked.text() == "候選自");
+  // A modest preference for 自 should not break 候選字 into 候選 + 自.
+  // The stronger model above can still override the dictionary.
+  {
+    std::string weakPath = tempPath("ComposerTest-sentence-weak.bin");
+    WriteSentenceModel(weakPath, {"候", "選", "字", "自"}, "自", /*logit=*/0x3E00);  // 1.5
+    auto weak = std::make_shared<ProjectKey::SentenceModel>();
+    assert(weak->load(weakPath));
+    Composer intact(lm, contextModel);
+    intact.setSentenceModel(weak);
+    type(intact, "c.4vm03y4");
+    assert(intact.text() == "候選字");
+  }
   // The bigram favors 要睡, while the sentence model sees no pronunciation and favors 說.
   // A rare reading remains selectable even when the automatic reranker discounts it.
   {
