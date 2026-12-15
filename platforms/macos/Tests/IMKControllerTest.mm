@@ -193,6 +193,7 @@ static void CheckCandidateAnchor() {
   PKPanelContent *toast = [PKPanelContent new];
   toast.showsProof = YES;
   toast.segments = @[@"已加入自訂詞「七」"];
+  toast.pendingReading = @"";
   toast.transient = YES;
   [PKCandidatePanel.hint show:toast beside:PKCandidatePanel.proof];
   assert(PKCandidatePanel.hint.visible);
