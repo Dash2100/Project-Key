@@ -284,6 +284,7 @@ struct SettingsForm: View {
   @AppStorage(PKModePerAppKey) private var modePerApp = false
   @AppStorage(PKShowModeOnFocusKey) private var showModeOnFocus = true
   @AppStorage(PKShowWidthFillKey) private var showWidthFill = true
+  @AppStorage(PKShowModeBadgeKey) private var showModeBadge = true
   @AppStorage(PKCapsLockToggleKey) private var capsLockToggle = false
   @AppStorage(PKJapaneseKey) private var japanese = 0
   @AppStorage(PKEnglishToZhuyinKey) private var englishToZhuyin = true
@@ -532,6 +533,7 @@ struct SettingsForm: View {
           Text("聚焦時顯示輸入模式")
           Text("切換視窗或點入輸入框時，顯示目前的輸入模式")
         }
+        .disabled(!showModeBadge)
       }
     case .mode:
       Section("切換語言") {
@@ -762,12 +764,17 @@ struct SettingsForm: View {
           if PKGlassAvailable() { Text("Liquid Glass").tag(1) }
         }
         ThemeColors(title: "主題色", choiceKey: PKThemeColorKey, customKey: PKCustomThemeColorKey)
+        Toggle(isOn: $showModeBadge) {
+          Text("顯示切換提示")
+          Text("切換語言、全半形或繁簡時，在游標旁顯示目前的模式")
+        }
         ThemeColors(title: "切換提示色", detail: "切換語言或全形時的浮動提示顏色", choiceKey: PKBadgeColorKey, customKey: PKCustomBadgeColorKey, badge: true)
+          .disabled(!showModeBadge)
         Toggle(isOn: $showWidthFill) {
           Text("顯示全半形底色")
           Text("關閉後，浮動提示只顯示語言圖示，仍可切換全半形")
         }
-        .disabled(!fullWidthToggle)
+        .disabled(!fullWidthToggle || !showModeBadge)
       }
       Section("整句預覽") {
         Picker(selection: $proofPreview) {

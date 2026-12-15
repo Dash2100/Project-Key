@@ -22,6 +22,7 @@ NSString *const PKFullWidthToggleKey = @"FullWidthToggle";
 NSString *const PKModePerAppKey = @"ModePerApp";
 NSString *const PKShowModeOnFocusKey = @"ShowModeOnFocus";
 NSString *const PKShowWidthFillKey = @"ShowWidthFill";
+NSString *const PKShowModeBadgeKey = @"ShowModeBadge";
 NSString *const PKCapsLockToggleKey = @"CapsLockToggle";
 NSString *const PKJapaneseKey = @"Japanese";
 NSString *const PKEnglishToZhuyinKey = @"EnglishToZhuyin";

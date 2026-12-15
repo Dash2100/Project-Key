@@ -186,6 +186,7 @@ class Controller {
   int japanese_ = 0;  // Setting::kJapanese's value while composer_ is 日's (Environment::japanese alone); 0 otherwise
   bool convertEnglishRun();
   void switchMode(bool english);
+  void showModeBadge();  // unless Setting::kShowModeBadge is off
   // Types what was said while a composition was being typed, once it is no longer.
   void flushDictation();
   std::string dictated_;

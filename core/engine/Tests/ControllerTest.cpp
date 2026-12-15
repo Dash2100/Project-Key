@@ -1065,6 +1065,17 @@ int main(int argc, char** argv) {
   }
   settings.set(Setting::kControlPunctuation, 0);
 
+  // Without the badge, switching still switches but shows nothing.
+  settings.set(Setting::kShowModeBadge, 0);
+  client.indicator.clear();
+  TapShift(controller);
+  assert(controller.englishMode() && client.indicator.empty());
+  TapShift(controller);
+  assert(!controller.englishMode() && client.indicator.empty());
+  controller.showMode();
+  assert(client.indicator.empty());
+  settings.remove(Setting::kShowModeBadge);
+
   // Tapping Shift switches to English: keys pass through; tapping again switches back.
   client.indicator.clear();
   controller.showMode();  // focus only reports the mode

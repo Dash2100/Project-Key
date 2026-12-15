@@ -108,7 +108,7 @@
           <tk:SettingsCard x:Name="ModePerAppCard" Header="記住各 App 的輸入狀態" Description="切回 App 時恢復輸入語言、繁簡及全半形狀態">
             <ToggleSwitch x:Name="ModePerApp" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
-          <tk:SettingsCard Header="聚焦時顯示輸入模式" Description="切換視窗或點入輸入框時，顯示目前的輸入模式">
+          <tk:SettingsCard x:Name="ShowModeOnFocusCard" Header="聚焦時顯示輸入模式" Description="切換視窗或點入輸入框時，顯示目前的輸入模式">
             <ToggleSwitch x:Name="ShowModeOnFocus" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
         </StackPanel>
@@ -257,7 +257,10 @@
                          Style="{StaticResource CaptionTextBlockStyle}" />
             </StackPanel>
           </tk:SettingsCard>
-          <tk:SettingsCard Header="切換提示色" Description="切換語言或全形時的浮動提示顏色">
+          <tk:SettingsCard Header="顯示切換提示" Description="切換語言、全半形或繁簡時，在游標旁顯示目前的模式">
+            <ToggleSwitch x:Name="ShowModeBadge" OffContent="關閉" OnContent="開啟" />
+          </tk:SettingsCard>
+          <tk:SettingsCard x:Name="BadgeColorCard" Header="切換提示色" Description="切換語言或全形時的浮動提示顏色">
             <StackPanel Spacing="2">
               <StackPanel x:Name="BadgeColors" Orientation="Horizontal" Spacing="2">
                 <StackPanel.Resources>

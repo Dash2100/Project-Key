@@ -677,6 +677,7 @@ bool RowEnabled(const Row& row, Value value) {
   const std::string key = row.key;
   if (row.enabledWith && !on(row.enabledWith)) return false;
   if (key == "RowWidth") return value("Vertical") != "直式";
+  if (key == "ShowWidthFill") return on("ShowModeBadge");  // and enabledWith FullWidthToggle
   // ㄅ半 applies to Zhuyin only. Keep shared options available for other enabled layouts.
   const auto zhuyin = [](const std::string& layout) {
     return std::find(kZhuyinLayouts.begin(), kZhuyinLayouts.end(), layout) != kZhuyinLayouts.end();
@@ -859,7 +860,7 @@ inline const std::vector<Group>& Groups() {
            {Row::kToggle, "EnglishMode", "啟用", "關閉後，切換語言時會略過英文"},
            {Row::kHeading, "", "應用程式"},
            {Row::kToggle, "ModePerApp", "記住各 App 的輸入狀態", "切回 App 時恢復輸入語言、繁簡及全半形狀態"},
-           {Row::kToggle, "ShowModeOnFocus", "聚焦時顯示輸入模式", "切換視窗或點入輸入框時，顯示目前的輸入模式"},
+           {Row::kToggle, "ShowModeOnFocus", "聚焦時顯示輸入模式", "切換視窗或點入輸入框時，顯示目前的輸入模式", {}, {}, "ShowModeBadge"},
        }},
       {"快捷鍵", "preferences-desktop-keyboard-shortcuts-symbolic",
        {
@@ -915,8 +916,9 @@ inline const std::vector<Group>& Groups() {
            {Row::kHeading, "", "顏色與效果"},
            {Row::kChoice, "Appearance", "外觀", "模糊需要 KDE、GNOME、niri，或開了輸入法模糊的 Hyprland。", {"自動", "淺色", "深色", "模糊"}},
            {Row::kThemeColor, "ThemeColor", "主題色", nullptr, {"青綠", "藍", "紫", "粉", "橘", "綠", "石墨", "跟隨系統", "自訂"}},
+           {Row::kToggle, "ShowModeBadge", "顯示切換提示", "切換語言、全半形或繁簡時，在游標旁顯示目前的模式"},
            {Row::kThemeColor, "BadgeColor", "切換提示色", "切換語言或全形時的浮動提示顏色",
-            {"青綠", "藍", "紫", "粉", "橘", "綠", "石墨", "跟隨系統", "自訂", "跟隨主題色", "白"}},
+            {"青綠", "藍", "紫", "粉", "橘", "綠", "石墨", "跟隨系統", "自訂", "跟隨主題色", "白"}, {}, "ShowModeBadge"},
            {Row::kToggle, "ShowWidthFill", "顯示全半形底色", "關閉後，浮動提示只顯示語言圖示，仍可切換全半形", {}, {}, "FullWidthToggle"},
            {Row::kHeading, "", "整句預覽"},
            {Row::kChoice, "ProofPreview", "輸入時", "候選視窗上方列出整句，標出可疑字", proofModes},

@@ -84,7 +84,7 @@ void Controller::showMode() {
   if (!env_.settings->flag(Setting::kFullWidthToggle)) env_.fullWidth = false;
   env_.shiftWalk.reset();  // a new field: the next tap goes back to the mode last typed in
   if (!ChineseOn(*env_.settings)) loadJapanese(/*pairs=*/true);  // 日 alone: what is typed from the start
-  if (env_.settings->flag(Setting::kShowModeOnFocus)) client_.showIndicator(ModeLabel(env_));
+  if (env_.settings->flag(Setting::kShowModeOnFocus)) showModeBadge();
 }
 
 bool Controller::loadJapanese(bool pairs) {
@@ -119,11 +119,15 @@ void Controller::setMode(InputMode mode) {
   switchMode(mode == InputMode::kEnglish);
 }
 
+void Controller::showModeBadge() {
+  if (env_.settings->flag(Setting::kShowModeBadge)) client_.showIndicator(ModeLabel(env_));
+}
+
 void Controller::switchMode(bool english) {
   env_.englishMode = english && env_.settings->flag(Setting::kEnglishMode);
   capital_ = 0;
   if (env_.englishMode) recentText_.clear();
-  client_.showIndicator(ModeLabel(env_));
+  showModeBadge();
 }
 
 bool Controller::typeFullWidth(char c) {
@@ -138,7 +142,7 @@ void Controller::handleCapsLock(std::optional<bool> on) {
   dictation_.interrupt();
   if (on) env_.capsLock = *on;
   if (!SwitchesMode(*env_.settings, Setting::kCapsLockToggle)) {
-    if (EnglishModeActive(env_)) client_.showIndicator(ModeLabel(env_));
+    if (EnglishModeActive(env_)) showModeBadge();
     return;
   }
   commit();
@@ -181,7 +185,7 @@ void Controller::toggleFullWidth() {
   forgetEnglishRun();
   syncEnglishMode();
   env_.fullWidth = !env_.fullWidth;
-  client_.showIndicator(ModeLabel(env_));
+  showModeBadge();
 }
 
 void Controller::toggleSimplified() {
@@ -197,7 +201,7 @@ void Controller::toggleSimplified() {
   syncEnglishMode();
   if (env_.appTraditional) env_.appTraditional = WritesSimplified(env_);
   else env_.settings->set(Setting::kTraditional, WritesSimplified(*env_.settings));
-  client_.showIndicator(ModeLabel(env_));
+  showModeBadge();
   if (!composer_->isEmpty()) refresh();  // the composition shows in the other script
 }
 
@@ -514,7 +518,7 @@ bool Controller::convertEnglishRun() {
   zhuyinEdited_ = true;
   env_.englishMode = false;
   refresh();
-  client_.showIndicator(ModeLabel(env_));
+  showModeBadge();
   return true;
 }
 

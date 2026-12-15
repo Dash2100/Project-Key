@@ -133,6 +133,7 @@ const char* Settings::Name(Setting setting) {
     case Setting::kTypingCandidates: return "TypingCandidates";
     case Setting::kTraditionalChinese: return "TraditionalChinese";
     case Setting::kAddWordCursor: return "AddWordCursor";
+    case Setting::kShowModeBadge: return "ShowModeBadge";
     case Setting::kCount: break;
   }
   return "";

@@ -119,7 +119,9 @@ int main() {
   assert(!enabled("ModePerApp"));
   assert(pages.at("ShowWidthFill") == "候選視窗" && !enabled("ShowWidthFill"));
   config["FullWidthToggle"] = "True";
-  assert(enabled("ShowWidthFill"));
+  assert(!enabled("ShowWidthFill") && !enabled("BadgeColor") && !enabled("ShowModeOnFocus"));
+  config["ShowModeBadge"] = "True";
+  assert(enabled("ShowWidthFill") && enabled("BadgeColor") && enabled("ShowModeOnFocus"));
   config["FullWidthToggle"] = "False";
   config["Japanese"] = "羅馬字";
   assert(enabled("ModePerApp"));

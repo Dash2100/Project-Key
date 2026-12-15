@@ -117,6 +117,7 @@ public sealed partial class MainWindow : Window {
     Bind(ModePerApp, "ModePerApp", false);
     Bind(ShowModeOnFocus, "ShowModeOnFocus", true);
     Bind(ShowWidthFill, "ShowWidthFill", true);
+    Bind(ShowModeBadge, "ShowModeBadge", true);
     Bind(Japanese, "Japanese", 0);
     Bind(EnglishToZhuyin, "EnglishToZhuyin");
     Bind(ZhuyinToEnglish, "ZhuyinToEnglish");
@@ -177,7 +178,8 @@ public sealed partial class MainWindow : Window {
       SimplifiedToggleCard.IsEnabled = canSwitchScript;
       SimplifiedKeyCard.IsEnabled = SimplifiedToggleCard.IsEnabled && SimplifiedToggle.IsOn;
       ModePerAppCard.IsEnabled = canRemember;
-      ShowWidthFillCard.IsEnabled = fullWidthToggle;
+      ShowWidthFillCard.IsEnabled = fullWidthToggle && ShowModeBadge.IsOn;
+      BadgeColorCard.IsEnabled = ShowModeOnFocusCard.IsEnabled = ShowModeBadge.IsOn;
       DictationKeyCard.IsEnabled = Dictation.IsOn;
       FuzzySoundsCard.IsEnabled = chinese;
       EnglishPhraseFirstCard.IsEnabled = ZhuyinToEnglish.IsOn;
@@ -194,7 +196,7 @@ public sealed partial class MainWindow : Window {
       RowWidthCard.IsEnabled = Vertical.SelectedIndex == 0;
     }
     foreach (var toggle in new[] { TraditionalChinese, Simplified, SimplifiedToggle, EnglishMode, BoBan, Abbreviated, FullWidthToggle,
-                                 Dictation, TypingCandidates, AssociatedPhrases, InputWindow, ZhuyinToEnglish })
+                                 Dictation, TypingCandidates, AssociatedPhrases, InputWindow, ZhuyinToEnglish, ShowModeBadge })
       toggle.Toggled += (_, _) => UpdateAvailability();
     foreach (var box in new[] { Japanese, InputMethod, SimplifiedInputMethod, Vertical })
       box.SelectionChanged += (_, _) => UpdateAvailability();
