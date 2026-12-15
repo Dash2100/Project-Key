@@ -188,11 +188,11 @@ void ResolveWordOnlyFiles(std::string& phrases, std::string& excluded, std::stri
     std::vector<uint32_t> cps;
     std::vector<std::string_view> syls;
     size_t pos = 0;
-#ifndef _WIN32
+#if defined(__linux__) || defined(__APPLE__)
     size_t released = 0;
 #endif
     while (pos < lexiconContent.size()) {
-#ifndef _WIN32
+#if defined(__linux__) || defined(__APPLE__)
       constexpr size_t chunk = 1 << 20;
       if (pos - released >= chunk) {
         pages.release(released, chunk);
@@ -283,6 +283,7 @@ void ResolveWordOnlyFiles(std::string& phrases, std::string& excluded, std::stri
         if (err.first == 0) {
           err = {number, name + "第 " + std::to_string(number) + " 行超過 " + std::to_string(kMaxSpan) + " 個字，不會出現"};
         }
+        out += '\n';
         continue;
       }
       size_t n = chars.size();
@@ -290,7 +291,6 @@ void ResolveWordOnlyFiles(std::string& phrases, std::string& excluded, std::stri
       std::vector<size_t> prev(n + 1, 0);
       std::vector<std::string> segReading(n + 1);
       dp[0] = 0.0;
-      std::string missingChar;
       for (size_t i = 0; i < n; i++) {
         if (!std::isfinite(dp[i])) continue;
         std::string sub;
@@ -313,8 +313,6 @@ void ResolveWordOnlyFiles(std::string& phrases, std::string& excluded, std::stri
                 }
               }
               foundScore = -10.0;
-            } else if (missingChar.empty()) {
-              missingChar.assign(chars[i].bytes);
             }
           }
           if (!foundReading.empty()) {
@@ -331,19 +329,17 @@ void ResolveWordOnlyFiles(std::string& phrases, std::string& excluded, std::stri
       }
       if (!std::isfinite(dp[n])) {
         if (err.first == 0) {
-          if (missingChar.empty()) {
-            for (const auto& ch : chars) {
-              auto it = bestPhrases.find(std::string(ch.bytes));
-              if ((it == bestPhrases.end() || it->second.reading.empty()) &&
-                  !fallbackMass.count(ch.cp)) {
-                missingChar.assign(ch.bytes);
-                break;
-              }
+          size_t furthest = 0;
+          for (size_t i = n; i > 0; i--) {
+            if (std::isfinite(dp[i])) {
+              furthest = i;
+              break;
             }
           }
-          err = {number, name + "第 " + std::to_string(number) + " 行的「" + missingChar +
+          err = {number, name + "第 " + std::to_string(number) + " 行的「" + std::string(chars[furthest].bytes) +
                              "」查不到讀音，請手動附上注音，否則不會出現"};
         }
+        out += '\n';
         continue;
       }
       std::vector<std::string> parts;

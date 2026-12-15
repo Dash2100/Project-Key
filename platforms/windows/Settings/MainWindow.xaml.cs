@@ -1574,12 +1574,12 @@ public sealed partial class MainWindow : Window {
   // Opens the user's words (core/engine Lexicon::loadUserPhrases) in their text editor, made first
   // when missing, beside personal.txt; the engine reads them again on the next composition after a save.
   private void OnEditPhrases(object sender, RoutedEventArgs e) {
-    OpenUserFile(EditPhrases, "phrases.txt", "# 每行一個詞：詞、空白、注音或拼音\n# 音節以 - 連接，中間不留空白\n# 注音一聲不標；其他聲調寫在音節後，輕聲寫 ˙（ㄉㄜ˙）\n# 拼音依目前選用的方案；聲調寫成音節後的 1 到 5（輕聲寫 5），不寫則不限聲調\n# 例：小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ，或 小鍵 xiao3-jian4\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n");
+    OpenUserFile(EditPhrases, "phrases.txt", "# 每行一個詞：可只寫詞（自動補讀音），或寫 詞、空白、注音或拼音（指定破音字讀音）\n# 音節以 - 連接，中間不留空白\n# 注音一聲不標；其他聲調寫在音節後，輕聲寫 ˙（ㄉㄜ˙）\n# 拼音依目前選用的方案；聲調寫成音節後的 1 到 5（輕聲寫 5），不寫則不限聲調\n# 例：林曉楓，或 小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ，或 小鍵 xiao3-jian4\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n");
   }
 
   // The same for the words that are never offered (exclude-phrases.txt).
   private void OnEditExcluded(object sender, RoutedEventArgs e) {
-    OpenUserFile(EditExcluded, "exclude-phrases.txt", "# 每行一個不要出現的詞：詞、空白、注音或拼音，格式同自訂詞\n# 選字時按 Delete 也會加到這裡\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n");
+    OpenUserFile(EditExcluded, "exclude-phrases.txt", "# 每行一個不要出現的詞：可只寫詞，或寫 詞、空白、注音或拼音，格式同自訂詞\n# 選字時按 Delete 也會加到這裡\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n");
   }
 
   // 日's, with kana readings (core/engine JapanesePhrasesPath).

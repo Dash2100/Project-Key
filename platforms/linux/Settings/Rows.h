@@ -110,13 +110,13 @@ inline std::filesystem::path MadeUserFile(const std::string& name) {
   std::filesystem::create_directories(data, error);
   std::ofstream out(file);
   if (name == "phrases.txt") {
-    out << "# 每行一個詞：詞、空白、注音或拼音\n# 音節以 - 連接，中間不留空白\n# 注音一聲不標；其他聲調寫在音節後，輕聲寫 ˙（ㄉㄜ˙）\n# 拼音依目前選用的方案；聲調寫成音節後的 1 到 5（輕聲寫 5），不寫則不限聲調\n# 例：小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ，或 小鍵 xiao3-jian4\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n";
+    out << "# 每行一個詞：可只寫詞（自動補讀音），或寫 詞、空白、注音或拼音（指定破音字讀音）\n# 音節以 - 連接，中間不留空白\n# 注音一聲不標；其他聲調寫在音節後，輕聲寫 ˙（ㄉㄜ˙）\n# 拼音依目前選用的方案；聲調寫成音節後的 1 到 5（輕聲寫 5），不寫則不限聲調\n# 例：林曉楓，或 小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ，或 小鍵 xiao3-jian4\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n";
   } else if (name == "japanese-phrases.txt") {
     out << "# 每行一個日文詞：詞、空白、平假名讀音\n# 讀音的假名以 - 連接，中間不留空白\n# 例：漢字 か-ん-じ\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n";
   } else if (name == "japanese-exclude-phrases.txt") {
     out << "# 每行一個不要出現的日文詞：詞、空白、讀音，格式同日文自訂詞\n# 選字時按 Delete 也會加到這裡\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n";
   } else {
-    out << "# 每行一個不要出現的詞：詞、空白、注音或拼音，格式同自訂詞\n# 選字時按 Delete 也會加到這裡\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n";
+    out << "# 每行一個不要出現的詞：可只寫詞，或寫 詞、空白、注音或拼音，格式同自訂詞\n# 選字時按 Delete 也會加到這裡\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n";
   }
   return out.good() ? file : std::filesystem::path();
 }
@@ -937,7 +937,7 @@ inline const std::vector<Group>& Groups() {
            {Row::kToggle, "RememberChoices", "記住選過的字", "選過的字之後排在前面"},
            {Row::kClearChoices, "", "選字紀錄"},
            {Row::kHeading, "", "中文詞庫"},
-           {Row::kEditPhrases, "phrases.txt", "自訂詞", "每行一個詞和注音或拼音，如 小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ"},
+           {Row::kEditPhrases, "phrases.txt", "自訂詞", "每行一個詞，可只寫詞或附注音／拼音，如 小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ"},
            {Row::kEditPhrases, "exclude-phrases.txt", "排除詞", "選字時按 Delete 也會加入"},
            {Row::kHeading, "", "日文詞庫"},
            {Row::kEditPhrases, "japanese-phrases.txt", "日文自訂詞", "每行一個詞和讀音，如 漢字 か-ん-じ"},

@@ -881,6 +881,109 @@ int main(int argc, char** argv) {
     std::filesystem::remove(phrases);
   }
 
+  // Word-only user phrases (issue #51): infer readings from the dictionary using multi-char
+  // sub-phrase DP (disambiguating polyphones) and single-char fallback, for both phrases.txt
+  // and exclude-phrases.txt, in Zhuyin and romanized layouts alike.
+  {
+    using ProjectKey::Romanization;
+    std::string phrases = tempPath("ComposerTest-wordonly.txt");
+    std::string excluded = tempPath("ComposerTest-wordonly-exclude.txt");
+    std::ofstream(phrases, std::ios::binary)
+        << "# 人名清單\r\n"
+        << "林曉楓\r\n"
+        << "小音樂廳\n"
+        << "大銀行家\n"
+        << "新重慶\n"
+        << "林長風\n";
+    lm->loadUserPhrases(phrases, "");
+    assert(lm->userPhrasesProblem().empty());
+    assert(lm->isUserPhrase("ㄌㄧㄣˊ-ㄒㄧㄠˇ-ㄈㄥ", "林曉楓"));
+    assert(lm->isUserPhrase("ㄒㄧㄠˇ-ㄧㄣ-ㄩㄝˋ-ㄊㄧㄥ", "小音樂廳"));
+    assert(!lm->isUserPhrase("ㄒㄧㄠˇ-ㄧㄣ-ㄌㄜˋ-ㄊㄧㄥ", "小音樂廳"));
+    assert(lm->isUserPhrase("ㄉㄚˋ-ㄧㄣˊ-ㄏㄤˊ-ㄐㄧㄚ", "大銀行家"));
+    assert(lm->isUserPhrase("ㄒㄧㄣ-ㄔㄨㄥˊ-ㄑㄧㄥˋ", "新重慶"));
+    assert(lm->isUserPhrase("ㄌㄧㄣˊ-ㄔㄤˊ-ㄈㄥ", "林長風"));
+
+    // Works in romanized layouts too without changing the file.
+    lm->loadUserPhrases(phrases, "", Romanization::kHanyu);
+    assert(lm->userPhrasesProblem().empty() && lm->isUserPhrase("ㄌㄧㄣˊ-ㄒㄧㄠˇ-ㄈㄥ", "林曉楓"));
+
+    // Explicit reading overrides the inferred polyphone reading.
+    std::ofstream(phrases, std::ios::binary) << "林長風 ㄌㄧㄣˊ-ㄓㄤˇ-ㄈㄥ\n";
+    lm->loadUserPhrases(phrases, "");
+    assert(lm->userPhrasesProblem().empty() && lm->isUserPhrase("ㄌㄧㄣˊ-ㄓㄤˇ-ㄈㄥ", "林長風"));
+    assert(!lm->isUserPhrase("ㄌㄧㄣˊ-ㄔㄤˊ-ㄈㄥ", "林長風"));
+
+    // Single-character word-only line and trailing whitespace.
+    std::ofstream(phrases, std::ios::binary) << "楓\n林曉楓   \n";
+    lm->loadUserPhrases(phrases, "");
+    assert(lm->userPhrasesProblem().empty());
+    assert(lm->isUserPhrase("ㄈㄥ", "楓"));
+    assert(lm->isUserPhrase("ㄌㄧㄣˊ-ㄒㄧㄠˇ-ㄈㄥ", "林曉楓"));
+
+    // exclude-phrases.txt also supports word-only lines with sub-phrase disambiguation.
+    std::ofstream(excluded, std::ios::binary) << "音樂廳\n";
+    lm->loadUserPhrases("", excluded);
+    assert(lm->userPhrasesProblem().empty());
+    auto hasWord = [&](const std::string& reading, const std::string& word) {
+      for (const auto& u : lm->getUnigrams(reading)) {
+        if (u.value() == word) return true;
+      }
+      return false;
+    };
+    assert(!hasWord("ㄧㄣ-ㄩㄝˋ-ㄊㄧㄥ", "音樂廳"));
+
+    // Error reporting: > 8 chars, unknown/non-Han char in phrases.txt and exclude-phrases.txt.
+    std::ofstream(phrases, std::ios::binary) << "林曉楓\n一二三四五六七八九\n";
+    lm->loadUserPhrases(phrases, "");
+    assert(lm->userPhrasesProblem() == "自訂詞第 2 行超過 8 個字，不會出現");
+    assert(lm->isUserPhrase("ㄌㄧㄣˊ-ㄒㄧㄠˇ-ㄈㄥ", "林曉楓"));
+
+    std::ofstream(phrases, std::ios::binary) << "林X楓\n林曉楓\n";
+    lm->loadUserPhrases(phrases, "");
+    assert(lm->userPhrasesProblem() == "自訂詞第 1 行的「X」查不到讀音，請手動附上注音，否則不會出現");
+    assert(lm->isUserPhrase("ㄌㄧㄣˊ-ㄒㄧㄠˇ-ㄈㄥ", "林曉楓"));
+
+    // Mixed error-line ordering without line-number drift.
+    std::ofstream(phrases, std::ios::binary) << "輕量 ㄑㄧㄥ-ㄌ一ㄤˋ\n林X楓\n";
+    lm->loadUserPhrases(phrases, "");
+    assert(lm->userPhrasesProblem() == "自訂詞第 1 行的注音「ㄑㄧㄥ-ㄌ一ㄤˋ」無法辨識，不會出現");
+
+    std::ofstream(phrases, std::ios::binary) << "林曉楓\n林X楓\n輕量 ㄑㄧㄥ-ㄌ一ㄤˋ\n";
+    lm->loadUserPhrases(phrases, "");
+    assert(lm->userPhrasesProblem() == "自訂詞第 2 行的「X」查不到讀音，請手動附上注音，否則不會出現");
+    assert(lm->isUserPhrase("ㄌㄧㄣˊ-ㄒㄧㄠˇ-ㄈㄥ", "林曉楓"));
+
+    std::ofstream(phrases, std::ios::binary) << "林X楓\n林曉楓\n輕量 ㄑㄧㄥ-ㄌ一ㄤˋ\n";
+    lm->loadUserPhrases(phrases, "");
+    assert(lm->userPhrasesProblem() == "自訂詞第 1 行的「X」查不到讀音，請手動附上注音，否則不會出現");
+    assert(lm->isUserPhrase("ㄌㄧㄣˊ-ㄒㄧㄠˇ-ㄈㄥ", "林曉楓"));
+
+    std::ofstream(excluded, std::ios::binary) << "林X楓\n";
+    lm->loadUserPhrases("", excluded);
+    assert(lm->userPhrasesProblem() == "排除詞第 1 行的「X」查不到讀音，請手動附上注音，否則不會出現");
+
+    // Excluded file error reports when phrases has no error, and clears cleanly when fixed.
+    std::ofstream(phrases, std::ios::binary) << "林曉楓\n";
+    std::ofstream(excluded, std::ios::binary) << "一二三四五六七八九\n";
+    lm->loadUserPhrases(phrases, excluded);
+    assert(lm->userPhrasesProblem() == "排除詞第 1 行超過 8 個字，不會出現");
+    std::ofstream(excluded, std::ios::binary) << "音樂廳\n";
+    lm->loadUserPhrases(phrases, excluded);
+    assert(lm->userPhrasesProblem().empty());
+
+    // Japanese lexicon does not infer readings for word-only lines.
+    auto jp = std::make_shared<ProjectKey::Lexicon>();
+    jp->setJapanese();
+    std::ofstream(phrases, std::ios::binary) << "林曉楓\n";
+    jp->loadUserPhrases(phrases, "");
+    assert(jp->userPhrasesProblem().empty() && !jp->isUserPhrase("ㄌㄧㄣˊ-ㄒㄧㄠˇ-ㄈㄥ", "林曉楓"));
+
+    lm->loadUserPhrases("", "");
+    std::filesystem::remove(phrases);
+    std::filesystem::remove(excluded);
+  }
+
   // McBopomofo's input macros, in its forms, at 2026-11-11 (a Wednesday) 20:06:21.
   {
     std::tm now{};

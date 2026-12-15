@@ -859,7 +859,7 @@ struct SettingsForm: View {
           Button("編輯…") { PKEditUserPhrases() }
         } label: {
           Text("自訂詞")
-          Text("每行一個詞和注音或拼音，如 小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ")
+          Text("每行一個詞，可只寫詞或附注音／拼音，如 小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ")
         }
         LabeledContent {
           Button("編輯…") { PKEditExcludedPhrases() }

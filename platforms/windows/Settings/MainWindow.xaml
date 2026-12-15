@@ -342,7 +342,7 @@
             </StackPanel>
           </tk:SettingsCard>
           <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="中文詞庫" />
-          <tk:SettingsCard Header="自訂詞" Description="每行一個詞和注音或拼音，如 小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ">
+          <tk:SettingsCard Header="自訂詞" Description="每行一個詞，可只寫詞或附注音／拼音，如 小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ">
             <Button x:Name="EditPhrases" Click="OnEditPhrases" Content="編輯…" />
           </tk:SettingsCard>
           <tk:SettingsCard Header="排除詞" Description="選字時按 Delete 也會加入">

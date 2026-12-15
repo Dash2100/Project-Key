@@ -2208,6 +2208,47 @@ int main(int argc, char** argv) {
   EscapeAll(controller, client);
   std::filesystem::remove(env.userPhrasesPath);
 
+  // Word-only user phrases (#51): inferred automatically in Zhuyin and Pinyin layouts,
+  // included in DictationWords, reporting unreadable characters in the proof row, and
+  // supported in exclude-phrases.txt as well.
+  {
+    std::ofstream(env.userPhrasesPath) << "林曉楓\n小音樂廳\n";
+    Type(controller, "xup6vul3z/ ");
+    assert(client.marked == "林曉楓");
+    EscapeAll(controller, client);
+
+    auto words = DictationWords(env);
+    assert(std::find(words.begin(), words.end(), "林曉楓") != words.end());
+    assert(std::find(words.begin(), words.end(), "小音樂廳") != words.end());
+
+    settings.set(Setting::kKeyboardLayout, 5);
+    for (auto [keys, expected] :
+         {std::pair{"linxiaofeng ", "林曉楓"}, std::pair{"xiaoyinyueting ", "小音樂廳"}}) {
+      size_t typedBefore = client.committed.size();
+      Type(controller, keys);
+      assert(client.committed.substr(typedBefore) == expected);
+    }
+    settings.set(Setting::kKeyboardLayout, 0);
+
+    std::ofstream(env.userPhrasesPath) << "林X楓\n";
+    assert(controller.handleKey(Press("j")));
+    assert(controller.panel() && !controller.panel()->segments.empty() &&
+           controller.panel()->segments[0] == "自訂詞第 1 行的「X」查不到讀音，請手動附上注音，否則不會出現");
+    EscapeAll(controller, client);
+    std::filesystem::remove(env.userPhrasesPath);
+
+    std::string wordOnlyExcluded =
+        (std::filesystem::path(env.userPhrasesPath).parent_path() / "exclude-phrases.txt").string();
+    std::ofstream(wordOnlyExcluded) << "我\n";
+    Type(controller, "ji3");
+    assert(client.marked != "我");
+    EscapeAll(controller, client);
+    std::filesystem::remove(wordOnlyExcluded);
+    Type(controller, "ji3");
+    assert(client.marked == "我");
+    EscapeAll(controller, client);
+  }
+
   // Shift+Space switches full-width: letters, symbols and spaces outside a composition, in 中 and
   // in 英, are typed full-width until it is pressed again.
   KeyEvent shiftSpace = Special(ProjectKey::Key::kSpace);
