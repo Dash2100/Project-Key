@@ -214,20 +214,20 @@ static void CheckModeIndicatorAnchor() {
   assert(!badge.visible);
 
   for (NSRect invalid : {NSZeroRect, NSMakeRect(0, 0, 0, 20), NSMakeRect(200, 600, 0, 0)}) {
-    [badge show:@"繁" below:invalid];
+    [badge show:@"ㄅ繁" below:invalid];
     assert(!badge.visible);
   }
-  [badge show:@"a" below:NSZeroRect];
+  [badge show:@"ａ" below:NSZeroRect];
   assert(!badge.visible);
 
   NSRect line = NSMakeRect(NSMidX(screen), NSMidY(screen), 0, 20);
-  [badge show:@"繁" below:line];
+  [badge show:@"ㄅ繁" below:line];
   assert(badge.visible && NSMinX(badge.frame) == NSMinX(line) && NSMaxY(badge.frame) < NSMinY(line));
   [badge hide];
 
   // Negative coordinates on a secondary display to the left of the primary screen are still valid.
   NSRect leftDisplay = NSMakeRect(-400, NSMidY(screen), 0, 20);
-  [badge show:@"繁" below:leftDisplay];
+  [badge show:@"ㄅ繁" below:leftDisplay];
   assert(badge.visible && NSMinX(badge.frame) == -400);
   [badge hide];
 
