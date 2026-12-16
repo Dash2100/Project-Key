@@ -57,9 +57,9 @@ constexpr int kMaxVocab = 1 << 20;
 constexpr int kMaxLayers = 64;
 constexpr int kMaxEmbd = 4096;
 constexpr int kMaxContext = 4096;
-constexpr size_t kRunRows = 16;
+constexpr size_t kRunRows = 32;
 constexpr size_t kAccelerateTileFloats = 131072;  // 512 KiB widening tile for cblas_sgemm (was 4 MiB)
-constexpr int kLogitChunk = 2048;                 // online log-sum-exp chunk (16 * 2048 * 4 = 128 KiB)
+constexpr int kLogitChunk = 2048;                 // online log-sum-exp chunk (32 * 2048 * 4 = 256 KiB)
 constexpr float kLayerNormEps = 1e-5f;
 constexpr float kGeluSqrt2OverPi = 0.7978845608f;
 constexpr float kGeluCoeff = 0.044715f;

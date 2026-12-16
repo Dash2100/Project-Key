@@ -91,7 +91,8 @@ class SentenceModel {
   // The 512-wide, 8-layer model takes about 26 KiB per node. A call can hold
   // up to one sentence (context) and one run beyond the cached prefixes.
 #if defined(__linux__) || defined(__APPLE__)
-  static constexpr size_t kCacheSize = 64;  // about 1.7 MiB of cached prefixes
+  // A typed sentence reaches past 64 prefixes: fewer are evicted and computed again on every key.
+  static constexpr size_t kCacheSize = 128;  // about 3.5 MiB of cached prefixes
 #else
   static constexpr size_t kCacheSize = 256;
 #endif
