@@ -190,9 +190,10 @@ inline PopupSpan AlignedPopups(int anchor, int screenWidth, int candidates, int 
   return {std::clamp(anchor, 0, std::max(0, screenWidth - width)), width};
 }
 
-inline int FullPageHeight(bool vertical, int columns, double scale) {
-  float rows = kSingleRowHeight;
-  if (vertical) rows += (std::max(1, columns) - 1) * (kCellHeight + kCellGap) + kPageLine;
+inline int FullPageHeight(bool vertical, int columns, double scale, int gridRows = 1) {
+  int count = std::max(1, vertical ? columns : gridRows);
+  float rows = kSingleRowHeight + (count - 1) * (kCellHeight + kCellGap);
+  if (vertical) rows += kPageLine;
   return static_cast<int>(std::ceil(rows * scale));
 }
 
@@ -203,8 +204,8 @@ inline int CandidateTopOffset(bool above, bool pagedColumn, int fullPage, int he
   return pagedColumn ? -std::max(fullPage, height) : -height;
 }
 
-inline int PlacementHeight(bool vertical, int columns, float scale, float proofHeight, int actual) {
-  int reserve = FullPageHeight(vertical, columns, scale) + static_cast<int>(std::lround(kProofWindowGap * scale) + std::ceil(proofHeight * scale));
+inline int PlacementHeight(bool vertical, int columns, float scale, float proofHeight, int actual, int gridRows = 1) {
+  int reserve = FullPageHeight(vertical, columns, scale, gridRows) + static_cast<int>(std::lround(kProofWindowGap * scale) + std::ceil(proofHeight * scale));
   return std::max(actual, reserve);
 }
 

@@ -4237,6 +4237,14 @@ int main(int argc, char** argv) {
     }
   }
 
+  // The Wayland popup stays above the caret with 150 px below it, even
+  // when the expanded grid collapses to one row or just the proof.
+  for (int actual : {48, 102, 254}) {
+    int needed = Metrics::PlacementHeight(false, 6, 1, proofHeight, actual, Controller::kExpandedRows);
+    assert(needed == 254 && Metrics::PlaceAbove(500, 150, needed));
+  }
+  assert(Metrics::PlacementHeight(true, 6, 1, proofHeight, 48, Controller::kExpandedRows) == 310);
+
   // Short pages and optional proof use the same side.
   for (bool vertical : {false, true}) {
     int full = Metrics::PlacementHeight(vertical, 6, 1, proofHeight, 0);

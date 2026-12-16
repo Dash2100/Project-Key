@@ -158,9 +158,9 @@ class WaylandScreen final : public Screen {
   std::unique_ptr<Window> createWindow(std::function<void()> exposed, std::function<void()> moved) override;
   // The compositor knows the caret; frames start from it. Smithay's compositors put a popup's
   // corner at the caret's top instead of below it, so frames start a caret's height down.
-  // A compositor that leaves room left of the caret says how much (caretX_), so the candidates
-  // can line up with the text as elsewhere.
-  fcitx::Rect caret(const fcitx::InputContext&, const fcitx::Rect&) const override { return fcitx::Rect(caretX_, 0, caretX_, caretHeight_); }
+  // A positive popup-relative x is the compositor's correction at the right
+  // edge. Adding it as padding widens the surface and triggers another shift.
+  fcitx::Rect caret(const fcitx::InputContext&, const fcitx::Rect&) const override { return fcitx::Rect(0, 0, 0, caretHeight_); }
   // And keeps the popups on screen.
   int width() const override { return INT_MAX / 2; }
   int height() const override { return INT_MAX / 2; }
@@ -232,7 +232,6 @@ class WaylandScreen final : public Screen {
   // Fcitx5's own panel making one each time it shows: so a window makes a new one as it shows.
   WaylandWindow* newestPanel_ = nullptr;
   int caretHeight_ = 0;
-  int caretX_ = 0;
   std::unordered_map<wl_display*, Globals> connections_;
   std::vector<WaylandWindow*> windows_;
   std::unique_ptr<fcitx::HandlerTableEntry<fcitx::WaylandConnectionCreated>> created_;
@@ -609,16 +608,14 @@ const zwp_input_popup_surface_v2_listener WaylandWindow::kPopupListener = {
           }
           bool above = aboveInPopup;
           int caretHeight = inPopup || window->screen_.placesBelow_ ? 0 : height;
-          int caretX = inPopup ? std::max(0, x) : 0;
           bool known = y != 0 || height != 0;
-          if (!follow && above == window->above_ && caretHeight == window->screen_.caretHeight_ && caretX == window->screen_.caretX_ &&
+          if (!follow && above == window->above_ && caretHeight == window->screen_.caretHeight_ &&
               known == window->screen_.caretKnown_) {
             return;
           }
           window->screen_.caretKnown_ = known;
           window->above_ = above;
           window->screen_.caretHeight_ = caretHeight;
-          window->screen_.caretX_ = caretX;
           if (window->mapped) window->moved_();
         },
 };

@@ -154,15 +154,21 @@ void RoundedRect(cairo_t* cr, double left, double top, double right, double bott
   cairo_close_path(cr);
 }
 
+// The blur mask uses the outer radius. Cairo strokes both sides of its path.
+void WindowOutline(cairo_t* cr, double width, double height, bool rounded, double stroke) {
+  double inset = stroke / 2;
+  RoundedRect(cr, inset, inset, width - inset, height - inset, rounded ? kWindowRadius - inset : 0);
+  cairo_set_line_width(cr, stroke);
+}
+
 // A window's background with a 1px edge, rounded where a compositor shows the
 // corners; over a blur, a tint of it, as over Acrylic on Windows.
 void DrawBackground(cairo_t* cr, float width, float height, bool rounded, bool blurred, bool light) {
   const Palette& colors = PaletteOf(light);
-  RoundedRect(cr, 0.5, 0.5, width - 0.5, height - 0.5, rounded ? kWindowRadius : 0);
+  WindowOutline(cr, width, height, rounded, 1);
   SetColor(cr, colors.background, blurred ? kRowTint : 1);
   cairo_fill_preserve(cr);
   SetColor(cr, colors.line, blurred ? 0.6f : 1);
-  cairo_set_line_width(cr, 1);
   cairo_stroke(cr);
 }
 
@@ -577,7 +583,11 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
   int proofGap = static_cast<int>(std::lround(kProofWindowGap * scale_));
   int proofRoom = split ? proofWindowHeight + proofGap : 0;
   int hintRoom = hintContent_ ? hintHeight() + static_cast<int>(std::lround(kHintGap * scale_)) : 0;
-  int needed = PlacementHeight(content.vertical, content.columns, scale_, ProofRowHeight(!content.spelling.empty()), height + proofRoom) + hintRoom;
+  // Wayland chooses a side from the surface size. Keep it stable when the
+  // grid unfolds or collapses back to just the proof row.
+  int gridRows = screen_->compositorPlaces() ? Controller::kExpandedRows : 1;
+  int needed = PlacementHeight(content.vertical, content.columns, scale_, ProofRowHeight(!content.spelling.empty()),
+                               height + proofRoom, gridRows) + hintRoom;
   proofBelow_ = panel_->above() || PlaceAbove(caret.top() - gap, screen_->height() - caret.bottom() - gap, needed);
   bool column = content.vertical && !content.rows.empty();
   bool pagedColumn = column && !content.pageLabel.empty();
@@ -601,6 +611,12 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
   pillTo_ = to;
 
   resize_ = {{left, top, width, height}, {current.x, current.y, current.width, current.height}, proofBelow_ && !pagedColumn};
+  // Wayland has already moved the surface. Interpolating its local origin
+  // across a side change would slide the rows through the transparent gap.
+  if (screen_->compositorPlaces()) {
+    resize_.from.x = left;
+    resize_.from.y = top + (resize_.pinMaxY ? height - current.height : 0);
+  }
   resizing_ = animate && (resize_.changes() || oldRowTop != rowTop() || old->showsProof != content_->showsProof || oldProofBelow != proofBelow_);
   if (resizing_) {
     const auto start = resize_.at(0);
@@ -1300,11 +1316,10 @@ void Panel::paintBadge() {
   cairo_scale(cr, scale_, scale_);
   float width = badge_->frame.width / scale_;
   const Palette& colors = PaletteOf(light_);
-  RoundedRect(cr, 0.25, 0.25, width - 0.25, kBadgeSide - 0.25, badgeFades_ ? kWindowRadius : 0);
+  WindowOutline(cr, width, kBadgeSide, badgeFades_, 0.5);
   SetColor(cr, colors.background, badge_->blurred ? kBadgeTint : 1);
   cairo_fill_preserve(cr);
   cairo_set_source_rgba(cr, 0, 0, 0, colors.edge);
-  cairo_set_line_width(cr, 0.5);
   cairo_stroke(cr);
   SetColor(cr, colors.text);
   if (dictation_) {
@@ -1331,7 +1346,7 @@ void Panel::paintBadge() {
                                          : ThemeOf(choice, system, settings_.get(Setting::kCustomBadgeColor));
     uint32_t accent = choice == kMonochrome ? colors.text : light_ ? theme.lightAccentSoft : theme.accentSoft;
     cairo_save(cr);
-    RoundedRect(cr, 0.25, 0.25, width - 0.25, kBadgeSide - 0.25, badgeFades_ ? kWindowRadius : 0);
+    WindowOutline(cr, width, kBadgeSide, badgeFades_, 0.5);
     cairo_clip(cr);
     cairo_push_group(cr);
     SetColor(cr, accent);
