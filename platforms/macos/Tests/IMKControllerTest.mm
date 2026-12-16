@@ -22,6 +22,8 @@
 @property(nonatomic, strong) NSMutableString *committed;
 @property(nonatomic, copy) NSString *marked;
 @property(nonatomic) NSUInteger markedCaret;
+@property(nonatomic) NSRange layoutRange;
+@property(nonatomic, copy) NSRect (^documentRect)(NSRange);
 @property(nonatomic, copy) NSString *bundle;
 @property(nonatomic) BOOL throwOnSubstring;
 @property(nonatomic) BOOL throwOnSelectedRange;
@@ -69,6 +71,13 @@
   if (_throwOnSubstring) [NSException raise:NSRangeException format:@"simulated attributedSubstringFromRange failure"];
   if (_returnNonAttributedSubstring) return (id)[_committed substringWithRange:range];
   return [[NSAttributedString alloc] initWithString:[_committed substringWithRange:range]];
+}
+- (NSRange)markedRange {
+  return _documentRect ? _layoutRange : NSMakeRange(NSNotFound, 0);
+}
+- (NSRect)firstRectForCharacterRange:(NSRange)range actualRange:(NSRangePointer)actual {
+  if (actual) *actual = range;
+  return _documentRect(range);
 }
 - (NSDictionary *)attributesForCharacterIndex:(NSUInteger)index lineHeightRectangle:(NSRect *)rect {
   if (_throwOnLineRect) [NSException raise:NSGenericException format:@"simulated lineRect failure"];
@@ -604,6 +613,31 @@ int main() {
     assert([controller handleEvent:Key(@"", kVK_End) client:client]);
     assert(NSEqualRects(PKCandidatePanel.proof.anchorRect, NSMakeRect(700, 600, 0, 20)));
     while (client.marked.length) assert([controller handleEvent:Key(@"\x1b", kVK_Escape) client:client]);
+    // A web editor can return the previous layout until the key event finishes.
+    // Its inline coordinates point near the start, not at the insertion point.
+    client.layoutRange = NSMakeRange(37, 2);
+    client.documentRect = ^NSRect(NSRange range) {
+      assert(range.length == 0 && range.location >= 37);
+      return NSMakeRect(753 + (range.location - 37) * 14, 600, 0, 20);
+    };
+    Type(controller, client, @"2u04sl3");  // 電腦
+    assert(NSMinX(PKCandidatePanel.shared.anchorRect) == 781);
+    Type(controller, client, @"u");  // ㄧ
+    assert(client.markedCaret == 3);
+    assert(NSMinX(PKCandidatePanel.proof.anchorRect) == 781);
+    client.layoutRange = NSMakeRange(37, 3);
+    [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.08]];
+    assert(NSMinX(PKCandidatePanel.proof.anchorRect) == 795);
+    if (PKCandidatePanel.shared.visible) assert(NSMinX(PKCandidatePanel.shared.anchorRect) == 795);
+    client.documentRect = ^NSRect(NSRange range) {
+      if (!range.length) return NSZeroRect;
+      return NSMakeRect(753 + (range.location - 37) * 14, 600, 14, 20);
+    };
+    client.layoutRange = NSMakeRange(37, 2);
+    assert([controller handleEvent:Key(@"", kVK_Delete) client:client]);
+    assert(NSMinX(PKCandidatePanel.proof.anchorRect) == 781);
+    while (client.marked.length) assert([controller handleEvent:Key(@"\x1b", kVK_Escape) client:client]);
+    client.documentRect = nil;
     client.lineRectForIndex = nil;
     [NSUserDefaults.standardUserDefaults removeObjectForKey:@"ProofPreview"];
 

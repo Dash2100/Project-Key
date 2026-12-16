@@ -51,7 +51,7 @@ extern const NSInteger PKMaxGridColumns;
 + (instancetype)shared;
 // Grid columns `candidate` takes, 1 to PKMaxGridColumns.
 + (NSInteger)columnsSpannedBy:(NSString *)candidate;
-// lineRect is the anchor line in screen coordinates (composition start, or caret/active segment when wrapped).
+// lineRect is the insertion point in screen coordinates.
 - (void)show:(PKPanelContent *)content below:(NSRect)lineRect;
 // The proof window sits beyond the candidates, or next to the input line when rows is nil.
 + (instancetype)proof;

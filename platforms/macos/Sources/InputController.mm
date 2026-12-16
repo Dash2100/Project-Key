@@ -37,6 +37,7 @@
 using ProjectKey::Key;
 
 @interface PKInputController : IMKInputController
+- (void)refreshPanelAnchor:(NSUInteger)revision;
 - (void)clickCandidateRow:(NSInteger)row index:(NSInteger)index;  // row -1: the chevron
 - (BOOL)scrollCandidates:(NSInteger)rows;
 - (BOOL)dictate:(ProjectKey::DictationStep)step;
@@ -811,6 +812,9 @@ class ClientAdapter : public ProjectKey::Client {
   }
 
   void clearMarked() {
+    ++revision_;
+    markedLength_ = 0;
+    lastLine_ = NSZeroRect;
     previousCharacter_ = 0;
     markedCaret_ = 0;
   }
@@ -868,6 +872,8 @@ class ClientAdapter : public ProjectKey::Client {
       }
       NSUInteger caret = std::min<NSUInteger>(composition.caret, text.length);
       [client setMarkedText:marked selectionRange:NSMakeRange(caret, 0) replacementRange:replacing];
+      ++revision_;
+      markedLength_ = text.length;
       markedCaret_ = caret;
       // Some clients only return geometry for a character, not the end position.
       previousCharacter_ = caret ? [text rangeOfComposedCharacterSequenceAtIndex:caret - 1].location : 0;
@@ -891,6 +897,15 @@ class ClientAdapter : public ProjectKey::Client {
     };
     CGFloat textSize;
     NSRect line = lineRect(&textSize);
+    // Electron may finish laying out the marked text only after keyDown returns.
+    // Coalesce rapid edits and never move another client's shared windows.
+    NSUInteger revision = ++revision_;
+    if (markedLength_) {
+      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 24 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        PKInputController *target = owner;
+        if (target && target == gFocused) [target refreshPanelAnchor:revision];
+      });
+    }
     if (!panel.showsProof) {
       PKPanelContent *content = Content(panel);
       content.textSize = textSize;
@@ -908,7 +923,21 @@ class ClientAdapter : public ProjectKey::Client {
     [PKCandidatePanel.shared show:rows proof:proof below:line];
   }
 
+  void refreshPanelAnchor(NSUInteger revision) {
+    if (revision != revision_ || !client || !markedLength_) return;
+    PKCandidatePanel *grid = PKCandidatePanel.shared, *proof = PKCandidatePanel.proof;
+    PKCandidatePanel *far = proof.visible ? proof : grid;
+    if (!far.visible) return;
+    NSRect rect = lineRect(nullptr, true);
+    if (revision != revision_ || controller_ != gFocused || !far.visible || NSHeight(rect) <= 0 ||
+        NSEqualPoints(rect.origin, NSZeroPoint) || NSEqualRects(rect, far.anchorRect)) return;
+    if (proof.visible) [grid show:grid.visible ? grid.content : nil proof:proof.content below:rect];
+    else [grid show:grid.content below:rect];
+    if (PKCandidatePanel.hint.visible) [PKCandidatePanel.hint show:PKCandidatePanel.hint.content beside:far];
+  }
+
   void hidePanel() override {
+    ++revision_;
     [PKCandidatePanel.shared hide];
     [PKCandidatePanel.proof hide];
   }
@@ -963,18 +992,64 @@ class ClientAdapter : public ProjectKey::Client {
   }
 
  private:
-  NSRect lineRect(CGFloat *textSize = nullptr) {
+  NSRect lineRect(CGFloat *textSize = nullptr, bool afterLayout = false) {
+    // firstRect takes document offsets, while attributesForCharacterIndex takes
+    // offsets within the inline session. A zero-length range asks for the caret.
+    if (markedLength_) {
+      @try {
+        if ([client respondsToSelector:@selector(markedRange)] &&
+            [client respondsToSelector:@selector(firstRectForCharacterRange:actualRange:)]) {
+          NSRange marked = [client markedRange];
+          if (marked.location != NSNotFound && marked.length == markedLength_ &&
+              marked.location <= NSUIntegerMax - markedLength_) {
+            NSRange caret = NSMakeRange(marked.location + markedCaret_, 0);
+            NSRange actual = caret;
+            NSRect rect = [client firstRectForCharacterRange:caret actualRange:&actual];
+            auto valid = [](NSRect r) { return NSHeight(r) > 0 && !NSEqualPoints(r.origin, NSZeroPoint); };
+            bool exact = NSEqualRanges(actual, caret) && valid(rect);
+            if (!exact && markedCaret_) {
+              // Some hosts expose only glyph bounds. Use the trailing edge of
+              // the preceding grapheme, including its full UTF-16 sequence.
+              NSRange previous = NSMakeRange(marked.location + previousCharacter_, markedCaret_ - previousCharacter_);
+              actual = previous;
+              rect = [client firstRectForCharacterRange:previous actualRange:&actual];
+              exact = NSEqualRanges(actual, previous) && valid(rect) && rect.size.width != 0;
+              rect.origin.x += rect.size.width;
+              rect.size.width = 0;
+            }
+            if (exact) {
+              if (textSize) *textSize = NSHeight(rect) / kDefaultLineHeightRatio;
+              lastLine_ = rect;
+              return rect;
+            }
+          } else if (!afterLayout && marked.location != NSNotFound && NSHeight(lastLine_) > 0) {
+            // The host still reports the previous composition. Keep its position
+            // until the deferred query instead of jumping to the start of the line.
+            if (textSize) *textSize = NSHeight(lastLine_) / kDefaultLineHeightRatio;
+            return lastLine_;
+          }
+        }
+      } @catch (NSException *exception) {
+        // Some text clients implement only the inline character API.
+      }
+    }
     for (NSUInteger index : {markedCaret_, previousCharacter_}) {
       if (!index) break;
       BOOL failed = NO;
       NSRect rect = SafeLineRect(client, index, textSize, &failed);
-      if (NSHeight(rect) > 0 && !NSEqualPoints(rect.origin, NSZeroPoint)) return rect;
+      if (NSHeight(rect) > 0 && !NSEqualPoints(rect.origin, NSZeroPoint)) {
+        lastLine_ = rect;
+        return rect;
+      }
       if (failed) break;
     }
     return SafeLineRect(client, 0, textSize);
   }
 
   __weak PKInputController *controller_;
+  NSUInteger revision_ = 0;
+  NSUInteger markedLength_ = 0;
+  NSRect lastLine_ = NSZeroRect;
   NSUInteger previousCharacter_ = 0;
   NSUInteger markedCaret_ = 0;
 };
@@ -1357,6 +1432,10 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
                         key.characters = "\t";
                         return self->_controller->handleKey(key);
                       }];
+}
+
+- (void)refreshPanelAnchor:(NSUInteger)revision {
+  _client->refreshPanelAnchor(revision);
 }
 
 // The key's text is on its way to the app: the sentence model reads it after (Controller::refine).
