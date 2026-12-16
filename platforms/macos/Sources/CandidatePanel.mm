@@ -176,6 +176,54 @@ NSDictionary *Attributes(NSFont *font, NSColor *color) {
   return @{NSFontAttributeName : font, NSForegroundColorAttributeName : color};
 }
 
+// Core Graphics retains rasterized glyphs at every panel scale and subpixel
+// position. Draw common Han runs as outlines instead. Leave shaping, fallback
+// fonts, variation selectors and color emoji to AppKit.
+void DrawPanelText(NSString *text, NSPoint point, NSDictionary *attributes) {
+  NSFont *font = attributes[NSFontAttributeName];
+  CTFontRef face = (__bridge CTFontRef)font;
+  constexpr NSUInteger limit = 64;
+  UniChar chars[limit];
+  CGGlyph glyphs[limit];
+  NSUInteger n = text.length;
+  if (!n) return;
+  bool han = n <= limit;
+  if (han) {
+    [text getCharacters:chars range:NSMakeRange(0, n)];
+    for (NSUInteger i = 0; i < n; ++i) han &= chars[i] >= 0x4e00 && chars[i] <= 0x9fff;
+  }
+  if (!han || !CTFontGetGlyphsForCharacters(face, chars, glyphs, n)) {
+    [text drawAtPoint:point withAttributes:attributes];
+    return;
+  }
+  CGSize advances[limit];
+  CTFontGetAdvancesForGlyphs(face, kCTFontOrientationHorizontal, glyphs, advances, n);
+  CGMutablePathRef run = CGPathCreateMutable();
+  CGAffineTransform transform = CGAffineTransformMake(1, 0, 0, -1, point.x, point.y + round(font.ascender));
+  for (NSUInteger i = 0; i < n; ++i) {
+    CGPathRef path = CTFontCreatePathForGlyph(face, glyphs[i], nullptr);
+    if (!path) {
+      CGPathRelease(run);
+      [text drawAtPoint:point withAttributes:attributes];
+      return;
+    }
+    CGPathAddPath(run, &transform, path);
+    CGPathRelease(path);
+    transform.tx += advances[i].width;
+  }
+  CGContextRef ctx = NSGraphicsContext.currentContext.CGContext;
+  CGContextSaveGState(ctx);
+  [attributes[NSForegroundColorAttributeName] setFill];
+  CGContextAddPath(ctx, run);
+  [attributes[NSForegroundColorAttributeName] setStroke];
+  CGContextSetLineJoin(ctx, kCGLineJoinRound);
+  // Match the weight of smoothed AppKit text at the panel’s design scale.
+  CGContextSetLineWidth(ctx, 0.25);
+  CGContextDrawPath(ctx, kCGPathFillStroke);
+  CGContextRestoreGState(ctx);
+  CGPathRelease(run);
+}
+
 // Top of a single line of `font` centered in a line box starting at `top`.
 CGFloat TextTop(NSFont *font, CGFloat top, CGFloat lineHeight) {
   return top + (lineHeight - (font.ascender - font.descender)) / 2;
@@ -570,14 +618,14 @@ NSColor *PKThemePresetColor(NSInteger choice) {
     NSUInteger split = self.content.caret > start && self.content.caret < start + segment.length ? self.content.caret - start : 0;
     if (split) {
       NSString *head = [segment substringToIndex:split];
-      [head drawAtPoint:NSMakePoint(x, textTop) withAttributes:attributes];
+      DrawPanelText(head, NSMakePoint(x, textTop), attributes);
       x += [self widthOf:head font:_proofFont];
       drawCursor(&x);
       NSString *tail = [segment substringFromIndex:split];
-      [tail drawAtPoint:NSMakePoint(x, textTop) withAttributes:attributes];
+      DrawPanelText(tail, NSMakePoint(x, textTop), attributes);
       x += [self widthOf:tail font:_proofFont];
     } else {
-      [segment drawAtPoint:NSMakePoint(x, textTop) withAttributes:attributes];
+      DrawPanelText(segment, NSMakePoint(x, textTop), attributes);
       x += [self widthOf:segment font:_proofFont];
     }
     NSColor *mark = active ? self.accentSoftColor
@@ -622,7 +670,7 @@ NSColor *PKThemePresetColor(NSInteger choice) {
       }
       CGFloat textX = x + kCellSide + [self widthOf:@"6" font:_labelFont] + kLabelGap;
       NSColor *color = on ? NSColor.whiteColor : self.textColor;
-      [row[i] drawAtPoint:NSMakePoint(textX, textTop) withAttributes:Attributes(_candidateFont, color)];
+      DrawPanelText(row[i], NSMakePoint(textX, textTop), Attributes(_candidateFont, color));
     }
   }
   CGFloat cellTop = top + kRowTop;  // the chevron and page label sit on the first row
