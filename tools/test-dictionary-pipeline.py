@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""Unit tests for the curated dictionary pipeline and themed phrase packs:
+- tools/bigram-trainer/supplement.py curated (reported-terms.tsv & rejected-terms.tsv)
+- tools/check-dictionary.py (--reported, --rejected, --packs)
+- Real core/data/packs/*.txt and tools/bigram-trainer/{reported,rejected}-terms.tsv validation
+"""
+import importlib.util
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SUPPLEMENT = ROOT / "tools/bigram-trainer/supplement.py"
+CHECK_DICT = ROOT / "tools/check-dictionary.py"
+PACKS_DIR = ROOT / "core/data/packs"
+REPORTED = ROOT / "tools/bigram-trainer/reported-terms.tsv"
+REJECTED = ROOT / "tools/bigram-trainer/rejected-terms.tsv"
+
+SAMPLE_DATA = """\
+# format org.openvanilla.mcbopomofo.sorted
+ㄅㄠ 包 -4.000000
+ㄅㄞˋ 敗 -4.500000
+ㄅㄨˋ 不 -2.500000
+ㄈㄤˊ 防 -4.200000
+ㄐㄧˊ 吃 -4.372608
+ㄐㄧˊ 及 -3.119842
+ㄐㄩ 狙 -5.500000
+ㄌㄚ 拉 -4.300000
+ㄇㄤˊ 盲 -4.500000
+ㄆㄛˋ 破 -4.300000
+ㄆㄛˋ-ㄈㄤˊ 破房 -6.500000
+ㄅㄞˋ-ㄌㄚ 敗拉 -5.000000
+ㄗㄨㄟˋ 最 -3.000000
+"""
+
+
+def load_check_dictionary():
+    spec = importlib.util.spec_from_file_location("check_dictionary", CHECK_DICT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class DictionaryPipelineTests(unittest.TestCase):
+    def run_curated(self, data_text, reported_text, rejected_text=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            data_file = tmp_path / "data.txt"
+            rep_file = tmp_path / "reported.tsv"
+            data_file.write_text(data_text, encoding="utf-8")
+            rep_file.write_text(reported_text, encoding="utf-8")
+            cmd = [sys.executable, str(SUPPLEMENT), "curated", str(data_file), str(rep_file)]
+            if rejected_text is not None:
+                rej_file = tmp_path / "rejected.tsv"
+                rej_file.write_text(rejected_text, encoding="utf-8")
+                cmd.append(str(rej_file))
+            proc = subprocess.run(cmd, capture_output=True, text=True, check=True)
+            return proc.stdout
+
+    def test_curated_adds_derived_and_explicit_terms(self):
+        reported = "# comment\n\n盲狙\tauto-derived\n破防\tㄆㄛˋ-ㄈㄤˊ\texplicit\n"
+        out = self.run_curated(SAMPLE_DATA, reported)
+        self.assertIn("ㄇㄤˊ-ㄐㄩ 盲狙 -7.000000", out)
+        self.assertIn("ㄆㄛˋ-ㄈㄤˊ 破防 -7.000000", out)
+
+    def test_curated_keeps_existing_score(self):
+        data = SAMPLE_DATA + "ㄇㄤˊ-ㄐㄩ 盲狙 -5.123456\n"
+        out = self.run_curated(data, "盲狙\texisting\n")
+        self.assertIn("ㄇㄤˊ-ㄐㄩ 盲狙 -5.123456", out)
+        self.assertNotIn("ㄇㄤˊ-ㄐㄩ 盲狙 -7.000000", out)
+
+    def test_curated_drop_and_floor_and_sole_char_guard(self):
+        rejected = (
+            "# guard rules\n"
+            "ㄐㄧˊ\t吃\tfloor\t#60 rare reading\n"
+            "ㄅㄞˋ-ㄌㄚ\t敗拉\tdrop\tbad phrase\n"
+            "ㄗㄨㄟˋ\t最\tdrop\tsole char must survive\n"
+        )
+        out = self.run_curated(SAMPLE_DATA, "# empty\n", rejected)
+        self.assertIn("ㄐㄧˊ 吃 -6.800000", out)
+        self.assertNotIn("敗拉", out)
+        # Dropping the sole character of a syllable would cause typing it to beep; must be kept.
+        self.assertIn("ㄗㄨㄟˋ 最 -3.000000", out)
+
+    def test_check_dictionary_reported_and_rejected_guards(self):
+        cd = load_check_dictionary()
+        rows = {
+            "ㄐㄧˊ": [(-3.12, "及"), (-4.37, "吃")],
+            "ㄅㄞˋ-ㄌㄚ": [(-5.0, "敗拉")],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            rep = tmp_path / "reported.tsv"
+            rej = tmp_path / "rejected.tsv"
+            rep.write_text("盲狙\tmissing\n吃\tㄔ\texplicit missing\n", encoding="utf-8")
+            rej.write_text("ㄐㄧˊ\t吃\tfloor\ttoo high\nㄅㄞˋ-ㄌㄚ\t敗拉\tdrop\tstill present\n", encoding="utf-8")
+            rep_faults = cd.check_reported(rep, rows)
+            rej_faults = cd.check_rejected(rej, rows)
+            self.assertEqual(len(rep_faults), 2)
+            self.assertEqual(len(rej_faults), 2)
+
+    def test_check_packs_catches_faults(self):
+        cd = load_check_dictionary()
+        best = {"ㄆㄛˋ": -4.3, "ㄈㄤˊ": -4.2, "ㄇㄤˊ": -4.5, "ㄐㄩ": -5.5}
+        with tempfile.TemporaryDirectory() as tmp:
+            packs = Path(tmp)
+            (packs / "bad.txt").write_text(
+                "# malformed pack\n"
+                "破防 ㄆㄛˋ-ㄈㄤˊ\n"
+                "破防 ㄆㄛˋ-ㄈㄤˊ\n"          # duplicate
+                "破防 pofang\n"               # non-Zhuyin
+                "破防 ㄆㄛˋ\n"                # length mismatch
+                "破防 ㄆㄛˋ-ㄓㄨㄟ\n"         # unknown syllable
+                "盲狙 ㄇㄤˊ-ㄐㄩ 0.5\n",      # score >= 0
+                encoding="utf-8",
+            )
+            (packs / "empty.txt").write_text("# only comments\n", encoding="utf-8")
+            faults = cd.check_packs(packs, best)
+            joined = "\n".join(faults)
+            self.assertIn("duplicate entry", joined)
+            self.assertIn("invalid Zhuyin", joined)
+            self.assertIn("syllable count", joined)
+            self.assertIn("has no character", joined)
+            self.assertIn("score must be finite and < 0", joined)
+            self.assertIn("pack has no entries", joined)
+
+    def test_real_packs_and_curated_tables(self):
+        cd = load_check_dictionary()
+        # Locate a trained data.txt if present locally (otherwise fall back to McBopomofo build output).
+        candidates = [
+            ROOT / "tools/bigram-trainer/.cache/data.txt",
+            Path.home() / ".local/share/projectkey/models",
+            ROOT / "platforms/linux/build/mcbopomofo/Source/Data/data.txt",
+        ]
+        data_file = None
+        for c in candidates:
+            if c.is_file():
+                data_file = c
+                break
+            if c.is_dir():
+                found = sorted(c.glob("*/data.txt"))
+                if found:
+                    data_file = found[-1]
+                    break
+        if data_file is None:
+            self.skipTest("no local data.txt available")
+
+        rows = {}
+        with open(data_file, encoding="utf-8") as f:
+            for line in f:
+                fields = line.split()
+                if line.startswith("#") or len(fields) < 3:
+                    continue
+                rows.setdefault(fields[0], []).append((float(fields[2]), fields[1]))
+        for ws in rows.values():
+            ws.sort(reverse=True)
+        best = {r: ws[0][0] for r, ws in rows.items() if "-" not in r}
+
+        pack_faults = cd.check_packs(PACKS_DIR, best)
+        self.assertEqual(pack_faults, [], f"pack faults: {pack_faults}")
+        if "mcbopomofo" not in str(data_file):
+            self.assertEqual(cd.check_reported(REPORTED, rows), [])
+            self.assertEqual(cd.check_rejected(REJECTED, rows), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

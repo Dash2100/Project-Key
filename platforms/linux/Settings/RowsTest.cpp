@@ -3,6 +3,7 @@
 #include <cassert>
 #include <map>
 #include <string>
+#include "common/PhrasePacks.h"
 #include "Rows.h"
 
 using namespace ProjectKey::SettingsRows;
@@ -111,6 +112,13 @@ int main() {
     return RowEnabled(*rows.at(key), [&](const std::string& name) { return config[name]; });
   };
   assert(pages.at("TypingStats") == "打字統計" && !enabled("SwitchLife"));
+  // Every themed phrase pack declared in PhrasePacks.h must appear in 詞庫.
+  for (const ProjectKey::PhrasePack& pack : ProjectKey::kPhrasePacks) {
+    assert(pages.at(pack.key) == "詞庫");
+    assert(rows.at(pack.key)->kind == Row::kToggle);
+    assert(std::string(rows.at(pack.key)->title) == pack.title);
+    assert(std::string(rows.at(pack.key)->detail) == pack.description);
+  }
   // 自訂選字鍵 (#56): its field only with 自訂 chosen, and nine different letters or digits.
   assert(!enabled(kCustomSelectionKeys));
   config["SelectionKeys"] = "自訂";

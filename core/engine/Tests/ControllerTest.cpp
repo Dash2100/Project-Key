@@ -4359,6 +4359,59 @@ int main(int argc, char** argv) {
     std::filesystem::remove_all(packRoot);
   }
 
+  // Real bundled phrase packs under core/data/packs/: verify Zhuyin + toneless Pinyin decoding
+  // across all six packs, and verify enabling all packs does not degrade everyday sentences.
+  {
+    std::filesystem::path dataDir = std::filesystem::path(__FILE__).parent_path() / "../../data";
+    if (std::filesystem::is_directory(dataDir / "packs")) {
+      Environment realEnv = env;
+      realEnv.lm = std::make_shared<ProjectKey::Lexicon>();
+      realEnv.lm->loadLanguageModel(argv[1]);
+      realEnv.bundledDir = dataDir.string();
+      realEnv.packsInitialized = false;
+      realEnv.loadedPackMask = 0;
+      realEnv.phrasePacksVersion = 0;
+      FakeClient realClient;
+      Controller realCtrl(realEnv, realClient);
+
+      struct PackCase {
+        Setting setting;
+        const char* pinyin;
+        const char* expected;
+      };
+      const PackCase cases[] = {
+          {Setting::kPackMeme, "pofang", "破防"},
+          {Setting::kPackTech, "tishici", "提示詞"},
+          {Setting::kPackAcg, "mangju", "盲狙"},
+          {Setting::kPackTaiwan, "yangmingjiaoda", "陽明交大"},
+          {Setting::kPackMedical, "manjian", "慢箋"},
+          {Setting::kPackLegal, "gaosunailun", "告訴乃論"},
+      };
+      settings.set(Setting::kKeyboardLayout, 5);  // 漢語拼音
+      for (const PackCase& tc : cases) {
+        settings.set(tc.setting, 1);
+        Type(realCtrl, tc.pinyin);
+        assert(Joined(realClient.panel.segments) == tc.expected);
+        EscapeAll(realCtrl, realClient);
+        settings.set(tc.setting, 0);
+      }
+      // All six packs enabled together: Zhuyin and Pinyin everyday baseline sentences still decode cleanly.
+      for (const PackCase& tc : cases) settings.set(tc.setting, 1);
+      Type(realCtrl, "womenjintianquchifan");
+      assert(Joined(realClient.panel.segments) == "我們今天去吃飯");
+      EscapeAll(realCtrl, realClient);
+      settings.set(Setting::kKeyboardLayout, 0);  // 大千注音
+      Type(realCtrl, "qi4z;6");
+      assert(realClient.marked == "破防");
+      EscapeAll(realCtrl, realClient);
+      Type(realCtrl, "ji3ap7rup wu0 ");
+      assert(realClient.marked == "我們今天");
+      EscapeAll(realCtrl, realClient);
+      for (const PackCase& tc : cases) settings.remove(tc.setting);
+      settings.remove(Setting::kKeyboardLayout);
+    }
+  }
+
   std::printf("ControllerTest passed\n");
   return 0;
 }
