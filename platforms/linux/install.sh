@@ -150,7 +150,8 @@ fetch_source() {
 
 # The build's own errors, which debhelper follows with pages of CMake's compiler checks.
 build_failed() {
-  grep -m5 -A8 -e 'CMake Error' -e 'error:' "$work/build.log" >&2 || tail -30 "$work/build.log" >&2
+  # dh_install prints the failing cp command after cp's own diagnostic.
+  grep -m5 -B5 -A8 -e '^cp:' -e 'CMake Error' -e 'error:' "$work/build.log" >&2 || tail -30 "$work/build.log" >&2
   die "建置失敗。"
 }
 
@@ -168,7 +169,16 @@ build_deb() {
       libadwaita-1-dev libsoup-3.0-dev libjson-glib-dev '"$qt5"
   fetch_source
   step "建置套件（下載詞庫與模型，需要數分鐘）"
-  sh "$src/platforms/linux/package-deb.sh" >"$work/build.log" 2>&1 || build_failed
+  # Ubuntu builds with debug symbols and LTO can exceed 5 GiB during dh_install.
+  # Respect an explicit TMPDIR and avoid noexec mounts (the build runs tests).
+  build_tmp=${TMPDIR:-/var/tmp}
+  if [ -z "${TMPDIR:-}" ] && [ "$(df -Pk /var/tmp | awk 'END {print $4+0}')" -lt 6291456 ] &&
+     [ "$(df -Pk "$work" | awk 'END {print $4+0}')" -ge 6291456 ] &&
+     printf '#!/bin/sh\nexit 0\n' > "$work/exec-test" && chmod +x "$work/exec-test" && "$work/exec-test" 2>/dev/null; then
+    step "暫存空間不足，改用 $work 建置套件"
+    build_tmp=$work
+  fi
+  TMPDIR="$build_tmp" sh "$src/platforms/linux/package-deb.sh" >"$work/build.log" 2>&1 || build_failed
   step "安裝套件"
   as_root 'apt-get install -y --reinstall "$@"' "$src"/platforms/linux/dist/*.deb
 }
