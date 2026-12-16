@@ -10,6 +10,12 @@
 #include <sstream>
 #include <unordered_set>
 
+#ifdef __GLIBC__
+#include <malloc.h>
+#elif defined(__APPLE__)
+#include <malloc/malloc.h>
+#endif
+
 #include "model/Big5.h"
 #include "model/CharModel.h"
 #include "model/InputMacro.h"
@@ -28,6 +34,8 @@ constexpr double kReadingFloorScore = -6.5;
 constexpr double kReadingDeadzone = -1.5;
 constexpr double kReadingMassWeight = 0.5;
 constexpr double kRareMassRatio = -1.5;
+constexpr uint64_t kPriorRareBit = uint64_t{1} << 63;
+constexpr uint64_t kPriorKeyMask = ~kPriorRareBit;
 constexpr double kEmojiScore = -10.0;
 constexpr char kEmojiGroups[] = "_emoji_groups";
 constexpr char kEmojiGroupsAlone[] = "_emoji_groups_alone";
@@ -378,152 +386,215 @@ void Lexicon::loadLanguageModel(const char* path) {
   file_ = std::move(file);
   pages_.open(path, file_.data());
   readingPriorsBuilt_ = false;
+  priorSyllablePool_.clear();
+  priorSyllableOffsets_.clear();
   readingPriors_.clear();
+  japanesePriors_.clear();
   tonelessIndex_.reset();
 }
 
 void Lexicon::ensureReadingPriors() const {
   if (readingPriorsBuilt_) return;
   readingPriorsBuilt_ = true;
+  priorSyllablePool_.clear();
+  priorSyllableOffsets_.clear();
   readingPriors_.clear();
   if (!file_.data() || file_.length() == 0) return;
 
-  struct Prior {
-    std::string reading;
-    double single = -std::numeric_limits<double>::infinity();
-    double mass = 0;
-  };
-  std::unordered_map<uint32_t, std::vector<Prior>> scores;
-  auto prior = [&](uint32_t cp, std::string_view reading) -> Prior& {
-    auto& entries = scores[cp];
-    for (auto& entry : entries) {
-      if (entry.reading == reading) return entry;
-    }
-    return entries.emplace_back(std::string(reading));
-  };
+  {
+    struct Prior {
+      uint16_t sylId = 0;
+      float single = -std::numeric_limits<float>::infinity();
+      double mass = 0;
+    };
+    std::vector<std::string> syllables;
+    std::unordered_map<std::string, uint16_t> syllableIds;
+    syllableIds.reserve(2048);
+    auto internSyllable = [&](std::string_view reading) -> uint16_t {
+      std::string key(reading);
+      auto [it, inserted] = syllableIds.emplace(std::move(key), static_cast<uint16_t>(syllables.size()));
+      if (inserted) syllables.push_back(it->first);
+      return it->second;
+    };
 
-  std::string_view content(file_.data(), file_.length());
-  size_t pos = 0;
-#if defined(__linux__) || defined(__APPLE__)
-  size_t released = 0;
-#endif
-  std::vector<uint32_t> cps;
-  std::vector<std::string_view> syls;
-  while (pos < content.size()) {
-#if defined(__linux__) || defined(__APPLE__)
-    constexpr size_t chunk = 1 << 20;
-    if (pos - released >= chunk) {
-      pages_.release(released, chunk);
-      released += chunk;
-    }
-#endif
-    size_t eol = content.find('\n', pos);
-    std::string_view line = content.substr(pos, eol == std::string_view::npos ? std::string_view::npos : eol - pos);
-    pos = eol == std::string_view::npos ? content.size() : eol + 1;
-    if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
-    if (line.empty() || line[0] == '#' || line[0] == '_') continue;
-    size_t sp1 = line.find(' ');
-    if (sp1 == std::string_view::npos) continue;
-    size_t sp2 = line.find(' ', sp1 + 1);
-    if (sp2 == std::string_view::npos) continue;
-    std::string_view reading = line.substr(0, sp1);
-    std::string_view word = line.substr(sp1 + 1, sp2 - sp1 - 1);
-    std::string_view scoreStr = line.substr(sp2 + 1);
-    if (reading.empty() || word.empty() || scoreStr.empty() || scoreStr.size() >= 32) continue;
-    char scoreBuf[32];
-    std::memcpy(scoreBuf, scoreStr.data(), scoreStr.size());
-    scoreBuf[scoreStr.size()] = '\0';
-    double score = std::strtod(scoreBuf, nullptr);
-    if (!std::isfinite(score)) continue;
+    std::unordered_map<uint32_t, std::vector<Prior>> scores;
+    scores.reserve(16384);
+    auto prior = [&](uint32_t cp, std::string_view reading) -> Prior& {
+      uint16_t sid = internSyllable(reading);
+      auto& entries = scores[cp];
+      for (auto& entry : entries) {
+        if (entry.sylId == sid) return entry;
+      }
+      entries.push_back(Prior{sid, -std::numeric_limits<float>::infinity(), 0.0});
+      return entries.back();
+    };
 
-    if (reading.find(kSeparator) == std::string_view::npos) {
-      size_t idx = 0;
-      uint32_t cp = NextCodePoint(word, idx);
-      if (idx == word.size() && CharModel::IsHan(cp)) {
-        auto& entry = prior(cp, reading);
-        entry.single = std::max(entry.single, score);
+    std::string_view content(file_.data(), file_.length());
+    size_t pos = 0;
+#if defined(__linux__) || defined(__APPLE__)
+    size_t released = 0;
+#endif
+    std::vector<uint32_t> cps;
+    std::vector<std::string_view> syls;
+    while (pos < content.size()) {
+#if defined(__linux__) || defined(__APPLE__)
+      constexpr size_t chunk = 1 << 20;
+      if (pos - released >= chunk) {
+        pages_.release(released, chunk);
+        released += chunk;
       }
-    } else {
-      cps.clear();
-      for (size_t idx = 0; idx < word.size();) cps.push_back(NextCodePoint(word, idx));
-      syls.clear();
-      for (size_t s = 0;;) {
-        size_t d = reading.find(kSeparator, s);
-        syls.push_back(reading.substr(s, d == std::string_view::npos ? std::string_view::npos : d - s));
-        if (d == std::string_view::npos) break;
-        s = d + 1;
-      }
-      if (syls.size() == cps.size() && syls.size() >= 2) {
-        double mass = std::pow(10.0, score);
-        for (size_t i = 0; i < cps.size(); i++) {
-          if (CharModel::IsHan(cps[i])) prior(cps[i], syls[i]).mass += mass;
+#endif
+      size_t eol = content.find('\n', pos);
+      std::string_view line = content.substr(pos, eol == std::string_view::npos ? std::string_view::npos : eol - pos);
+      pos = eol == std::string_view::npos ? content.size() : eol + 1;
+      if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
+      if (line.empty() || line[0] == '#' || line[0] == '_') continue;
+      size_t sp1 = line.find(' ');
+      if (sp1 == std::string_view::npos) continue;
+      size_t sp2 = line.find(' ', sp1 + 1);
+      if (sp2 == std::string_view::npos) continue;
+      std::string_view reading = line.substr(0, sp1);
+      std::string_view word = line.substr(sp1 + 1, sp2 - sp1 - 1);
+      std::string_view scoreStr = line.substr(sp2 + 1);
+      if (reading.empty() || word.empty() || scoreStr.empty() || scoreStr.size() >= 32) continue;
+      char scoreBuf[32];
+      std::memcpy(scoreBuf, scoreStr.data(), scoreStr.size());
+      scoreBuf[scoreStr.size()] = '\0';
+      double score = std::strtod(scoreBuf, nullptr);
+      if (!std::isfinite(score)) continue;
+
+      if (reading.find(kSeparator) == std::string_view::npos) {
+        size_t idx = 0;
+        uint32_t cp = NextCodePoint(word, idx);
+        if (idx == word.size() && CharModel::IsHan(cp)) {
+          auto& entry = prior(cp, reading);
+          entry.single = std::max(entry.single, static_cast<float>(score));
         }
-      }
-    }
-  }
-
-  std::unordered_map<std::string, std::vector<std::pair<std::string, ReadingPrior>>> bySyllable;
-  for (const auto& [cp, readings] : scores) {
-    if (readings.size() <= 1) continue;
-    size_t singles = 0;
-    double bestSingle = -std::numeric_limits<double>::infinity();
-    double bestMass = 0;
-    for (const auto& entry : readings) {
-      if (std::isfinite(entry.single)) ++singles;
-      bestSingle = std::max(bestSingle, entry.single);
-      bestMass = std::max(bestMass, entry.mass);
-    }
-    if (singles <= 1) continue;
-
-    std::string utf8;
-    if (cp < 0x10000) {
-      utf8 = {static_cast<char>(0xE0 | (cp >> 12)), static_cast<char>(0x80 | ((cp >> 6) & 0x3F)),
-              static_cast<char>(0x80 | (cp & 0x3F))};
-    } else {
-      utf8 = {static_cast<char>(0xF0 | (cp >> 18)), static_cast<char>(0x80 | ((cp >> 12) & 0x3F)),
-              static_cast<char>(0x80 | ((cp >> 6) & 0x3F)), static_cast<char>(0x80 | (cp & 0x3F))};
-    }
-
-    for (const auto& [r, s, myMass] : readings) {
-      if (!std::isfinite(s)) continue;
-      bool rare = false;
-      double penalty = 0.0;
-      if (!IsSandhiExemptReading(r, utf8)) {
-        double raw = s - bestSingle;
-        if (raw <= kReadingDeadzone || s <= kReadingFloorScore) {
-          penalty = raw;
-          if (bestMass > 0.0) {
-            double massRatio = myMass > 0.0 ? std::log10(myMass / bestMass) : -LatticeDecoder::kReadingCap;
-            if (s <= kReadingFloorScore) penalty = std::min(penalty, kReadingMassWeight * massRatio);
-            rare = s <= kReadingFloorScore && raw <= -LatticeDecoder::kReadingCap && massRatio <= kRareMassRatio &&
-                   std::string_view("的得地").find(utf8) == std::string_view::npos;
+      } else {
+        cps.clear();
+        for (size_t idx = 0; idx < word.size();) cps.push_back(NextCodePoint(word, idx));
+        syls.clear();
+        for (size_t s = 0;;) {
+          size_t d = reading.find(kSeparator, s);
+          syls.push_back(reading.substr(s, d == std::string_view::npos ? std::string_view::npos : d - s));
+          if (d == std::string_view::npos) break;
+          s = d + 1;
+        }
+        if (syls.size() == cps.size() && syls.size() >= 2) {
+          double mass = std::pow(10.0, score);
+          for (size_t i = 0; i < cps.size(); i++) {
+            if (CharModel::IsHan(cps[i])) prior(cps[i], syls[i]).mass += mass;
           }
         }
       }
-      bySyllable[r].emplace_back(utf8, ReadingPrior{std::min(0.0, penalty), rare});
     }
-  }
 
-  for (const auto& [syllable, entries] : bySyllable) {
-    double maxPen = -std::numeric_limits<double>::infinity();
-    for (const auto& [word, priorEntry] : entries) maxPen = std::max(maxPen, priorEntry.penalty);
-    double shift = maxPen < 0.0 ? -maxPen : 0.0;
-    for (const auto& [word, priorEntry] : entries) {
-      double norm = std::min(0.0, priorEntry.penalty + shift);
-      if (norm < -1e-4 || priorEntry.rare) readingPriors_.emplace(syllable + '\t' + word, ReadingPrior{norm, priorEntry.rare});
+    struct RawEntry {
+      uint32_t cp;
+      double penalty;
+      bool rare;
+    };
+    std::vector<std::vector<RawEntry>> bySyllable(syllables.size());
+    for (const auto& [cp, readings] : scores) {
+      if (readings.size() <= 1) continue;
+      size_t singles = 0;
+      double bestSingle = -std::numeric_limits<double>::infinity();
+      double bestMass = 0;
+      for (const auto& entry : readings) {
+        if (std::isfinite(entry.single)) ++singles;
+        bestSingle = std::max(bestSingle, static_cast<double>(entry.single));
+        bestMass = std::max(bestMass, entry.mass);
+      }
+      if (singles <= 1) continue;
+
+      std::string utf8;
+      if (cp < 0x10000) {
+        utf8 = {static_cast<char>(0xE0 | (cp >> 12)), static_cast<char>(0x80 | ((cp >> 6) & 0x3F)),
+                static_cast<char>(0x80 | (cp & 0x3F))};
+      } else {
+        utf8 = {static_cast<char>(0xF0 | (cp >> 18)), static_cast<char>(0x80 | ((cp >> 12) & 0x3F)),
+                static_cast<char>(0x80 | ((cp >> 6) & 0x3F)), static_cast<char>(0x80 | (cp & 0x3F))};
+      }
+
+      for (const auto& [sid, sf, myMass] : readings) {
+        if (!std::isfinite(sf)) continue;
+        double s = sf;
+        bool rare = false;
+        double penalty = 0.0;
+        if (!IsSandhiExemptReading(syllables[sid], utf8)) {
+          double raw = s - bestSingle;
+          if (raw <= kReadingDeadzone || s <= kReadingFloorScore) {
+            penalty = raw;
+            if (bestMass > 0.0) {
+              double massRatio = myMass > 0.0 ? std::log10(myMass / bestMass) : -LatticeDecoder::kReadingCap;
+              if (s <= kReadingFloorScore) penalty = std::min(penalty, kReadingMassWeight * massRatio);
+              rare = s <= kReadingFloorScore && raw <= -LatticeDecoder::kReadingCap && massRatio <= kRareMassRatio &&
+                     std::string_view("的得地").find(utf8) == std::string_view::npos;
+            }
+          }
+        }
+        bySyllable[sid].push_back(RawEntry{cp, std::min(0.0, penalty), rare});
+      }
     }
+
+    // Build sorted syllable table and compact sorted PackedPrior vector.
+    std::vector<uint16_t> order(syllables.size());
+    for (size_t i = 0; i < order.size(); i++) order[i] = static_cast<uint16_t>(i);
+    std::sort(order.begin(), order.end(), [&](uint16_t a, uint16_t b) { return syllables[a] < syllables[b]; });
+    std::vector<uint16_t> sortedId(syllables.size(), 0);
+    priorSyllableOffsets_.reserve(syllables.size() + 1);
+    for (size_t i = 0; i < order.size(); i++) {
+      sortedId[order[i]] = static_cast<uint16_t>(i);
+      priorSyllableOffsets_.push_back(static_cast<uint32_t>(priorSyllablePool_.size()));
+      priorSyllablePool_.append(syllables[order[i]]);
+    }
+    priorSyllableOffsets_.push_back(static_cast<uint32_t>(priorSyllablePool_.size()));
+    priorSyllablePool_.shrink_to_fit();
+    priorSyllableOffsets_.shrink_to_fit();
+
+    for (size_t sid = 0; sid < bySyllable.size(); sid++) {
+      const auto& entries = bySyllable[sid];
+      if (entries.empty()) continue;
+      double maxPen = -std::numeric_limits<double>::infinity();
+      for (const auto& entry : entries) maxPen = std::max(maxPen, entry.penalty);
+      double shift = maxPen < 0.0 ? -maxPen : 0.0;
+      uint64_t prefix = static_cast<uint64_t>(sortedId[sid]) << 21;
+      for (const auto& entry : entries) {
+        double norm = std::min(0.0, entry.penalty + shift);
+        if (norm < -1e-4 || entry.rare) {
+          uint64_t key = prefix | (entry.cp & 0x1FFFFFu) | (entry.rare ? kPriorRareBit : 0ull);
+          readingPriors_.push_back(PackedPrior{key, static_cast<float>(norm)});
+        }
+      }
+    }
+    std::sort(readingPriors_.begin(), readingPriors_.end(),
+              [](const PackedPrior& a, const PackedPrior& b) { return (a.key & kPriorKeyMask) < (b.key & kPriorKeyMask); });
+    readingPriors_.shrink_to_fit();
   }
   releasePages();
+#ifdef __GLIBC__
+  malloc_trim(0);
+#elif defined(__APPLE__)
+  malloc_zone_pressure_relief(nullptr, 0);
+#endif
 }
 
 void Lexicon::setJapanese(const std::string& penaltiesPath) {
   readingPriorsBuilt_ = japanese_ = true;
+  priorSyllablePool_.clear();
+  priorSyllableOffsets_.clear();
   readingPriors_.clear();
+  japanesePriors_.clear();
   std::ifstream file(Path(penaltiesPath), std::ios::binary);
   for (std::string line; !penaltiesPath.empty() && std::getline(file, line);) {
     size_t tab = line.rfind('\t');
-    if (tab != std::string::npos && tab > 0) readingPriors_[line.substr(0, tab)].penalty = std::atof(line.c_str() + tab + 1);
+    if (tab != std::string::npos && tab > 0) {
+      japanesePriors_.emplace_back(line.substr(0, tab), static_cast<float>(std::atof(line.c_str() + tab + 1)));
+    }
   }
+  std::sort(japanesePriors_.begin(), japanesePriors_.end(),
+            [](const auto& a, const auto& b) { return a.first < b.first; });
+  japanesePriors_.shrink_to_fit();
 }
 
 void Lexicon::releasePages() const {
@@ -539,14 +610,45 @@ Lexicon::ReadingPrior Lexicon::readingPrior(const std::string& reading, const st
   if (reading.empty() || value.empty() || reading[0] == '_' || (!japanese_ && reading.find(kSeparator) != std::string::npos)) {
     return {};
   }
+  if (japanese_) {
+    if (japanesePriors_.empty()) return {};
+    thread_local std::string key;
+    key.clear();
+    key.append(reading);
+    key.push_back('\t');
+    key.append(value);
+    auto it = std::lower_bound(japanesePriors_.begin(), japanesePriors_.end(), key,
+                               [](const auto& entry, const std::string& k) { return entry.first < k; });
+    if (it != japanesePriors_.end() && it->first == key) return ReadingPrior{it->second, false};
+    return {};
+  }
   ensureReadingPriors();
-  thread_local std::string key;
-  key.clear();
-  key.append(reading);
-  key.push_back('\t');
-  key.append(value);
-  auto it = readingPriors_.find(key);
-  return it != readingPriors_.end() ? it->second : ReadingPrior{};
+  if (readingPriors_.empty() || priorSyllableOffsets_.size() < 2) return {};
+  size_t idx = 0;
+  uint32_t cp = NextCodePoint(value, idx);
+  if (idx != value.size() || cp > 0x1FFFFFu) return {};
+
+  // Binary search sorted syllables.
+  size_t sylCount = priorSyllableOffsets_.size() - 1;
+  size_t lo = 0, hi = sylCount;
+  while (lo < hi) {
+    size_t mid = lo + (hi - lo) / 2;
+    std::string_view s(priorSyllablePool_.data() + priorSyllableOffsets_[mid],
+                       priorSyllableOffsets_[mid + 1] - priorSyllableOffsets_[mid]);
+    int cmp = s.compare(reading);
+    if (cmp == 0) {
+      uint64_t target = (static_cast<uint64_t>(mid) << 21) | cp;
+      auto it = std::lower_bound(readingPriors_.begin(), readingPriors_.end(), target,
+                                 [](const PackedPrior& p, uint64_t k) { return (p.key & kPriorKeyMask) < k; });
+      if (it != readingPriors_.end() && (it->key & kPriorKeyMask) == target) {
+        return ReadingPrior{it->penalty, (it->key & kPriorRareBit) != 0};
+      }
+      return {};
+    }
+    if (cmp < 0) lo = mid + 1;
+    else hi = mid;
+  }
+  return {};
 }
 
 void Lexicon::loadUserPhrases(const std::string& path, const std::string& excludedPath, Romanization romanization) {
@@ -632,17 +734,58 @@ void Lexicon::loadUserPhrases(const std::string& path, const std::string& exclud
 
 void Lexicon::loadEmoji(const std::string& path) {
   emojiGroups_.clear();
-  emojiByReading_.clear();
-  std::istringstream lines(ReadUserFile(path));
-  std::string line;
-  while (std::getline(lines, line)) {
-    if (!line.empty() && line.back() == '\r') line.pop_back();
-    std::vector<std::string> fields = Split(line, '\t');
-    if (fields.size() != 3) continue;
-    if (fields[0] == "G") emojiGroups_.emplace_back(fields[1], Split(fields[2], ' '));
-    if (fields[0] == "K") emojiByReading_[fields[1]] = Split(fields[2], ' ');
+  emojiData_ = ReadUserFile(path);
+  emojiEntries_.clear();
+  for (size_t pos = 0; pos < emojiData_.size();) {
+    size_t nl = emojiData_.find('\n', pos);
+    size_t end = nl == std::string::npos ? emojiData_.size() : nl;
+    size_t lineEnd = end;
+    if (lineEnd > pos && emojiData_[lineEnd - 1] == '\r') --lineEnd;
+    size_t t1 = emojiData_.find('\t', pos);
+    if (t1 < lineEnd) {
+      size_t t2 = emojiData_.find('\t', t1 + 1);
+      if (t2 < lineEnd && emojiData_.find('\t', t2 + 1) >= lineEnd) {
+        std::string_view kind(emojiData_.data() + pos, t1 - pos);
+        if (kind == "G") {
+          emojiGroups_.emplace_back(emojiData_.substr(t1 + 1, t2 - (t1 + 1)),
+                                    Split(emojiData_.substr(t2 + 1, lineEnd - (t2 + 1)), ' '));
+        } else if (kind == "K") {
+          emojiEntries_.push_back(EmojiEntry{
+              static_cast<uint32_t>(t1 + 1),
+              static_cast<uint32_t>(t2 - (t1 + 1)),
+              static_cast<uint32_t>(t2 + 1),
+              static_cast<uint32_t>(lineEnd - (t2 + 1)),
+          });
+        }
+      }
+    }
+    pos = nl == std::string::npos ? emojiData_.size() : nl + 1;
   }
+  // Keep the last entry for duplicate keys (matching unordered_map::operator[]=).
+  std::stable_sort(emojiEntries_.begin(), emojiEntries_.end(), [&](const EmojiEntry& a, const EmojiEntry& b) {
+    return emojiSlice(a.keyOff, a.keyLen) < emojiSlice(b.keyOff, b.keyLen);
+  });
+  if (!emojiEntries_.empty()) {
+    size_t write = 0;
+    for (size_t i = 0; i < emojiEntries_.size(); i++) {
+      if (i + 1 < emojiEntries_.size() &&
+          emojiSlice(emojiEntries_[i].keyOff, emojiEntries_[i].keyLen) ==
+              emojiSlice(emojiEntries_[i + 1].keyOff, emojiEntries_[i + 1].keyLen)) {
+        continue;
+      }
+      emojiEntries_[write++] = emojiEntries_[i];
+    }
+    emojiEntries_.resize(write);
+  }
+  emojiEntries_.shrink_to_fit();
   tonelessIndex_.reset();
+}
+
+const Lexicon::EmojiEntry* Lexicon::findEmoji(std::string_view reading) const {
+  auto it = std::lower_bound(emojiEntries_.begin(), emojiEntries_.end(), reading,
+                             [&](const EmojiEntry& e, std::string_view k) { return emojiSlice(e.keyOff, e.keyLen) < k; });
+  if (it != emojiEntries_.end() && emojiSlice(it->keyOff, it->keyLen) == reading) return &*it;
+  return nullptr;
 }
 
 std::vector<Formosa::Gramambular2::LanguageModel::Unigram> Lexicon::getUnigrams(const std::string& key) {
@@ -696,11 +839,16 @@ std::vector<Formosa::Gramambular2::LanguageModel::Unigram> Lexicon::getUnigrams(
       if (!known) unigrams.emplace_back(form, kEmojiScore);
     }
   }
-  auto offered = emojiByReading_.find(key);
-  if (offered == emojiByReading_.end()) return unigrams;
-  for (const std::string& emoji : offered->second) {
-    bool known = std::any_of(unigrams.begin(), unigrams.end(), [&emoji](const Unigram& unigram) { return unigram.value() == emoji; });
-    if (!known) unigrams.emplace_back(emoji, kEmojiScore);
+  const EmojiEntry* offered = findEmoji(key);
+  if (!offered) return unigrams;
+  std::string_view vals = emojiSlice(offered->valOff, offered->valLen);
+  for (size_t s = 0; s < vals.size();) {
+    size_t sp = vals.find(' ', s);
+    std::string_view emoji = vals.substr(s, sp == std::string_view::npos ? std::string_view::npos : sp - s);
+    s = sp == std::string_view::npos ? vals.size() : sp + 1;
+    if (emoji.empty()) continue;
+    bool known = std::any_of(unigrams.begin(), unigrams.end(), [emoji](const Unigram& unigram) { return unigram.value() == emoji; });
+    if (!known) unigrams.emplace_back(std::string(emoji), kEmojiScore);
   }
   return unigrams;
 }
@@ -714,7 +862,7 @@ bool Lexicon::hasUnigrams(const std::string& key) {
   if (key == kEmojiGroups || key == kEmojiGroupsAlone) return !emojiGroups_.empty();
   if (key.rfind(kEmojiList, 0) == 0) return std::strtoul(key.c_str() + sizeof(kEmojiList) - 1, nullptr, 10) < emojiGroups_.size();
   if (key.rfind(kLiteral, 0) == 0) return IsLiteral(key);
-  return McBopomofoLM::hasUnigrams(key) || emojiByReading_.count(key);
+  return McBopomofoLM::hasUnigrams(key) || findEmoji(key) != nullptr;
 }
 
 std::vector<std::string_view> Lexicon::rowsStartingWith(const std::string& prefix) const {

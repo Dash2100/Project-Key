@@ -221,14 +221,14 @@ class ZhuyinModel : public LanguageModel {
 
   void setMixedDisplay(const std::string& key, const std::string& display) { mixedDisplays_[key] = display; }
   void eraseMixedDisplay(const std::string& key) { mixedDisplays_.erase(key); }
-  void clearMixedDisplays() { mixedDisplays_.clear(); }
+  void clearMixedDisplays() { decltype(mixedDisplays_)().swap(mixedDisplays_); }
   void copyMixedDisplaysFrom(const ZhuyinModel& other) { mixedDisplays_ = other.mixedDisplays_; }
 
   void clearLookups() {
-    fuzzyCache_.clear();
-    cache_.clear();
-    matchCache_.clear();
-    macroReadings_.clear();
+    decltype(fuzzyCache_)().swap(fuzzyCache_);
+    decltype(cache_)().swap(cache_);
+    decltype(matchCache_)().swap(matchCache_);
+    decltype(macroReadings_)().swap(macroReadings_);
   }
 
   void forgetMacros() {

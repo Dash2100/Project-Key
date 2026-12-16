@@ -145,7 +145,7 @@ class LatticeDecoder {
     double unigramScore, readingBonus;
     std::vector<WalkState> states;
   };
-  static constexpr size_t kCharCacheSlots = 1 << 16;
+  static constexpr size_t kCharCacheSlots = 1 << 14;
   struct CharCacheEntry {
     uint64_t key = UINT64_MAX;
     double value = 0.0;

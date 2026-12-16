@@ -116,25 +116,44 @@ bool CharModel::load(const std::string& path) {
     return false;
   }
   entries_.clear();
-  entries_.reserve(unigrams_.count);
+  entries_.reserve(unigrams_.count + 1);
+  // The start of a run is no character the text has, but it begins pairs and triples.
+  {
+    Entry boundary;
+    boundary.codePoint = kBoundary;
+    boundary.backoff = static_cast<float>(Find(bigramContexts_, kBoundary).value_or(-1));
+    RangeOf(bigrams_, kBoundary, kBits, boundary.bigrams);
+    RangeOf(trigramContexts_, kBoundary, kBits, boundary.trigramContexts);
+    RangeOf(trigrams_, kBoundary, 2 * kBits, boundary.trigrams);
+    entries_.push_back(boundary);
+  }
   for (size_t i = 0; i < unigrams_.count; i++) {
     const char* record = unigrams_.data + i * sizeof(Record);
     uint32_t c = static_cast<uint32_t>(KeyAt(record));
-    Entry& entry = entries_[c];
+    Entry entry;
+    entry.codePoint = c;
     std::memcpy(&entry.probability, record + offsetof(Record, value), sizeof entry.probability);
     entry.backoff = static_cast<float>(Find(bigramContexts_, c).value_or(-1));
     RangeOf(bigrams_, c, kBits, entry.bigrams);
     RangeOf(trigramContexts_, c, kBits, entry.trigramContexts);
     RangeOf(trigrams_, c, 2 * kBits, entry.trigrams);
+    if (c == kBoundary) {
+      entries_[0] = entry;
+    } else {
+      entries_.push_back(entry);
+    }
   }
-  // The start of a run is no character the text has, but it begins pairs and triples.
-  Entry& boundary = entries_[kBoundary];
-  boundary.backoff = static_cast<float>(Find(bigramContexts_, kBoundary).value_or(-1));
-  RangeOf(bigrams_, kBoundary, kBits, boundary.bigrams);
-  RangeOf(trigramContexts_, kBoundary, kBits, boundary.trigramContexts);
-  RangeOf(trigrams_, kBoundary, 2 * kBits, boundary.trigrams);
+  std::sort(entries_.begin(), entries_.end(),
+            [](const Entry& a, const Entry& b) { return a.codePoint < b.codePoint; });
+  entries_.shrink_to_fit();
   releasePages();  // loading read every page; lookups read back only the groups they need
   return true;
+}
+
+const CharModel::Entry* CharModel::findEntry(uint32_t c) const {
+  auto it = std::lower_bound(entries_.begin(), entries_.end(), c,
+                             [](const Entry& e, uint32_t key) { return e.codePoint < key; });
+  return it != entries_.end() && it->codePoint == c ? &*it : nullptr;
 }
 
 void CharModel::releasePages() const {
@@ -156,26 +175,24 @@ void CharModel::readAhead() const {
 }
 
 double CharModel::probability(uint32_t next) const {
-  auto it = entries_.find(next);
-  return it != entries_.end() && it->second.probability > 0 ? it->second.probability : kUnseen;
+  const Entry* entry = findEntry(next);
+  return entry && entry->probability > 0 ? entry->probability : kUnseen;
 }
 
 double CharModel::probability(uint32_t second, uint32_t next) const {
-  auto it = entries_.find(second);
-  if (it == entries_.end() || it->second.backoff < 0) return probability(next);
-  const Entry& entry = it->second;
-  double kept = Find(bigrams_, static_cast<uint64_t>(second) << kBits | next, entry.bigrams[0], entry.bigrams[1]).value_or(0);
-  return kept + entry.backoff * probability(next);
+  const Entry* entry = findEntry(second);
+  if (!entry || entry->backoff < 0) return probability(next);
+  double kept = Find(bigrams_, static_cast<uint64_t>(second) << kBits | next, entry->bigrams[0], entry->bigrams[1]).value_or(0);
+  return kept + entry->backoff * probability(next);
 }
 
 double CharModel::probability(uint32_t first, uint32_t second, uint32_t next) const {
-  auto it = entries_.find(first);
-  if (it == entries_.end()) return probability(second, next);
-  const Entry& entry = it->second;
+  const Entry* entry = findEntry(first);
+  if (!entry) return probability(second, next);
   uint64_t context = static_cast<uint64_t>(first) << kBits | second;
-  std::optional<double> backoff = Find(trigramContexts_, context, entry.trigramContexts[0], entry.trigramContexts[1]);
+  std::optional<double> backoff = Find(trigramContexts_, context, entry->trigramContexts[0], entry->trigramContexts[1]);
   if (!backoff) return probability(second, next);
-  double kept = Find(trigrams_, context << kBits | next, entry.trigrams[0], entry.trigrams[1]).value_or(0);
+  double kept = Find(trigrams_, context << kBits | next, entry->trigrams[0], entry->trigrams[1]).value_or(0);
   return kept + *backoff * probability(second, next);
 }
 

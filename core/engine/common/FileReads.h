@@ -146,7 +146,7 @@ class FileReads {
  private:
 #ifdef PROJECTKEY_FILE_READS
 #if defined(__linux__) || defined(__APPLE__)
-  static constexpr int kBlockBits = 8;  // 1 MiB per thread, shared by all model files
+  static constexpr int kBlockBits = 7;  // 512 KiB per thread, shared by all model files
 #else
   static constexpr int kBlockBits = 10;
 #endif

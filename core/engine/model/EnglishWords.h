@@ -2,16 +2,20 @@
 // the same on every platform, whatever spelling dictionaries the system has.
 #pragma once
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "MemoryMappedFile.h"
+#include "common/FileReads.h"
 
 namespace ProjectKey {
 
 class EnglishWords {
  public:
   EnglishWords() = default;
-  EnglishWords(const EnglishWords&) = delete;  // words_ point into text_
+  EnglishWords(const EnglishWords&) = delete;  // fallbackWords_ point into fallbackText_
   EnglishWords& operator=(const EnglishWords&) = delete;
 
   // A lowercase word a line; lines starting with # are comments.
@@ -21,8 +25,19 @@ class EnglishWords {
   bool contains(std::string_view text) const;
 
  private:
-  std::string text_;
-  std::vector<std::string_view> words_;  // sorted
+  bool containsMapped(std::string_view word) const;
+  bool readLineContaining(size_t offset, size_t lo, size_t hi, size_t& lineStart, size_t& nextLineStart,
+                          std::string& line) const;
+
+  McBopomofo::MemoryMappedFile file_;
+  FileReads reads_;
+  size_t dataStart_ = 0;
+  size_t dataEnd_ = 0;
+  bool mappedSorted_ = false;
+
+  // Fallback only for unsorted input files (the bundled english-words.txt is sorted and uses 0 heap).
+  std::string fallbackText_;
+  std::vector<std::string_view> fallbackWords_;
 };
 
 }  // namespace ProjectKey

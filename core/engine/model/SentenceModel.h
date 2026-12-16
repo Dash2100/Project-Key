@@ -74,6 +74,16 @@ class SentenceModel {
       ScratchBuffer<float>().swap(keySlab);
       ScratchBuffer<uint16_t>().swap(valueSlab);
       ScratchBuffer<float>().swap(outputSlab);
+      ScratchBuffer<float>().swap(scratch.all);
+      ScratchBuffer<float>().swap(scratch.widened);
+      std::vector<float>().swap(scratch.x);
+      std::vector<float>().swap(scratch.a);
+      std::vector<float>().swap(scratch.qkv);
+      std::vector<float>().swap(scratch.attended);
+      std::vector<float>().swap(scratch.out);
+      std::vector<float>().swap(scratch.hidden);
+      std::vector<float>().swap(scratch.weights);
+      std::vector<float>().swap(scratch.tokRow);
       freeSlots.clear();
       slotCount = 0;
     }
@@ -81,7 +91,7 @@ class SentenceModel {
   // The 512-wide, 8-layer model takes about 26 KiB per node. A call can hold
   // up to one sentence (context) and one run beyond the cached prefixes.
 #if defined(__linux__) || defined(__APPLE__)
-  static constexpr size_t kCacheSize = 128;  // about 3.5 MiB of cached prefixes
+  static constexpr size_t kCacheSize = 64;  // about 1.7 MiB of cached prefixes
 #else
   static constexpr size_t kCacheSize = 256;
 #endif
@@ -112,7 +122,8 @@ class SentenceModel {
   void run(Node* const* nodes, const uint32_t* tokens, int rows, Cache& cache) const;
   void matMul(const float* x, int rows, const WeightMatrix& weight, const std::vector<float>& bias, float* y,
               ScratchBuffer<float>* scratch) const;
-  void matMulTransposed(const float* x, int rows, const WeightMatrix& weight, float* y, ScratchBuffer<float>* scratch) const;
+  void matMulTransposedSlice(const float* x, int rows, const WeightMatrix& weight, int fromRow, int countRows, float* y,
+                             ScratchBuffer<float>* scratch) const;
 
   McBopomofo::MemoryMappedFile file_;
   FileReads pages_;  // only to give file_'s pages back (FileReads::release)
@@ -120,7 +131,7 @@ class SentenceModel {
   uint32_t formatVersion_ = 0;
   uint32_t flags_ = 0;
   float selfNormLogZ_ = 0.0f;
-  std::unordered_map<uint32_t, uint32_t> ids_;  // code point -> token id
+  std::vector<std::pair<uint32_t, uint32_t>> ids_;  // sorted (code point, token id)
   WeightMatrix tokenEmbedding_;
   std::vector<float> positionEmbedding_, lnfW_, lnfB_;
   std::vector<Layer> blocks_;

@@ -70,6 +70,21 @@ class Lexicon : public McBopomofo::McBopomofoLM {
  private:
   friend class TonelessIndex;
   void ensureReadingPriors() const;
+  struct EmojiEntry {
+    uint32_t keyOff = 0;
+    uint32_t keyLen = 0;
+    uint32_t valOff = 0;
+    uint32_t valLen = 0;
+  };
+  struct PackedPrior {
+    uint64_t key = 0;  // bit 63: rare, bits [21..41]: syllable id, bits [0..20]: Han code point
+    float penalty = 0;
+  };
+  std::string_view emojiSlice(uint32_t off, uint32_t len) const {
+    return std::string_view(emojiData_.data() + off, len);
+  }
+  const EmojiEntry* findEmoji(std::string_view reading) const;
+
   McBopomofo::MemoryMappedFile file_;
   FileReads pages_;
   std::unique_ptr<McBopomofo::ParselessPhraseDB> rows_;
@@ -78,11 +93,15 @@ class Lexicon : public McBopomofo::McBopomofoLM {
   std::vector<std::string> userReadings_;
   std::string userPhrasesProblem_;
   std::vector<std::pair<std::string, std::vector<std::string>>> emojiGroups_;
-  std::unordered_map<std::string, std::vector<std::string>> emojiByReading_;
+  std::string emojiData_;
+  std::vector<EmojiEntry> emojiEntries_;  // sorted by key
   bool japanese_ = false;
   bool juche_ = false;
   mutable bool readingPriorsBuilt_ = false;
-  mutable std::unordered_map<std::string, ReadingPrior> readingPriors_;
+  mutable std::string priorSyllablePool_;
+  mutable std::vector<uint32_t> priorSyllableOffsets_;  // sorted syllables: [offsets[i], offsets[i+1])
+  mutable std::vector<PackedPrior> readingPriors_;      // sorted by (key & kPriorKeyMask)
+  mutable std::vector<std::pair<std::string, float>> japanesePriors_;  // sorted, Japanese mode only
   mutable std::shared_ptr<const TonelessIndex> tonelessIndex_;
 };
 

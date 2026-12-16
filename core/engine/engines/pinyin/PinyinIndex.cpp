@@ -578,15 +578,23 @@ std::shared_ptr<TonelessIndex> TonelessIndex::Build(const Lexicon& lexicon) {
   }
 
   // 3. Overlay emoji by reading (score -10.0, kFlagEmoji).
-  for (const auto& [reading, emojis] : lexicon.emojiByReading_) {
+  for (const auto& entry : lexicon.emojiEntries_) {
+    std::string_view reading = lexicon.emojiSlice(entry.keyOff, entry.keyLen);
     size_t count = parseReadingIds(reading, sids, tones);
     if (count == 0) continue;
     uint32_t cur = 0;
     for (size_t i = 0; i < count; i++) cur = findOrAddChild(cur, sids[i]);
     uint32_t packed = PackTones(tones, count);
-    for (const std::string& emoji : emojis) {
+    std::string readingStr(reading);
+    std::string_view vals = lexicon.emojiSlice(entry.valOff, entry.valLen);
+    for (size_t s = 0; s < vals.size();) {
+      size_t sp = vals.find(' ', s);
+      std::string_view emoji = vals.substr(s, sp == std::string_view::npos ? std::string_view::npos : sp - s);
+      s = sp == std::string_view::npos ? vals.size() : sp + 1;
+      if (emoji.empty()) continue;
       uint32_t extraIdx = static_cast<uint32_t>(index->extras_.size());
-      index->extras_.push_back({reading, emoji, emoji});
+      std::string emojiStr(emoji);
+      index->extras_.push_back({readingStr, emojiStr, emojiStr});
       Posting p;
       p.lineOffset = UINT32_MAX;
       p.extraIndex = extraIdx;

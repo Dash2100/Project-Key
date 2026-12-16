@@ -6,7 +6,6 @@
 
 #include <cstdint>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 #include "common/FileReads.h"
@@ -70,15 +69,17 @@ class CharModel {
   // Per character: its probability, its backoff weight as a bigram context, and where the
   // records it begins are, so a lookup searches those instead of a whole table.
   struct Entry {
+    uint32_t codePoint = 0;
     float probability = 0;
     float backoff = -1;  // none: the character keeps no pairs
     uint32_t bigrams[2] = {0, 0}, trigramContexts[2] = {0, 0}, trigrams[2] = {0, 0};
   };
+  const Entry* findEntry(uint32_t c) const;
 
   McBopomofo::MemoryMappedFile file_;
   FileReads reads_;
   Table unigrams_, bigramContexts_, bigrams_, trigramContexts_, trigrams_;
-  std::unordered_map<uint32_t, Entry> entries_;
+  std::vector<Entry> entries_;  // sorted by codePoint
 };
 
 }  // namespace ProjectKey
