@@ -47,7 +47,6 @@ int Settings::DefaultValue(Setting setting) {
     case Setting::kJuche:
     case Setting::kEnglishPhraseFirst:
     case Setting::kAddWordCursor:
-    case Setting::kShuangpinKeys:
     case Setting::kSelectionKeys:
     case Setting::kPackMeme:
     case Setting::kPackTech:

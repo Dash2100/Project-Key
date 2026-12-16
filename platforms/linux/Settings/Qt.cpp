@@ -1619,32 +1619,44 @@ int main(int argc, char** argv) {
   auto people = Contributors();
   if (!people.empty()) {
     about->addRow(bold("貢獻者"));
-    auto* grid = new QGridLayout;
-    int index = 0;
-    for (const auto& person : people) {
-      auto* button = new QPushButton(QString::fromStdString(person.name));
-      button->setFlat(true);
-      button->setStyleSheet("text-align: left; padding: 6px;");
-      QPixmap photo(QString::fromStdString(person.avatar));
-      if (!photo.isNull()) {
-        QPixmap circle(photo.size());
-        circle.fill(Qt::transparent);
-        QPainter painter(&circle);
-        painter.setRenderHint(QPainter::Antialiasing);
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(QBrush(photo));
-        painter.drawEllipse(circle.rect());
-        painter.end();
-        button->setIcon(QIcon(circle));
-        button->setIconSize(QSize(32, 32));
+    auto addSubgroup = [&](const char* title, const char* role) {
+      auto* grid = new QGridLayout;
+      int index = 0;
+      for (const auto& person : people) {
+        if (person.role != role) continue;
+        auto* button = new QPushButton(QString::fromStdString(person.name));
+        button->setFlat(true);
+        button->setStyleSheet("text-align: left; padding: 6px;");
+        QPixmap photo(QString::fromStdString(person.avatar));
+        if (!photo.isNull()) {
+          QPixmap circle(photo.size());
+          circle.fill(Qt::transparent);
+          QPainter painter(&circle);
+          painter.setRenderHint(QPainter::Antialiasing);
+          painter.setPen(Qt::NoPen);
+          painter.setBrush(QBrush(photo));
+          painter.drawEllipse(circle.rect());
+          painter.end();
+          button->setIcon(QIcon(circle));
+          button->setIconSize(QSize(32, 32));
+        }
+        QObject::connect(button, &QPushButton::clicked, [url = QString::fromStdString(person.profile)] {
+          QDesktopServices::openUrl(QUrl(url));
+        });
+        grid->addWidget(button, index / 2, index % 2);
+        ++index;
       }
-      QObject::connect(button, &QPushButton::clicked, [url = QString::fromStdString(person.profile)] {
-        QDesktopServices::openUrl(QUrl(url));
-      });
-      grid->addWidget(button, index / 2, index % 2);
-      ++index;
-    }
-    about->addRow(grid);
+      if (index == 0) {
+        delete grid;
+        return;
+      }
+      auto* sub = new QLabel(title);
+      sub->setStyleSheet("color: palette(placeholder-text); font-size: 12px; margin-top: 6px;");
+      about->addRow(sub);
+      about->addRow(grid);
+    };
+    addSubgroup("程式碼貢獻", "code");
+    addSubgroup("問題回報與建議", "issue");
   }
   // Each tab as tall as its rows, capped so the scrollable Updates history never stretches the window.
   QScreen* screen = window.screen() ? window.screen() : QGuiApplication::primaryScreen();

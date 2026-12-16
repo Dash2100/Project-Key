@@ -485,14 +485,26 @@
             <HyperlinkButton Content="McBopomofo" NavigateUri="https://github.com/openvanilla/McBopomofo" />
           </tk:SettingsCard>
 
-          <StackPanel x:Name="ContributorSection" Visibility="Collapsed" Spacing="8">
+          <StackPanel x:Name="ContributorSection" Visibility="Collapsed" Spacing="10">
             <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="貢獻者" />
-            <Grid x:Name="ContributorGrid" ColumnSpacing="8" RowSpacing="8">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="*" />
-              </Grid.ColumnDefinitions>
-            </Grid>
+            <StackPanel x:Name="CodeContributorGroup" Visibility="Collapsed" Spacing="6">
+              <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" Text="程式碼貢獻" />
+              <Grid x:Name="ContributorGrid" ColumnSpacing="8" RowSpacing="8">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+              </Grid>
+            </StackPanel>
+            <StackPanel x:Name="IssueReporterGroup" Visibility="Collapsed" Spacing="6">
+              <TextBlock Margin="0,6,0,0" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" Text="問題回報與建議" />
+              <Grid x:Name="IssueReporterGrid" ColumnSpacing="8" RowSpacing="8">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+              </Grid>
+            </StackPanel>
           </StackPanel>
 
           <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="重設" />

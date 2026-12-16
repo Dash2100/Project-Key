@@ -38,7 +38,8 @@ public sealed partial class MainWindow : Window {
     if (!File.Exists(list)) return;
     foreach (string line in File.ReadLines(list)) {
       string[] fields = line.Split('\t');
-      if (fields.Length != 2) continue;
+      if (fields.Length < 2) continue;
+      string role = fields.Length >= 3 ? fields[2] : "code";
       string login = Path.GetFileNameWithoutExtension(fields[0]);
       var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
       content.Children.Add(new PersonPicture {
@@ -48,11 +49,14 @@ public sealed partial class MainWindow : Window {
       content.Children.Add(new TextBlock { Text = fields[1], VerticalAlignment = VerticalAlignment.Center });
       var link = new HyperlinkButton { Content = content, NavigateUri = new Uri($"https://github.com/{login}") };
       AutomationProperties.SetName(link, fields[1]);
-      int index = ContributorGrid.Children.Count;
-      if (index % 2 == 0) ContributorGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+      var grid = role == "issue" ? IssueReporterGrid : ContributorGrid;
+      var group = role == "issue" ? IssueReporterGroup : CodeContributorGroup;
+      int index = grid.Children.Count;
+      if (index % 2 == 0) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
       Grid.SetRow(link, index / 2);
       Grid.SetColumn(link, index % 2);
-      ContributorGrid.Children.Add(link);
+      grid.Children.Add(link);
+      group.Visibility = Visibility.Visible;
       ContributorSection.Visibility = Visibility.Visible;
     }
   }
@@ -91,7 +95,7 @@ public sealed partial class MainWindow : Window {
     if (savedLimit > 0 && !limits.Contains(savedLimit)) limits = [.. limits.Append(savedLimit).OrderBy(n => n)];
     foreach (int limit in limits) CompositionLimit.Items.Add(limit == 0 ? "不限" : $"{limit} 個音節");
     Bind(CompositionLimit, "CompositionLimit", 0, limits);
-    Bind(ShuangpinKeys, "ShuangpinKeys", false);
+    Bind(ShuangpinKeys, "ShuangpinKeys");
     Bind(BoBan, "BoBan", false);
     Bind(OmitTones, "OmitTones", false);
     Bind(Abbreviated, "Abbreviated", false);

@@ -39,7 +39,7 @@ constexpr char kRepository[] = "https://github.com/KoukeNeko/Project-Key";
 constexpr char kReleasesPage[] = "https://github.com/KoukeNeko/Project-Key/releases";
 
 struct Contributor {
-  std::string name, profile, avatar;
+  std::string name, profile, avatar, role;
 };
 
 inline std::vector<Contributor> Contributors() {
@@ -48,10 +48,14 @@ inline std::vector<Contributor> Contributors() {
   std::vector<Contributor> people;
   std::string line;
   while (std::getline(file, line)) {
+    if (!line.empty() && line.back() == '\r') line.pop_back();
     auto tab = line.find('\t');
     if (tab == std::string::npos) continue;
+    auto tab2 = line.find('\t', tab + 1);
+    std::string name = tab2 == std::string::npos ? line.substr(tab + 1) : line.substr(tab + 1, tab2 - tab - 1);
+    std::string role = tab2 == std::string::npos ? "code" : line.substr(tab2 + 1);
     std::filesystem::path image = line.substr(0, tab);
-    people.push_back({line.substr(tab + 1), "https://github.com/" + image.stem().string(), (dir / image).string()});
+    people.push_back({name, "https://github.com/" + image.stem().string(), (dir / image).string(), role});
   }
   return people;
 }

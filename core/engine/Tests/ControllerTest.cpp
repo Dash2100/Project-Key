@@ -1063,7 +1063,8 @@ int main(int argc, char** argv) {
 
     Type(controller, "bzj");
     before = client.committed.size();
-    assert(controller.handleKey(Press(";")) && client.marked.starts_with("bei jing") && client.committed.size() == before);
+    assert(controller.handleKey(Press(";")) && client.marked == "bzj;" &&
+           Joined(client.panel.segments) == "北京" && client.committed.size() == before);
     EscapeAll(controller, client);
 
     Type(controller, "bzj");
@@ -3800,12 +3801,25 @@ int main(int argc, char** argv) {
   assert(!controller.handleKey(dead) && client.committed == ni && client.marked.empty());
   // 微軟雙拼's ; spells ing after an initial (j; for jing) and is punctuation with nothing open.
   settings.set(Setting::kKeyboardLayout, 4 + static_cast<int>(ProjectKey::Romanization::kMicrosoft));
-  // Its composition spells 漢語拼音, which reads better than the keys.
+  // By default (kShuangpinKeys = 1), its composition shows the keys typed, run together (#45).
+  assert(settings.flag(Setting::kShuangpinKeys));
   Type(controller, "bzj;bz");
   assert(std::count(client.panel.doubtful.begin(), client.panel.doubtful.end(), true) == 0);
+  assert(client.marked == "bzj;bz" && Joined(client.panel.segments).starts_with("北京"));
+  EscapeAll(controller, client);
+  Type(controller, "lqxmu");
+  assert(client.marked == "lqxmu");
+  Type(controller, "g4");
+  assert(client.marked == "lqxmug4");
+  for (const char* left : {"lqxmug", "lqxmu", "lqxm", "lqx", "lq", "l"}) {
+    assert(controller.handleKey(Special(ProjectKey::Key::kBackspace)) && client.marked == left);
+  }
+  EscapeAll(controller, client);
+  // With kShuangpinKeys turned off, its composition spells 漢語拼音 (a lone initial as its initial: u for sh).
+  settings.set(Setting::kShuangpinKeys, 0);
+  Type(controller, "bzj;bz");
   assert(client.marked.starts_with("bei jing ") && Joined(client.panel.segments).starts_with("北京"));
   EscapeAll(controller, client);
-  // The syllable still open is spelled so too, a lone initial as its initial: u for sh (#45).
   Type(controller, "lqxmu");
   assert(client.marked == "liu xian sh");
   Type(controller, "g");
@@ -3813,16 +3827,6 @@ int main(int argc, char** argv) {
   // Backspace takes back a key, not a letter of the 漢語拼音 shown, a typed tone first.
   Type(controller, "4");
   for (const char* left : {"liu xian sheng", "liu xian sh", "liu xian", "liu x", "liu", "l"}) {
-    assert(controller.handleKey(Special(ProjectKey::Key::kBackspace)) && client.marked == left);
-  }
-  EscapeAll(controller, client);
-  // Or as the keys typed, run together, for one who thinks in them (#45).
-  settings.set(Setting::kShuangpinKeys, 1);
-  Type(controller, "lqxmu");
-  assert(client.marked == "lqxmu");
-  Type(controller, "g4");
-  assert(client.marked == "lqxmug4");
-  for (const char* left : {"lqxmug", "lqxmu", "lqxm", "lqx", "lq", "l"}) {
     assert(controller.handleKey(Special(ProjectKey::Key::kBackspace)) && client.marked == left);
   }
   EscapeAll(controller, client);

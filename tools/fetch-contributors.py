@@ -45,12 +45,12 @@ def load_existing_names(tsv_path: Path) -> dict[str, str]:
     if not tsv_path.is_file():
         return names
     for line in tsv_path.read_text(encoding="utf-8").splitlines():
-        if "\t" not in line:
+        parts = line.split("\t")
+        if len(parts) < 2:
             continue
-        filename, name = line.split("\t", 1)
-        login = Path(filename).stem
-        if login and name.strip():
-            names[login] = name.strip()
+        login = Path(parts[0]).stem
+        if login and parts[1].strip():
+            names[login] = parts[1].strip()
     return names
 
 
@@ -58,6 +58,34 @@ def image_extension(data: bytes) -> str:
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
         return ".png"
     return ".jpg"
+
+
+def fetch_completed_issue_reporters() -> list[dict]:
+    """Return unique users who opened an issue closed as 'completed', ordered by count desc then login."""
+    counts: dict[str, int] = {}
+    users: dict[str, dict] = {}
+    page = 1
+    while page <= 10:
+        items = fetch_json(f"https://api.github.com/repos/{REPO}/issues?state=closed&per_page=100&page={page}")
+        if not isinstance(items, list) or not items:
+            break
+        for item in items:
+            if not isinstance(item, dict) or "pull_request" in item:
+                continue
+            if item.get("state_reason") != "completed":
+                continue
+            user = item.get("user")
+            if not isinstance(user, dict) or user.get("type") != "User":
+                continue
+            login = (user.get("login") or "").strip()
+            if not login:
+                continue
+            counts[login] = counts.get(login, 0) + 1
+            users.setdefault(login, user)
+        if len(items) < 100:
+            break
+        page += 1
+    return [users[login] for login in sorted(users, key=lambda l: (-counts[l], l.lower()))]
 
 
 def main() -> int:
@@ -74,16 +102,25 @@ def main() -> int:
     if not isinstance(contributors, list):
         return 0
 
-    rows: list[str] = []
-    seen_files: set[str] = set()
+    people: list[tuple[dict, str]] = [(p, "code") for p in contributors]
+    try:
+        people.extend((p, "issue") for p in fetch_completed_issue_reporters())
+    except Exception as exc:
+        print(f"warning: could not fetch completed issue reporters ({exc}); using code contributors only", file=sys.stderr)
 
-    for person in contributors:
+    rows: list[str] = []
+    seen_logins: set[str] = set()
+
+    for person, role in people:
         if not isinstance(person, dict) or person.get("type") != "User":
             continue
         login = (person.get("login") or "").strip()
         avatar_url = (person.get("avatar_url") or "").strip()
         if not login or not avatar_url or "/" in login or ".." in login:
             continue
+        if login.lower() in seen_logins:
+            continue
+        seen_logins.add(login.lower())
 
         display_name = existing_names.get(login, "")
         if not display_name:
@@ -115,8 +152,7 @@ def main() -> int:
                 continue
             filename = existing_file
 
-        seen_files.add(filename)
-        rows.append(f"{filename}\t{display_name}")
+        rows.append(f"{filename}\t{display_name}\t{role}")
 
     if rows:
         tsv_path.write_text("\n".join(rows) + "\n", encoding="utf-8")

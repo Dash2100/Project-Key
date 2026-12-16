@@ -10,6 +10,7 @@ private struct Contributor: Identifiable {
   let name: String
   let profile: URL
   let photo: NSImage
+  let role: String
 
   static let all: [Contributor] = {
     guard let folder = Bundle.main.resourceURL?.appendingPathComponent("contributors"),
@@ -17,12 +18,13 @@ private struct Contributor: Identifiable {
     else { return [] }
     return list.split(whereSeparator: { $0.isNewline }).compactMap { line in
       let fields = line.split(separator: "\t")
-      guard fields.count == 2 else { return nil }
+      guard fields.count >= 2 else { return nil }
       let file = folder.appendingPathComponent(String(fields[0]))
       let login = file.deletingPathExtension().lastPathComponent
+      let role = fields.count >= 3 ? String(fields[2]) : "code"
       guard let profile = URL(string: "https://github.com/\(login)"),
             let photo = NSImage(contentsOf: file) else { return nil }
-      return Contributor(id: login, name: String(fields[1]), profile: profile, photo: photo)
+      return Contributor(id: login, name: String(fields[1]), profile: profile, photo: photo, role: role)
     }
   }()
 }
@@ -264,7 +266,7 @@ struct SettingsForm: View {
   @AppStorage(PKDigitPicksKey) private var digitPicks = false
   @AppStorage(PKJucheKey) private var juche = false
   @AppStorage(PKCompositionLimitKey) private var compositionLimit = 0
-  @AppStorage(PKShuangpinKeysKey) private var shuangpinKeys = false
+  @AppStorage(PKShuangpinKeysKey) private var shuangpinKeys = true
   @AppStorage(PKBoBanKey) private var boBan = false
   @AppStorage(PKOmitTonesKey) private var omitTones = false
   @AppStorage(PKAbbreviatedKey) private var abbreviated = false
@@ -1116,15 +1118,27 @@ struct SettingsForm: View {
       }
       if !Contributor.all.isEmpty {
         Section("貢獻者") {
-          LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-            ForEach(Contributor.all) { person in
-              Link(destination: person.profile) {
-                HStack(spacing: 10) {
-                  Image(nsImage: person.photo).resizable().scaledToFill()
-                    .frame(width: 32, height: 32).clipShape(Circle())
-                  Text(person.name)
+          VStack(alignment: .leading, spacing: 14) {
+            ForEach([("程式碼貢獻", "code"), ("問題回報與建議", "issue")], id: \.1) { title, role in
+              let group = Contributor.all.filter { $0.role == role }
+              if !group.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                  Text(title)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                  LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                    ForEach(group) { person in
+                      Link(destination: person.profile) {
+                        HStack(spacing: 10) {
+                          Image(nsImage: person.photo).resizable().scaledToFill()
+                            .frame(width: 32, height: 32).clipShape(Circle())
+                          Text(person.name)
+                        }
+                      }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                  }
                 }
-              }.frame(maxWidth: .infinity, alignment: .leading)
+              }
             }
           }
         }
