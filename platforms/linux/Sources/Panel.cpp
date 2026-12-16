@@ -600,8 +600,8 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
   }
   pillTo_ = to;
 
-  resize_ = {{left, top, width, height}, current.width, current.height, proofBelow_ && !pagedColumn};
-  resizing_ = animate && (resize_.changesSize() || oldRowTop != rowTop() || old->showsProof != content_->showsProof || oldProofBelow != proofBelow_);
+  resize_ = {{left, top, width, height}, {current.x, current.y, current.width, current.height}, proofBelow_ && !pagedColumn};
+  resizing_ = animate && (resize_.changes() || oldRowTop != rowTop() || old->showsProof != content_->showsProof || oldProofBelow != proofBelow_);
   if (resizing_) {
     const auto start = resize_.at(0);
     panel_->place({start.x, start.y, start.width, start.height});

@@ -220,18 +220,19 @@ inline float PageLineWidth(float labelWidth) {
   return kCellSide + labelWidth + kCellSide;
 }
 
-// A caret correction takes effect immediately. Only the previous size survives
-// into the animation. Pin the chosen edge (AppKit’s Y axis points up).
+// Glides from the window as shown, mid-animation included, to its target, so the
+// window follows the caret. Pin the chosen edge (AppKit’s Y axis points up).
 template <typename T>
 struct PanelResize {
   struct Bounds {
     T x, y, width, height;
   };
-  Bounds target;
-  T oldWidth, oldHeight;
+  Bounds target, from;
   bool pinMaxY;
 
-  bool changesSize() const { return oldWidth != target.width || oldHeight != target.height; }
+  bool changes() const {
+    return from.x != target.x || from.y != target.y || from.width != target.width || from.height != target.height;
+  }
 
   Bounds at(double progress) const {
     auto mix = [progress](T from, T to) -> T {
@@ -239,9 +240,9 @@ struct PanelResize {
       if constexpr (std::is_integral_v<T>) return static_cast<T>(std::lround(value));
       return static_cast<T>(value);
     };
-    T height = mix(oldHeight, target.height);
-    T y = pinMaxY ? target.y + (target.height - height) : target.y;
-    return {target.x, y, mix(oldWidth, target.width), height};
+    T height = mix(from.height, target.height);
+    T y = pinMaxY ? mix(from.y + from.height, target.y + target.height) - height : mix(from.y, target.y);
+    return {mix(from.x, target.x), y, mix(from.width, target.width), height};
   }
 };
 

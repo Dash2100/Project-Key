@@ -435,8 +435,8 @@ void CandidateWindow::show(const PanelContent& content, const RECT& anchor, HWND
   pillTo_ = to;
 
   RECT current = this->frame();
-  resize_ = {{frame.left, frame.top, width, height}, current.right - current.left, current.bottom - current.top, proofBelow_ && !pagedColumn};
-  resizing_ = animate && (resize_.changesSize() || oldRowTop != rowTop() || old->showsProof != content_->showsProof || oldProofBelow != proofBelow_);
+  resize_ = {{frame.left, frame.top, width, height}, {current.left, current.top, current.right - current.left, current.bottom - current.top}, proofBelow_ && !pagedColumn};
+  resizing_ = animate && (resize_.changes() || oldRowTop != rowTop() || old->showsProof != content_->showsProof || oldProofBelow != proofBelow_);
   if (resizing_) {
     const auto start = resize_.at(0);
     SetWindowPos(hwnd_, HWND_TOPMOST, start.x, start.y, start.width, start.height, SWP_NOACTIVATE);

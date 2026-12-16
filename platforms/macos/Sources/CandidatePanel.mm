@@ -919,8 +919,8 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
   [_view moveSelectionAnimated:animate];
   [_morphTimer invalidate];
   _morphTimer = nil;
-  const PanelResize<CGFloat> resize{{NSMinX(frame), NSMinY(frame), size.width, size.height}, NSWidth(from), NSHeight(from), !_aboveText || pagedColumn};
-  if (animate && (resize.changesSize() || oldRowTop != _view.rowTop || old.showsProof != content.showsProof || oldProofBelow != _view.proofBelow)) {
+  const PanelResize<CGFloat> resize{{NSMinX(frame), NSMinY(frame), size.width, size.height}, {NSMinX(from), NSMinY(from), NSWidth(from), NSHeight(from)}, !_aboveText || pagedColumn};
+  if (animate && (resize.changes() || oldRowTop != _view.rowTop || old.showsProof != content.showsProof || oldProofBelow != _view.proofBelow)) {
     const auto initial = resize.at(0);
     [_panel setFrame:NSMakeRect(initial.x, initial.y, initial.width, initial.height) display:NO];
     [_view morphFrom:old proofBelow:oldProofBelow rowTop:oldRowTop];

@@ -4169,20 +4169,19 @@ int main(int argc, char** argv) {
   assert(Metrics::ProofRowHeight(true) == proofHeight + Metrics::kProofLine);
   assert(2 * Metrics::kProofPad + Metrics::kProofLine == proofHeight);
 
-  // Position corrections snap even when an interrupted resize starts from a different size.
+  // The window glides to the caret, from wherever an interrupted animation left it.
   for (bool pinMaxY : {false, true}) {
-    Metrics::PanelResize<int> resize{{-320, 480, 475, 87}, 120, 48, pinMaxY};
-    assert(resize.changesSize());
-    for (double t : {0.0, 0.25, 0.5, 0.75, 1.0}) {
-      auto frame = resize.at(t);
-      assert(frame.x == -320);
-      assert(pinMaxY ? frame.y + frame.height == 567 : frame.y == 480);
-    }
-    assert(resize.at(0).width == 120 && resize.at(0).height == 48);
-    assert(resize.at(1).width == 475 && resize.at(1).height == 87);
-    Metrics::PanelResize<double> move{{520.5, -18.5, 120, 48}, 120, 48, pinMaxY};
-    assert(!move.changesSize());
-    assert(move.at(0).x == 520.5 && move.at(0).y == -18.5);
+    Metrics::PanelResize<int> resize{{-320, 480, 475, 87}, {-200, 400, 120, 48}, pinMaxY};
+    assert(resize.changes());
+    auto start = resize.at(0), half = resize.at(0.5), end = resize.at(1);
+    assert(start.x == -200 && start.width == 120 && start.height == 48);
+    assert(pinMaxY ? start.y + start.height == 448 : start.y == 400);
+    assert(half.x == -260 && (pinMaxY ? half.y + half.height == 508 : half.y == 440));
+    assert(end.x == -320 && end.y == 480 && end.width == 475 && end.height == 87);
+    Metrics::PanelResize<double> move{{520.5, -18.5, 120, 48}, {500.5, -18.5, 120, 48}, pinMaxY};
+    assert(move.changes() && move.at(0.5).x == 510.5 && move.at(0.5).y == -18.5);
+    Metrics::PanelResize<double> still{{520.5, -18.5, 120, 48}, {520.5, -18.5, 120, 48}, pinMaxY};
+    assert(!still.changes());
   }
 
   // The first candidate stays put on a short last page above the input line.
