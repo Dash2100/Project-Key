@@ -442,15 +442,8 @@ class Session : public fcitx::InputContextProperty, public Client {
   bool ownPanel() const { return panel_.shows(ic_); }
   // The app moved the caret, as it does after each preedit change.
   void caretMoved() {
-    if (ownPanel()) panel_.follow(ic_, anchor());
+    if (ownPanel()) panel_.follow(ic_, ic_.cursorRect());
   }
-  // Where the composition starts, as on the other platforms, so the panel
-  // stays put while it grows; the caret when there is none or it wrapped.
-  fcitx::Rect anchor() const {
-    const fcitx::Rect& caret = ic_.cursorRect();
-    return start_ && start_->top() == caret.top() && start_->left() <= caret.left() ? *start_ : caret;
-  }
-
   void insertText(const std::string& text) override {
     clearPreedit();
     if (!text.empty()) ic_.commitString(text);
@@ -465,8 +458,6 @@ class Session : public fcitx::InputContextProperty, public Client {
       clearPreedit();
       return;
     }
-    // The app has not drawn the preedit yet, so its caret is where the composition starts.
-    if (!start_) start_ = ic_.cursorRect();
     bool inApp = ic_.capabilityFlags().test(fcitx::CapabilityFlag::Preedit);
     fcitx::TextFormatFlags normal = inApp ? fcitx::TextFormatFlag::Underline : fcitx::TextFormatFlag::NoFlag;
     const std::string& text = composition.text;
@@ -476,10 +467,7 @@ class Session : public fcitx::InputContextProperty, public Client {
     preedit.append(text.substr(0, activeStart), normal);
     if (activeEnd > activeStart) preedit.append(text.substr(activeStart, activeEnd - activeStart), fcitx::TextFormatFlag::HighLight);
     preedit.append(text.substr(activeEnd), normal);
-    // On Wayland the compositor puts the window at the app's caret, so while choosing the caret goes to the
-    // segment's start: Fcitx5 sends the highlight after it as the preedit's selection, and the window sits under it.
-    bool choosingOnWayland = activeEnd > activeStart && std::string_view(ic_.frontend()).starts_with("wayland");
-    preedit.setCursor(static_cast<int>(choosingOnWayland ? activeStart : Utf8Bytes(text, composition.caret)));
+    preedit.setCursor(static_cast<int>(Utf8Bytes(text, composition.caret)));
     if (inApp) {
       ic_.inputPanel().setClientPreedit(preedit);
     } else {
@@ -494,7 +482,7 @@ class Session : public fcitx::InputContextProperty, public Client {
   // expanded grid's rows as lines of text.
   void showPanel(const PanelContent& content) override {
     if (ownPanel()) {
-      panel_.show(ic_, content, anchor(), /*preedit=*/true);
+      panel_.show(ic_, content, ic_.cursorRect(), /*preedit=*/true);
       return;
     }
     shown_ = content;
@@ -621,7 +609,7 @@ class Session : public fcitx::InputContextProperty, public Client {
     // The tray's icon shows the mode too (Fcitx5's, drawn from the subMode label).
     ic_.updateUserInterface(fcitx::UserInterfaceComponent::StatusArea);
     if (ownPanel()) {
-      panel_.showBadge(ic_, label, anchor());
+      panel_.showBadge(ic_, label, ic_.cursorRect());
       return;
     }
 #ifdef PROJECTKEY_CUSTOM_INFO
@@ -636,7 +624,7 @@ class Session : public fcitx::InputContextProperty, public Client {
   // Without Project Key's window, Fcitx5's panel shows dictation as a line of text.
   void showDictation(const DictationView& view) override {
     if (ownPanel()) {
-      panel_.showDictation(ic_, view, anchor());
+      panel_.showDictation(ic_, view, ic_.cursorRect());
       return;
     }
     std::string text = view.state == DictationView::kRecording ? "錄音中" + (view.label.empty() ? "" : "　" + view.label) : view.label;
@@ -663,7 +651,6 @@ class Session : public fcitx::InputContextProperty, public Client {
   }
 
   void clearPreedit() {
-    start_.reset();
     ic_.inputPanel().setClientPreedit(fcitx::Text());
     ic_.inputPanel().setPreedit(fcitx::Text());
     ic_.updatePreedit();
@@ -727,7 +714,6 @@ class Session : public fcitx::InputContextProperty, public Client {
   const Environment& environment_;
   std::string dictationText_;  // in Fcitx5's panel
   std::optional<PanelContent> shown_;  // in Fcitx5's panel, for a hint to join
-  std::optional<fcitx::Rect> start_;  // the caret when the composition began
 
  public:
   Controller controller;  // after the members it calls back into

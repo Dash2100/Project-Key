@@ -313,7 +313,7 @@ STDMETHODIMP TextService::Deactivate() {
   if (composition_) publishPreedit({});  // the session that would have ended it may not have run yet
   SafeRelease(composition_);
   SafeRelease(compositionContext_);
-  compositionTarget_ = 0;
+  compositionCaret_ = 0;
   watchLayout(nullptr);
   SafeRelease(threadMgr_);
   engine_.disconnect();
@@ -369,7 +369,7 @@ STDMETHODIMP TextService::OnCompositionTerminated(TfEditCookie cookie, ITfCompos
     publishPreedit({});
     SafeRelease(composition_);
     SafeRelease(compositionContext_);
-    compositionTarget_ = 0;
+    compositionCaret_ = 0;
   }
   engine_.send({Protocol::Request::kReset});
   if (candidateList_) candidateList_->end(threadMgr_);
@@ -1121,7 +1121,7 @@ void TextService::endComposition(TfEditCookie cookie) {
   composition_->EndComposition(cookie);
   SafeRelease(composition_);
   SafeRelease(compositionContext_);
-  compositionTarget_ = 0;
+  compositionCaret_ = 0;
 }
 
 void TextService::setComposition(TfEditCookie cookie, ITfContext* context, const Composition& composition) {
@@ -1182,14 +1182,8 @@ void TextService::setComposition(TfEditCookie cookie, ITfContext* context, const
     SetSelection(cookie, compositionContext_, caret);
     caret->Release();
   }
-  uint32_t length = static_cast<uint32_t>(text.size());
-  uint32_t caretOffset = std::min(composition.caret, length);
-  uint32_t target = composition.activeLength && composition.activeStart < length
-                        ? composition.activeStart
-                        : (caretOffset > 0 ? caretOffset - 1 : 0);
-  if (target >= length) target = length - 1;
-  if (target > 0 && IS_LOW_SURROGATE(text[target])) target--;
-  compositionTarget_ = static_cast<LONG>(target);
+  compositionCaret_ = static_cast<LONG>(std::min<size_t>(composition.caret, text.size()));
+  previousWidth_ = compositionCaret_ >= 2 && IS_LOW_SURROGATE(text[compositionCaret_ - 1]) ? 2 : 1;
   range->Release();
   // A server from before the preedit fields sends only the composition's text.
   bool older = composition.typed.empty() && composition.sentence.empty();
@@ -1198,7 +1192,7 @@ void TextService::setComposition(TfEditCookie cookie, ITfContext* context, const
                  (older ? text : Widen(composition.typed)) + separator + Widen(composition.sentence));
 }
 
-// Where the composition starts on one line, or the caret/active segment when it wrapped or there is none.
+// Anchor the panel at the insertion point, including during composition.
 RECT TextService::anchorRect(TfEditCookie cookie, ITfContext* context, HWND* window) {
   RECT rect{}, field{};
   ITfContextView* view = nullptr;
@@ -1225,28 +1219,21 @@ RECT TextService::anchorRect(TfEditCookie cookie, ITfContext* context, HWND* win
     ITfRange* range = nullptr;
     LONG shifted = 0;
     if (composition_ && SUCCEEDED(composition_->GetRange(&range))) {
-      ITfRange* targetRange = nullptr;
-      if (compositionTarget_ > 0 && SUCCEEDED(range->Clone(&targetRange))) {
-        targetRange->Collapse(cookie, TF_ANCHOR_START);
-        targetRange->ShiftEnd(cookie, compositionTarget_ + 1, &shifted, nullptr);
-        targetRange->ShiftStart(cookie, compositionTarget_, &shifted, nullptr);
-      }
       range->Collapse(cookie, TF_ANCHOR_START);
-      range->ShiftEnd(cookie, 1, &shifted, nullptr);
-      RECT start = rectFor(range);
-      rect = start;
-      if (targetRange) {
-        RECT target = rectFor(targetRange);
-        targetRange->Release();
-        if (target.bottom > target.top && !(!target.left && !target.top && (start.left || start.top))) {
-          if (start.bottom <= start.top) {
-            rect = target;
-          } else {
-            LONG tolerance = std::max<LONG>(1, std::min(start.bottom - start.top, target.bottom - target.top) / 2);
-            bool sameLine = std::abs(start.top - target.top) <= tolerance && start.left <= target.left + 1;
-            if (!sameLine) rect = target;
-          }
+      if (compositionCaret_ > 0 && SUCCEEDED(range->ShiftEnd(cookie, compositionCaret_, &shifted, nullptr)) &&
+          shifted == compositionCaret_) {
+        range->Collapse(cookie, TF_ANCHOR_END);
+        rect = rectFor(range);
+        // Chromium may only provide geometry for a nonempty range.
+        if (rect.bottom <= rect.top || (!rect.left && !rect.top)) {
+          range->ShiftStart(cookie, -previousWidth_, &shifted, nullptr);
+          rect = rectFor(range);
+          if (shifted < 0) rect.left = rect.right;
         }
+      } else {
+        range->Collapse(cookie, TF_ANCHOR_START);
+        range->ShiftEnd(cookie, 1, &shifted, nullptr);
+        rect = rectFor(range);
       }
       range->Release();
     } else {

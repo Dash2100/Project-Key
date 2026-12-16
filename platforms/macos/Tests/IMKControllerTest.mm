@@ -21,6 +21,7 @@
 @interface FakeClient : NSObject
 @property(nonatomic, strong) NSMutableString *committed;
 @property(nonatomic, copy) NSString *marked;
+@property(nonatomic) NSUInteger markedCaret;
 @property(nonatomic, copy) NSString *bundle;
 @property(nonatomic) BOOL throwOnSubstring;
 @property(nonatomic) BOOL throwOnSelectedRange;
@@ -60,6 +61,7 @@
 - (void)setMarkedText:(id)string selectionRange:(NSRange)selection replacementRange:(NSRange)range {
   _lastSetMarkedReplacementRange = range;
   if (range.location != NSNotFound) [_committed deleteCharactersInRange:range];  // the marked text takes its place
+  _markedCaret = selection.location;
   _marked = [string isKindOfClass:NSAttributedString.class] ? [string string] : string;
   if (!_marked.length) _emptyMarkedClearCount++;
 }
@@ -565,9 +567,7 @@ int main() {
     assert(![controller handleEvent:Key(@"\x7f", kVK_Delete) client:client]);
     assert(client.bundleLookupCount == 1);
 
-    // Candidate panel stays at the composition's start on one line, follows the caret/active
-    // segment once the composition wraps onto another line, and falls back to index 0 when
-    // a client gives an empty or origin-zero rect for non-zero indices.
+    // Track the insertion point on the same line, across wraps and after cursor movement.
     [NSUserDefaults.standardUserDefaults setInteger:0 forKey:@"ProofPreview"];
     client.lineRectForIndex = ^NSRect(NSUInteger index) {
       return NSMakeRect(200 + index * 14, 600, 0, 20);
@@ -575,7 +575,7 @@ int main() {
     // 電腦, not 今天: by now 今天 may come out as the date macro, whose length the indices below can't assume.
     Type(controller, client, @"2u04sl3");  // 電腦: all on one line
     assert(PKCandidatePanel.shared.visible);
-    assert(NSEqualRects(PKCandidatePanel.shared.anchorRect, NSMakeRect(200, 600, 0, 20)));
+    assert(NSEqualRects(PKCandidatePanel.shared.anchorRect, NSMakeRect(200 + 2 * 14, 600, 0, 20)));
     client.lineRectForIndex = ^NSRect(NSUInteger index) {
       if (index < 2) return NSMakeRect(700 + index * 14, 600, 0, 20);
       return NSMakeRect(40 + (index - 2) * 14, 580, 0, 20);
@@ -583,14 +583,21 @@ int main() {
     Type(controller, client, @"su3cl3");  // 電腦你好: wrapped onto line 2 (y = 580)
     assert([client.marked length] == 4);
     assert(PKCandidatePanel.shared.visible);
-    assert(NSEqualRects(PKCandidatePanel.shared.anchorRect, NSMakeRect(40 + 14, 580, 0, 20)));
+    assert(NSEqualRects(PKCandidatePanel.shared.anchorRect, NSMakeRect(40 + 2 * 14, 580, 0, 20)));
     assert([controller handleEvent:Key(@"", kVK_LeftArrow) client:client]);
     assert([controller handleEvent:Key(@" ", kVK_Space) client:client]);  // choosing on line 2
-    assert(NSMinY(PKCandidatePanel.shared.anchorRect) == 580 && NSMinX(PKCandidatePanel.shared.anchorRect) >= 40);
+    assert(NSEqualRects(PKCandidatePanel.shared.anchorRect, client.lineRectForIndex(client.markedCaret)));
     assert([controller handleEvent:Key(@"\x1b", kVK_Escape) client:client]);  // close candidates
     assert([controller handleEvent:Key(@"", kVK_Home) client:client]);
     assert([controller handleEvent:Key(@"", kVK_RightArrow) client:client]);  // caret back on line 1
-    assert(NSEqualRects(PKCandidatePanel.proof.anchorRect, NSMakeRect(700, 600, 0, 20)));
+    assert(NSEqualRects(PKCandidatePanel.proof.anchorRect, NSMakeRect(700 + 14, 600, 0, 20)));
+    // A client may reject the end offset but know the final character's position.
+    client.lineRectForIndex = ^NSRect(NSUInteger index) {
+      return index == 4 ? NSZeroRect : NSMakeRect(700 + index * 14, 600, 0, 20);
+    };
+    assert([controller handleEvent:Key(@"", kVK_End) client:client]);
+    assert(NSEqualRects(PKCandidatePanel.proof.anchorRect, NSMakeRect(700 + 3 * 14, 600, 0, 20)));
+    assert([controller handleEvent:Key(@"", kVK_Home) client:client]);
     client.lineRectForIndex = ^NSRect(NSUInteger index) {
       return index == 0 ? NSMakeRect(700, 600, 0, 20) : NSMakeRect(0, 0, 0, 20);
     };

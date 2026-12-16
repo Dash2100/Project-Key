@@ -1058,6 +1058,7 @@ struct SettingsForm: View {
               }
             }
           }
+          .disclosureGroupStyle(ReleaseDisclosureStyle())
         }
       }
     case .about:
@@ -1595,6 +1596,32 @@ private func loadBundledChangelog() -> [ChangelogRelease] {
 private func isHomebrewCaskInstalled() -> Bool {
   let fm = FileManager.default
   return fm.fileExists(atPath: "/opt/homebrew/Caskroom/project-key") || fm.fileExists(atPath: "/usr/local/Caskroom/project-key")
+}
+
+private struct ReleaseDisclosureStyle: DisclosureGroupStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    VStack(alignment: .leading, spacing: 4) {
+      Button {
+        configuration.isExpanded.toggle()
+      } label: {
+        HStack(spacing: 8) {
+          Image(systemName: "chevron.right")
+            .font(.caption.bold())
+            .rotationEffect(.degrees(configuration.isExpanded ? 90 : 0))
+            .accessibilityHidden(true)
+          configuration.label
+        }
+        .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .accessibilityValue(configuration.isExpanded ? "已展開" : "已收合")
+      if configuration.isExpanded {
+        configuration.content
+      }
+    }
+  }
 }
 
 private struct ReleaseNotesBody: View {

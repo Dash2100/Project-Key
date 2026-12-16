@@ -811,8 +811,8 @@ class ClientAdapter : public ProjectKey::Client {
   }
 
   void clearMarked() {
-    markedLength_ = 0;
-    markedTargetIndex_ = 0;
+    previousCharacter_ = 0;
+    markedCaret_ = 0;
   }
 
   void cacheBundleId(NSString *resolved) {
@@ -868,11 +868,9 @@ class ClientAdapter : public ProjectKey::Client {
       }
       NSUInteger caret = std::min<NSUInteger>(composition.caret, text.length);
       [client setMarkedText:marked selectionRange:NSMakeRange(caret, 0) replacementRange:replacing];
-      markedLength_ = text.length;
-      NSUInteger target = active.length ? active.location : (caret > 0 ? caret - 1 : 0);
-      if (target >= text.length) target = text.length - 1;
-      if (target > 0 && CFStringIsSurrogateLowCharacter([text characterAtIndex:target])) target--;
-      markedTargetIndex_ = target;
+      markedCaret_ = caret;
+      // Some clients only return geometry for a character, not the end position.
+      previousCharacter_ = caret ? [text rangeOfComposedCharacterSequenceAtIndex:caret - 1].location : 0;
     } @catch (NSException *exception) {
       NSLog(@"Project Key: setMarkedText failed: %@", exception);
     }
@@ -966,28 +964,19 @@ class ClientAdapter : public ProjectKey::Client {
 
  private:
   NSRect lineRect(CGFloat *textSize = nullptr) {
-    BOOL failed = NO;
-    NSRect start = SafeLineRect(client, 0, textSize, &failed);
-    if (failed || !markedLength_ || markedTargetIndex_ == 0) return start;
-    CGFloat targetSize = 0;
-    NSRect target = SafeLineRect(client, markedTargetIndex_, textSize ? &targetSize : nullptr);
-    if (NSHeight(target) <= 0 || (NSEqualPoints(target.origin, NSZeroPoint) && !NSEqualPoints(start.origin, NSZeroPoint))) return start;
-    if (NSHeight(start) <= 0) {
-      if (textSize) *textSize = targetSize;
-      return target;
+    for (NSUInteger index : {markedCaret_, previousCharacter_}) {
+      if (!index) break;
+      BOOL failed = NO;
+      NSRect rect = SafeLineRect(client, index, textSize, &failed);
+      if (NSHeight(rect) > 0 && !NSEqualPoints(rect.origin, NSZeroPoint)) return rect;
+      if (failed) break;
     }
-    // Keep the panel anchored at the composition's start while it grows on one line;
-    // once the caret or active segment wraps onto another line, follow it there.
-    CGFloat tolerance = std::max<CGFloat>(1, std::min(NSHeight(start), NSHeight(target)) * 0.5);
-    bool sameLine = std::fabs(NSMinY(start) - NSMinY(target)) <= tolerance && NSMinX(start) <= NSMinX(target) + 1;
-    if (sameLine) return start;
-    if (textSize) *textSize = targetSize;
-    return target;
+    return SafeLineRect(client, 0, textSize);
   }
 
   __weak PKInputController *controller_;
-  NSUInteger markedLength_ = 0;
-  NSUInteger markedTargetIndex_ = 0;
+  NSUInteger previousCharacter_ = 0;
+  NSUInteger markedCaret_ = 0;
 };
 
 // The key event as the shared Controller sees it.
