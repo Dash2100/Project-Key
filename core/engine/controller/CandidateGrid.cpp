@@ -416,6 +416,9 @@ void Controller::startChoosingAt(size_t start, bool render, const std::string& p
   undoLine_.clear();
   activeStart_ = start;
   activeEnd_ = SIZE_MAX;
+  // Opening the list often follows a walk (a pick, Down), and refine() waits while choosing: without this the
+  // list would be of the unreranked sentence, and change under the user once it closed.
+  composer_->refine();
   std::optional<Segment> whole = composer_->segmentFrom(start);
   size_t cursor = composer_->cursor();
   // Choosing the word before the cursor, with the cursor inside a phrase, is choosing the

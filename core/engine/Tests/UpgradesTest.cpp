@@ -75,9 +75,10 @@ class MockClient : public ProjectKey::Client {
  public:
   std::string inserted;
   std::string beforeCaret;
+  std::string sentence;
   int beeps = 0;
   void insertText(const std::string& text) override { inserted += text; }
-  void setComposition(const ProjectKey::Composition&) override {}
+  void setComposition(const ProjectKey::Composition& composition) override { sentence = composition.sentence; }
   void showPanel(const ProjectKey::PanelContent&) override {}
   void hidePanel() override {}
   void showIndicator(const std::string&) override {}
@@ -732,6 +733,45 @@ void TestMixedWordsAndControllerPrivacy(std::shared_ptr<Lexicon> lm, const std::
   std::printf("  [ok] MixedWords, Controller Privacy Gate & DiagLog\n");
 }
 
+void TestChoosingKeepsDeferredRerank(std::shared_ptr<Lexicon> lm) {
+  constexpr int kHanyuPinyinLayout = 5;
+  const std::string walked = "候選字", reranked = "候選自";
+  std::string modelPath = TempPath("UpgradesTest-choosing-rerank.bin");
+  WriteSentenceModelV2(modelPath, {"候", "選", "字", "自"}, "自");
+  auto model = std::make_shared<SentenceModel>();
+  assert(model->load(modelPath));
+  MemorySettings settings;
+  settings.set(Setting::kKeyboardLayout, kHanyuPinyinLayout);
+  Environment env;
+  env.lm = lm;
+  env.sentences = model;
+  env.settings = &settings;
+  env.userModel = ProjectKey::NewUserModel();
+  MockClient client;
+  Controller controller(env, client);
+  controller.setDeferredRerank(true);
+  for (char letter : std::string("houxuanzi")) {
+    KeyEvent event;
+    event.characters = std::string(1, letter);
+    controller.handleKey(event);
+  }
+  auto press = [&](Key key) {
+    KeyEvent event;
+    event.key = key;
+    assert(controller.handleKey(event));
+  };
+  assert(client.sentence == walked);
+  // Moving the cursor closes the open syllable, so Down walks the sentence again.
+  press(Key::kLeft);
+  press(Key::kEnd);
+  controller.refine();
+  assert(client.sentence == reranked);
+  press(Key::kDown);
+  assert(client.sentence == reranked);
+  std::remove(modelPath.c_str());
+  std::printf("  [ok] Choosing keeps the deferred rerank\n");
+}
+
 void TestContextAwareKeyOdds(std::shared_ptr<Lexicon> lm) {
   std::string charsPath = TempPath("UpgradesTest-keyodds-chars.bin");
   auto code = [](const char* utf8) { return static_cast<uint64_t>(ProjectKey::CharModel::CodePoints(utf8)[0]); };
@@ -782,8 +822,9 @@ int main(int argc, char** argv) {
   TestPksmV2AndLearnGuard(lm);
   TestUserChoicesAndDictationFlywheel(lm);
   TestMixedWordsAndControllerPrivacy(lm, argv[2]);
+  TestChoosingKeepsDeferredRerank(lm);
   TestContextAwareKeyOdds(lm);
   TestWasmBridge(argv[1], argv[2]);
-  std::printf("UpgradesTest passed (all 7 suites)!\n");
+  std::printf("UpgradesTest passed (all 8 suites)!\n");
   return 0;
 }
