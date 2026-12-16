@@ -40,8 +40,7 @@ void type(Composer& composer, const std::string& keys) {
   }
 }
 
-// Whether the last segment's words of ㄒㄧㄝˇ (not the other tones' after them) offer 写 after every
-// character of Big5.
+// For ㄒㄧㄝˇ, 写 should follow all Big5 characters.
 bool OffersBig5First(Composer& composer) {
   const Segment segment = composer.segments().back();
   std::vector<std::string> words;
@@ -350,29 +349,28 @@ int main(int argc, char** argv) {
   std::vector<std::string> fromStart = composer.candidates(typed);
   assert(std::find(fromStart.begin(), fromStart.end(), "打") != fromStart.end());
   assert(composer.choose(typed, "自", /*fromEnd=*/true) && composer.text().ends_with("自") && composer.readingCount() == 2);
-  // Other tones: ㄨㄟˇ ㄗㄠˋ walks as typed, but the word before the cursor leads with the
-  // engine's chosen word and still offers 偽造 (ㄨㄟˋ-ㄗㄠˋ) right after it.
+  // ㄨㄟˇ ㄗㄠˋ cannot select 偽造 (ㄨㄟˋ-ㄗㄠˋ).
   composer.clear();
   type(composer, "jo3yl4");
   assert(composer.text() != "偽造" && composer.readingCount() == 2);
   const Segment toned = composer.segments().back();
   std::vector<std::string> offered = composer.candidates(toned, /*fromEnd=*/true);
-  assert(offered[0] == toned.text && std::find(offered.begin() + 1, offered.end(), "偽造") != offered.end());
+  assert(!offered.empty() && offered.front() == toned.text && std::find(offered.begin(), offered.end(), "偽造") == offered.end());
   assert(std::count(offered.begin(), offered.end(), toned.text) == 1);
-  assert(composer.choose(toned, "偽造", /*fromEnd=*/true) && composer.text() == "偽造" && composer.readingCount() == 2);
+  assert(!composer.choose(toned, "偽造", /*fromEnd=*/true));
   // A word picked alone still joins the next syllable into a word that keeps it: 鋼, then ㄌㄧㄤˊ, is 鋼梁, not 鋼 量.
   composer.clear();
   type(composer, "e; ");
   assert(composer.choose(composer.segments().back(), "鋼", /*fromEnd=*/true));
   type(composer, "xu;6");
   assert(composer.segments().size() == 1 && composer.text().starts_with("鋼") && composer.text() != "鋼量");
-  // A syllable's own tone comes first: ㄨㄟˇ offers 為 (ㄨㄟˊ) after its own words.
+  // ㄨㄟˇ excludes 為 (ㄨㄟˊ).
   composer.clear();
   type(composer, "jo3");
   const Segment wei = composer.segments().back();
   std::vector<std::string> weis = composer.candidates(wei, /*fromEnd=*/true);
   auto own = std::find(weis.begin(), weis.end(), wei.text), other = std::find(weis.begin(), weis.end(), "為");
-  assert(own != weis.end() && other != weis.end() && own < other);
+  assert(own != weis.end() && other == weis.end());
   // Keys typed in English are Zhuyin only when they spell a syllable, which a lone letter does not.
   assert(!composer.isSyllableKeys("x") && composer.isSyllableKeys("su"));
 
@@ -833,7 +831,7 @@ int main(int argc, char** argv) {
     fuzzy.clear();
     type(fuzzy, "y/3");
     const Segment* typed = find(fuzzy, "ㄗㄥˇ");
-    assert(typed && fuzzy.readingOf(*typed, "怎", false).empty() && fuzzy.readingOf(*typed, "增", false) == "ㄗㄥ");
+    assert(typed && fuzzy.readingOf(*typed, "怎", false).empty() && fuzzy.readingOf(*typed, "增", false).empty());
   }
 
   // Excluding the only word of a syllable: it does not go back in, and the cursor stays inside
@@ -1122,6 +1120,26 @@ int main(int argc, char** argv) {
       return Composer(lm, nullptr, nullptr, Composer::kContextWeight, Composer::kTrigramWeight, nullptr, Composer::kCharWeight, nullptr,
                       abbreviated, false, false, Formosa::Mandarin::BopomofoKeyboardLayout::StandardLayout(), r);
     };
+    // Only syllables without a specified tone may match across tones.
+    auto checkTones = [&](Romanization scheme, const char* keys, bool firstOpen, bool secondOpen) {
+      Composer c = pinyin(scheme, false);
+      type(c, keys);
+      assert(!c.segments().empty());
+      for (bool fromEnd : {false, true}) {
+        auto words = c.candidates(c.segments().back(), fromEnd);
+        auto has = [&](const char* word) { return std::find(words.begin(), words.end(), word) != words.end(); };
+        assert(has("系辦"));
+        assert(has("西半") == firstOpen && has("攜伴") == firstOpen);
+        assert(has("戲班") == secondOpen);
+        if (fromEnd) assert(has("辦") && has("半") && has("班") == secondOpen);
+      }
+    };
+    checkTones(Romanization::kNone, "vu4104", false, false);
+    checkTones(Romanization::kNone, "vu104", true, false);
+    checkTones(Romanization::kHanyu, "xi4ban4", false, false);
+    checkTones(Romanization::kHanyu, "xi4ban", false, true);
+    checkTones(Romanization::kHanyu, "xiban4", true, false);
+    checkTones(Romanization::kHanyu, "xiban", true, true);
     auto readings = [](const Composer& c) {
       std::string all;
       for (const Segment& segment : c.segments()) all += (all.empty() ? "" : "|") + segment.reading;

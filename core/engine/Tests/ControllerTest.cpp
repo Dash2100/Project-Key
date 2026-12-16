@@ -2162,18 +2162,21 @@ int main(int argc, char** argv) {
   controller.choose(static_cast<int>(gold - firsts.begin()));
   assert(client.marked == "金天");
   EscapeAll(controller, client);
-  // Words in other tones than were typed are offered too: 偽造 for ㄨㄟˇ ㄗㄠˋ, after the
-  // engine's chosen word which stays #1 (and highlighted at index 0 both while typing and choosing).
-  Type(controller, "jo3yl4");
-  assert(client.marked != "偽造");
+  // Explicit fourth tones constrain both the whole word and its suffix.
+  Type(controller, "vu4104");
+  assert(client.marked == "系辦");
   assert(client.panelVisible && !client.panel.rows.empty() && client.panel.selection == 0 &&
-         HasSuffix(client.marked, client.panel.rows[0][0]));
+         client.panel.rows[0][0] == "系辦");
   assert(controller.handleKey(Special(ProjectKey::Key::kDown)));
   const std::vector<std::string>& tones = controller.candidates();
-  auto forged = std::find(tones.begin(), tones.end(), "偽造");
-  assert(client.panel.selection == 0 && HasSuffix(client.marked, tones[0]) && forged != tones.end() && forged > tones.begin());
-  controller.choose(static_cast<int>(forged - tones.begin()));
-  assert(client.marked == "偽造");
+  assert(client.panel.selection == 0 && !tones.empty() && tones.front() == "系辦");
+  for (const char* word : {"戲班", "西半", "攜伴", "班"}) {
+    assert(std::find(tones.begin(), tones.end(), word) == tones.end());
+  }
+  auto half = std::find(tones.begin(), tones.end(), "半");
+  assert(half != tones.end());
+  controller.choose(static_cast<int>(half - tones.begin()));
+  assert(client.marked == "系半");
   EscapeAll(controller, client);
   settings.remove(Setting::kCandidatePosition);
 

@@ -1016,35 +1016,6 @@ std::vector<PinyinComposer::CandidateInfo> PinyinComposer::gatherCandidates(cons
     }
   };
 
-  auto emitOtherToneFallback = [&](const HarvestedSpan& span) {
-    // If any syllable in this span had an explicit tone digit (not any-tone), also offer other-tone words after exact-tone ones.
-    if (span.canonicalReading.find(kAnyTone) != std::string::npos) return;
-    // Walk DAG edges along span's syllableEnds.
-    std::vector<const SyllableEdge*> path;
-    size_t cur = span.from;
-    for (size_t end : span.syllableEnds) {
-      const SyllableEdge* picked = nullptr;
-      for (const SyllableEdge& e : dag.edgesFrom[cur]) {
-        if (e.to == end) {
-          picked = &e;
-          break;
-        }
-      }
-      if (!picked) return;
-      path.push_back(picked);
-      cur = end;
-    }
-    auto anyToneWords = index->lookupExactPath(path, fuzzy_, /*ignoreTones=*/true, kMaxCandidateWordsPerSpan, *lm_, userChoices_.get());
-    size_t aStart = runStart + span.from;
-    size_t aEnd = runStart + span.to;
-    std::vector<size_t> absEnds;
-    for (size_t e : span.syllableEnds) absEnds.push_back(runStart + e);
-    for (const MatchedWord& mw : anyToneWords) {
-      if (mw.tonedReading == span.canonicalReading) continue;
-      found.push_back({aStart, aEnd, mw.word, span.canonicalReading, mw.tonedReading, span.syllableLetters, absEnds, false, mw.isFuzzy});
-    }
-  };
-
   auto promoteSentenceAlts = [&] {
     if (sentenceAlternatives_.empty() || found.empty()) return;
     std::vector<CandidateInfo> promoted;
@@ -1132,10 +1103,9 @@ std::vector<PinyinComposer::CandidateInfo> PinyinComposer::gatherCandidates(cons
     for (const HarvestedSpan* sp : sameAlt) {
       if (!moreGuessed(sp)) emitSpanWords(*sp, nullptr, false);
     }
-    // 4. Remaining words of the winning segment (contextual order first, then other tones).
+    // 4. Remaining words of the winning segment (contextual order).
     if (winningSpan) {
       emitSpanWords(*winningSpan, leadWord ? &*leadWord : nullptr, true);
-      emitOtherToneFallback(*winningSpan);
     }
     for (const HarvestedSpan* sp : sameAlt) {
       if (moreGuessed(sp)) emitSpanWords(*sp, nullptr, false);
@@ -1143,7 +1113,6 @@ std::vector<PinyinComposer::CandidateInfo> PinyinComposer::gatherCandidates(cons
     // 5. Shorter spans (e.g. 這 from 這是).
     for (const HarvestedSpan* sp : shorter) {
       emitSpanWords(*sp, nullptr, false);
-      emitOtherToneFallback(*sp);
     }
     promoteSentenceAlts();
     return found;
@@ -1205,14 +1174,12 @@ std::vector<PinyinComposer::CandidateInfo> PinyinComposer::gatherCandidates(cons
   }
   if (winningSpan) {
     emitSpanWords(*winningSpan, leadWord ? &*leadWord : nullptr, true);
-    emitOtherToneFallback(*winningSpan);
   }
   for (const HarvestedSpan* sp : sameAlt) {
     if (moreGuessed(sp)) emitSpanWords(*sp, nullptr, false);
   }
   for (const HarvestedSpan* sp : shorter) {
     emitSpanWords(*sp, nullptr, false);
-    emitOtherToneFallback(*sp);
   }
   promoteSentenceAlts();
   return found;

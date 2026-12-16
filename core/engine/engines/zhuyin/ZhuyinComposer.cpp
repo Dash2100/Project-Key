@@ -116,25 +116,6 @@ std::vector<std::string> FuzzyReadings(const std::string& reading) {
   return readings;
 }
 
-std::string AnyTone(const std::string& reading) {
-  std::string result;
-  for (size_t start = 0;;) {
-    size_t end = reading.find(kSeparator, start);
-    std::string syllable = reading.substr(start, end - start);
-    if (syllable.empty() || syllable.back() != IComposer::kAnyTone) {
-      for (const std::string tone : {"ˊ", "ˇ", "ˋ", "˙"}) {
-        if (syllable.ends_with(tone)) syllable.erase(syllable.size() - tone.size());
-      }
-      syllable += IComposer::kAnyTone;
-    }
-    if (start > 0) result += kSeparator;
-    result += syllable;
-    if (end == std::string::npos) break;
-    start = end + 1;
-  }
-  return result;
-}
-
 // Pure Zhuyin language-model wrapper supporting toneless (*), abbreviated lone symbols,
 // fuzzy sounds (翹舌 / 前後鼻音), and learned new words from UserChoices.
 class ZhuyinModel : public LanguageModel {
@@ -918,11 +899,6 @@ GridComposer::Choices ZhuyinComposer::choices(const Segment& segment, bool fromE
     for (size_t k = 0; k < own.size(); k++) byRank[k] = k;
     std::stable_sort(byRank.begin(), byRank.end(), [&](size_t a, size_t b) { return ranks[a] < ranks[b]; });
     for (size_t k = 0; k < byRank.size(); k++) found.emplace_back(from, own[byRank[k]]);
-    std::string anyTone = AnyTone(typed);
-    if (typed.find('_') != std::string::npos || anyTone == typed) return;
-    for (const auto& [reading, unigram] : static_cast<ZhuyinModel&>(*dictionary_).matches(anyTone)) {
-      if (reading != typed) found.emplace_back(from, ReadingGrid::Candidate(reading, unigram.value(), unigram.rawValue()));
-    }
   };
   size_t end = segment.start + segment.length;
   auto injectSentenceAlternatives = [&] {
