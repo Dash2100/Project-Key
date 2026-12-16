@@ -580,8 +580,9 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
   int needed = PlacementHeight(content.vertical, content.columns, scale_, ProofRowHeight(!content.spelling.empty()), height + proofRoom) + hintRoom;
   proofBelow_ = panel_->above() || PlaceAbove(caret.top() - gap, screen_->height() - caret.bottom() - gap, needed);
   bool column = content.vertical && !content.rows.empty();
+  bool pagedColumn = column && !content.pageLabel.empty();
   int edge = proofBelow_ ? caret.top() - gap : caret.bottom() + gap;
-  int top = edge + CandidateTopOffset(proofBelow_, column && !content.pageLabel.empty(), FullPageHeight(column, content.columns, scale_), height);
+  int top = edge + CandidateTopOffset(proofBelow_, pagedColumn, FullPageHeight(column, content.columns, scale_), height);
   // Reserve space for the whole stack even on a short page.
   panel_->minimumSurfaceHeight = needed + gap + caret.height();
   int proofWindowWidth = split ? static_cast<int>(std::ceil(proofWidth(content) * scale_)) : 0;
@@ -599,7 +600,7 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
   }
   pillTo_ = to;
 
-  resize_ = {{left, top, width, height}, current.width, current.height, proofBelow_ && !column};
+  resize_ = {{left, top, width, height}, current.width, current.height, proofBelow_ && !pagedColumn};
   resizing_ = animate && (resize_.changesSize() || oldRowTop != rowTop() || old->showsProof != content_->showsProof || oldProofBelow != proofBelow_);
   if (resizing_) {
     const auto start = resize_.at(0);

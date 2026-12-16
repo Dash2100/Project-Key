@@ -417,8 +417,9 @@ void CandidateWindow::show(const PanelContent& content, const RECT& anchor, HWND
   int needed = PlacementHeight(content.vertical, content.columns, scale_, ProofRowHeight(!content.spelling.empty()), height + extra);
   proofBelow_ = PlaceAbove(anchor.top - gap - work.top, work.bottom - anchor.bottom - gap, needed);
   bool column = content.vertical && !content.rows.empty();
+  bool pagedColumn = column && !content.pageLabel.empty();
   LONG edge = proofBelow_ ? anchor.top - gap : anchor.bottom + gap;
-  frame.top = edge + CandidateTopOffset(proofBelow_, column && !content.pageLabel.empty(), FullPageHeight(column, content.columns, scale_), height);
+  frame.top = edge + CandidateTopOffset(proofBelow_, pagedColumn, FullPageHeight(column, content.columns, scale_), height);
   frame.left = std::max(work.left, std::min(frame.left, work.right - width));
   frame.right = frame.left + width;
   frame.bottom = frame.top + height;
@@ -434,7 +435,7 @@ void CandidateWindow::show(const PanelContent& content, const RECT& anchor, HWND
   pillTo_ = to;
 
   RECT current = this->frame();
-  resize_ = {{frame.left, frame.top, width, height}, current.right - current.left, current.bottom - current.top, proofBelow_ && !column};
+  resize_ = {{frame.left, frame.top, width, height}, current.right - current.left, current.bottom - current.top, proofBelow_ && !pagedColumn};
   resizing_ = animate && (resize_.changesSize() || oldRowTop != rowTop() || old->showsProof != content_->showsProof || oldProofBelow != proofBelow_);
   if (resizing_) {
     const auto start = resize_.at(0);
@@ -462,6 +463,7 @@ void CandidateWindow::show(const PanelContent& content, const RECT& anchor, HWND
   UpdateWindow(hwnd_);
   if (!wasVisible) appear();
   if (sliding_ || resizing_ || fading_) SetTimer(hwnd_, kAnimationTimer, kFrameMs, nullptr);
+  else KillTimer(hwnd_, kAnimationTimer);
   announceSelection();
 }
 
@@ -517,6 +519,7 @@ void CandidateWindow::showBeside(const PanelContent& content, const CandidateWin
   UpdateWindow(hwnd_);
   if (!wasVisible) appear();
   if (fading_) SetTimer(hwnd_, kAnimationTimer, kFrameMs, nullptr);
+  else KillTimer(hwnd_, kAnimationTimer);
   if (!sameTransient) {
     KillTimer(hwnd_, kAutoHideTimer);
     if (content.transient) SetTimer(hwnd_, kAutoHideTimer, kBadgeFadeInMs + kBadgeHoldMs, nullptr);
@@ -549,6 +552,7 @@ void CandidateWindow::showProof(const PanelContent& proof, CandidateWindow& colu
   UpdateWindow(hwnd_);
   if (!wasVisible) appear();
   if (fading_) SetTimer(hwnd_, kAnimationTimer, kFrameMs, nullptr);
+  else KillTimer(hwnd_, kAnimationTimer);
 }
 
 // A window that just appeared shows no material for its first frames, so it comes up cloaked and
@@ -563,7 +567,7 @@ void CandidateWindow::prepareToAppear() {
   fadeFrom_ = hiding_ ? fadeAlpha() : 0;  // a window fading out turns back from where it is
   fadeTo_ = 1;
   hiding_ = false;
-  fading_ = !ReducesMotion();
+  fading_ = !ReducesMotion() && fadeFrom_ < fadeTo_;
   fadeDurationMs_ = kWindowFadeMs;
   fadeStart_ = GetTickCount64();
   applyFade();

@@ -148,7 +148,9 @@ void Show(Windows& w, uint64_t connection, const std::vector<Protocol::Operation
   const Protocol::Operation* hint = nullptr;
   const Protocol::Operation* indicator = nullptr;
   const Protocol::Operation* dictation = nullptr;
+  bool hidPanel = false;
   for (const Protocol::Operation& o : operations) {
+    if (o.op == Protocol::Op::kHidePanel) hidPanel = true;
     if (o.op == Protocol::Op::kShowPanel || o.op == Protocol::Op::kHidePanel) panel = &o;
     if (o.op == Protocol::Op::kShowHint || o.op == Protocol::Op::kHideHint) hint = &o;
     if (o.op == Protocol::Op::kIndicator) indicator = &o;
@@ -156,6 +158,11 @@ void Show(Windows& w, uint64_t connection, const std::vector<Protocol::Operation
   }
   // An app that draws the candidates itself (CandidateList) keeps the window hidden.
   if (panel && panel->op == Protocol::Op::kShowPanel && anchor && !place.appDraws) {
+    if (hidPanel) {
+      w.candidates.hide();
+      w.proof.hide();
+      w.hint.hide();
+    }
     ShowPanel(w, panel->panel, *anchor, owner);
   } else if (panel) {
     w.candidates.hide();

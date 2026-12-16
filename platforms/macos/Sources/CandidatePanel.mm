@@ -897,7 +897,8 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
   _aboveText = PlaceAbove(lineRect, visible, PlacementHeight(content, size.height + extra));
   CGFloat edge = _aboveText ? NSMaxY(lineRect) + kGapToText : NSMinY(lineRect) - kGapToText;
   int fullPage = FullPageHeight(content.vertical, content.columns, ScaleFor(content));
-  CGFloat top = edge - CandidateTopOffset(_aboveText, content.vertical && content.pageLabel != nil, fullPage, size.height);
+  BOOL pagedColumn = content.vertical && content.pageLabel != nil;
+  CGFloat top = edge - CandidateTopOffset(_aboveText, pagedColumn, fullPage, size.height);
   NSRect frame = NSMakeRect(NSMinX(lineRect) - kAnchorInset, top - size.height, size.width, size.height);
   _view.proofBelow = YES;
   frame.origin.x = MAX(NSMinX(visible), MIN(NSMinX(frame), NSMaxX(visible) - size.width));
@@ -907,7 +908,7 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
   [_view moveSelectionAnimated:animate];
   [_morphTimer invalidate];
   _morphTimer = nil;
-  const PanelResize<CGFloat> resize{{NSMinX(frame), NSMinY(frame), size.width, size.height}, NSWidth(from), NSHeight(from), !_aboveText || content.vertical};
+  const PanelResize<CGFloat> resize{{NSMinX(frame), NSMinY(frame), size.width, size.height}, NSWidth(from), NSHeight(from), !_aboveText || pagedColumn};
   if (animate && (resize.changesSize() || oldRowTop != _view.rowTop || old.showsProof != content.showsProof || oldProofBelow != _view.proofBelow)) {
     const auto initial = resize.at(0);
     [_panel setFrame:NSMakeRect(initial.x, initial.y, initial.width, initial.height) display:NO];
