@@ -490,9 +490,13 @@ class Session : public fcitx::InputContextProperty, public Client {
     if (activeEnd > activeStart) preedit.append(text.substr(activeStart, activeEnd - activeStart), fcitx::TextFormatFlag::HighLight);
     preedit.append(text.substr(activeEnd), normal);
     // Keep the app's visible editing cursor at composition.caret (after any pending Zhuyin),
-    // matching macOS and Windows. When ownPanel() is active, panelAnchor() freezes the popup
-    // at panelCaret() separately so typing Zhuyin neither shifts the cursor left nor jitters the panel.
-    preedit.setCursor(static_cast<int>(Utf8Bytes(text, composition.caret)));
+    // matching macOS and Windows. When an active highlight span is present (Shift+Left/Right
+    // selection or choosing), place the preedit cursor at activeStart so Fcitx5's Wayland v2
+    // frontend (which only emits cursor_begin..cursor_end when cursor == highlightStart) sends
+    // the full highlight range to text-input-v3 clients. When ownPanel() is active, panelAnchor()
+    // freezes the popup at panelCaret() separately so typing Zhuyin does not jitter the panel.
+    size_t preeditCursor = activeEnd > activeStart ? activeStart : Utf8Bytes(text, composition.caret);
+    preedit.setCursor(static_cast<int>(preeditCursor));
     if (inApp && ownPanel()) {
       if (!tracking_) {
         tracking_ = true;

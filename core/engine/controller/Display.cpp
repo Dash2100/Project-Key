@@ -240,6 +240,9 @@ void Controller::refresh() {
   if (hasActive && activeStart >= caret - reading.size()) activeStart += static_cast<uint32_t>(reading.size());
   std::string markedText = ToUtf8(marked);
   shown_ = markedText;
+  bool selecting = false;
+  uint32_t selStart = 0, selLength = 0;
+  bool canAddWord = false;
   if (selectAnchor_ && !choosing_) {  // the selected syllables, as a chosen word is marked
     size_t from = std::min(*selectAnchor_, composer_->cursor()), to = std::max(*selectAnchor_, composer_->cursor());
     uint32_t start = 0, end = 0;
@@ -256,6 +259,10 @@ void Controller::refresh() {
       hasActive = true;
       activeStart = start;
       activeLength = end - start;
+      selecting = true;
+      selStart = start;
+      selLength = end - start;
+      canAddWord = to - from >= 2 && composer_->wordIn(from, to).has_value();
     }
   }
   Composition composition{markedText, caret, activeStart, hasActive ? activeLength : 0, replacing_};
@@ -289,7 +296,7 @@ void Controller::refresh() {
   std::vector<std::string> guesses;
   int guessAt = -1;
   std::string guessPage;
-  if (typing && !boBan() && (env_.candidatesAlwaysOpen || env_.settings->flag(Setting::kTypingCandidates))) {
+  if (typing && !selecting && !boBan() && (env_.candidatesAlwaysOpen || env_.settings->flag(Setting::kTypingCandidates))) {
     std::optional<Segment> segment = composer_->segmentFrom(*typing);
     if (segment && (roman_.literal || segment->reading[0] != '_' || segment->reading.starts_with("_mixed_"))) {  // punctuation keeps the proof row alone
       bool keepPinned = keepPinnedRow(*segment);
@@ -360,7 +367,7 @@ void Controller::refresh() {
   std::string toast = std::exchange(toast_, {});
   std::optional<PanelContent> hint;  // what Tab would turn the keys into; ja is English and ㄨㄇ alike
   std::string alreadyShown = (capital_ ? std::string(1, capital_) : "") + composition.text;
-  if (std::optional<std::pair<InputMode, std::string>> offer = compositionOffer();
+  if (std::optional<std::pair<InputMode, std::string>> offer = selecting ? std::nullopt : compositionOffer();
       offer && (offer->first != InputMode::kEnglish || offer->second != alreadyShown)) {
     hint.emplace();
     hint->segments = {offer->second};
@@ -381,8 +388,10 @@ void Controller::refresh() {
     return;
   }
   // While typing, the row of guesses stands alone, as the grid does once chosen from; the
-  // proof row joins it as the setting says (by default when something is doubtful).
-  bool showsProof = proofVisible();
+  // proof row joins it as the setting says (by default when something is doubtful), and always
+  // while selecting syllables with Shift+Left/Right so apps that drop inline preedit highlights
+  // (e.g. Ghostty) still show which characters are selected.
+  bool showsProof = proofVisible() || selecting;
   if (!choosing_ && !showsProof && guesses.empty() && notice_.empty()) {
     hidePanel();
     if (!toast.empty()) client_.showIndicator(toast);
@@ -451,6 +460,27 @@ void Controller::refresh() {
       content.caret = Utf16Length(notice_);
       content.showsProof = true;
       content.keyHint.clear();
+    } else if (selecting) {
+      // Split the proof sentence around [selStart, selStart + selLength) so every platform's
+      // proof row highlights the exact Shift+Left/Right selection.
+      std::string full;
+      for (const std::string& seg : content.segments) full += seg;
+      size_t bStart = Utf8Bytes(full, selStart);
+      size_t bEnd = Utf8Bytes(full, selStart + selLength);
+      content.segments.clear();
+      content.doubtful.clear();
+      if (bStart > 0) {
+        content.segments.push_back(full.substr(0, bStart));
+        content.doubtful.push_back(false);
+      }
+      content.activeSegment = static_cast<int>(content.segments.size());
+      content.segments.push_back(full.substr(bStart, bEnd - bStart));
+      content.doubtful.push_back(false);
+      if (bEnd < full.size()) {
+        content.segments.push_back(full.substr(bEnd));
+        content.doubtful.push_back(false);
+      }
+      content.keyHint = canAddWord ? "Enter" : "";
     }
   }
   if (hintApart) {

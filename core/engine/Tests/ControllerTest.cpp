@@ -2676,6 +2676,34 @@ int main(int argc, char** argv) {
     EscapeAll(controller, client);
     std::filesystem::remove(env.userPhrasesPath);
 
+    // #49: Shift+Left and Shift+Right highlight the selected span in the proof row even when
+    // proof preview is off, so apps that ignore inline preedit styling (e.g. Ghostty) still show it.
+    KeyEvent shiftRight = Special(ProjectKey::Key::kRight);
+    shiftRight.shift = true;
+    settings.set(Setting::kProofPreview, 2);  // 關閉
+    Type(controller, "ji3vul3ru04cl3");       // 我小鍵好 (4 syllables)
+    assert(controller.handleKey(Special(ProjectKey::Key::kLeft)));  // cursor at 3
+    // Shift+Left x1: 1 syllable selected -> highlighted, no Enter keycap yet.
+    assert(controller.handleKey(shiftLeft));
+    assert(client.panelVisible && client.panel.showsProof && client.panel.rows.empty());
+    assert(client.panel.activeSegment == 1 && client.panel.segments.size() == 3);
+    assert(client.panel.segments[0] == "我小" && client.panel.segments[2] == "好");
+    assert(client.panel.keyHint.empty());
+    // Shift+Left x2: 2 syllables selected -> Enter keycap offered.
+    assert(controller.handleKey(shiftLeft));
+    assert(client.panel.activeSegment == 1 && client.panel.segments.size() == 3);
+    assert(client.panel.segments[0] == "我" && client.panel.segments[2] == "好");
+    assert(client.panel.keyHint == "Enter");
+    // Shrink back to anchor -> selection clears and proof row hides.
+    assert(controller.handleKey(shiftRight) && controller.handleKey(shiftRight));
+    assert(client.activeLength == 0 && !client.panelVisible);
+    // Shift+Right from start selects rightward with the same highlight and Enter keycap.
+    assert(controller.handleKey(Special(ProjectKey::Key::kHome)));
+    assert(controller.handleKey(shiftRight) && controller.handleKey(shiftRight));
+    assert(client.activeLength == 2 && client.panelVisible && client.panel.showsProof);
+    assert(client.panel.activeSegment == 0 && client.panel.segments[0] == "我小" && client.panel.keyHint == "Enter");
+    EscapeAll(controller, client);
+
     settings.remove(Setting::kProofPreview);
     env.hintWindow = false;
   }
