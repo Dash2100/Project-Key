@@ -75,7 +75,7 @@ enum class Request : uint8_t {
 struct Place {
   bool anchored = false;   // false: the document gave no position; the windows stay or hide
   int32_t left = 0, top = 0, right = 0, bottom = 0;  // the composition's first line, or the caret
-  uint64_t window = 0;     // the app's top-level window, for its monitor's DPI
+  uint64_t window = 0;     // the app's window for the field; the server uses its root, for its monitor's DPI
   bool appDraws = false;   // the app draws the candidates itself (CandidateList): the window stays hidden
   uint64_t clicks = 0;     // the text service's window that takes clicks on the candidates (kClickMessage)
   bool scrolls = false;    // it takes the wheel too (kScrolled); absent from text services from before it

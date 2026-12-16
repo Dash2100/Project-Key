@@ -657,6 +657,7 @@ void Serve(HANDLE pipe) {
               Panels::Hide(connection);
               break;
             }
+            message.place.window = reinterpret_cast<uintptr_t>(GetAncestor(target, GA_ROOT));
           } else if (!plainApp) {
             // A sandboxed app without a verified own HWND cannot place topmost overlays arbitrarily.
             unplaced.clear();

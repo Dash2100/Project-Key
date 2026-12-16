@@ -989,7 +989,9 @@ void TextService::placeReply(const Protocol::Reply& reply, ITfContext* context, 
 void TextService::place(const RECT* anchor, HWND window, bool appDraws) {
   Protocol::Message message{Protocol::Request::kPlace};
   HWND owner = window ? GetAncestor(window, GA_ROOT) : GetForegroundWindow();
-  message.place.window = reinterpret_cast<uintptr_t>(owner);
+  // The field's own window, which the server checks is this process's: in WebView2 and UWP apps
+  // its root belongs to another process.
+  message.place.window = reinterpret_cast<uintptr_t>(window ? window : owner);
   message.place.appDraws = appDraws;
   message.place.clicks = reinterpret_cast<uintptr_t>(clickWindow_);
   message.place.scrolls = true;
