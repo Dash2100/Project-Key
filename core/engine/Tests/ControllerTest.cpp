@@ -4432,6 +4432,63 @@ int main(int argc, char** argv) {
     }
   }
 
+  // #58: bundled english-words.txt (with extra-words.txt) + mixed-words.txt C rows work both
+  // standalone and inside multi-word English phrases, without clobbering ordinary English phrases
+  // or colliding with Zhuyin syllables.
+  {
+    std::filesystem::path dataDir = std::filesystem::path(__FILE__).parent_path() / "../../data";
+    auto ew = std::make_shared<ProjectKey::EnglishWords>();
+    assert(ew->load((dataDir / "english-words.txt").string()));
+    auto mw = std::make_shared<ProjectKey::MixedWords>();
+    assert(mw->load((dataDir / "mixed-words.txt").string()));
+    auto isEng = [ew](const std::string& text) { return ew->contains(text); };
+
+    // Standalone new lowercase words & canonical-cased acronyms/brands.
+    assert(ProjectKey::MixedWords::ResolveEnglish("navbar", 0, mw.get(), isEng) == "navbar");
+    assert(ProjectKey::MixedWords::ResolveEnglish("hotfix", 0, mw.get(), isEng) == "hotfix");
+    assert(ProjectKey::MixedWords::ResolveEnglish("rebase", 0, mw.get(), isEng) == "rebase");
+    assert(ProjectKey::MixedWords::ResolveEnglish("roadmap", 0, mw.get(), isEng) == "roadmap");
+    assert(ProjectKey::MixedWords::ResolveEnglish("ctrl", 0, mw.get(), isEng) == "Ctrl");
+    assert(ProjectKey::MixedWords::ResolveEnglish("ui", 0, mw.get(), isEng) == "UI");
+    assert(ProjectKey::MixedWords::ResolveEnglish("ux", 0, mw.get(), isEng) == "UX");
+    assert(ProjectKey::MixedWords::ResolveEnglish("vm", 0, mw.get(), isEng) == "VM");
+    assert(ProjectKey::MixedWords::ResolveEnglish("vpn", 0, mw.get(), isEng) == "VPN");
+    assert(ProjectKey::MixedWords::ResolveEnglish("canva", 0, mw.get(), isEng) == "Canva");
+    assert(ProjectKey::MixedWords::ResolveEnglish("icloud", 0, mw.get(), isEng) == "iCloud");
+    // C-row words inside multi-word phrases.
+    assert(ProjectKey::MixedWords::ResolveEnglish("open json", 0, mw.get(), isEng) == "open JSON");
+    assert(ProjectKey::MixedWords::ResolveEnglish("fix ui bug", 0, mw.get(), isEng) == "fix UI bug");
+    assert(ProjectKey::MixedWords::ResolveEnglish("run vm", 0, mw.get(), isEng) == "run VM");
+    assert(ProjectKey::MixedWords::ResolveEnglish("press ctrl", 0, mw.get(), isEng) == "press Ctrl");
+    assert(ProjectKey::MixedWords::ResolveEnglish("use cli tool", 0, mw.get(), isEng) == "use CLI tool");
+    assert(ProjectKey::MixedWords::ResolveEnglish("open canva", 0, mw.get(), isEng) == "open Canva");
+    // Ordinary English phrases whose tokens exist in SCOWL stay lowercase (not clobbered by C rows).
+    assert(ProjectKey::MixedWords::ResolveEnglish("next line", 0, mw.get(), isEng) == "next line");
+    assert(ProjectKey::MixedWords::ResolveEnglish("the rest", 0, mw.get(), isEng) == "the rest");
+    // End-to-end Controller test with bundled english-words.txt + mixed-words.txt.
+    Environment engEnv = env;
+    engEnv.mixedWords = mw;
+    engEnv.isEnglish = isEng;
+    FakeClient engClient;
+    Controller engCtrl(engEnv, engClient);
+    auto typeAndReturn = [&](const char* keys) {
+      engClient.committed.clear();
+      engClient.marked.clear();
+      engCtrl.reset();
+      Type(engCtrl, keys);
+      assert(engCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
+      return engClient.committed;
+    };
+    assert(typeAndReturn("open json") == "open JSON");
+    assert(typeAndReturn("fix ui bug") == "fix UI bug");
+    assert(typeAndReturn("run vm") == "run VM");
+    assert(typeAndReturn("04ctrl") == "案Ctrl" || HasSuffix(typeAndReturn("04ctrl"), "Ctrl"));
+    // Zhuyin syllables overlapping 2-letter acronyms stay Zhuyin.
+    assert(typeAndReturn("vm ul4") == "需要");
+    assert(typeAndReturn("vm,6g/ ") == "學生");
+    assert(typeAndReturn("cp3cl3") == "很好");
+  }
+
   std::printf("ControllerTest passed\n");
   return 0;
 }

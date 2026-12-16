@@ -181,4 +181,66 @@ bool MixedWords::hasPrefix(const std::string& latinPrefix) const {
   return !key.empty() && prefixes_.count(key) > 0;
 }
 
+std::optional<std::string> MixedWords::ResolveEnglish(
+    const std::string& typed, char cap, const MixedWords* mixedWords,
+    const std::function<bool(const std::string&)>& isEnglish) {
+  std::string keys = cap ? static_cast<char>(std::tolower(static_cast<unsigned char>(cap))) + typed : typed;
+  bool digits = false;
+  for (char c : keys) {
+    digits = digits || (c >= '0' && c <= '9');
+    if (c != ' ' && (c < 'a' || c > 'z') && (c < '0' || c > '9')) return std::nullopt;
+  }
+  size_t first = keys.find_first_not_of(' '), last = keys.find_last_not_of(' ');
+  if (first == std::string::npos || last - first + 1 < 2) return std::nullopt;
+  std::optional<std::string> english;
+  if (mixedWords) english = mixedWords->officialCase(keys);
+  if (!english && !digits && isEnglish &&
+      (isEnglish(keys) || (cap && isEnglish(std::string(1, cap) + typed)))) {
+    english = keys;
+  }
+  if (!english && mixedWords && keys.find(' ', first) < last) {
+    // Word-by-word resolution for phrases containing official-casing tokens (e.g. "open json" -> "open JSON").
+    std::string rebuilt;
+    rebuilt.reserve(keys.size());
+    bool allOk = true;
+    bool anyWord = false;
+    bool firstWord = true;
+    for (size_t pos = 0; pos < keys.size();) {
+      if (keys[pos] == ' ') {
+        rebuilt.push_back(' ');
+        ++pos;
+        continue;
+      }
+      size_t end = keys.find(' ', pos);
+      if (end == std::string::npos) end = keys.size();
+      std::string tok = keys.substr(pos, end - pos);
+      bool tokDigits = false;
+      for (char c : tok) tokDigits = tokDigits || (c >= '0' && c <= '9');
+      bool ok = false;
+      if (!tokDigits && isEnglish) {
+        if (isEnglish(tok) || (firstWord && cap && pos == 0 && isEnglish(std::string(1, cap) + tok.substr(1)))) {
+          rebuilt += tok;
+          ok = true;
+        }
+      }
+      if (!ok) {
+        if (std::optional<std::string> cased = mixedWords->officialCase(tok)) {
+          rebuilt += *cased;
+          ok = true;
+        }
+      }
+      if (!ok) {
+        allOk = false;
+        break;
+      }
+      anyWord = true;
+      firstWord = false;
+      pos = end;
+    }
+    if (allOk && anyWord) english = std::move(rebuilt);
+  }
+  if (english && cap) (*english)[0] = cap;
+  return english;
+}
+
 }  // namespace ProjectKey

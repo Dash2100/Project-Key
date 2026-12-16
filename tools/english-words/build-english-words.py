@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Builds core/data/english-words.txt, the words the engine takes letters typed among Zhuyin for English.
 
+Full rebuild from SCOWL Hunspell files (merging tools/english-words/extra-words.txt):
   tools/english-words/build-english-words.py --aff en_US.aff --dic en_US.dic --output core/data/english-words.txt
+
+Merge extra-words.txt into an existing english-words.txt without needing the SCOWL zip:
+  tools/english-words/build-english-words.py --merge core/data/english-words.txt --output core/data/english-words.txt
 
 The inputs are en_US.aff and en_US.dic from SCOWL's Hunspell dictionary, which is SCOWL's size 60 list:
   https://downloads.sourceforge.net/project/wordlist/speller/2020.12.07/hunspell-en_US-2020.12.07.zip
@@ -12,12 +16,15 @@ and Hunspell offers none of those. The words are under SCOWL's license (core/dat
 """
 import argparse
 import re
+from pathlib import Path
 
 HEADER = """\
 # English words typed among Zhuyin: SCOWL's en_US Hunspell dictionary (size 60, 2020.12.07), affixes expanded,
-# in lowercase. Made by tools/english-words/build-english-words.py; under SCOWL's license (SCOWL-LICENSE.txt).
+# plus tools/english-words/extra-words.txt, in lowercase. Made by tools/english-words/build-english-words.py;
+# base list under SCOWL's license (SCOWL-LICENSE.txt).
 """
 LETTERS = re.compile("[A-Za-z]+")
+DEFAULT_EXTRA = Path(__file__).resolve().with_name("extra-words.txt")
 
 
 def read_affixes(path):
@@ -58,34 +65,59 @@ def affixed(word, affix):
             yield word[: len(word) - len(strip)] + add
 
 
+def read_word_list(path):
+    words = set()
+    with open(path, encoding="utf-8") as f:
+        for raw in f:
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            if not LETTERS.fullmatch(line):
+                raise SystemExit(f"{path}: invalid word '{line}' (expected ASCII letters only)")
+            words.add(line.lower())
+    return words
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--aff", required=True)
-    parser.add_argument("--dic", required=True)
+    parser.add_argument("--aff")
+    parser.add_argument("--dic")
+    parser.add_argument("--merge", help="Existing english-words.txt to merge --extra into")
+    parser.add_argument("--extra", default=str(DEFAULT_EXTRA), help="Supplementary word list (default: extra-words.txt)")
     parser.add_argument("--output", required=True)
     args = parser.parse_args()
 
-    affixes, skip = read_affixes(args.aff)
     words = set()
-    with open(args.dic, encoding="utf-8") as dic:
-        next(dic)  # the count
-        for line in dic:
-            stem, _, flags = line.strip().partition("/")
-            if not stem or skip & set(flags):
-                continue
-            prefixes = [affixes[f] for f in flags if f in affixes and affixes[f][0]]
-            suffixes = [affixes[f] for f in flags if f in affixes and not affixes[f][0]]
-            forms = {stem}
-            for suffix in suffixes:
-                forms.update(affixed(stem, suffix))
-            for prefix in prefixes:
-                for form in affixed(stem, prefix):
-                    forms.add(form)
-                    # A prefix and a suffix together when both say so (cross product).
-                    for suffix in suffixes:
-                        if prefix[1] and suffix[1]:
-                            forms.update(affixed(form, suffix))
-            words.update(form.lower() for form in forms if LETTERS.fullmatch(form))
+    if args.merge:
+        words.update(read_word_list(args.merge))
+    elif args.aff and args.dic:
+        affixes, skip = read_affixes(args.aff)
+        with open(args.dic, encoding="utf-8") as dic:
+            next(dic)  # the count
+            for line in dic:
+                stem, _, flags = line.strip().partition("/")
+                if not stem or skip & set(flags):
+                    continue
+                prefixes = [affixes[f] for f in flags if f in affixes and affixes[f][0]]
+                suffixes = [affixes[f] for f in flags if f in affixes and not affixes[f][0]]
+                forms = {stem}
+                for suffix in suffixes:
+                    forms.update(affixed(stem, suffix))
+                for prefix in prefixes:
+                    for form in affixed(stem, prefix):
+                        forms.add(form)
+                        # A prefix and a suffix together when both say so (cross product).
+                        for suffix in suffixes:
+                            if prefix[1] and suffix[1]:
+                                forms.update(affixed(form, suffix))
+                words.update(form.lower() for form in forms if LETTERS.fullmatch(form))
+    else:
+        parser.error("provide either --aff/--dic or --merge")
+
+    extra_path = Path(args.extra)
+    if args.extra and extra_path.is_file():
+        words.update(read_word_list(extra_path))
+
     with open(args.output, "w", encoding="utf-8", newline="\n") as out:
         out.write(HEADER)
         out.write("".join(word + "\n" for word in sorted(words)))

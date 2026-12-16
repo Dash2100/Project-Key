@@ -1,0 +1,33 @@
+# Project Key supplementary lowercase English words not in SCOWL size 60 (#58).
+# Merged into core/data/english-words.txt by tools/english-words/build-english-words.py.
+# Acronyms and brands with canonical casing (Ctrl, UI, UX, VM, VPN, Canva, iCloud...) live as
+# `C` rows in core/data/mixed-words.txt and are recognized both standalone and inside phrases.
+americano
+auth
+changelog
+chatbot
+config
+cron
+dev
+env
+flexbox
+glamping
+hackathon
+hotfix
+hotspot
+microservice
+navbar
+npm
+onboarding
+ramen
+rebase
+repo
+ribeye
+roadmap
+standup
+todo
+uptime
+vlog
+webhook
+wireframe
+wordle

@@ -405,25 +405,7 @@ std::vector<std::pair<std::string, std::string>> Controller::englishTyped() {
 // The keys, after the capital the app typed before them, as English when they spell it; empty otherwise.
 
 std::optional<std::string> Controller::englishOf(const std::string& typed) const {
-  std::string keys = capital_ ? static_cast<char>(capital_ - 'A' + 'a') + typed : typed;
-  bool digits = false;  // only names with them, as fcitx5: 大千's digits are Zhuyin and tones
-  for (char c : keys) {
-    digits = digits || (c >= '0' && c <= '9');
-    if (c != ' ' && (c < 'a' || c > 'z') && (c < '0' || c > '9')) return std::nullopt;
-  }
-  size_t first = keys.find_first_not_of(' '), last = keys.find_last_not_of(' ');
-  if (first == std::string::npos || last - first + 1 < 2) return std::nullopt;
-  std::optional<std::string> english;
-  if (env_.mixedWords) english = env_.mixedWords->officialCase(keys);
-  // Allow official brand/tech tokens (e.g. chatgpt -> ChatGPT, macos -> macOS) even if spellchecker misses them;
-  // names a checker knows only capitalized (Taiwan, Monday) as the capital typed them.
-  if (!english && !digits && env_.isEnglish &&
-      (env_.isEnglish(keys) || (capital_ && env_.isEnglish(std::string(1, capital_) + typed)))) {
-    english = keys;
-  }
-  // The capital is in the app already and stays as typed.
-  if (english && capital_) (*english)[0] = capital_;
-  return english;
+  return MixedWords::ResolveEnglish(typed, capital_, env_.mixedWords.get(), env_.isEnglish);
 }
 
 // What Tab turns the composition into, and the mode it goes on in: English (英); in 中, romaji of 日's

@@ -3,6 +3,7 @@
 // with built-in defaults when no external file is present.
 #pragma once
 
+#include <functional>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -31,6 +32,13 @@ class MixedWords {
 
   // Whether `latinPrefix` starts at least one mixed-word entry.
   bool hasPrefix(const std::string& latinPrefix) const;
+
+  // Resolves typed ASCII letters/digits/spaces (with optional leading capital typed before them) as
+  // English: whole-string officialCase first, then whole-string isEnglish, then word-by-word across
+  // both isEnglish and officialCase so C-row entries (JSON, UI, Ctrl, Canva...) work inside phrases.
+  static std::optional<std::string> ResolveEnglish(
+      const std::string& typed, char cap, const MixedWords* mixedWords,
+      const std::function<bool(const std::string&)>& isEnglish);
 
  private:
   void seedDefaults();

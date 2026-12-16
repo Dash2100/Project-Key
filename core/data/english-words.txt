@@ -1,5 +1,6 @@
 # English words typed among Zhuyin: SCOWL's en_US Hunspell dictionary (size 60, 2020.12.07), affixes expanded,
-# in lowercase. Made by tools/english-words/build-english-words.py; under SCOWL's license (SCOWL-LICENSE.txt).
+# plus tools/english-words/extra-words.txt, in lowercase. Made by tools/english-words/build-english-words.py;
+# base list under SCOWL's license (SCOWL-LICENSE.txt).
 a
 aa
 aaa
@@ -2293,6 +2294,7 @@ americanize
 americanized
 americanizes
 americanizing
+americano
 americans
 americas
 americium
@@ -4755,6 +4757,7 @@ austria
 austrian
 austrians
 austronesian
+auth
 authentic
 authentically
 authenticate
@@ -12411,6 +12414,7 @@ changeless
 changelessly
 changeling
 changelings
+changelog
 changeover
 changeovers
 changer
@@ -12612,6 +12616,7 @@ chastity
 chasuble
 chasubles
 chat
+chatbot
 chateau
 chateaubriand
 chateaus
@@ -15666,6 +15671,7 @@ confiders
 confides
 confiding
 confidingly
+config
 configurable
 configuration
 configurations
@@ -17961,6 +17967,7 @@ croissant
 croissants
 cromwell
 cromwellian
+cron
 crone
 crones
 cronies
@@ -20987,6 +20994,7 @@ deuce
 deuces
 deuterium
 deuteronomy
+dev
 devaluation
 devaluations
 devalue
@@ -25895,6 +25903,7 @@ enunciates
 enunciating
 enunciation
 enuresis
+env
 envelop
 envelope
 enveloped
@@ -29307,6 +29316,7 @@ fleshy
 fletcher
 flew
 flex
+flexbox
 flexed
 flexes
 flexibility
@@ -32399,6 +32409,7 @@ glamour
 glamoured
 glamouring
 glamours
+glamping
 glance
 glanced
 glances
@@ -34200,6 +34211,7 @@ habitues
 hacienda
 haciendas
 hack
+hackathon
 hacked
 hacker
 hackers
@@ -36737,6 +36749,7 @@ hotel
 hotelier
 hoteliers
 hotels
+hotfix
 hotfoot
 hotfooted
 hotfooting
@@ -36762,6 +36775,7 @@ hotpots
 hots
 hotshot
 hotshots
+hotspot
 hotted
 hottentot
 hottentots
@@ -47978,6 +47992,7 @@ microscopically
 microscopy
 microsecond
 microseconds
+microservice
 microsoft
 microsurgery
 microwavable
@@ -50762,6 +50777,7 @@ navajos
 naval
 navarre
 navarro
+navbar
 nave
 navel
 navels
@@ -52193,6 +52209,7 @@ noyes
 nozzle
 nozzles
 np
+npm
 npr
 nr
 nra
@@ -53083,6 +53100,7 @@ omsk
 on
 onassis
 onboard
+onboarding
 once
 oncogene
 oncogenes
@@ -62069,6 +62087,7 @@ rambunctiously
 rambunctiousness
 ramekin
 ramekins
+ramen
 ramie
 ramification
 ramifications
@@ -62720,6 +62739,7 @@ reawakened
 reawakening
 reawakens
 reba
+rebase
 rebate
 rebated
 rebates
@@ -64649,6 +64669,7 @@ replied
 replies
 reply
 replying
+repo
 repopulate
 repopulated
 repopulates
@@ -65788,6 +65809,7 @@ ribbers
 ribbing
 ribbon
 ribbons
+ribeye
 riboflavin
 ribs
 ricardo
@@ -66132,6 +66154,7 @@ roadhouses
 roadie
 roadies
 roadkill
+roadmap
 roadrunner
 roadrunners
 roads
@@ -73976,6 +73999,7 @@ standpoints
 stands
 standstill
 standstills
+standup
 stanford
 stanislavsky
 stank
@@ -79167,6 +79191,7 @@ toddlers
 toddles
 toddling
 toddy
+todo
 toe
 toecap
 toecaps
@@ -83385,6 +83410,7 @@ upthrusts
 uptick
 upticks
 uptight
+uptime
 upton
 uptown
 uptrend
@@ -84709,6 +84735,7 @@ vladivostok
 vlaminck
 vlasic
 vlf
+vlog
 voa
 vocab
 vocable
@@ -85650,6 +85677,7 @@ weber
 webern
 webfeet
 webfoot
+webhook
 webinar
 webinars
 webisode
@@ -86626,6 +86654,7 @@ wiping
 wire
 wired
 wireds
+wireframe
 wirehair
 wirehairs
 wireless
@@ -86965,6 +86994,7 @@ wordily
 wordiness
 wording
 wordings
+wordle
 wordless
 wordlessly
 wordplay

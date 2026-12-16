@@ -1418,22 +1418,9 @@ std::string ZhuyinComposer::activeRunKeys() const {
 }
 
 std::optional<std::string> ZhuyinComposer::englishOf(const std::string& typed, char cap) const {
-  std::string keys = cap ? static_cast<char>(std::tolower(static_cast<unsigned char>(cap))) + typed : typed;
-  bool digits = false;
-  for (char c : keys) {
-    digits = digits || (c >= '0' && c <= '9');
-    if (c != ' ' && (c < 'a' || c > 'z') && (c < '0' || c > '9')) return std::nullopt;
-  }
-  size_t first = keys.find_first_not_of(' '), last = keys.find_last_not_of(' ');
-  if (first == std::string::npos || last - first + 1 < 2) return std::nullopt;
-  std::optional<std::string> english;
-  if (mixedConfig_.mixedWords) english = mixedConfig_.mixedWords->officialCase(keys);
-  if (!english && !digits && mixedConfig_.isEnglish &&
-      (cachedIsEnglish(keys) || (cap && cachedIsEnglish(std::string(1, cap) + typed)))) {
-    english = keys;
-  }
-  if (english && cap) (*english)[0] = cap;
-  return english;
+  return MixedWords::ResolveEnglish(
+      typed, cap, mixedConfig_.mixedWords.get(),
+      [this](const std::string& text) { return mixedConfig_.isEnglish && cachedIsEnglish(text); });
 }
 
 std::vector<std::string> ZhuyinComposer::zhuyinFallbackCandidates(const std::string& rawKeys,
@@ -1983,7 +1970,8 @@ void ZhuyinComposer::reparseActiveRun() {
           ee.score = -13.0;
         } else {
           double base = (full.size() >= 3) ? (cap ? 0.35 : 0.05) : -1.0;
-          ee.score = base + (isBrand ? 0.25 : 0.0) + 0.03 * static_cast<double>(std::min<size_t>(j - i, 12));
+          ee.score = base + (isBrand && (full.size() >= 3 || cap) ? 0.25 : 0.0) +
+                     0.03 * static_cast<double>(std::min<size_t>(j - i, 12));
         }
         ee.mixed.rawKeys = slice;
         ee.mixed.pureEnglish = true;
