@@ -34,6 +34,10 @@ sudo cmake --install platforms/linux/build     # 安裝到 /usr
 - 手動安裝後重新啟動 Fcitx5（`fcitx5 -r`），並執行 `projectkey-settings --welcome` 加入輸入法；GNOME 上須啟用「Project Key」擴充功能並重新登入。
 - 移除 `cmake --install` 安裝的檔案：`sudo xargs rm < platforms/linux/build/install_manifest.txt`。
 
+## 已知平台技術限制
+
+- **Wayland 候選視窗跟隨注音移動**：Wayland 的 `text-input-v3`／`input-method-unstable-v2` 協定只提供單一組游標矩形（`set_cursor_rectangle`），應用程式的閃爍游標位置與 compositor 擺放候選視窗的錨點互相綁定，無法像 macOS（IMK）、Windows（TSF）或 Linux X11／GNOME 那樣分開指定。為避免肉眼看到的游標停在注音符號前面影響打字體驗，Linux 版將 `preedit` 游標維持在輸入中注音的**後方**（與一般注音輸入法一致）；X11 與 GNOME 會獨立凍結候選視窗於注音開頭不抖動，而純 Wayland 桌面下候選視窗會隨注音輸入左右移動（若介意可於設定啟用「獨立輸入視窗」）。
+
 ## 文件與詳細說明
 
 - **X11／Wayland／GNOME／KDE／COSMIC 整合、模糊特效、Fcitx5 主題與手動安裝**：見 [Wiki：Linux 桌面整合與進階安裝](https://github.com/KoukeNeko/Project-Key/wiki/Linux-Desktop-Guide)

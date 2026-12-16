@@ -489,17 +489,30 @@ class Session : public fcitx::InputContextProperty, public Client {
     preedit.append(text.substr(0, activeStart), normal);
     if (activeEnd > activeStart) preedit.append(text.substr(activeStart, activeEnd - activeStart), fcitx::TextFormatFlag::HighLight);
     preedit.append(text.substr(activeEnd), normal);
-    // Fcitx and Wayland position native popups at the preedit cursor. Keep
-    // the reading visible after that point without moving the popup per key.
-    preedit.setCursor(static_cast<int>(Utf8Bytes(text, composition.panelCaret())));
+    // Keep the app's visible editing cursor at composition.caret (after any pending Zhuyin),
+    // matching macOS and Windows. When ownPanel() is active, panelAnchor() freezes the popup
+    // at panelCaret() separately so typing Zhuyin neither shifts the cursor left nor jitters the panel.
+    preedit.setCursor(static_cast<int>(Utf8Bytes(text, composition.caret)));
     if (inApp && ownPanel()) {
       if (!tracking_) {
         tracking_ = true;
         panelAnchor();  // the insertion point before the first preedit
       }
-      tracker_.edit(composition);
+      if (composition.pendingZhuyin == 0) {
+        frozenAnchor_.reset();
+        tracker_.edit(composition);
+      } else if (!frozenAnchor_ || composition.panelCaret() != frozenCaret_) {
+        frozenAnchor_.reset();
+        tracker_.edit(composition);
+        fcitx::Rect anchor = panelAnchor();
+        if (anchor.height() > 0 && (anchor.left() || anchor.top())) {
+          frozenAnchor_ = anchor;
+          frozenCaret_ = composition.panelCaret();
+        }
+      }
     } else {
       tracking_ = false;
+      frozenAnchor_.reset();
       tracker_ = {};
     }
     if (inApp) {
@@ -686,6 +699,7 @@ class Session : public fcitx::InputContextProperty, public Client {
 
   void clearPreedit() {
     tracking_ = false;
+    frozenAnchor_.reset();
     tracker_ = {};
     ic_.inputPanel().setClientPreedit(fcitx::Text());
     ic_.inputPanel().setPreedit(fcitx::Text());
@@ -696,6 +710,12 @@ class Session : public fcitx::InputContextProperty, public Client {
   fcitx::Rect panelAnchor() {
     auto rect = ic_.cursorRect();
     if (!tracking_) return rect;
+    if (frozenAnchor_) {
+      if (rect.height() <= 0 || std::abs(rect.top() - frozenAnchor_->top()) < frozenAnchor_->height() * 0.5) {
+        return *frozenAnchor_;
+      }
+      frozenAnchor_.reset();  // wrapped to a new line: follow the app
+    }
     auto point = tracker_.resolve({double(rect.left()), double(rect.top()), double(rect.height())});
     if (!point.valid()) return rect;
     int x = std::lround(point.x), y = std::lround(point.y);
@@ -704,6 +724,8 @@ class Session : public fcitx::InputContextProperty, public Client {
 
   CaretTracker tracker_;
   bool tracking_ = false;
+  std::optional<fcitx::Rect> frozenAnchor_;
+  uint32_t frozenCaret_ = 0;
 
   // A row of the expanded grid as text, its columns lined up as the candidate
   // window's: each cell is a label slot (a digit on the selected row, a figure
