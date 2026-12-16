@@ -655,7 +655,6 @@ struct SettingsForm: View {
         .disabled(!zhuyinToEnglish)
         Toggle(isOn: $tabSwitchesMode) {
           Text("轉換後切換語言").foregroundStyle(tabSwitchLabel)
-          Text("關閉時，按 ⇥ 轉換後留在原先輸入方式")
         }
         .disabled(!tabConverts)
         Toggle(isOn: $tabIntercept) {

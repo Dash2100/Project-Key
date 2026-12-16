@@ -183,7 +183,7 @@
             <ToggleSwitch x:Name="EnglishPhraseFirst" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
           <!-- Enabled while 英文 and either Tab conversion are on. -->
-          <tk:SettingsCard x:Name="TabSwitchesModeCard" Header="轉換後切換語言" Description="關閉時，按 Tab 轉換後留在原先輸入方式">
+          <tk:SettingsCard x:Name="TabSwitchesModeCard" Header="轉換後切換語言">
             <ToggleSwitch x:Name="TabSwitchesMode" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
         </StackPanel>
