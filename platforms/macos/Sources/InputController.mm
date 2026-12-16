@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <cmath>
 #include <cstdint>
 #include <exception>
@@ -17,14 +18,14 @@
 #import "CandidatePanel.h"
 #import "Hotkey.h"
 #import "SettingsWindow.h"
-#ifdef PROJECTKEY_ADVANCED_MODEL
 #include <crt_externs.h>
 #include <fcntl.h>
+#include <malloc/malloc.h>
 #include <signal.h>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
-
+#ifdef PROJECTKEY_ADVANCED_MODEL
 #include "speech/Microphone.h"
 #include "SpeechHelper/SpeechProtocol.h"
 #endif
@@ -381,23 +382,61 @@ bool UseNewestModels(ProjectKey::Environment &env) {
 // The release the background check found newer than this one, offered in the input menu; nil for none.
 NSString *gNewerRelease;
 
-// Asks GitHub for the latest release, unless the user turned the check off (Setting::kCheckForUpdates).
+// Asks GitHub for the latest release via an out-of-process curl call so the persistent IMK
+// process never loads CFNetwork, BoringSSL, or NSURLCache into its footprint.
 // A failed check finds nothing: it is tried again with the next.
 void CheckForUpdate(const ProjectKey::Settings &settings) {
   if (!settings.flag(ProjectKey::Setting::kCheckForUpdates)) return;
-  NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:@(ProjectKey::kLatestRelease)]];
-  [request setValue:@"ProjectKey" forHTTPHeaderField:@"User-Agent"];  // GitHub rejects requests without one
-  NSString *current = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"";
-  [[NSURLSession.sharedSession dataTaskWithRequest:request
-                                 completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-    if (error || ![response isKindOfClass:NSHTTPURLResponse.class] || ((NSHTTPURLResponse *)response).statusCode != 200) return;
-    std::optional<std::string> newer =
-        ProjectKey::NewerRelease(std::string(static_cast<const char *>(data.bytes), data.length), current.UTF8String);
+  std::string current = ([NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"").UTF8String ?: "";
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+    int outPipe[2] = {-1, -1};
+    if (pipe(outPipe) != 0) return;
+    fcntl(outPipe[0], F_SETFD, FD_CLOEXEC);
+    fcntl(outPipe[1], F_SETFD, FD_CLOEXEC);
+    posix_spawn_file_actions_t actions;
+    posix_spawn_file_actions_init(&actions);
+    posix_spawn_file_actions_adddup2(&actions, outPipe[1], STDOUT_FILENO);
+    posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+    posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+    char *argv[] = {
+        const_cast<char *>("/usr/bin/curl"),
+        const_cast<char *>("-fsSL"),
+        const_cast<char *>("--max-time"),
+        const_cast<char *>("15"),
+        const_cast<char *>("-A"),
+        const_cast<char *>("ProjectKey"),  // GitHub rejects requests without a User-Agent
+        const_cast<char *>(ProjectKey::kLatestRelease),
+        nullptr,
+    };
+    pid_t pid = -1;
+    int rc = posix_spawn(&pid, "/usr/bin/curl", &actions, nullptr, argv, *_NSGetEnviron());
+    posix_spawn_file_actions_destroy(&actions);
+    close(outPipe[1]);
+    if (rc != 0) {
+      close(outPipe[0]);
+      return;
+    }
+    constexpr size_t kMaxResponseBytes = 256 * 1024;
+    std::string body;
+    char buf[4096];
+    for (;;) {
+      ssize_t n = read(outPipe[0], buf, sizeof(buf));
+      if (n < 0 && errno == EINTR) continue;
+      if (n <= 0) break;
+      if (body.size() < kMaxResponseBytes) {
+        body.append(buf, std::min(static_cast<size_t>(n), kMaxResponseBytes - body.size()));
+      }
+    }
+    close(outPipe[0]);
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0 || body.empty()) return;
+    std::optional<std::string> newer = ProjectKey::NewerRelease(body, current);
     NSString *found = newer ? String(*newer) : nil;
     dispatch_async(dispatch_get_main_queue(), ^{
       gNewerRelease = found;
     });
-  }] resume];
+  });
 }
 
 // Turns the Caps Lock lock, and its light, on or off; false when the system does not let it.
@@ -1288,6 +1327,7 @@ ProjectKey::Composer::Profile ProfileForBundle(NSString *bundleId) {
   [self syncContextPolicy:sender];  // what is committed now is learned only if this field is not sensitive
   _controller->deactivate();
   _client->setClient(nil);
+  malloc_zone_pressure_relief(nullptr, 0);
   SyncCapsLock(/*leaving=*/true);
   ProjectKey::DiagLog::Shared().record(ProjectKey::DiagEvent::kDeactivate);
   if (_hasServer) [super deactivateServer:sender];
@@ -1318,6 +1358,7 @@ ProjectKey::Composer::Profile ProfileForBundle(NSString *bundleId) {
   [self hideAllPalettes];
   _controller->reset();
   _client->setClient(nil);
+  malloc_zone_pressure_relief(nullptr, 0);
   if (_hasServer) [super inputControllerWillClose];
 }
 

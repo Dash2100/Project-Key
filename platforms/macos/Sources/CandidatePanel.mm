@@ -205,6 +205,7 @@ NSColor *PKThemePresetColor(NSInteger choice) {
 // rowTop to where the content puts them, and a proof row that comes, goes or changes sides
 // fades out of its old place and into its new one. progress runs from 0 to 1.
 - (void)morphFrom:(PKPanelContent *)old proofBelow:(BOOL)oldProofBelow rowTop:(CGFloat)rowTop;
+- (void)releaseCachedDisplay;
 @property(nonatomic) CGFloat progress;
 @end
 
@@ -649,6 +650,16 @@ NSColor *PKThemePresetColor(NSInteger choice) {
   }
 }
 
+- (void)releaseCachedDisplay {
+  [_slideTimer invalidate];
+  _slideTimer = nil;
+  _oldContent = nil;
+  _cellsContent = nil;
+  _cachedCells.clear();
+  _cachedCells.shrink_to_fit();
+  self.content = nil;
+}
+
 @end
 
 // Never the key window, so it hears of a click here rather than through its views' responder chain.
@@ -960,6 +971,18 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
   });
 }
 
+- (void)releaseBackingStore {
+  [_morphTimer invalidate];
+  _morphTimer = nil;
+  [_panel orderOut:nil];
+  // Shrink hidden buffered panels so macOS releases their Retina IOSurface backing stores.
+  NSRect frame = _panel.frame;
+  if (NSWidth(frame) > 1 || NSHeight(frame) > 1) {
+    [_panel setFrame:NSMakeRect(NSMinX(frame), NSMinY(frame), 1, 1) display:NO];
+  }
+  [_view releaseCachedDisplay];
+}
+
 - (void)hideWithDuration:(NSTimeInterval)duration {
   ++_autoHideGeneration;
   if (!self.isVisible) return;
@@ -967,14 +990,14 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
   _hiding = YES;
   NSUInteger fade = ++_fades;
   if (ReducesMotion()) {
-    [_panel orderOut:nil];
+    [self releaseBackingStore];
     return;
   }
   [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
     context.duration = duration;
     self->_panel.animator.alphaValue = 0;
   } completionHandler:^{
-    if (self->_fades == fade) [self->_panel orderOut:nil];
+    if (self->_fades == fade) [self releaseBackingStore];
   }];
 }
 
@@ -1246,6 +1269,15 @@ static NSRect Beside(NSRect badge, NSRect rect) {
   });
 }
 
+- (void)releaseBackingStore {
+  [_panel orderOut:nil];
+  NSRect frame = _panel.frame;
+  if (NSWidth(frame) > 1 || NSHeight(frame) > 1) {
+    [_panel setFrame:NSMakeRect(NSMinX(frame), NSMinY(frame), 1, 1) display:NO];
+  }
+  _bars.levels = nil;
+}
+
 - (void)fadeOut {
   NSUInteger generation = ++_generation;
   BOOL still = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
@@ -1253,7 +1285,7 @@ static NSRect Beside(NSRect badge, NSRect rect) {
     context.duration = still ? 0 : kBadgeFadeOutMs / 1000.0;
     self->_panel.animator.alphaValue = 0;
   } completionHandler:^{
-    if (generation == self->_generation) [self->_panel orderOut:nil];
+    if (generation == self->_generation) [self releaseBackingStore];
   }];
 }
 
@@ -1284,7 +1316,7 @@ static NSRect Beside(NSRect badge, NSRect rect) {
   ++_generation;
   _dictating = NO;
   _said = nil;
-  [_panel orderOut:nil];
+  [self releaseBackingStore];
 }
 
 - (void)show:(NSString *)label below:(NSRect)lineRect {
