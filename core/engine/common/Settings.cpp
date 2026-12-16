@@ -48,12 +48,6 @@ int Settings::DefaultValue(Setting setting) {
     case Setting::kEnglishPhraseFirst:
     case Setting::kAddWordCursor:
     case Setting::kSelectionKeys:
-    case Setting::kPackMeme:
-    case Setting::kPackTech:
-    case Setting::kPackAcg:
-    case Setting::kPackTaiwan:
-    case Setting::kPackMedical:
-    case Setting::kPackLegal:
       return 0;
     case Setting::kControlPunctuation:
 #ifdef __APPLE__
@@ -144,12 +138,6 @@ const char* Settings::Name(Setting setting) {
     case Setting::kSelectionKeys: return "SelectionKeys";
     case Setting::kShowModeBadge: return "ShowModeBadge";
     case Setting::kTabSwitchesMode: return "TabSwitchesMode";
-    case Setting::kPackMeme: return "PackMeme";
-    case Setting::kPackTech: return "PackTech";
-    case Setting::kPackAcg: return "PackAcg";
-    case Setting::kPackTaiwan: return "PackTaiwan";
-    case Setting::kPackMedical: return "PackMedical";
-    case Setting::kPackLegal: return "PackLegal";
     case Setting::kCount: break;
   }
   return "";

@@ -214,12 +214,6 @@ FCITX_CONFIGURATION(
     fcitx::OptionWithAnnotation<AddWordCursor, AddWordCursorI18NAnnotation> addWordCursor{
         this, "AddWordCursor", "加詞後游標", static_cast<AddWordCursor>(Settings::DefaultValue(Setting::kAddWordCursor))};
     fcitx::Option<bool> rememberChoices{this, "RememberChoices", "記住選過的字", DefaultFlag(Setting::kRememberChoices)};
-    fcitx::Option<bool> packMeme{this, "PackMeme", "迷因與網路用語", DefaultFlag(Setting::kPackMeme)};
-    fcitx::Option<bool> packTech{this, "PackTech", "資訊與 AI", DefaultFlag(Setting::kPackTech)};
-    fcitx::Option<bool> packAcg{this, "PackAcg", "動漫與遊戲", DefaultFlag(Setting::kPackAcg)};
-    fcitx::Option<bool> packTaiwan{this, "PackTaiwan", "台灣生活與專名", DefaultFlag(Setting::kPackTaiwan)};
-    fcitx::Option<bool> packMedical{this, "PackMedical", "醫學與藥品", DefaultFlag(Setting::kPackMedical)};
-    fcitx::Option<bool> packLegal{this, "PackLegal", "法律與法規", DefaultFlag(Setting::kPackLegal)};
     fcitx::OptionWithAnnotation<ProofMode, ProofModeI18NAnnotation> proofPreview{
         this, "ProofPreview", "輸入時的整句預覽", static_cast<ProofMode>(Settings::DefaultValue(Setting::kProofPreview))};
     fcitx::OptionWithAnnotation<ProofMode, ProofModeI18NAnnotation> choosingProof{
@@ -298,12 +292,6 @@ class ConfigSettings : public Settings {
       case Setting::kReturnAction: return static_cast<int>(*config_.returnAction);
       case Setting::kAddWordCursor: return static_cast<int>(*config_.addWordCursor);
       case Setting::kRememberChoices: return *config_.rememberChoices;
-      case Setting::kPackMeme: return *config_.packMeme;
-      case Setting::kPackTech: return *config_.packTech;
-      case Setting::kPackAcg: return *config_.packAcg;
-      case Setting::kPackTaiwan: return *config_.packTaiwan;
-      case Setting::kPackMedical: return *config_.packMedical;
-      case Setting::kPackLegal: return *config_.packLegal;
       case Setting::kEnglishMode: return *config_.englishMode;
       case Setting::kShiftToggle: return *config_.shiftToggle;
       case Setting::kFullWidthToggle: return *config_.fullWidthToggle;

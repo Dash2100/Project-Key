@@ -93,12 +93,11 @@ void Controller::makeComposer() {
   int japanese = JapaneseModeActive(env_) ? env_.settings->get(Setting::kJapanese) : 0;
   if (!env_.settings->flag(Setting::kFullWidthToggle)) env_.fullWidth = false;  // turned off while it was on
   ReloadUserPhrases(env_);
-  ReloadPhrasePacks(env_);
   if (env_.lm) env_.lm->setJuche(env_.settings->flag(Setting::kJuche));  // a new composition looks dates up again
   // The composer keeps the words it looked up, so new user phrases need a new one.
   ComposerSpec next{personal_, abbreviated, omitTones, fuzzy, rememberChoices, openWord,
                     zhuyinToEnglish, englishPhraseFirst, single, keyboardLayout, japanese,
-                    env_.models, env_.userPhrasesVersion, env_.phrasePacksVersion};
+                    env_.models, env_.userPhrasesVersion};
   if (composer_ && next == spec_) return;
   spec_ = next;
   japanese_ = japanese;
@@ -834,17 +833,11 @@ void Controller::commitWithAssociated(const std::string& text) {
     // phrases are those that start with the word's first character, in any reading.
     size_t first = 0;
     NextCodePoint(last.text, first);
-    bool exactReading =
-        last.reading.find(Composer::kAnyTone) == std::string::npos && last.reading.find(Reading::kOr) == std::string::npos;
-    std::vector<std::string> splitReadings =
-        exactReading ? McBopomofo::AssociatedPhrasesV2::SplitReadings(last.reading) : std::vector<std::string>{};
     std::vector<McBopomofo::AssociatedPhrasesV2::Phrase> found =
-        exactReading
-            ? env_.lm->findAssociatedPhrasesV2(last.text, splitReadings)
+        last.reading.find(Composer::kAnyTone) == std::string::npos && last.reading.find(Reading::kOr) == std::string::npos
+            ? env_.lm->findAssociatedPhrasesV2(last.text, McBopomofo::AssociatedPhrasesV2::SplitReadings(last.reading))
             : env_.lm->findAssociatedPhrasesV2(last.text.substr(0, first), {});
-    std::vector<std::string> packSuffixes = env_.lm->associatedPackPhrases(last.text, splitReadings);
     std::unordered_set<std::string> seen;
-    for (const std::string& suffix : packSuffixes) seen.insert(suffix);
     for (const auto& phrase : found) {
       if (phrase.value.size() > last.text.size() && phrase.value.starts_with(last.text)) {
         std::string suffix = phrase.value.substr(last.text.size());
@@ -874,14 +867,6 @@ void Controller::commitWithAssociated(const std::string& text) {
       }
       std::stable_sort(scored.begin(), scored.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
       for (size_t i = 0; i < scored.size(); i++) phrases[i] = std::move(scored[i].second);
-    }
-    // Keep enabled phrase-pack completions visible at the front of the associated row (capped so
-    // everyday associated phrases stay alongside them).
-    if (!packSuffixes.empty()) {
-      constexpr size_t kMaxPackAssociated = 3;
-      if (packSuffixes.size() > kMaxPackAssociated) packSuffixes.resize(kMaxPackAssociated);
-      phrases.insert(phrases.begin(), std::make_move_iterator(packSuffixes.begin()),
-                     std::make_move_iterator(packSuffixes.end()));
     }
     phrases.resize(firstRowSize(phrases));
   }

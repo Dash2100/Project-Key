@@ -8,17 +8,15 @@
 - common words that lose to their own characters (McBopomofo #889, a score formula broken in a
   Python 3 port), so the sentence is typed character by character;
 - optional --reported <reported-terms.tsv>: curated reachability regression guard;
-- optional --rejected <rejected-terms.tsv>: curated drop/floor regression guard;
-- optional --packs <packs_dir>: themed phrase pack syntax, reading, syllable, and score checks.
+- optional --rejected <rejected-terms.tsv>: curated drop/floor regression guard.
 
-Usage: check-dictionary.py [--reported FILE] [--rejected FILE] [--packs DIR] <data.txt>...
+Usage: check-dictionary.py [--reported FILE] [--rejected FILE] <data.txt>...
 (exits 1 on the first file with a fault)
 """
 import argparse
 import math
 import re
 import sys
-from pathlib import Path
 
 # reading: characters that must be among its first FIRST_PAGE words.
 FIRST_PAGE = 9
@@ -102,66 +100,7 @@ def check_rejected(rejected_path, rows):
     return faults
 
 
-def check_packs(packs_dir, best):
-    faults = []
-    packs_path = Path(packs_dir)
-    if not packs_path.is_dir():
-        return [f"packs directory not found: {packs_dir}"]
-    files = sorted(packs_path.glob("*.txt"))
-    if not files:
-        return [f"no *.txt phrase packs found in {packs_dir}"]
-    # Verify every pack declared in core/engine/common/PhrasePacks.h exists.
-    header = Path(__file__).resolve().parents[1] / "core/engine/common/PhrasePacks.h"
-    if header.is_file():
-        declared = re.findall(r'"([a-z0-9_-]+\.txt)"', header.read_text(encoding="utf-8"))
-        present = {p.name for p in files}
-        for name in declared:
-            if name not in present:
-                faults.append(f"pack {name} declared in PhrasePacks.h is missing from {packs_dir}")
-    for pack_file in files:
-        seen = set()
-        entries = 0
-        with open(pack_file, encoding="utf-8") as f:
-            for number, raw in enumerate(f, 1):
-                line = raw.strip()
-                if not line or line.startswith("#"):
-                    continue
-                cols = line.split()
-                if len(cols) not in (2, 3):
-                    faults.append(f"{pack_file.name}:{number}: expected 'word reading [score]'")
-                    continue
-                word, reading = cols[0], cols[1]
-                if not ZHUYIN_READING.match(reading):
-                    faults.append(f"{pack_file.name}:{number}: invalid Zhuyin reading '{reading}' for '{word}'")
-                    continue
-                syllables = reading.split("-")
-                if len(syllables) != len(word):
-                    faults.append(
-                        f"{pack_file.name}:{number}: syllable count ({len(syllables)}) != length ({len(word)}) for '{word}'"
-                    )
-                    continue
-                for s in syllables:
-                    if s not in best:
-                        faults.append(f"{pack_file.name}:{number}: syllable '{s}' in '{word}' has no character in data.txt")
-                if len(cols) == 3:
-                    try:
-                        score = float(cols[2])
-                    except ValueError:
-                        faults.append(f"{pack_file.name}:{number}: invalid score '{cols[2]}'")
-                        continue
-                    if not math.isfinite(score) or score >= 0.0:
-                        faults.append(f"{pack_file.name}:{number}: score must be finite and < 0 (got {cols[2]})")
-                key = (word, reading)
-                if key in seen:
-                    faults.append(f"{pack_file.name}:{number}: duplicate entry '{word} {reading}'")
-                seen.add(key)
-                entries += 1
-        if entries == 0:
-            faults.append(f"{pack_file.name}: pack has no entries")
-    return faults
-
-
-def check(path, reported_path=None, rejected_path=None, packs_dir=None):
+def check(path, reported_path=None, rejected_path=None):
     faults, rows, readings = [], {}, []
     with open(path, encoding="utf-8") as f:
         for number, line in enumerate(f, 1):
@@ -202,8 +141,6 @@ def check(path, reported_path=None, rejected_path=None, packs_dir=None):
         faults.extend(check_reported(reported_path, rows))
     if rejected_path:
         faults.extend(check_rejected(rejected_path, rows))
-    if packs_dir:
-        faults.extend(check_packs(packs_dir, best))
     return faults
 
 
@@ -212,12 +149,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reported", help="Path to reported-terms.tsv reachability guard")
     parser.add_argument("--rejected", help="Path to rejected-terms.tsv rejection/floor guard")
-    parser.add_argument("--packs", help="Path to core/data/packs directory to validate")
     parser.add_argument("dictionaries", nargs="+", help="data.txt files to check")
     args = parser.parse_args()
     failed = False
     for path in args.dictionaries:
-        faults = check(path, args.reported, args.rejected, args.packs)
+        faults = check(path, args.reported, args.rejected)
         print(f"{path}: {'ok' if not faults else f'{len(faults)} faults'}")
         for fault in faults[:50]:
             print("  " + fault)

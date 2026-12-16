@@ -107,7 +107,6 @@ cp ../../core/data/emoji.txt ../../core/data/EMOJI-NOTICE.txt "$APP/Contents/Res
 cp ../../core/data/english-words.txt ../../core/data/SCOWL-LICENSE.txt "$APP/Contents/Resources/"  # the English words typed among Zhuyin, and their license
 cp ../../core/data/TSCharacters.txt ../../core/data/OPENCC-LICENSE.txt "$APP/Contents/Resources/"  # OpenCC's table for 簡體中文, and its license
 cp -R ../../core/data/contributors "$APP/Contents/Resources/"
-cp -R ../../core/data/packs "$APP/Contents/Resources/"
 cp -R ../../core/data/mixed-words "$APP/Contents/Resources/"  # Taiwan mixed words & official casing
 cp ../../core/data/changelog.json "$APP/Contents/Resources/"  # Traditional Chinese changelog
 # From tools/bigram-trainer: the dictionary with the words McBopomofo lacks, replacing

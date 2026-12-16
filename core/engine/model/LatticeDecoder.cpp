@@ -893,8 +893,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
         if (!sentences_->encode({point})) readable = false, unread.insert(point);
       }
       if (ch.node->overridden || learned(prev, ch) || persistentBoost(prev, ch) >= 0.6 ||
-          (userSuggested(prev, ch) && persistentBoost(prev, ch) > 0.0) || !readable ||
-          (ch.unitCount >= 2 && lexicon.isPackPhrase(ch.node->reading, ch.value))) {
+          (userSuggested(prev, ch) && persistentBoost(prev, ch) > 0.0) || !readable) {
         protectedSpans.push_back({ch.start, ch.length, ch.value});
       }
     }

@@ -1614,69 +1614,6 @@ int main(int argc, char** argv) {
     assert(z.text() == "GitHub");
   }
 
-  // Optional themed phrase packs (Lexicon::loadPhrasePacks): overlaid in Zhuyin and Pinyin below user phrases
-  // and subject to excluded phrases.
-  {
-    std::string packPath = tempPath("ComposerTest-pack.txt");
-    std::string userPath = tempPath("ComposerTest-pack-user.txt");
-    std::string exclPath = tempPath("ComposerTest-pack-excl.txt");
-    {
-      std::ofstream out(packPath);
-      out << "# themed pack test\n";
-      out << "測包詞 ㄘㄜˋ-ㄅㄠ-ㄘˊ\n";
-      out << "低分詞 ㄉㄧ-ㄈㄣ-ㄘˊ -6.0\n";
-    }
-    assert(!lm->hasUnigrams("ㄘㄜˋ-ㄅㄠ-ㄘˊ"));
-    lm->loadPhrasePacks({packPath});
-    assert(lm->hasUnigrams("ㄘㄜˋ-ㄅㄠ-ㄘˊ"));
-    // Zhuyin decodes pack phrase cleanly.
-    {
-      Composer c(lm);
-      type(c, "hk41l h6");
-      assert(c.text() == "測包詞");
-    }
-    // Toneless Pinyin (TonelessIndex) also overlays pack phrases.
-    {
-      Composer py(lm, nullptr, nullptr, Composer::kContextWeight, Composer::kTrigramWeight,
-                  nullptr, Composer::kCharWeight, nullptr, false, false, false,
-                  Formosa::Mandarin::BopomofoKeyboardLayout::StandardLayout(), ProjectKey::Romanization::kHanyu);
-      type(py, "cebaoci");
-      assert(py.text() == "測包詞");
-    }
-    // User phrases outrank pack phrases for the same reading.
-    {
-      std::ofstream out(userPath);
-      out << "自訂詞 ㄘㄜˋ-ㄅㄠ-ㄘˊ\n";
-    }
-    lm->loadUserPhrases(userPath, "");
-    {
-      Composer c(lm);
-      type(c, "hk41l h6");
-      assert(c.text() == "自訂詞");
-    }
-    // Excluded phrases suppress pack phrases in both Zhuyin and Pinyin.
-    {
-      std::ofstream out(exclPath);
-      out << "測包詞 ㄘㄜˋ-ㄅㄠ-ㄘˊ\n";
-    }
-    lm->loadUserPhrases("", exclPath);
-    assert(!lm->hasUnigrams("ㄘㄜˋ-ㄅㄠ-ㄘˊ"));
-    {
-      Composer py(lm, nullptr, nullptr, Composer::kContextWeight, Composer::kTrigramWeight,
-                  nullptr, Composer::kCharWeight, nullptr, false, false, false,
-                  Formosa::Mandarin::BopomofoKeyboardLayout::StandardLayout(), ProjectKey::Romanization::kHanyu);
-      type(py, "cebaoci");
-      assert(py.text() != "測包詞");
-    }
-    // Clearing packs removes them cleanly.
-    lm->loadUserPhrases("", "");
-    lm->loadPhrasePacks({});
-    assert(!lm->hasUnigrams("ㄘㄜˋ-ㄅㄠ-ㄘˊ"));
-    std::remove(packPath.c_str());
-    std::remove(userPath.c_str());
-    std::remove(exclPath.c_str());
-  }
-
   // #60: toneless-pinyin homophones ranked past kWordsPerNode (e.g. 寄 at #28 under ㄐㄧ*) must be
   // admitted into the Viterbi lattice once learned in 2-char Han context (那就), without polluting
   // unrelated contexts (我記得 / 筆記本).

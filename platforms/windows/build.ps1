@@ -240,7 +240,6 @@ Copy-Item "$PSScriptRoot\..\..\core\data\emoji.txt", "$PSScriptRoot\..\..\core\d
 Copy-Item "$PSScriptRoot\..\..\core\data\english-words.txt", "$PSScriptRoot\..\..\core\data\SCOWL-LICENSE.txt" $Out  # the English words typed among Zhuyin, and their license
 Copy-Item "$PSScriptRoot\..\..\core\data\TSCharacters.txt", "$PSScriptRoot\..\..\core\data\OPENCC-LICENSE.txt" $Out  # OpenCC's table for 簡體中文, and its license
 Copy-Item "$PSScriptRoot\..\..\core\data\mixed-words" $Out -Recurse -Force  # Taiwan mixed English+Chinese words & official casing
-Copy-Item "$PSScriptRoot\..\..\core\data\packs" $Out -Recurse -Force  # optional themed Chinese phrase packs
 Copy-Item "$PSScriptRoot\..\..\LICENSE" "$Out\LICENSE.txt"
 if (Test-Path "$Trained\bigram.bin") { Copy-Item "$Trained\bigram.bin" $Out } else { Write-Host "no $Trained\bigram.bin`: building without context ranking" }
 if (Test-Path "$Trained\chars.bin") { Copy-Item "$Trained\chars.bin" $Out }

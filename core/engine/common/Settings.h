@@ -87,12 +87,6 @@ enum class Setting {
   kTabSwitchesMode,     // 轉換後切換語言: Tab turning 中 or 日 into English (kZhuyinToEnglish) switches to 英, and
                         // English into 中 or 日 (kEnglishToZhuyin) to that; off, 中 or 日 stays after the English, and
                         // 英 returns once the composition Tab made of English is sent or dropped
-  kPackMeme,            // 主題詞包: 迷因與網路用語 (core/data/packs/meme.txt)
-  kPackTech,            // 主題詞包: 資訊與 AI (core/data/packs/tech.txt)
-  kPackAcg,             // 主題詞包: 動漫與遊戲 (core/data/packs/acg.txt)
-  kPackTaiwan,          // 主題詞包: 台灣生活與專名 (core/data/packs/taiwan.txt)
-  kPackMedical,         // 主題詞包: 醫學與藥品 (core/data/packs/medical.txt)
-  kPackLegal,           // 主題詞包: 法律與法規 (core/data/packs/legal.txt)
   kCount,               // not a setting: how many there are, for a platform that registers every default
 };
 

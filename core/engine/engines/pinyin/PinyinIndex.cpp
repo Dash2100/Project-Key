@@ -496,23 +496,6 @@ std::shared_ptr<TonelessIndex> TonelessIndex::Build(const Lexicon& lexicon) {
     }
   }
 
-  // Build active phrase-pack lookup (excluding excluded phrases) so data.txt rows get raised in-place
-  // without duplicates, and pack-only words are appended after scanning data.txt.
-  std::unordered_map<std::string, float> packRemaining;
-  if (!lexicon.japanese_ && !lexicon.packEntries_.empty()) {
-    packRemaining.reserve(lexicon.packEntries_.size());
-    for (const auto& entry : lexicon.packEntries_) {
-      std::string key;
-      key.reserve(entry.readingLen + 1 + entry.wordLen);
-      key.append(lexicon.packSlice(entry.readingOff, entry.readingLen));
-      key.push_back('\t');
-      key.append(lexicon.packSlice(entry.wordOff, entry.wordLen));
-      if (!excluded.empty() && excluded.count(key)) continue;
-      auto [it, inserted] = packRemaining.emplace(std::move(key), entry.score);
-      if (!inserted && entry.score > it->second) it->second = entry.score;
-    }
-  }
-
   SyllableId sids[kMaxWordSyllables];
   uint8_t tones[kMaxWordSyllables];
 
@@ -557,17 +540,6 @@ std::shared_ptr<TonelessIndex> TonelessIndex::Build(const Lexicon& lexicon) {
       float score = static_cast<float>(std::strtod(scoreBuf, nullptr));
       if (!std::isfinite(score)) continue;
       if (IsOutsideBig5Character(word)) score -= static_cast<float>(kOutsideBig5Penalty);  // as Lexicon::getUnigrams
-      if (!packRemaining.empty()) {
-        std::string key;
-        key.reserve(reading.size() + 1 + word.size());
-        key.append(reading);
-        key.push_back('\t');
-        key.append(word);
-        if (auto it = packRemaining.find(key); it != packRemaining.end()) {
-          if (it->second > score) score = it->second;
-          packRemaining.erase(it);
-        }
-      }
 
       uint32_t cur = 0;
       for (size_t i = 0; i < count; i++) cur = findOrAddChild(cur, sids[i]);
@@ -579,37 +551,6 @@ std::shared_ptr<TonelessIndex> TonelessIndex::Build(const Lexicon& lexicon) {
       buildNodes[cur].postings.push_back(p);
     }
     lexicon.releasePages();
-  }
-
-  // 1.5. Overlay remaining phrase-pack entries not already in data.txt.
-  if (!packRemaining.empty()) {
-    for (const auto& entry : lexicon.packEntries_) {
-      std::string_view reading = lexicon.packSlice(entry.readingOff, entry.readingLen);
-      std::string_view word = lexicon.packSlice(entry.wordOff, entry.wordLen);
-      std::string key;
-      key.reserve(reading.size() + 1 + word.size());
-      key.append(reading);
-      key.push_back('\t');
-      key.append(word);
-      auto it = packRemaining.find(key);
-      if (it == packRemaining.end()) continue;
-      float packScore = it->second;
-      packRemaining.erase(it);
-      size_t count = parseReadingIds(reading, sids, tones);
-      if (count == 0) continue;
-      uint32_t cur = 0;
-      for (size_t i = 0; i < count; i++) cur = findOrAddChild(cur, sids[i]);
-      uint32_t extraIdx = static_cast<uint32_t>(index->extras_.size());
-      std::string readingStr(reading), wordStr(word);
-      index->extras_.push_back({std::move(readingStr), wordStr, wordStr});
-      Posting p;
-      p.lineOffset = UINT32_MAX;
-      p.extraIndex = extraIdx;
-      p.score = packScore;
-      p.packedTones = PackTones(tones, count);
-      p.flags = 0;
-      buildNodes[cur].postings.push_back(p);
-    }
   }
 
   // 2. Overlay user phrases (score 0.0, kFlagUser so they win over dictionary entries).

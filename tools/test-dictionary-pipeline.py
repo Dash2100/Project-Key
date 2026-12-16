@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Unit tests for the curated dictionary pipeline and themed phrase packs:
+"""Unit tests for the curated dictionary pipeline and split word lists:
 - tools/bigram-trainer/supplement.py curated (reported-terms.tsv & rejected-terms.tsv)
-- tools/check-dictionary.py (--reported, --rejected, --packs)
-- Real core/data/packs/*.txt and tools/bigram-trainer/{reported,rejected}-terms.tsv validation
+- tools/check-dictionary.py (--reported, --rejected)
+- tools/bigram-trainer/{reported,rejected}-terms.tsv and split English/mixed-words validation
 """
 import importlib.util
 import subprocess
@@ -14,7 +14,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SUPPLEMENT = ROOT / "tools/bigram-trainer/supplement.py"
 CHECK_DICT = ROOT / "tools/check-dictionary.py"
-PACKS_DIR = ROOT / "core/data/packs"
 REPORTED = ROOT / "tools/bigram-trainer/reported-terms.tsv"
 REJECTED = ROOT / "tools/bigram-trainer/rejected-terms.tsv"
 
@@ -101,32 +100,7 @@ class DictionaryPipelineTests(unittest.TestCase):
             self.assertEqual(len(rep_faults), 2)
             self.assertEqual(len(rej_faults), 2)
 
-    def test_check_packs_catches_faults(self):
-        cd = load_check_dictionary()
-        best = {"ㄆㄛˋ": -4.3, "ㄈㄤˊ": -4.2, "ㄇㄤˊ": -4.5, "ㄐㄩ": -5.5}
-        with tempfile.TemporaryDirectory() as tmp:
-            packs = Path(tmp)
-            (packs / "bad.txt").write_text(
-                "# malformed pack\n"
-                "破防 ㄆㄛˋ-ㄈㄤˊ\n"
-                "破防 ㄆㄛˋ-ㄈㄤˊ\n"          # duplicate
-                "破防 pofang\n"               # non-Zhuyin
-                "破防 ㄆㄛˋ\n"                # length mismatch
-                "破防 ㄆㄛˋ-ㄓㄨㄟ\n"         # unknown syllable
-                "盲狙 ㄇㄤˊ-ㄐㄩ 0.5\n",      # score >= 0
-                encoding="utf-8",
-            )
-            (packs / "empty.txt").write_text("# only comments\n", encoding="utf-8")
-            faults = cd.check_packs(packs, best)
-            joined = "\n".join(faults)
-            self.assertIn("duplicate entry", joined)
-            self.assertIn("invalid Zhuyin", joined)
-            self.assertIn("syllable count", joined)
-            self.assertIn("has no character", joined)
-            self.assertIn("score must be finite and < 0", joined)
-            self.assertIn("pack has no entries", joined)
-
-    def test_real_packs_and_curated_tables(self):
+    def test_real_curated_tables(self):
         cd = load_check_dictionary()
         # Locate a trained data.txt if present locally (otherwise fall back to McBopomofo build output).
         candidates = [
@@ -156,10 +130,6 @@ class DictionaryPipelineTests(unittest.TestCase):
                 rows.setdefault(fields[0], []).append((float(fields[2]), fields[1]))
         for ws in rows.values():
             ws.sort(reverse=True)
-        best = {r: ws[0][0] for r, ws in rows.items() if "-" not in r}
-
-        pack_faults = cd.check_packs(PACKS_DIR, best)
-        self.assertEqual(pack_faults, [], f"pack faults: {pack_faults}")
         if "mcbopomofo" not in str(data_file):
             self.assertEqual(cd.check_reported(REPORTED, rows), [])
             self.assertEqual(cd.check_rejected(REJECTED, rows), [])

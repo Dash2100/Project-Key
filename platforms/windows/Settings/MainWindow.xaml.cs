@@ -83,12 +83,6 @@ public sealed partial class MainWindow : Window {
     TypingStats.Toggled += (_, _) => SwitchLifeCard.IsEnabled = TypingStats.IsOn;
     Bind(DigitPicks, "DigitPicks", false);
     Bind(Juche, "Juche", false);
-    Bind(PackMeme, "PackMeme", false);
-    Bind(PackTech, "PackTech", false);
-    Bind(PackAcg, "PackAcg", false);
-    Bind(PackTaiwan, "PackTaiwan", false);
-    Bind(PackMedical, "PackMedical", false);
-    Bind(PackLegal, "PackLegal", false);
     // Keep custom limits set in the registry before the picker was available.
     int[] limits = [0, 2, 4, 8, 16, 32];
     int savedLimit = Read("CompositionLimit", 0);
