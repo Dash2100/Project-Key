@@ -2,15 +2,15 @@ Name:           fcitx5-projectkey
 Version:        %{pk_version}
 Release:        1%{?dist}
 Summary:        Zhuyin input method for Fcitx5
-License:        MIT AND Unicode-3.0 AND Apache-2.0
+License:        MIT AND Unicode-3.0 AND Apache-2.0 AND LicenseRef-SCOWL
 URL:            https://github.com/KoukeNeko/Project-Key
 # Made by package-rpm.sh, which also puts McBopomofo, llama.cpp and the models in it.
 Source0:        pk.tar.gz
 
 BuildRequires:  cmake, ninja-build, gcc-c++, python3, git, curl, pkgconf-pkg-config
-BuildRequires:  fcitx5-devel, enchant2-devel, libxcb-devel, cairo-devel, pango-devel, wayland-devel
+BuildRequires:  fcitx5-devel, libxcb-devel, cairo-devel, pango-devel, wayland-devel
 BuildRequires:  qt6-qtbase-devel, libadwaita-devel, libsoup3-devel, json-glib-devel
-Requires:       fcitx5, hunspell-en-US, fcitx5-projectkey-data = %{data_version}-3
+Requires:       fcitx5, fcitx5-projectkey-data = %{data_version}-3
 Recommends:     google-noto-sans-cjk-fonts
 
 %global debug_package %{nil}
@@ -63,13 +63,17 @@ rm -f %{buildroot}/usr/share/icons/hicolor/icon-theme.cache
 /usr/share/fcitx5/projectkey/EMOJI-NOTICE.txt
 /usr/share/fcitx5/projectkey/TSCharacters.txt
 /usr/share/fcitx5/projectkey/OPENCC-LICENSE.txt
+/usr/share/fcitx5/projectkey/english-words.txt
+/usr/share/fcitx5/projectkey/SCOWL-LICENSE.txt
 
 %files data
 /usr/share/fcitx5/projectkey
-# The emoji and OpenCC's table change with the program, not with the models and McBopomofo that
-# version this package.
+# The emoji, OpenCC's table and the English words change with the program, not with the models and
+# McBopomofo that version this package.
 %exclude /usr/share/fcitx5/projectkey/contributors
 %exclude /usr/share/fcitx5/projectkey/emoji.txt
 %exclude /usr/share/fcitx5/projectkey/EMOJI-NOTICE.txt
 %exclude /usr/share/fcitx5/projectkey/TSCharacters.txt
 %exclude /usr/share/fcitx5/projectkey/OPENCC-LICENSE.txt
+%exclude /usr/share/fcitx5/projectkey/english-words.txt
+%exclude /usr/share/fcitx5/projectkey/SCOWL-LICENSE.txt

@@ -87,7 +87,7 @@ struct Environment {
   uint64_t userPhrasesVersion = 0;  // changes with each load
   Romanization userPhrasesRomanization = Romanization::kNone;  // the layout's they were read in (Lexicon::loadUserPhrases)
   Settings* settings = nullptr;
-  // Whether text (letters and spaces) is correctly spelled English.
+  // Whether text (letters and spaces) is English words; UseNewestModels makes it the bundled english-words.txt's.
   std::function<bool(const std::string&)> isEnglish;
   // Grid columns a candidate takes, 1 to kMaxGridColumns.
   std::function<int(const std::string&)> columnsSpannedBy;

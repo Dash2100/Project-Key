@@ -56,6 +56,7 @@ targets:
       - path: ../../core/engine/model/PersonalModel.cpp
       - path: ../../core/engine/model/UserChoices.cpp
       - path: ../../core/engine/model/MixedWords.cpp
+      - path: ../../core/engine/model/EnglishWords.cpp
       - path: ../../core/engine/model/InputMacro.cpp
       - path: build/mcbopomofo/Source/Engine/AssociatedPhrasesV2.cpp
       - path: build/mcbopomofo/Source/Engine/ByteBlockBackedDictionary.cpp

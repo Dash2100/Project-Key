@@ -34,6 +34,7 @@
 #include "controller/LearningStore.h"
 #include "common/PhraseFile.h"
 #include "common/InputMenu.h"
+#include "model/EnglishWords.h"
 #include "model/Models.h"
 #include "common/PanelMetrics.h"
 #include "common/TypingStats.h"
@@ -1317,6 +1318,14 @@ int main(int argc, char** argv) {
     assert(!LoadSimplified("/nonexistent/TSCharacters.txt"));
     env.simplified = table;
   }
+  // The English words letters typed are taken for on every platform (core/data/english-words.txt).
+  {
+    EnglishWords english;
+    assert(!english.load("/nonexistent/english-words.txt"));
+    assert(english.load((std::filesystem::path(__FILE__).parent_path() / "../../data/english-words.txt").string()));
+    assert(english.contains("hello world") && english.contains("OK") && english.contains("Workshops"));
+    assert(!english.contains("helo") && !english.contains("hello wrld") && !english.contains(" ") && !english.contains(""));
+  }
   client.committed.clear();
   env.dictation.phase = DictationState::kTranscribing;  // as after Controller::transcribeDictation
   controller.insertDictation("我們");
@@ -2211,6 +2220,7 @@ int main(int argc, char** argv) {
     release(bundled, "2026-01-01", true);
     // Not in releases: the bundled one always serves.
     fs::copy_file(fs::path(argv[1]).parent_path() / "associated-phrases-v2.txt", bundled / "associated-phrases-v2.txt");
+    fs::copy_file(fs::path(__FILE__).parent_path() / "../../data/english-words.txt", bundled / "english-words.txt");
     release(downloaded / "2025-12-01", "2025-12-01", true);
     release(downloaded / "2026-03-01.partial", "2026-03-01", true);
     release(downloaded / "2026-04-01", "2026-04-01", false);
@@ -2220,6 +2230,7 @@ int main(int argc, char** argv) {
     assert(env.lm == before && env.models == loads);
     Environment starting;  // at start, with nothing to keep, the bundled models serve instead
     assert(UseNewestModels(starting, bundled.string(), downloaded.string()) && starting.lm && starting.lm->isDataModelLoaded());
+    assert(starting.isEnglish && starting.isEnglish("hello world") && !starting.isEnglish("helo"));
     fs::remove_all(downloaded / "2026-04-01");
     release(downloaded / "2026-02-01", "2026-02-01", true);
     assert(ModelsDirectory(bundled, downloaded) == downloaded / "2026-02-01");
@@ -3066,7 +3077,8 @@ int main(int argc, char** argv) {
     std::filesystem::path here = std::filesystem::path(__FILE__).parent_path();
     std::ifstream file(here / "MixedInput.tsv");
     std::vector<std::tuple<std::string, std::string, std::string>> cases;
-    // A spelling checker's words: the cases' English, names capitalized only (Taiwan), and single letters.
+    // The cases' English, names capitalized only (Taiwan), and single letters: not english-words.txt, whose
+    // abbreviations (af, kc) also spell keys typed for Zhuyin, which these cases are not about.
     std::set<std::string> dictionary;
     for (char c = 'a'; c <= 'z'; c++) dictionary.insert(std::string(1, c));
     for (std::string line; std::getline(file, line);) {
@@ -3098,7 +3110,7 @@ int main(int argc, char** argv) {
       local.settings = &prefs;
       local.lm = env.lm;
       local.mixedWords = mixedWords;
-      // Each word as Hunspell knows it, or in capitals (OK), as the Linux checker asks.
+      // Each word as written, or in capitals (OK).
       local.isEnglish = [&](const std::string& text) {
         std::stringstream words(text);
         bool any = false;
@@ -3217,7 +3229,8 @@ int main(int argc, char** argv) {
     std::filesystem::path here = std::filesystem::path(__FILE__).parent_path();
     std::ifstream file(here / "ZhuyinOrder.tsv");
     std::vector<std::vector<std::string>> sentences;
-    std::set<std::string> dictionary;  // a spelling checker's words: the sentences' English
+    // The sentences' English: not english-words.txt, where keys out of order spell abbreviations (kc for 喝).
+    std::set<std::string> dictionary;
     auto english = [](const std::string& token) {
       return std::all_of(token.begin(), token.end(), [](unsigned char c) { return std::isalpha(c); });
     };

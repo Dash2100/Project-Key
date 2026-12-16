@@ -164,7 +164,7 @@ build_deb() {
     '"$apt_update"'
     apt-get install -y --no-install-recommends ca-certificates git curl make build-essential dpkg-dev debhelper \
       fakeroot cmake ninja-build g++ python3 pkg-config libfcitx5core-dev libfcitx5config-dev libfcitx5utils-dev \
-      fcitx5-modules-dev libenchant-2-dev libxcb1-dev libxcb-xkb-dev libcairo2-dev libpango1.0-dev libwayland-dev qt6-base-dev \
+      fcitx5-modules-dev libxcb1-dev libxcb-xkb-dev libcairo2-dev libpango1.0-dev libwayland-dev qt6-base-dev \
       libadwaita-1-dev libsoup-3.0-dev libjson-glib-dev '"$qt5"
   fetch_source
   step "建置套件（下載詞庫與模型，需要數分鐘）"
@@ -177,7 +177,7 @@ build_rpm() {
   step "安裝建置所需的套件"
   as_root '
     dnf install -y rpm-build make tar gzip findutils git curl cmake ninja-build gcc-c++ python3 pkgconf-pkg-config \
-      fcitx5-devel enchant2-devel libxcb-devel cairo-devel pango-devel wayland-devel qt6-qtbase-devel libadwaita-devel \
+      fcitx5-devel libxcb-devel cairo-devel pango-devel wayland-devel qt6-qtbase-devel libadwaita-devel \
       libsoup3-devel json-glib-devel'
   fetch_source
   step "建置套件（下載詞庫與模型，需要數分鐘）"
@@ -189,7 +189,7 @@ build_rpm() {
 build_arch() {
   step "安裝建置所需的套件"
   as_root '
-    pacman -S --noconfirm --needed base-devel git cmake ninja python curl fcitx5 enchant hunspell-en_us libxcb cairo \
+    pacman -S --noconfirm --needed base-devel git cmake ninja python curl fcitx5 libxcb cairo \
       pango wayland qt6-base libadwaita libsoup3 json-glib'
   fetch_source
   step "建置套件（下載詞庫與模型，需要數分鐘）"

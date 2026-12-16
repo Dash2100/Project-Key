@@ -174,7 +174,7 @@ jobs:
     runs-on: ubuntu-latest
     container: archlinux:latest
     steps:
-      - run: pacman -Syu --noconfirm --needed base-devel git cmake ninja python curl fcitx5 enchant hunspell-en_us libxcb cairo pango wayland qt6-base libadwaita libsoup3 json-glib
+      - run: pacman -Syu --noconfirm --needed base-devel git cmake ninja python curl fcitx5 libxcb cairo pango wayland qt6-base libadwaita libsoup3 json-glib
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: python tools/fetch-contributors.py
         env:
@@ -204,7 +204,7 @@ jobs:
       - run: |
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates git curl make build-essential dpkg-dev debhelper fakeroot cmake ninja-build g++ python3 pkg-config \
-            libfcitx5core-dev libfcitx5config-dev libfcitx5utils-dev fcitx5-modules-dev libenchant-2-dev libxcb1-dev libxcb-xkb-dev libcairo2-dev libpango1.0-dev \
+            libfcitx5core-dev libfcitx5config-dev libfcitx5utils-dev fcitx5-modules-dev libxcb1-dev libxcb-xkb-dev libcairo2-dev libpango1.0-dev \
             libwayland-dev qt6-base-dev libadwaita-1-dev libsoup-3.0-dev libjson-glib-dev
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: python3 tools/fetch-contributors.py
@@ -221,7 +221,7 @@ jobs:
     runs-on: ubuntu-latest
     container: fedora:43
     steps:
-      - run: dnf install -y rpm-build make tar gzip findutils git curl cmake ninja-build gcc-c++ python3 pkgconf-pkg-config fcitx5-devel enchant2-devel libxcb-devel cairo-devel pango-devel wayland-devel qt6-qtbase-devel libadwaita-devel libsoup3-devel json-glib-devel
+      - run: dnf install -y rpm-build make tar gzip findutils git curl cmake ninja-build gcc-c++ python3 pkgconf-pkg-config fcitx5-devel libxcb-devel cairo-devel pango-devel wayland-devel qt6-qtbase-devel libadwaita-devel libsoup3-devel json-glib-devel
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: python3 tools/fetch-contributors.py
         env:
@@ -427,7 +427,7 @@ jobs:
             homepage "https://github.com/KoukeNeko/Project-Key"
             url "https://github.com/KoukeNeko/Project-Key/archive/refs/tags/v@VERSION@.tar.gz"
             sha256 "@SHA256@"
-            license all_of: ["MIT", "CC-BY-SA-4.0", "LGPL-2.1-or-later", "Unicode-3.0", "Apache-2.0"]  # the program; bigram.bin, chars.bin and sentence.bin; data.txt; emoji.txt; TSCharacters.txt
+            license all_of: ["MIT", "CC-BY-SA-4.0", "LGPL-2.1-or-later", "Unicode-3.0", "Apache-2.0", :cannot_represent]  # the program; bigram.bin, chars.bin and sentence.bin; data.txt; emoji.txt; TSCharacters.txt; english-words.txt (SCOWL's)
 
             livecheck do
               url :stable
@@ -492,7 +492,7 @@ jobs:
             def caveats
               <<~EOS
                 Built against the system's Fcitx5. On Debian or Ubuntu first install:
-                  sudo apt install g++ python3 pkg-config libfcitx5core-dev libfcitx5config-dev libfcitx5utils-dev fcitx5-modules-dev libenchant-2-dev libxcb1-dev libxcb-xkb-dev libcairo2-dev libpango1.0-dev libwayland-dev qt6-base-dev libadwaita-1-dev libsoup-3.0-dev libjson-glib-dev hunspell-en-us fonts-noto-cjk
+                  sudo apt install g++ python3 pkg-config libfcitx5core-dev libfcitx5config-dev libfcitx5utils-dev fcitx5-modules-dev libxcb1-dev libxcb-xkb-dev libcairo2-dev libpango1.0-dev libwayland-dev qt6-base-dev libadwaita-1-dev libsoup-3.0-dev libjson-glib-dev fonts-noto-cjk
                 (on Plasma 5, qtbase5-dev too).
 
                 Then run projectkey-link once: it links the files Fcitx5 and GNOME read into ~/.local/share.

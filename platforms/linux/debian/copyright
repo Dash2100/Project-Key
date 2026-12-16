@@ -30,5 +30,11 @@ Copyright: OpenCC contributors
 License: Apache-2.0
  See usr/share/fcitx5/projectkey/OPENCC-LICENSE.txt.
 
+Files: usr/share/fcitx5/projectkey/english-words.txt
+Copyright: Kevin Atkinson and the sources of SCOWL
+License: SCOWL
+ Made from SCOWL's en_US Hunspell dictionary;
+ see usr/share/fcitx5/projectkey/SCOWL-LICENSE.txt.
+
 License: MIT
  See the LICENSE file in the source repository.

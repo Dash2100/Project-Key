@@ -5,7 +5,6 @@
 // compositor's input method (Wayland's text input). Where they cannot go at the
 // caret, they go into Fcitx5's input panel and follow its theme.
 #include <dbus_public.h>
-#include <enchant.h>
 #include <fcitx-config/configuration.h>
 #include <fcitx-config/enum.h>
 #include <fcitx-config/iniparser.h>
@@ -360,41 +359,6 @@ int Span(const std::string& candidate) {
   }
   return std::clamp(static_cast<int>((width + 1.9) / 2), 1, kMaxGridColumns);
 }
-
-// English spelling, for the Tab conversion of English typed in 中: every word
-// of the keys must be a word in the en_US dictionary.
-class Spelling {
- public:
-  Spelling() : broker_(enchant_broker_init()) {
-    if (broker_) dict_ = enchant_broker_request_dict(broker_, "en_US");
-  }
-  ~Spelling() {
-    if (dict_) enchant_broker_free_dict(broker_, dict_);
-    if (broker_) enchant_broker_free(broker_);
-  }
-  bool ok() const { return dict_ != nullptr; }
-  bool isEnglish(const std::string& text) const {
-    if (!dict_) return false;
-    bool any = false;
-    for (size_t start = 0; start <= text.size();) {
-      size_t end = std::min(text.find(' ', start), text.size());
-      if (end > start) {
-        // Hunspell knows abbreviations in capitals only (CD, OK); macOS's checker takes cd and ok too.
-        std::string word = text.substr(start, end - start), upper = word;
-        for (char& c : upper) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-        auto known = [this](const std::string& w) { return enchant_dict_check(dict_, w.data(), static_cast<ssize_t>(w.size())) == 0; };
-        if (!known(word) && !known(upper)) return false;
-        any = true;
-      }
-      start = end + 1;
-    }
-    return any;
-  }
-
- private:
-  EnchantBroker* broker_ = nullptr;
-  EnchantDict* dict_ = nullptr;
-};
 
 // Takes Fcitx5's announcement of the input method switched to out of its panel (the overlay message
 // since 5.1.22, the panel's top line before) and returns its text.
@@ -1024,7 +988,6 @@ class Engine : public fcitx::InputMethodEngineV2 {
     environment_.personal = std::make_shared<PersonalModel>();
     if (!environment_.personalPath.empty()) environment_.personal->load(environment_.personalPath);
     environment_.settings = &settings_;
-    environment_.isEnglish = [this](const std::string& text) { return spelling_.isEnglish(text); };
     environment_.hintWindow = true;  // beside the candidate window, as on macOS and Windows (Session::showHint)
     environment_.columnsSpannedBy = [this](const std::string& candidate) {
       return gActive && gActive->ownPanel() ? panel_.span(candidate) : Span(candidate);
@@ -1435,7 +1398,9 @@ class Engine : public fcitx::InputMethodEngineV2 {
     if (!environment_.lm || !environment_.lm->isDataModelLoaded()) {
       problems.push_back(std::string("詞庫沒有載入（") + PROJECTKEY_DATA_DIR + "/data.txt）：請重新安裝");
     }
-    if (!spelling_.ok()) problems.push_back("沒有英文字典（Debian／Ubuntu 的 hunspell-en-us）：不會出現 Tab 英文提示");
+    if (!environment_.isEnglish) {
+      problems.push_back(std::string("英文詞表沒有載入（") + PROJECTKEY_DATA_DIR + "/english-words.txt）：請重新安裝");
+    }
     if (access(PROJECTKEY_SETTINGS, X_OK) != 0) problems.push_back("找不到設定程式 " + std::string(PROJECTKEY_SETTINGS));
     for (std::string& problem : panel_.problems()) problems.push_back(std::move(problem));
     std::string notes;
@@ -1463,7 +1428,6 @@ class Engine : public fcitx::InputMethodEngineV2 {
   fcitx::Instance* instance_;
   Config config_;
   ConfigSettings settings_;
-  Spelling spelling_;
   Panel panel_;  // before the sessions that show it
   Environment environment_;
   Session::Dictate dictate_ = [this](DictationStep step, fcitx::InputContext& ic) { return dictate(step, ic); };  // before factory_, whose sessions hold a ref to it

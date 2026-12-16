@@ -5,10 +5,8 @@
 #include <windows.h>
 #include <objbase.h>
 #include <sddl.h>
-#include <spellcheck.h>
 #include <winhttp.h>
 #include <winver.h>
-#include <wrl/client.h>
 
 #include <algorithm>
 #include <array>
@@ -40,7 +38,6 @@
 #include "model/Models.h"
 #include "common/Update.h"
 
-using Microsoft::WRL::ComPtr;
 using namespace ProjectKey;
 
 namespace {
@@ -202,16 +199,6 @@ std::atomic<std::chrono::steady_clock::rep> gSettingsLaunched{0};
 Environment gEnvironment;
 RegistrySettings gSettings;
 std::unique_ptr<Layout::Fonts> gFonts;
-ComPtr<ISpellChecker> gSpellChecker;
-
-bool IsEnglish(const std::string& text) {
-  if (!gSpellChecker) return false;
-  std::wstring wide = Widen(text);
-  ComPtr<IEnumSpellingError> errors;
-  if (FAILED(gSpellChecker->Check(wide.c_str(), &errors))) return false;
-  ComPtr<ISpellingError> error;
-  return errors->Next(&error) == S_FALSE;  // no misspelled word
-}
 
 // Requests are a key and at most a little text before the caret; anything
 // bigger is not from the text service, and reading it all could exhaust memory.
@@ -826,14 +813,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR arguments, int) {
   gEnvironment.userChoices = std::make_shared<UserChoices>();
   if (!gEnvironment.userChoicesPath.empty()) gEnvironment.userChoices->load(gEnvironment.userChoicesPath);
   gEnvironment.settings = &gSettings;
-  gEnvironment.isEnglish = IsEnglish;
   gEnvironment.hintWindow = true;
   gFonts = std::make_unique<Layout::Fonts>();
   gEnvironment.columnsSpannedBy = [](const std::string& candidate) { return gFonts->ok() ? gFonts->span(candidate) : 1; };
-  ComPtr<ISpellCheckerFactory> spelling;
-  if (SUCCEEDED(CoCreateInstance(__uuidof(SpellCheckerFactory), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&spelling)))) {
-    spelling->CreateSpellChecker(L"en-US", &gSpellChecker);
-  }
   std::thread(CheckForUpdates).detach();
   Panels::Start();
   // Starting up read the whole dictionary and much else once; typing reads back the little it needs.

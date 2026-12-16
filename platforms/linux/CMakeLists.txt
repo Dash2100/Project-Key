@@ -15,7 +15,6 @@ find_package(Fcitx5ModuleDBus REQUIRED)
 find_package(Fcitx5ModuleWayland REQUIRED)
 find_package(Fcitx5ModuleNotifications REQUIRED)
 find_package(PkgConfig REQUIRED)
-pkg_check_modules(ENCHANT REQUIRED IMPORTED_TARGET enchant-2)
 pkg_check_modules(PANEL REQUIRED IMPORTED_TARGET xcb xcb-xkb cairo cairo-xcb pangocairo wayland-client gio-2.0)
 find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
 include(GNUInstallDirs)
@@ -44,7 +43,7 @@ add_subdirectory("${MCBOPOMOFO}/Source/Engine" mcbopomofo EXCLUDE_FROM_ALL)
 target_compile_options(McBopomofoLMLib PRIVATE "SHELL:-include iterator")
 
 # The engine shared with macOS, Windows and iOS.
-add_library(engine STATIC "${CORE}/model/Lexicon.cpp" "${CORE}/model/LatticeDecoder.cpp" "${CORE}/engines/Composer.cpp" "${CORE}/engines/GridComposer.cpp" "${CORE}/engines/zhuyin/ZhuyinComposer.cpp" "${CORE}/engines/pinyin/Reading.cpp" "${CORE}/engines/pinyin/PinyinIndex.cpp" "${CORE}/engines/pinyin/PinyinComposer.cpp" "${CORE}/engines/japanese/JapaneseComposer.cpp" "${CORE}/model/Bigram.cpp" "${CORE}/model/CharModel.cpp" "${CORE}/model/SentenceModel.cpp" "${CORE}/model/PersonalModel.cpp" "${CORE}/model/UserChoices.cpp" "${CORE}/model/MixedWords.cpp" "${CORE}/controller/Controller.cpp" "${CORE}/controller/Environment.cpp" "${CORE}/controller/DictationController.cpp" "${CORE}/controller/ModeSwitch.cpp" "${CORE}/controller/CandidateGrid.cpp" "${CORE}/controller/Display.cpp" "${CORE}/common/Settings.cpp" "${CORE}/model/InputMacro.cpp")
+add_library(engine STATIC "${CORE}/model/Lexicon.cpp" "${CORE}/model/LatticeDecoder.cpp" "${CORE}/engines/Composer.cpp" "${CORE}/engines/GridComposer.cpp" "${CORE}/engines/zhuyin/ZhuyinComposer.cpp" "${CORE}/engines/pinyin/Reading.cpp" "${CORE}/engines/pinyin/PinyinIndex.cpp" "${CORE}/engines/pinyin/PinyinComposer.cpp" "${CORE}/engines/japanese/JapaneseComposer.cpp" "${CORE}/model/Bigram.cpp" "${CORE}/model/CharModel.cpp" "${CORE}/model/SentenceModel.cpp" "${CORE}/model/PersonalModel.cpp" "${CORE}/model/UserChoices.cpp" "${CORE}/model/MixedWords.cpp" "${CORE}/model/EnglishWords.cpp" "${CORE}/controller/Controller.cpp" "${CORE}/controller/Environment.cpp" "${CORE}/controller/DictationController.cpp" "${CORE}/controller/ModeSwitch.cpp" "${CORE}/controller/CandidateGrid.cpp" "${CORE}/controller/Display.cpp" "${CORE}/common/Settings.cpp" "${CORE}/model/InputMacro.cpp")
 target_include_directories(engine PUBLIC "${CORE}" "${MCBOPOMOFO}/Source/Engine")
 find_package(Threads REQUIRED)  # SentenceModel's matrix products
 target_link_libraries(engine PUBLIC McBopomofoLMLib MandarinLib gramambular2_lib Threads::Threads)
@@ -105,7 +104,7 @@ add_library(projectkey MODULE Sources/ProjectKey.cpp Sources/Panel.cpp Sources/X
   ${WAYLAND_PROTOCOL_SOURCES})
 target_include_directories(projectkey PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(projectkey PRIVATE engine Fcitx5::Core Fcitx5::Utils Fcitx5::Module::DBus Fcitx5::Module::Wayland Fcitx5::Module::Notifications
-  PkgConfig::ENCHANT PkgConfig::PANEL)
+  PkgConfig::PANEL)
 if(Fcitx5Core_VERSION VERSION_GREATER_EQUAL 5.1.11)
   target_compile_definitions(projectkey PRIVATE PROJECTKEY_CUSTOM_INFO)
 endif()
@@ -188,6 +187,8 @@ install(FILES "${MCBOPOMOFO}/Source/Data/data.txt" "${MCBOPOMOFO}/Source/Data/as
 install(FILES "${MCBOPOMOFO}/LICENSE.txt" RENAME McBopomofo-LICENSE.txt DESTINATION "${DATA_DIR}")
 # The emoji, and the license of their annotations (tools/emoji/build-emoji.py).
 install(FILES ../../core/data/emoji.txt ../../core/data/EMOJI-NOTICE.txt DESTINATION "${DATA_DIR}")
+# The English words typed among Zhuyin, and their license (tools/english-words/build-english-words.py).
+install(FILES ../../core/data/english-words.txt ../../core/data/SCOWL-LICENSE.txt DESTINATION "${DATA_DIR}")
 # OpenCC's table for 簡體中文, and its license.
 install(DIRECTORY ../../core/data/contributors DESTINATION "${DATA_DIR}")
 install(FILES ../../core/data/TSCharacters.txt ../../core/data/OPENCC-LICENSE.txt ../../core/data/mixed-words.txt ../../core/data/changelog.json DESTINATION "${DATA_DIR}")

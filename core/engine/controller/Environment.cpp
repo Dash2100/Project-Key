@@ -6,6 +6,7 @@
 
 #include "common/FileReads.h"
 #include "controller/LearningStore.h"
+#include "model/EnglishWords.h"
 #include "model/Models.h"
 
 namespace ProjectKey {
@@ -65,6 +66,12 @@ bool UseNewestModels(Environment& env, const std::string& bundled, const std::st
   if (!env.mixedWords) {
     env.mixedWords = std::make_shared<MixedWords>();
     env.mixedWords->load(Utf8(Path(bundled) / "mixed-words.txt"));
+  }
+  if (!env.isEnglish) {  // likewise
+    auto english = std::make_shared<EnglishWords>();
+    if (english->load(Utf8(Path(bundled) / "english-words.txt"))) {
+      env.isEnglish = [english](const std::string& text) { return english->contains(text); };
+    }
   }
   lm->loadAssociatedPhrasesV2(Utf8(Path(bundled) / "associated-phrases-v2.txt").c_str());  // likewise
   env.japanesePath = Utf8(Path(bundled) / "japanese.txt");  // likewise, and read when 日 is first switched to

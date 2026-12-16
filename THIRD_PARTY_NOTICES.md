@@ -20,7 +20,8 @@ Project Key 本體以 **MIT License**（`SPDX: MIT`）授權發布，詳見 [`LI
 | **miniaudio** | 隨 llama.cpp `b12283` 附帶 | `Unlicense OR MIT-0` | 隨 llama.cpp 建置並連結（語音錄音） | 上游 `LICENSE` |
 | **OpenCC 繁簡轉換表** | `ver. 1.4.2` | `Apache-2.0` | 隨專案與發行版散布（`core/data/TSCharacters.txt`） | [`OPENCC-LICENSE.txt`](core/data/OPENCC-LICENSE.txt) |
 | **Unicode CLDR / Emoji 資料** | CLDR + `emoji-test.txt` | `Unicode-3.0` | 隨專案與發行版散布（`core/data/emoji.txt`） | [`EMOJI-NOTICE.txt`](core/data/EMOJI-NOTICE.txt) |
-| **Wayland 協定 XML** | 6 份協定（見 1.5 節） | `MIT` | 隨專案散布（Linux 建置期產生介面碼） | 各 XML 檔 `<copyright>` |
+| **SCOWL 英文詞表** | `2020.12.07`（en_US，size 60） | `LicenseRef-SCOWL` | 隨專案與發行版散布（`core/data/english-words.txt`） | [`SCOWL-LICENSE.txt`](core/data/SCOWL-LICENSE.txt) |
+| **Wayland 協定 XML** | 6 份協定（見 1.6 節） | `MIT` | 隨專案散布（Linux 建置期產生介面碼） | 各 XML 檔 `<copyright>` |
 | **Windows App SDK / CommunityToolkit** | `2.6.5` / `8.2.251219` | `MIT` | Windows 設定視窗（NuGet 建置納入） | NuGet 套件中繼資料 |
 | **補充詞庫（`data.txt`）** | `models-*` 發行版 | `LGPL-2.1-or-later` | 執行期獨立讀取、可替換 | [`MODELS-NOTICE.txt`](tools/bigram-trainer/MODELS-NOTICE.txt)、[`LICENSE-LGPL-2.1.txt`](tools/bigram-trainer/LICENSE-LGPL-2.1.txt) |
 | **上下文語言模型（`bigram.bin`、`chars.bin`、`sentence.bin`）** | `models-*` 發行版 | `CC-BY-SA-4.0` | 執行期獨立讀取、可替換（僅含統計與權重，不含原文） | [`MODELS-NOTICE.txt`](tools/bigram-trainer/MODELS-NOTICE.txt) |
@@ -94,7 +95,16 @@ SOFTWARE.
 - **授權條款**：`Unicode-3.0`（Unicode License v3）
 - **隨附條文**：[`core/data/EMOJI-NOTICE.txt`](core/data/EMOJI-NOTICE.txt)（各平台安裝包均隨 `emoji.txt` 一同安裝此聲明）
 
-### 1.5 Wayland 協定 XML 定義（Linux）
+### 1.5 SCOWL 英文詞表
+
+- **檔案位置**：[`core/data/english-words.txt`](core/data/english-words.txt)（由 [`tools/english-words/build-english-words.py`](tools/english-words/build-english-words.py) 展開 SCOWL en_US Hunspell 詞典之詞綴產生）
+- **上游來源**：[SCOWL](http://wordlist.aspell.net/)（Spell Checker Oriented Word Lists）`hunspell-en_US-2020.12.07`，即 SCOWL size 60
+- **著作權聲明**：`Copyright 2000-2018 by Kevin Atkinson`，及其收錄來源之著作權人
+- **授權條款**：SCOWL 授權（寬鬆授權，須保留著作權與許可聲明；SPDX 授權清單無對應識別碼，套件中繼資料記為 `LicenseRef-SCOWL`）。收錄來源另含 public domain 詞表、WordNet 1.6 授權與 Ispell 之 BSD 式授權，條文均載於隨附檔案
+- **隨附條文**：[`core/data/SCOWL-LICENSE.txt`](core/data/SCOWL-LICENSE.txt)（各平台安裝包均隨 `english-words.txt` 一同安裝此條文）
+- **使用說明**：注音模式判斷所打字母是否為英文（行內英文與 Tab 英文提示）時查詢此詞表，各平台相同，不使用系統拼字檢查。
+
+### 1.6 Wayland 協定 XML 定義（Linux）
 
 [`platforms/linux/protocols/`](platforms/linux/protocols/) 目錄包含以下六份 Wayland 協定 XML 規格檔，於 Linux 建置期由 `wayland-scanner` 產生 C 介面程式碼並連結至 Fcitx5 附加元件。所有檔案均以 `MIT` 授權發布，完整著作權與授權聲明載於各 XML 檔案開頭之 `<copyright>` 區段：
 
@@ -107,7 +117,7 @@ SOFTWARE.
 | `input-method-unstable-v2.xml` | `wlroots`（`input-method-unstable-v2`） | `Copyright © 2008-2011 Kristian Høgsberg, 2010-2013 Intel Corporation, 2012-2013 Collabora, Ltd., 2015-2016 Jan Arne Petersen, 2017-2018 Red Hat, Inc., 2018 Purism SPC` | `MIT` |
 | `viewporter.xml` | `wayland-protocols`（`stable/viewporter`） | `Copyright © 2013-2016 Collabora, Ltd.` | `MIT` |
 
-### 1.6 Windows 設定視窗 NuGet 套件
+### 1.7 Windows 設定視窗 NuGet 套件
 
 [`platforms/windows/Settings/ProjectKeySettings.csproj`](platforms/windows/Settings/ProjectKeySettings.csproj) 於建置期透過 NuGet 取得以下套件：
 
@@ -117,11 +127,11 @@ SOFTWARE.
 | [`CommunityToolkit.WinUI.Controls.SettingsControls`](https://github.com/CommunityToolkit/Windows) | `8.2.251219` | `MIT` | 設定項目控制項，隨設定程式建置納入 |
 | `Microsoft.Windows.SDK.BuildTools` | `10.0.28000.2957` | Microsoft Software License Terms | 僅限建置期工具，不隨程式散布 |
 
-### 1.7 系統動態連結相依項目（不隨專案散布）
+### 1.8 系統動態連結相依項目（不隨專案散布）
 
 以下相依函式庫於執行期由目標作業系統或 Linux 發行版套件管理員動態載入，本專案原始碼與發行版安裝包均未隨附其二進位檔：
 
-- **Linux（Fcitx5 附加元件與設定視窗）**：`Fcitx5`（`Core`、`Utils`、`Module::DBus`、`Module::Wayland`、`Module::Notifications`）、`Enchant-2`、`XCB`／`xcb-xkb`、`Cairo`／`Pango`、`wayland-client`、`GLib/GIO`、`Qt 5`／`Qt 6`（`Widgets`、`DBus`、`Network`），以及選用之 `libadwaita-1`、`libsoup-3.0` 與 `json-glib-1.0`（GTK 設定視窗）。
+- **Linux（Fcitx5 附加元件與設定視窗）**：`Fcitx5`（`Core`、`Utils`、`Module::DBus`、`Module::Wayland`、`Module::Notifications`）、`XCB`／`xcb-xkb`、`Cairo`／`Pango`、`wayland-client`、`GLib/GIO`、`Qt 5`／`Qt 6`（`Widgets`、`DBus`、`Network`），以及選用之 `libadwaita-1`、`libsoup-3.0` 與 `json-glib-1.0`（GTK 設定視窗）。
 - **macOS／iOS**：作業系統內建框架（`InputMethodKit`、`Cocoa`、`Accelerate`、`UIKit` 等）。
 
 ---

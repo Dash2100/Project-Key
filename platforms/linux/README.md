@@ -20,12 +20,12 @@ curl -fsSL https://raw.githubusercontent.com/KoukeNeko/Project-Key/main/platform
 
 ## 從原始碼建置
 
-須具備 CMake、Ninja、C++20 編譯器、Python 3，以及 Fcitx5、Enchant、Cairo、Pango、Wayland（含 `wayland-scanner`）與 Qt（Plasma 6 用 Qt 6，Plasma 5 用 `qtbase5-dev`）開發檔；GNOME 版設定視窗另須 `libadwaita`（1.5+）、`libsoup 3` 與 `json-glib`。
+須具備 CMake、Ninja、C++20 編譯器、Python 3，以及 Fcitx5、Cairo、Pango、Wayland（含 `wayland-scanner`）與 Qt（Plasma 6 用 Qt 6，Plasma 5 用 `qtbase5-dev`）開發檔；GNOME 版設定視窗另須 `libadwaita`（1.5+）、`libsoup 3` 與 `json-glib`。
 
 Debian／Ubuntu 範例：
 
 ```sh
-sudo apt install cmake ninja-build g++ python3 git libfcitx5core-dev libfcitx5config-dev libfcitx5utils-dev fcitx5-modules-dev libenchant-2-dev libxcb1-dev libxcb-xkb-dev libcairo2-dev libpango1.0-dev libwayland-dev qt6-base-dev libadwaita-1-dev libsoup-3.0-dev libjson-glib-dev hunspell-en-us fonts-noto-cjk
+sudo apt install cmake ninja-build g++ python3 git libfcitx5core-dev libfcitx5config-dev libfcitx5utils-dev fcitx5-modules-dev libxcb1-dev libxcb-xkb-dev libcairo2-dev libpango1.0-dev libwayland-dev qt6-base-dev libadwaita-1-dev libsoup-3.0-dev libjson-glib-dev fonts-noto-cjk
 platforms/linux/build.sh                       # 編譯引擎與附加元件、產生詞庫並執行測試
 sudo cmake --install platforms/linux/build     # 安裝到 /usr
 ```

@@ -130,7 +130,7 @@ $engineSources = @('AssociatedPhrasesV2', 'ByteBlockBackedDictionary', 'McBopomo
   ForEach-Object { "$Engine\$_.cpp" }
 $engineSources += "$Engine\gramambular2\reading_grid.cpp", "$Engine\Mandarin\Mandarin.cpp"
 $engineObjects = @(Compile 'mcbopomofo' $engineSources @('/W0'))
-$coreSources = @("$Core\model\Lexicon.cpp", "$Core\model\LatticeDecoder.cpp", "$Core\engines\Composer.cpp", "$Core\engines\GridComposer.cpp", "$Core\engines\zhuyin\ZhuyinComposer.cpp", "$Core\engines\pinyin\Reading.cpp", "$Core\engines\pinyin\PinyinIndex.cpp", "$Core\engines\pinyin\PinyinComposer.cpp", "$Core\engines\japanese\JapaneseComposer.cpp", "$Core\model\Bigram.cpp", "$Core\model\CharModel.cpp", "$Core\model\SentenceModel.cpp", "$Core\model\PersonalModel.cpp", "$Core\model\UserChoices.cpp", "$Core\model\MixedWords.cpp", "$Core\controller\Controller.cpp", "$Core\controller\Environment.cpp", "$Core\controller\DictationController.cpp", "$Core\controller\ModeSwitch.cpp", "$Core\controller\CandidateGrid.cpp", "$Core\controller\Display.cpp", "$Core\common\Settings.cpp", "$Core\model\InputMacro.cpp")
+$coreSources = @("$Core\model\Lexicon.cpp", "$Core\model\LatticeDecoder.cpp", "$Core\engines\Composer.cpp", "$Core\engines\GridComposer.cpp", "$Core\engines\zhuyin\ZhuyinComposer.cpp", "$Core\engines\pinyin\Reading.cpp", "$Core\engines\pinyin\PinyinIndex.cpp", "$Core\engines\pinyin\PinyinComposer.cpp", "$Core\engines\japanese\JapaneseComposer.cpp", "$Core\model\Bigram.cpp", "$Core\model\CharModel.cpp", "$Core\model\SentenceModel.cpp", "$Core\model\PersonalModel.cpp", "$Core\model\UserChoices.cpp", "$Core\model\MixedWords.cpp", "$Core\model\EnglishWords.cpp", "$Core\controller\Controller.cpp", "$Core\controller\Environment.cpp", "$Core\controller\DictationController.cpp", "$Core\controller\ModeSwitch.cpp", "$Core\controller\CandidateGrid.cpp", "$Core\controller\Display.cpp", "$Core\common\Settings.cpp", "$Core\model\InputMacro.cpp")
 if ($Llama) { $coreSources += "$Core\speech\SpeechModel.cpp", "$Core\speech\BlackBear.cpp", "$Core\speech\Microphone.cpp" }
 $engineObjects += Compile 'engine' $coreSources
 Invoke-Native lib.exe /nologo "/OUT:$Obj\engine.lib" @engineObjects
@@ -237,6 +237,7 @@ if (Test-Path "$Trained\data.txt") { Copy-Item "$Trained\data.txt" $Out } else {
 Copy-Item $Associated $Out  # derived from McBopomofo's data.txt, whichever dictionary is used
 Copy-Item "$Mcb\LICENSE.txt" "$Out\McBopomofo-LICENSE.txt"
 Copy-Item "$PSScriptRoot\..\..\core\data\emoji.txt", "$PSScriptRoot\..\..\core\data\EMOJI-NOTICE.txt" $Out  # the emoji, and the license of their annotations
+Copy-Item "$PSScriptRoot\..\..\core\data\english-words.txt", "$PSScriptRoot\..\..\core\data\SCOWL-LICENSE.txt" $Out  # the English words typed among Zhuyin, and their license
 Copy-Item "$PSScriptRoot\..\..\core\data\TSCharacters.txt", "$PSScriptRoot\..\..\core\data\OPENCC-LICENSE.txt" $Out  # OpenCC's table for 簡體中文, and its license
 Copy-Item "$PSScriptRoot\..\..\core\data\mixed-words.txt" $Out  # Taiwan mixed English+Chinese words & official casing
 Copy-Item "$PSScriptRoot\..\..\LICENSE" "$Out\LICENSE.txt"

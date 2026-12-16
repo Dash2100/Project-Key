@@ -30,7 +30,7 @@ if [ "${1:-}" = --require-models ]; then
 fi
 BUILD=build
 CORE=../../core/engine  # the engine shared with Windows
-ENGINE="$CORE/model/Lexicon.cpp $CORE/model/LatticeDecoder.cpp $CORE/engines/Composer.cpp $CORE/engines/GridComposer.cpp $CORE/engines/zhuyin/ZhuyinComposer.cpp $CORE/engines/pinyin/Reading.cpp $CORE/engines/pinyin/PinyinIndex.cpp $CORE/engines/pinyin/PinyinComposer.cpp $CORE/engines/japanese/JapaneseComposer.cpp $CORE/model/Bigram.cpp $CORE/model/CharModel.cpp $CORE/model/SentenceModel.cpp $CORE/model/PersonalModel.cpp $CORE/model/UserChoices.cpp $CORE/model/MixedWords.cpp $CORE/controller/Controller.cpp $CORE/controller/Environment.cpp $CORE/controller/DictationController.cpp $CORE/controller/ModeSwitch.cpp $CORE/controller/CandidateGrid.cpp $CORE/controller/Display.cpp $CORE/common/Settings.cpp $CORE/model/InputMacro.cpp"
+ENGINE="$CORE/model/Lexicon.cpp $CORE/model/LatticeDecoder.cpp $CORE/engines/Composer.cpp $CORE/engines/GridComposer.cpp $CORE/engines/zhuyin/ZhuyinComposer.cpp $CORE/engines/pinyin/Reading.cpp $CORE/engines/pinyin/PinyinIndex.cpp $CORE/engines/pinyin/PinyinComposer.cpp $CORE/engines/japanese/JapaneseComposer.cpp $CORE/model/Bigram.cpp $CORE/model/CharModel.cpp $CORE/model/SentenceModel.cpp $CORE/model/PersonalModel.cpp $CORE/model/UserChoices.cpp $CORE/model/MixedWords.cpp $CORE/model/EnglishWords.cpp $CORE/controller/Controller.cpp $CORE/controller/Environment.cpp $CORE/controller/DictationController.cpp $CORE/controller/ModeSwitch.cpp $CORE/controller/CandidateGrid.cpp $CORE/controller/Display.cpp $CORE/common/Settings.cpp $CORE/model/InputMacro.cpp"
 MCB=$BUILD/mcbopomofo
 APP=$BUILD/ProjectKey.app
 CXXFLAGS="-std=c++20 -O2 -Wall -mmacosx-version-min=13.0 -I$MCB/Source/Engine -I$CORE -I$BUILD"
@@ -103,6 +103,7 @@ cp ../linux/fcitx-projectkey.svg "$APP/Contents/Resources/"  # the icon, drawn b
 cp -R Resources/*.lproj "$APP/Contents/Resources/"
 cp "$MCB/LICENSE.txt" "$APP/Contents/Resources/McBopomofo-LICENSE.txt"
 cp ../../core/data/emoji.txt ../../core/data/EMOJI-NOTICE.txt "$APP/Contents/Resources/"  # the emoji, and the license of their annotations
+cp ../../core/data/english-words.txt ../../core/data/SCOWL-LICENSE.txt "$APP/Contents/Resources/"  # the English words typed among Zhuyin, and their license
 cp ../../core/data/TSCharacters.txt ../../core/data/OPENCC-LICENSE.txt "$APP/Contents/Resources/"  # OpenCC's table for 簡體中文, and its license
 cp -R ../../core/data/contributors "$APP/Contents/Resources/"
 cp ../../core/data/mixed-words.txt ../../core/data/changelog.json "$APP/Contents/Resources/"  # Taiwan mixed words & Traditional Chinese changelog

@@ -699,15 +699,6 @@ ProjectKey::Environment &SharedEnvironment() {
       NSTimeInterval interval = std::chrono::duration<double>(ProjectKey::kUpdateCheckInterval).count();
       [NSTimer scheduledTimerWithTimeInterval:interval repeats:YES block:^(NSTimer *) { CheckForUpdate(settings); }];
     }
-    env->isEnglish = [](const std::string &text) {
-      NSRange misspelled = [NSSpellChecker.sharedSpellChecker checkSpellingOfString:String(text)
-                                                                         startingAt:0
-                                                                           language:@"en"
-                                                                               wrap:NO
-                                                             inSpellDocumentWithTag:0
-                                                                          wordCount:NULL];
-      return misspelled.location == NSNotFound;
-    };
     env->columnsSpannedBy = [](const std::string &candidate) {
       return static_cast<int>([PKCandidatePanel columnsSpannedBy:String(candidate)]);
     };
