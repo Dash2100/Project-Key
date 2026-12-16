@@ -391,7 +391,8 @@ IComposer::KeyResult ZhuyinComposer::typeReadingKey(char key, bool singleSyllabl
         }
       }
       bool reordered = endsReordered(activeRunKeys() + sylKeys);
-      if (canRecover || hasMixedPrefixTail || reordered) {
+      bool corrects = !abbreviated_ && !omitTones_;  // the run may end in a syllable a key corrected
+      if (canRecover || hasMixedPrefixTail || reordered || corrects) {
         std::string savedPending = pendingKeys_;
         bool savedOver = pendingOverwritten_;
         bool savedSoft = pendingSoftSpace_;
@@ -400,7 +401,7 @@ IComposer::KeyResult ZhuyinComposer::typeReadingKey(char key, bool singleSyllabl
         reparseActiveRun();
         bool matchedMixed = !meta_.empty() && grid_.cursor() > 0 && meta_[grid_.cursor() - 1].isMixed;
         bool matchedPrefix = mixedConfig_.mixedWords && mixedConfig_.mixedWords->hasPrefix(pendingKeys_);
-        if (matchedMixed || matchedPrefix || hasMixedPrefixTail || reordered) return KeyResult::kHandled;
+        if (matchedMixed || matchedPrefix || hasMixedPrefixTail || reordered || endsToned()) return KeyResult::kHandled;
         reading_ = untoned;
         pendingKeys_ = std::move(savedPending);
         pendingOverwritten_ = savedOver;
@@ -441,8 +442,27 @@ IComposer::KeyResult ZhuyinComposer::completeWithFirstTone() {
     pendingOverwritten_ = false;
     pendingSoftSpace_ = false;
     if (mixedActive()) reparseActiveRun();
+  } else if (mixedActive() && !abbreviated_ && !omitTones_) {
+    // English took the symbols a key then corrected: the run read again may end in that syllable.
+    std::string pending = pendingKeys_;
+    bool over = pendingOverwritten_, soft = pendingSoftSpace_;
+    pendingKeys_ += ' ';
+    reparseActiveRun();
+    if (endsToned()) return KeyResult::kHandled;
+    reading_ = untoned;
+    pendingKeys_ = std::move(pending);
+    pendingOverwritten_ = over;
+    pendingSoftSpace_ = soft;
+    reparseActiveRun();
   }
   return res;
+}
+
+// After reparseActiveRun, whether the run ends in a toned Zhuyin syllable, nothing left open.
+bool ZhuyinComposer::endsToned() const {
+  size_t cursor = grid_.cursor();
+  return reading_.isEmpty() && pendingKeys_.empty() && cursor > 0 && !meta_[cursor - 1].isMixed &&
+         meta_[cursor - 1].toned;
 }
 
 IComposer::KeyResult ZhuyinComposer::insertPendingSyllable(const BopomofoReadingBuffer& untoned,
@@ -1704,6 +1724,43 @@ void ZhuyinComposer::reparseActiveRun() {
       }
       edges.push_back(std::move(e));
     }
+  }
+
+  // Where a key replaces the one in its place (neither 簡拼 nor 省略聲調), a syllable one key corrected (ㄏㄠ,
+  // then ㄡ and the tone), as the reading buffer takes it, even through symbols that make no syllable (ㄐㄧㄞ
+  // before ㄤ): the edge above marks it overwritten, as it does English's letters (hello).
+  for (size_t i = 0; i < N && !abbreviated_ && !omitTones_; i++) {
+    BopomofoReadingBuffer buf(layout);
+    size_t pos = i;
+    int replaced = 0;
+    bool toned = false, repeated = false;
+    for (; pos < N && !toned; pos++) {
+      char c = rawKeys[pos];
+      if (c == ' ' && !buf.isEmpty()) {
+        toned = true;
+        continue;
+      }
+      if (!buf.isValidKey(c) || (buf.isEmpty() && isToneKey(c))) break;
+      BopomofoSyllable before = buf.syllable();
+      buf.combineKey(c);
+      toned = buf.hasToneMarker();
+      repeated = repeated || (!toned && buf.syllable() == before);  // more keys than a fix
+      if (!toned && ComponentCount(buf.syllable()) <= ComponentCount(before)) replaced++;
+    }
+    std::string reading = buf.composedString();
+    if (!toned || replaced != 1 || repeated || !dictionary_->hasUnigrams(reading)) continue;
+    Edge e;
+    e.from = i;
+    e.to = pos;
+    e.kind = EdgeKind::kZhuyin;
+    e.score = -0.5;
+    e.toned = e.overwritten = true;
+    e.hasTrailingSpace = rawKeys[pos - 1] == ' ';
+    e.readings = {reading};
+    e.subKeys = {rawKeys.substr(i, pos - i)};
+    e.subToned = {true};
+    e.subOverwritten = {true};
+    edges.push_back(std::move(e));
   }
 
   // Multi-syllable Zhuyin phrase edges (preserve dictionary phrases & abbreviated phrases like 我們/目前).

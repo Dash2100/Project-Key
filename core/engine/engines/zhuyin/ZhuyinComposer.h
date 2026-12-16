@@ -149,6 +149,7 @@ class ZhuyinComposer final : public GridComposer {
   std::string decodeSyllableWord(const std::string& keys) const;
   std::string reorderedReading(std::string_view symbols, char tone) const;
   bool endsReordered(const std::string& keys) const;
+  bool endsToned() const;
   std::string activeRunKeys() const;
   std::vector<std::string> zhuyinFallbackCandidates(const std::string& rawKeys, bool includeMultiSegment) const;
   void applyMixedAlternatives(MixedSlot& slot, char cap) const;

@@ -3012,6 +3012,27 @@ int main(int argc, char** argv) {
     EscapeAll(input, app);
     assert(app.committed.empty());
   }
+  // #40: a Zhuyin key typed in another's place corrects the syllable with inline English as without, though
+  // the keys before it are a word: ㄏㄠ, ㄡ and the tone are 後, not cl and 噢; zs took ㄈㄋ before ㄟˇ.
+  for (int english : {1, 0}) {
+    MemorySettings prefs;
+    prefs.set(Setting::kTypingCandidates, 1);
+    prefs.set(Setting::kZhuyinToEnglish, english);
+    Environment local;
+    local.settings = &prefs;
+    local.lm = env.lm;
+    local.mixedWords = std::make_shared<MixedWords>();
+    local.isEnglish = [](const std::string& text) { return text == "cl" || text == "rum" || text == "zs"; };
+    FakeClient app;
+    Controller input(local, app);
+    for (auto [keys, sent] : std::vector<std::pair<std::string, std::string>>{
+             {"cl.4", "後"}, {"rum4", "具"}, {"zso3", "餒"}, {"hmji ", "磋"}, {"ji3cl.4", "我後"}}) {
+      app.committed.clear();
+      Type(input, keys);
+      assert(input.handleKey(Special(ProjectKey::Key::kReturn)));
+      assert(app.committed == sent && app.marked.empty());
+    }
+  }
   // #40 over hundreds of sentences (MixedInput.tsv): test both continuous typing (zero |, zero selection,
   // zero Tab) and segment-by-segment candidate placement across abbreviated=0 and abbreviated=1.
   {
