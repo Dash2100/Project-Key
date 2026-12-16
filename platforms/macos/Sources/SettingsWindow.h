@@ -47,7 +47,7 @@ FOUNDATION_EXPORT NSString *const PKTypingCandidatesKey;
 FOUNDATION_EXPORT NSString *const PKDigitPicksKey;
 FOUNDATION_EXPORT NSString *const PKJucheKey;
 FOUNDATION_EXPORT NSString *const PKEnglishPhraseFirstKey;
-FOUNDATION_EXPORT NSString *const PKTabSwitchesToEnglishKey;  // 轉英文後切換到英文 (Setting::kTabSwitchesToEnglish)
+FOUNDATION_EXPORT NSString *const PKTabSwitchesModeKey;  // 轉換後切換語言 (Setting::kTabSwitchesMode)
 FOUNDATION_EXPORT NSString *const PKControlPunctuationKey;
 FOUNDATION_EXPORT NSString *const PKCompositionLimitKey;
 FOUNDATION_EXPORT NSString *const PKShuangpinKeysKey;

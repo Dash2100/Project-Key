@@ -139,7 +139,7 @@ public sealed partial class MainWindow : Window {
     Bind(EnglishToZhuyin, "EnglishToZhuyin");
     Bind(ZhuyinToEnglish, "ZhuyinToEnglish");
     Bind(EnglishPhraseFirst, "EnglishPhraseFirst", false);
-    Bind(TabSwitchesToEnglish, "TabSwitchesToEnglish");
+    Bind(TabSwitchesMode, "TabSwitchesMode");
     Bind(Dictation, "Dictation", false);
     Bind(TraditionalChinese, "TraditionalChinese");
     Bind(Simplified, "Simplified", false);
@@ -201,7 +201,7 @@ public sealed partial class MainWindow : Window {
       DictationKeyCard.IsEnabled = Dictation.IsOn;
       FuzzySoundsCard.IsEnabled = chinese;
       EnglishPhraseFirstCard.IsEnabled = ZhuyinToEnglish.IsOn;
-      TabSwitchesToEnglishCard.IsEnabled = ZhuyinToEnglish.IsOn && EnglishMode.IsOn;
+      TabSwitchesModeCard.IsEnabled = EnglishMode.IsOn && (ZhuyinToEnglish.IsOn || EnglishToZhuyin.IsOn);
       DigitPicksCard.IsEnabled = hasPinyin && typingCandidates;
       CompositionLimitCard.IsEnabled = ShuangpinKeysCard.IsEnabled = hasPinyin;
       BoBanCard.IsEnabled = hasZhuyin;
@@ -215,7 +215,7 @@ public sealed partial class MainWindow : Window {
       RowWidthCard.IsEnabled = Vertical.SelectedIndex == 0;
     }
     foreach (var toggle in new[] { TraditionalChinese, Simplified, SimplifiedToggle, EnglishMode, BoBan, Abbreviated, FullWidthToggle,
-                                 Dictation, TypingCandidates, AssociatedPhrases, InputWindow, ZhuyinToEnglish, ShowModeBadge })
+                                 Dictation, TypingCandidates, AssociatedPhrases, InputWindow, ZhuyinToEnglish, EnglishToZhuyin, ShowModeBadge })
       toggle.Toggled += (_, _) => UpdateAvailability();
     foreach (var box in new[] { Japanese, InputMethod, SimplifiedInputMethod, Vertical })
       box.SelectionChanged += (_, _) => UpdateAvailability();

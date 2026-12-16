@@ -365,6 +365,7 @@ class Controller {
   void sendRoman(std::string word, bool learn = false);
   std::string zhuyinKeys_;
   bool zhuyinEdited_ = false;  // another key changed the composition apart from zhuyinKeys_
+  bool backToEnglish_ = false;  // Tab made this composition of English without Setting::kTabSwitchesMode
   char capital_ = 0;  // a capital the app typed right before zhuyinKeys_ (Shift+P, then "roject")
   uint32_t replacing_ = 0;     // UTF-16 units before the caret the next composition replaces
   // Text recently committed by this session, used as context when the app does not expose textBeforeCaret().

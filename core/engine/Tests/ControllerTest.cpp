@@ -1459,11 +1459,11 @@ int main(int argc, char** argv) {
   assert(!controller.handleKey(Press("r")));  // now in 英
   TapShift(controller);
   // Without the switch, Tab sends the English and stays in 中.
-  settings.set(Setting::kTabSwitchesToEnglish, 0);
+  settings.set(Setting::kTabSwitchesMode, 0);
   Type(controller, "hello");
   assert(controller.handleKey(Special(ProjectKey::Key::kTab)));
   assert(HasSuffix(client.committed, "hello") && client.marked.empty() && !controller.englishMode());
-  settings.remove(Setting::kTabSwitchesToEnglish);
+  settings.remove(Setting::kTabSwitchesMode);
   TapShift(controller);
   // A lone Shift only switches: the English stays.
   for (std::string key : {"j", "i", "3"}) controller.handleKey(Press(key)), client.committed += key;
@@ -1524,6 +1524,21 @@ int main(int argc, char** argv) {
   assert(controller.handleKey(Special(ProjectKey::Key::kTab)));
   assert(client.marked.empty() && HasSuffix(client.committed, "我") && !controller.englishMode());
   EscapeAll(controller, client);
+  // Without the switch, 英 comes back once 我 is sent or dropped.
+  settings.set(Setting::kTabSwitchesMode, 0);
+  TapShift(controller);
+  assert(controller.englishMode());
+  for (std::string key : {"j", "i", "3"}) controller.handleKey(Press(key)), client.committed += key;
+  assert(controller.handleKey(Special(ProjectKey::Key::kTab)) && client.marked == "我");
+  assert(controller.handleKey(Special(ProjectKey::Key::kTab)));
+  assert(client.marked.empty() && HasSuffix(client.committed, "我") && controller.englishMode());
+  for (std::string key : {"j", "i", "3"}) controller.handleKey(Press(key)), client.committed += key;
+  assert(controller.handleKey(Special(ProjectKey::Key::kTab)) && client.marked == "我");
+  EscapeAll(controller, client);
+  assert(client.marked.empty() && controller.englishMode());
+  settings.remove(Setting::kTabSwitchesMode);
+  TapShift(controller);
+  assert(!controller.englishMode());
 
   // Off by default, Caps Lock leaves 中/英 alone.
   controller.handleCapsLock();
@@ -1772,6 +1787,16 @@ int main(int argc, char** argv) {
     assert(controller.handleKey(Special(ProjectKey::Key::kTab)));
     assert(client.committed == "hello " && client.marked == "切手" && client.indicator == "あ半");
     EscapeAll(controller, client);
+    // Without the switch, 英 comes back once 切手 is sent.
+    settings.set(Setting::kTabSwitchesMode, 0);
+    toMode("ａ半");
+    client.committed.clear();
+    passThrough("kitte");
+    assert(controller.handleKey(Special(ProjectKey::Key::kTab)) && client.marked == "切手");
+    assert(controller.handleKey(Special(ProjectKey::Key::kTab)));
+    assert(client.committed == "切手" && client.marked.empty() && client.indicator == "ａ半");
+    settings.remove(Setting::kTabSwitchesMode);
+    toMode("あ半");
     // 日 to 英: letters of an English word that are no 日 words.
     client.committed.clear();
     Type(controller, "hello");
@@ -1781,11 +1806,11 @@ int main(int argc, char** argv) {
     // Without the switch, 日 stays.
     toMode("あ半");
     client.committed.clear();
-    settings.set(Setting::kTabSwitchesToEnglish, 0);
+    settings.set(Setting::kTabSwitchesMode, 0);
     Type(controller, "hello");
     assert(controller.handleKey(Special(ProjectKey::Key::kTab)));
     assert(client.committed == "hello" && client.marked.empty() && client.indicator == "あ半");
-    settings.remove(Setting::kTabSwitchesToEnglish);
+    settings.remove(Setting::kTabSwitchesMode);
     // 中 to 日: romaji of 日's words that are no Zhuyin syllables.
     client.committed.clear();
     toMode("ㄅ半");

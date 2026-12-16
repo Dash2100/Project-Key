@@ -190,7 +190,7 @@ FCITX_CONFIGURATION(
     fcitx::Option<bool> digitPicks{this, "DigitPicks", "拼音數字鍵選字", DefaultFlag(Setting::kDigitPicks)};
     fcitx::Option<bool> juche{this, "Juche", "主體紀元", DefaultFlag(Setting::kJuche)};
     fcitx::Option<bool> englishPhraseFirst{this, "EnglishPhraseFirst", "整段英文優先", DefaultFlag(Setting::kEnglishPhraseFirst)};
-    fcitx::Option<bool> tabSwitchesToEnglish{this, "TabSwitchesToEnglish", "轉英文後切換到英文", DefaultFlag(Setting::kTabSwitchesToEnglish)};
+    fcitx::Option<bool> tabSwitchesMode{this, "TabSwitchesMode", "轉換後切換語言", DefaultFlag(Setting::kTabSwitchesMode)};
     fcitx::Option<int, fcitx::IntConstrain> compositionLimit{
         this, "CompositionLimit", "拼音組字音節上限（0 為不限）", Settings::DefaultValue(Setting::kCompositionLimit), fcitx::IntConstrain(0)};
     fcitx::Option<bool> shuangpinKeys{this, "ShuangpinKeys", "雙拼顯示按鍵", DefaultFlag(Setting::kShuangpinKeys)};
@@ -277,7 +277,7 @@ class ConfigSettings : public Settings {
       case Setting::kDigitPicks: return *config_.digitPicks;
       case Setting::kJuche: return *config_.juche;
       case Setting::kEnglishPhraseFirst: return *config_.englishPhraseFirst;
-      case Setting::kTabSwitchesToEnglish: return *config_.tabSwitchesToEnglish;
+      case Setting::kTabSwitchesMode: return *config_.tabSwitchesMode;
       case Setting::kCompositionLimit: return *config_.compositionLimit;
       case Setting::kShuangpinKeys: return *config_.shuangpinKeys;
       case Setting::kBoBan: return *config_.boBan;

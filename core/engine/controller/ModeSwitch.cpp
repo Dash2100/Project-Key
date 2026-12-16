@@ -124,6 +124,7 @@ void Controller::showModeBadge() {
 }
 
 void Controller::switchMode(bool english) {
+  backToEnglish_ = false;
   env_.englishMode = english && env_.settings->flag(Setting::kEnglishMode);
   capital_ = 0;
   if (env_.englishMode) recentText_.clear();
@@ -456,7 +457,7 @@ std::optional<std::pair<InputMode, std::string>> Controller::compositionOffer() 
 }
 
 // Tab: the composition as compositionOffer has it, and on in that mode, English sent to the app and 英
-// when 英文模式 and Setting::kTabSwitchesToEnglish are on; the others' keys typed again, for Tab to take on again.
+// when 英文模式 and Setting::kTabSwitchesMode are on; the others' keys typed again, for Tab to take on again.
 
 bool Controller::convertComposition() {
   std::optional<std::pair<InputMode, std::string>> offer = compositionOffer();
@@ -466,7 +467,7 @@ bool Controller::convertComposition() {
   hidePanel();
   if (offer->first == InputMode::kEnglish) {
     insertText(offer->second.substr(capital_ ? 1 : 0));  // takes the composition's place
-    if (env_.settings->flag(Setting::kEnglishMode) && env_.settings->flag(Setting::kTabSwitchesToEnglish)) {
+    if (env_.settings->flag(Setting::kEnglishMode) && env_.settings->flag(Setting::kTabSwitchesMode)) {
       setMode(InputMode::kEnglish);
     } else {
       capital_ = 0;
@@ -487,8 +488,8 @@ bool Controller::convertComposition() {
   return true;
 }
 
-// Replaces the end of the English run that englishRunOffer takes with a composition of it, in 中 or 日.
-// False when there is none.
+// Replaces the end of the English run that englishRunOffer takes with a composition of it, in 中 or 日;
+// without Setting::kTabSwitchesMode, 英 returns when the composition ends (handleKey). False when there is none.
 
 bool Controller::convertEnglishRun() {
   std::optional<RunOffer> offer = englishRunOffer();
@@ -505,6 +506,7 @@ bool Controller::convertEnglishRun() {
   if (offer->mode == InputMode::kJapanese) {
     std::string kana = romajiKana(offer->keys).value_or("");
     setMode(InputMode::kJapanese);
+    backToEnglish_ = !env_.settings->flag(Setting::kTabSwitchesMode);
     makeComposer();
     JapaneseComposer::InsertKana(*composer_, kana);
     zhuyinKeys_ = offer->keys;  // Tab takes them on again
@@ -517,6 +519,7 @@ bool Controller::convertEnglishRun() {
   zhuyinKeys_.clear();
   zhuyinEdited_ = true;
   env_.englishMode = false;
+  backToEnglish_ = !env_.settings->flag(Setting::kTabSwitchesMode);
   refresh();
   showModeBadge();
   return true;

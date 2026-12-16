@@ -177,6 +177,7 @@ void Controller::clearTransientState() {
   roman_ = {};
   zhuyinKeys_.clear();
   zhuyinEdited_ = false;
+  backToEnglish_ = false;
   capital_ = 0;
   replacing_ = 0;
   selectAnchor_.reset();
@@ -283,6 +284,8 @@ bool Controller::handleKey(const KeyEvent& event) {
     return true;
   }
   bool handled = handleKeyEvent(event);
+  // Sent or dropped, the composition Tab made of English gives way to 英 (Setting::kTabSwitchesMode).
+  if (backToEnglish_ && composer_->isEmpty() && associated_.empty()) setMode(InputMode::kEnglish);
   flushDictation();
   return handled;
 }
@@ -503,7 +506,7 @@ bool Controller::handleComposing(const KeyEvent& event) {
        (event.key == Key::kReturn && env_.settings->get(Setting::kReturnAction) == 1))) {
     bool english = event.key == Key::kTab && !event.shift && roman_.known &&
                    env_.settings->flag(Setting::kZhuyinToEnglish) && env_.settings->flag(Setting::kEnglishMode) &&
-                   env_.settings->flag(Setting::kTabSwitchesToEnglish) &&
+                   env_.settings->flag(Setting::kTabSwitchesMode) &&
                    roman_.offers.front().find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-") == std::string::npos;
     sendRoman(roman_.offers.front());
     if (english) setMode(InputMode::kEnglish);
