@@ -735,6 +735,9 @@ void WaylandWindow::unmap() {
   }
   wl_surface_attach(surface_, nullptr, 0, 0);
   wl_surface_commit(surface_);
+  // A hidden window keeps no pixels: the two buffers of a full candidate window are megabytes.
+  for (Buffer& buffer : buffers_) buffer.clear();
+  painting_ = nullptr;
   flush();
 }
 

@@ -189,6 +189,8 @@ class GnomeWindow final : public Window {
     auto message = screen_.call("Hide");
     message << id_;
     message.send();
+    if (image_) cairo_surface_destroy(image_);  // a hidden window keeps no pixels
+    image_ = nullptr;
   }
   void setBlur(bool on) override {
     blurred = on;  // the next frame carries it
