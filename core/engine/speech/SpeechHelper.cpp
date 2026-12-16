@@ -1,6 +1,7 @@
-// On-demand speech inference helper (Contents/Helpers/ProjectKeySpeech): hosts llama.cpp, mtmd
-// and ggml outside the input method process so ProjectKey pays zero memory when dictation is off,
-// and releases all model memory back to the OS as soon as dictation is turned off or the IME exits.
+// On-demand speech inference helper (Contents/Helpers/ProjectKeySpeech on macOS, projectkey-speech beside
+// the Fcitx5 addon on Linux): hosts llama.cpp, mtmd and ggml outside the input method process so ProjectKey
+// pays zero memory when dictation is off, and releases all model memory back to the OS as soon as dictation
+// is turned off or the IME exits.
 #include <signal.h>
 #include <unistd.h>
 
@@ -10,7 +11,7 @@
 #include <vector>
 
 #include "speech/SpeechModel.h"
-#include "SpeechProtocol.h"
+#include "speech/SpeechProtocol.h"
 
 int main(int argc, char* argv[]) {
   signal(SIGPIPE, SIG_IGN);

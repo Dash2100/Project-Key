@@ -27,7 +27,7 @@
 #include <unistd.h>
 #ifdef PROJECTKEY_ADVANCED_MODEL
 #include "speech/Microphone.h"
-#include "SpeechHelper/SpeechProtocol.h"
+#include "speech/SpeechProtocol.h"
 #endif
 #include "controller/Controller.h"
 #include "DiagLog.h"

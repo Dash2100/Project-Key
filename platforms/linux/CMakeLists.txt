@@ -64,9 +64,14 @@ if(PROJECTKEY_LLAMA)
     endforeach()
   endif()
   add_subdirectory("${PROJECTKEY_LLAMA}" llama EXCLUDE_FROM_ALL)
-  target_sources(engine PRIVATE "${CORE}/speech/SpeechModel.cpp" "${CORE}/speech/BlackBear.cpp" "${CORE}/speech/Microphone.cpp")
+  target_sources(engine PRIVATE "${CORE}/speech/Microphone.cpp")
   target_compile_definitions(engine PUBLIC PROJECTKEY_ADVANCED_MODEL)
-  target_link_libraries(engine PUBLIC llama mtmd PRIVATE vendor::miniaudio ${CMAKE_DL_LIBS})
+  target_link_libraries(engine PUBLIC llama PRIVATE vendor::miniaudio ${CMAKE_DL_LIBS})
+  # The speech model runs in a program of its own, as on macOS (core/engine/speech/SpeechHelper.cpp): its
+  # gigabyte is never in Fcitx5's memory, and goes back to the system when dictation is turned off.
+  add_executable(projectkey-speech "${CORE}/speech/SpeechHelper.cpp" "${CORE}/speech/SpeechModel.cpp" "${CORE}/speech/BlackBear.cpp")
+  target_include_directories(projectkey-speech PRIVATE "${CORE}")
+  target_link_libraries(projectkey-speech PRIVATE llama mtmd)
 endif()
 
 foreach(test ComposerTest ControllerTest)
@@ -139,6 +144,10 @@ if(PROJECTKEY_LLAMA)
 endif()
 
 install(TARGETS projectkey DESTINATION "${FCITX_INSTALL_LIBDIR}/fcitx5")
+if(PROJECTKEY_LLAMA)  # beside the addon, which starts it by this path
+  target_compile_definitions(projectkey PRIVATE PROJECTKEY_SPEECH_HELPER="${FCITX_INSTALL_ADDONDIR}/projectkey-speech")
+  install(TARGETS projectkey-speech DESTINATION "${FCITX_INSTALL_LIBDIR}/fcitx5")
+endif()
 install(TARGETS projectkey-settings-qt DESTINATION "${CMAKE_INSTALL_BINDIR}")
 install(PROGRAMS projectkey-settings DESTINATION "${CMAKE_INSTALL_BINDIR}")
 # By full path: a session's PATH may not have the install prefix's bin (Homebrew's).

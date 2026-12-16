@@ -52,6 +52,7 @@ rm -f %{buildroot}/usr/share/icons/hicolor/icon-theme.cache
 %files
 /usr/bin/projectkey-settings*
 /usr/lib64/fcitx5/projectkey.so
+/usr/lib64/fcitx5/projectkey-speech
 /usr/share/applications/projectkey-settings.desktop
 /usr/share/fcitx5/addon/projectkey.conf
 /usr/share/fcitx5/inputmethod/projectkey.conf

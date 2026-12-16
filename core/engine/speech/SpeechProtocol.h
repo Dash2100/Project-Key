@@ -1,4 +1,4 @@
-// Length-prefixed binary protocol between ProjectKey and Contents/Helpers/ProjectKeySpeech
+// Length-prefixed binary protocol between ProjectKey and its speech helper (SpeechHelper.cpp)
 // over a dedicated stdin/stdout pipe pair.
 #pragma once
 

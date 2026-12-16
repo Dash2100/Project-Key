@@ -54,8 +54,15 @@
 #include <vector>
 
 #ifdef PROJECTKEY_ADVANCED_MODEL
+#include <fcntl.h>
+#include <signal.h>
+#include <spawn.h>
+#include <sys/wait.h>
+
 #include "speech/Microphone.h"
-#include "speech/SpeechModel.h"
+#include "speech/SpeechProtocol.h"
+
+extern char** environ;
 #endif
 #include "controller/Controller.h"
 #include "DictationShortcut.h"
@@ -785,9 +792,10 @@ class UpdateCheck {
 };
 
 // Dictation (Setting::kDictation): the microphone records on Fcitx5's thread while the dictation key is
-// held, and the speech model (core/engine/speech/SpeechModel.h) the settings windows download transcribes
-// on a thread of its own; what was said goes back on Fcitx5's thread. Built without llama.cpp,
-// there is never a model, and the dictation key stays an ordinary key.
+// held, and the speech model the settings windows download transcribes in a program of its own
+// (projectkey-speech, core/engine/speech/SpeechHelper.cpp), which a thread here starts and talks to; what
+// was said goes back on Fcitx5's thread. Built without llama.cpp, there is never a model, and the
+// dictation key stays an ordinary key.
 class Dictation {
  public:
   using Answer = std::function<void(const std::string&)>;
@@ -802,6 +810,9 @@ class Dictation {
     }
     wake_.notify_all();
     thread_.join();
+#ifdef PROJECTKEY_ADVANCED_MODEL
+    stopHelper();
+#endif
     dispatcher_.detach();
   }
   // Fcitx5's thread only, as the answer of reload says.
@@ -815,8 +826,8 @@ class Dictation {
     requests_++;
     wake_.notify_all();
   }
-  // As dictation (Setting::kDictation) is turned on or off: the model takes about 1 GB, so it is
-  // loaded only while dictation is on; and as Setting::kSpeechModel chooses another.
+  // As dictation (Setting::kDictation) is turned on or off: the model takes about 1 GB, so its
+  // program runs only while dictation is on; and as Setting::kSpeechModel chooses another.
   void turn(bool on, int model) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (on == on_ && model == modelChosen_) return;
@@ -868,6 +879,13 @@ class Dictation {
     unsigned generation;  // generation_ when it was asked; a cancel since drops its answer
   };
   void run() {
+#ifdef PROJECTKEY_ADVANCED_MODEL
+    // A write to a helper that has exited fails with EPIPE here, not with a signal that ends Fcitx5.
+    sigset_t pipeSignal;
+    sigemptyset(&pipeSignal);
+    sigaddset(&pipeSignal, SIGPIPE);
+    pthread_sigmask(SIG_BLOCK, &pipeSignal, nullptr);
+#endif
     for (;;) {
       std::unique_lock<std::mutex> lock(mutex_);
       wake_.wait(lock, [&] { return stopping_ || reload_ || !jobs_.empty(); });
@@ -891,10 +909,21 @@ class Dictation {
       lock.unlock();
       if (job.generation != currentGen) continue;
       std::string text;
+      bool failed = false;
 #ifdef PROJECTKEY_ADVANCED_MODEL
-      if (model_) text = model_->transcribe(job.samples, job.words);
+      if (!job.samples.empty() && toHelper_ >= 0 &&
+          (!SpeechIPC::WriteRequest(toHelper_, job.samples, job.words) || !SpeechIPC::ReadResponse(fromHelper_, text))) {
+        FCITX_ERROR() << "Project Key: the speech helper exited";
+        stopHelper();
+        failed = true;
+        text.clear();
+      }
 #endif
-      dispatcher_.schedule([this, answer = std::move(job.answer), text = std::move(text), generation = job.generation] {
+      dispatcher_.schedule([this, answer = std::move(job.answer), text = std::move(text), generation = job.generation, failed] {
+        if (failed) {  // killed for its memory, most likely: this recording is lost, and the next finds a new helper
+          sampleRate_ = 0;
+          reload();
+        }
         bool valid = false;
         {
           std::lock_guard<std::mutex> g(mutex_);
@@ -904,26 +933,77 @@ class Dictation {
       });
     }
   }
+#ifdef PROJECTKEY_ADVANCED_MODEL
+  // Ends the helper, and with it the model's memory: closing its input is its cue to exit.
+  void stopHelper() {
+    if (toHelper_ >= 0) close(toHelper_);
+    if (fromHelper_ >= 0) close(fromHelper_);
+    toHelper_ = fromHelper_ = -1;
+    if (helper_ <= 0) return;
+    pid_t pid = helper_;
+    helper_ = -1;
+    int status = 0;
+    for (int signal : {0, SIGTERM}) {  // on its own, then asked to; one still transcribing does not see its input close
+      if (signal) kill(pid, signal);
+      for (int i = 0; i < 20; i++) {
+        pid_t waited = waitpid(pid, &status, WNOHANG);
+        if (waited == pid || waited < 0) return;
+        usleep(10000);
+      }
+    }
+    kill(pid, SIGKILL);
+    waitpid(pid, &status, 0);
+  }
+#endif
   // The model's sample rate, 0 for none.
   int load(bool on, int chosen) {
 #ifdef PROJECTKEY_ADVANCED_MODEL
-    model_.reset();
+    stopHelper();
     if (!on) return 0;
     std::filesystem::path folder = SettingsRows::DownloadedSpeech(chosen);
     std::filesystem::path dir = NewestDownload(folder);
     if (dir.empty()) return 0;
-    auto model = std::make_unique<SpeechModel>();
-    int threads = std::clamp(static_cast<int>(std::thread::hardware_concurrency()) - 1, 1, 8);
-    if (!model->load(dir.string(), threads)) {
-      FCITX_ERROR() << "Project Key: cannot load the speech model in " << dir;
+    int toChild[2], fromChild[2];
+    if (pipe2(toChild, O_CLOEXEC) != 0) return 0;
+    if (pipe2(fromChild, O_CLOEXEC) != 0) {
+      close(toChild[0]);
+      close(toChild[1]);
       return 0;
     }
-    model_ = std::move(model);
+    posix_spawn_file_actions_t actions;
+    posix_spawn_file_actions_init(&actions);
+    posix_spawn_file_actions_adddup2(&actions, toChild[0], STDIN_FILENO);
+    posix_spawn_file_actions_adddup2(&actions, fromChild[1], STDOUT_FILENO);
+    posix_spawn_file_actions_addclosefrom_np(&actions, 3);  // the models' files, which McBopomofo opens to be inherited
+    std::string dirArg = dir.string();
+    std::string threads = std::to_string(std::clamp(static_cast<int>(std::thread::hardware_concurrency()) - 1, 1, 8));
+    char program[] = PROJECTKEY_SPEECH_HELPER;
+    char* arguments[] = {program, dirArg.data(), threads.data(), nullptr};
+    pid_t pid = -1;
+    int spawned = posix_spawn(&pid, program, &actions, nullptr, arguments, environ);
+    posix_spawn_file_actions_destroy(&actions);
+    close(toChild[0]);
+    close(fromChild[1]);
+    if (spawned != 0) {
+      close(toChild[1]);
+      close(fromChild[0]);
+      FCITX_ERROR() << "Project Key: cannot start " << program << ": " << std::strerror(spawned);
+      return 0;
+    }
+    helper_ = pid;
+    toHelper_ = toChild[1];
+    fromHelper_ = fromChild[0];
+    int32_t rate = 0;  // what the helper says first, once the model is loaded
+    if (!SpeechIPC::ReadI32(fromHelper_, rate) || rate <= 0) {
+      FCITX_ERROR() << "Project Key: cannot load the speech model in " << dir;
+      stopHelper();
+      return 0;
+    }
     std::error_code error;
     for (const auto& entry : std::filesystem::directory_iterator(folder, error)) {
       if (entry.path().filename() < dir.filename() && entry.path().extension() != ".partial") std::filesystem::remove_all(entry.path(), error);
     }
-    return model_->sampleRate();
+    return rate;
 #else
     return 0;
 #endif
@@ -940,8 +1020,9 @@ class Dictation {
   unsigned requests_ = 0;  // to load the model; written on Fcitx5's thread under mutex_
   std::vector<Job> jobs_;
 #ifdef PROJECTKEY_ADVANCED_MODEL
-  Microphone microphone_;                  // Fcitx5's thread
-  std::unique_ptr<SpeechModel> model_;  // the thread's
+  Microphone microphone_;  // Fcitx5's thread
+  pid_t helper_ = -1;      // the thread's, as are its pipes
+  int toHelper_ = -1, fromHelper_ = -1;
 #endif
   std::thread thread_;  // last: it runs on the members above
 };

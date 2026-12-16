@@ -146,7 +146,7 @@ mkdir -p "$APP/Contents/Helpers"
 cp -R "$SETTINGS" "$APP/Contents/Helpers/"
 if [ -n "${PROJECTKEY_LLAMA:-}" ]; then
   # shellcheck disable=SC2086
-  c++ $CXXFLAGS $SPEECH_CXXFLAGS $CORE/speech/SpeechModel.cpp $CORE/speech/BlackBear.cpp Sources/SpeechHelper/main.cpp $LLAMA_LIBS \
+  c++ $CXXFLAGS $SPEECH_CXXFLAGS $CORE/speech/SpeechModel.cpp $CORE/speech/BlackBear.cpp $CORE/speech/SpeechHelper.cpp $LLAMA_LIBS \
     -framework Accelerate -o "$APP/Contents/Helpers/ProjectKeySpeech"
   # shellcheck disable=SC2086
   codesign --force $SIGN "$APP/Contents/Helpers/ProjectKeySpeech"
