@@ -1,7 +1,7 @@
 // Drives PKInputController, the IMK side of the shared Controller, with real
 // key events against a fake text client, covering what a user does: type a
 // sentence, fix a doubtful word, commit.
-// Expects data.txt next to the executable (NSBundle.mainBundle's resources).
+// Expects data.txt and english-words.txt next to the executable (NSBundle.mainBundle's resources).
 #import <Carbon/Carbon.h>
 #import <InputMethodKit/InputMethodKit.h>
 

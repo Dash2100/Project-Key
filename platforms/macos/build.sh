@@ -83,8 +83,9 @@ for test in ComposerTest ControllerTest; do
   c++ $CXXFLAGS $ENGINE "$CORE/Tests/$test.cpp" $LIBS -framework Accelerate -o "$BUILD/$test"
   "$BUILD/$test" "$MCB/Source/Data/data.txt"
 done
-# The IMK ControllerTest finds data.txt next to itself, as the app finds it in Resources.
+# IMKControllerTest loads the dictionaries beside its executable, as the app does in Resources.
 ln -sf "$PWD/$MCB/Source/Data/data.txt" $BUILD/data.txt
+ln -sf "$PWD/../../core/data/english-words.txt" "$BUILD/english-words.txt"
 # shellcheck disable=SC2086
 c++ $CXXFLAGS $IME_CXXFLAGS -fobjc-arc $ENGINE $IME_SPEECH Sources/CandidatePanel.mm Sources/SettingsWindow.mm Sources/InputController.mm Tests/IMKControllerTest.mm $LIBS \
   -framework Cocoa -framework QuartzCore -framework InputMethodKit -framework Carbon -framework ApplicationServices -framework Accelerate -framework IOKit -o $BUILD/IMKControllerTest
