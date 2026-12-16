@@ -20,7 +20,7 @@ namespace {
 constexpr double kDoubtfulScoreGap = 0.75;
 constexpr size_t kWordsPerNode = 10;
 constexpr size_t kProposalWordsPerNode = 60;
-constexpr size_t kWordsRankedByFollowing = 9;  // a page of candidates
+constexpr size_t kWordsRankedByFollowing = 18;  // two pages, so right context can promote a second-page candidate
 constexpr size_t kFollowingMemoSize = 256;
 constexpr double kEndScore = -0.72;
 constexpr uint32_t kNoWord = UINT32_MAX;
@@ -1439,7 +1439,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
         if (!std::isnan(next[w])) least = std::min(least, next[w]);
       }
       for (size_t w = 0; w < words.size(); w++) words[w].first += sentenceWeight * (std::isnan(next[w]) ? least : next[w]);
-      // The first page again, by the character after the segment as well (急 and 寄 before 繼 in 那就…吧): one more
+      // The first two pages again, by the character after the segment as well (急 and 寄 before 繼 in 那就…吧): one more
       // step of the model for each word, remembered, as all but a sentence's last segments stay while it is typed.
       const size_t after = tokenAt[i] + CharModel::CodePoints(choice.value).size();
       if (after < pathTokens.size()) {
@@ -1472,7 +1472,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
         }
         if (found != followingMemo_.end() &&
             std::none_of(found->second.begin(), found->second.end(), [](double rest) { return std::isnan(rest); })) {
-          // The words keep the page's scores, in their new order.
+          // The words keep the original scores, in their new order.
           std::vector<double> scores;
           for (size_t word : triedWord) scores.push_back(words[word].first);
           std::vector<size_t> ranked(tried.size());
