@@ -113,6 +113,15 @@ void ChoiceChanged(AdwComboRow* combo, GParamSpec*, gpointer data) {
 
 void LayoutChanged(AdwComboRow* layout, GParamSpec*, gpointer data);
 
+// 自訂選字鍵: saved once they can pick; until then the row says what is wrong.
+void SelectionKeysChanged(GtkEditable* entry, AdwActionRow* row) {
+  std::string keys = gtk_editable_get_text(entry), error = keys.empty() ? "" : SelectionKeysError(keys);
+  adw_action_row_set_subtitle(row, error.c_str());
+  if (error.empty()) gtk_widget_remove_css_class(GTK_WIDGET(entry), "error");
+  else gtk_widget_add_css_class(GTK_WIDGET(entry), "error");
+  if (!keys.empty() && error.empty() && !WriteConfig(kCustomSelectionKeys, keys.c_str())) Unsaved(GTK_WIDGET(row));
+}
+
 // A window's rows that RowEnabled may grey out, looked at again after every change.
 struct Gated {
   std::vector<std::pair<const Row*, GtkWidget*>> rows;
@@ -1469,6 +1478,15 @@ void Activate(GtkApplication* app) {
         widget = layout;
       } else if (row.kind == Row::kThemeColor) {
         widget = ThemeColorRow(row, text(row.key), text(CustomColorKey(row).c_str()));
+      } else if (row.kind == Row::kSelectionKeys) {
+        widget = adw_action_row_new();
+        GtkWidget* entry = gtk_entry_new();
+        gtk_entry_set_max_length(GTK_ENTRY(entry), 9);
+        gtk_entry_set_placeholder_text(GTK_ENTRY(entry), "asdfghjkl");
+        gtk_editable_set_text(GTK_EDITABLE(entry), text(row.key).c_str());
+        gtk_widget_set_valign(entry, GTK_ALIGN_CENTER);
+        g_signal_connect(entry, "changed", G_CALLBACK(SelectionKeysChanged), widget);
+        adw_action_row_add_suffix(ADW_ACTION_ROW(widget), entry);
       } else if (row.kind == Row::kKey || row.kind == Row::kShortcut) {
         widget = adw_action_row_new();
         GtkWidget* change = gtk_button_new_with_label(KeyLabel(text(row.key)).c_str());

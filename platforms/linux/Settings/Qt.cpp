@@ -29,6 +29,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
+#include <QLineEdit>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QPainter>
@@ -1437,6 +1438,34 @@ int main(int argc, char** argv) {
         QObject::connect(method, qOverload<int>(&QComboBox::currentIndexChanged), refreshSaved);
         enableWith(form, row, method);
         enableWith(form, row, layout);
+      } else if (row.kind == Row::kSelectionKeys) {
+        // 自訂選字鍵: saved once they can pick; until then the note under it says what is wrong.
+        auto* field = new QLineEdit;
+        auto* error = new QLabel;
+        QPalette palette = error->palette();
+        palette.setColor(QPalette::WindowText, Qt::red);
+        error->setPalette(palette);
+        field->setMaxLength(9);
+        field->setPlaceholderText("asdfghjkl");
+        auto check = [&controller, field, error, key](const QString& text) {
+          std::string keys = text.toStdString(), problem = keys.empty() ? "" : SelectionKeysError(keys);
+          error->setText(QString::fromStdString(problem));
+          error->setVisible(!problem.empty());
+          if (!keys.empty() && problem.empty() && !WriteConfig(controller, key, text)) Unsaved(field);
+        };
+        auto show = [field, error, key](const QVariantMap& config) {
+          QSignalBlocker quiet(field);
+          field->setText(Text(config.value(key)));
+          error->hide();
+        };
+        show(config);
+        showConfig.push_back(show);
+        field->setEnabled(available);
+        QObject::connect(field, &QLineEdit::textEdited, check);
+        form->addRow(label(row.title), field);
+        form->addRow(QString(), error);
+        error->hide();
+        enableWith(form, row, field);
       } else if (row.kind == Row::kThemeColor) {
         auto* field = new ThemeColorField(controller, row);
         field->show(config);

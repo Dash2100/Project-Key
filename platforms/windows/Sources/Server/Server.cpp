@@ -105,6 +105,15 @@ class RegistrySettings : public Settings {
     }
     return out;
   }
+  std::string customSelectionKeys() const override {
+    wchar_t text[32];
+    DWORD size = sizeof(text);
+    if (RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, Widen(kCustomSelectionKeys).c_str(), RRF_RT_REG_SZ, nullptr, text, &size) !=
+        ERROR_SUCCESS) {
+      return {};
+    }
+    return Narrow(text);
+  }
   void set(Setting setting, int value) override {
     DWORD v = static_cast<DWORD>(value);
     RegSetKeyValueW(HKEY_CURRENT_USER, kSettingsKey, Widen(Name(setting)).c_str(), REG_DWORD, &v, sizeof(v));

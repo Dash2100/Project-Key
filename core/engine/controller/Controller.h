@@ -234,6 +234,7 @@ class Controller {
   std::optional<size_t> segmentBeforeCursor() const;
   // Grid columns per row, as Setting::kGridColumns says.
   int columns() const;
+  int selectionKey(const KeyEvent& event) const;  // the column a key picks while choosing, or -1
   // Grid columns a candidate takes in a grid of `limit` columns.
   int span(const std::string& candidate, int limit) const;
   // How many of words, from the first, fit one grid row.

@@ -3,6 +3,7 @@
 #include "controller/Controller.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <unordered_set>
 
@@ -193,8 +194,8 @@ bool Controller::handleChoosing(const KeyEvent& event) {
         promoteSelected();
         return true;
       }
-      if (c >= '1' && c < '1' + columns()) {
-        int index = rowStarts_[row] + (c - '1');  // the selection's row carries the labels
+      if (int column = selectionKey(event); column >= 0) {
+        int index = rowStarts_[row] + column;  // the selection's row carries the labels
         if (index < rowEnd(row)) pick(index);
         return true;
       }
@@ -270,6 +271,13 @@ std::optional<size_t> Controller::segmentBeforeCursor() const {
 
 int Controller::columns() const {
   return kGridColumns + std::clamp(env_.settings->get(Setting::kGridColumns), 0, kMaxGridColumns - kGridColumns);
+}
+
+int Controller::selectionKey(const KeyEvent& event) const {
+  char c = SingleCharacter(event);
+  if (event.capsLock && !event.shift) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  size_t at = c ? SelectionKeys(*env_.settings).find(c) : std::string::npos;
+  return at < static_cast<size_t>(columns()) ? static_cast<int>(at) : -1;
 }
 
 int Controller::span(const std::string& candidate, int limit) const {

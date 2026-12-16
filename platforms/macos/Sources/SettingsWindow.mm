@@ -41,6 +41,8 @@ NSString *const PKSpeechModelKey = @"SpeechModel";
 NSString *const PKCheckForUpdatesKey = @"CheckForUpdates";
 NSString *const PKCandidatePositionKey = @"CandidatePosition";
 NSString *const PKNextDoubtfulKey = @"NextDoubtful";
+NSString *const PKSelectionKeysKey = @"SelectionKeys";
+NSString *const PKCustomSelectionKeysKey = @"CustomSelectionKeys";
 NSString *const PKKeypadPicksKey = @"KeypadPicks";
 NSString *const PKWheelScrollKey = @"WheelScroll";
 NSString *const PKSpaceActionKey = @"SpaceAction";
@@ -157,6 +159,11 @@ void PKShowDataFolder(void) {
 void PKRestoreSettings(void) {
   NSUserDefaults *defaults = PKDefaults();
   for (NSString *key in [defaults persistentDomainForName:PKInputMethodBundleID]) [defaults removeObjectForKey:key];
+}
+
+NSString *PKSelectionKeysError(NSString *keys) {
+  std::string error = ProjectKey::SelectionKeysError(keys.UTF8String);
+  return error.empty() ? nil : @(error.c_str());
 }
 
 BOOL PKRemoveUserWords(void) {

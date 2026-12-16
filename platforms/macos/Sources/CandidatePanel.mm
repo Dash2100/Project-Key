@@ -21,6 +21,10 @@ BOOL PKGlassAvailable(void) {
 }
 
 @implementation PKPanelContent
+- (instancetype)init {
+  if ((self = [super init])) _labels = @"123456789";  // as ProjectKey::PanelContent's
+  return self;
+}
 @end
 
 namespace {
@@ -610,7 +614,7 @@ NSColor *PKThemePresetColor(NSInteger choice) {
         NSRect cell = NSMakeRect(x, cellTop, cells[r][i].width, kCellHeight);
         [[NSBezierPath bezierPathWithRoundedRect:cell xRadius:kPillRadius yRadius:kPillRadius] fill];
       }
-      NSString *label = [NSString stringWithFormat:@"%lu", i + 1];
+      NSString *label = i < self.content.labels.length ? [self.content.labels substringWithRange:NSMakeRange(i, 1)] : @"";
       if (labeled) {
         [label drawAtPoint:NSMakePoint(x + kCellSide, labelTop)
             withAttributes:Attributes(_labelFont, on ? [NSColor colorWithWhite:1 alpha:0.72] : self.mutedColor)];

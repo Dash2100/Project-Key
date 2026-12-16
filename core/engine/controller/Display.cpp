@@ -416,6 +416,7 @@ void Controller::refresh() {
       content.rows.push_back(std::move(cells));
     }
     content.selectedRow = row - first;
+    content.labels = SelectionKeys(*env_.settings);
     content.selection = selection_ - rowStarts_[row];
     if (rows > 1) content.pageLabel = std::to_string(row + 1) + "/" + std::to_string(rows);
     content.expanded = expanded_;

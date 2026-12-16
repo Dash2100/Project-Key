@@ -1,7 +1,9 @@
 // The input method's settings, which every platform stores and every settings window edits.
 #pragma once
 
+#include <cctype>
 #include <optional>
+#include <string>
 
 namespace ProjectKey {
 
@@ -79,6 +81,8 @@ enum class Setting {
                         // and Shift's < > " ? : ! type themselves
   kAddWordCursor,       // 加詞後游標: after Shift+arrow + Enter adds a word: 0 移到選取尾端, 1 移到句尾, 2 停在原地
   kShuangpinKeys,       // 雙拼顯示按鍵: the composition shows 雙拼's keys as typed, run together, not their 漢語拼音
+  kSelectionKeys,       // 選字鍵, the keys picking from the selection's row while choosing: 0 123456789, 1 asdfghjkl,
+                        // 2 asdfgzxcvb, 3 自訂, Settings::customSelectionKeys (SelectionKeys)
   kShowModeBadge,       // 顯示切換提示: the floating badge of the input mode (ModeLabel) as it switches or a field takes focus
   kCount,               // not a setting: how many there are, for a platform that registers every default
 };
@@ -96,6 +100,41 @@ class Settings {
   bool flag(Setting setting) const { return get(setting) != 0; }
   static int DefaultValue(Setting setting);
   static const char* Name(Setting setting);
+  // 自訂選字鍵, as typed, stored as text under kCustomSelectionKeys; empty where the platform has none.
+  virtual std::string customSelectionKeys() const { return {}; }
 };
+
+inline constexpr char kCustomSelectionKeys[] = "CustomSelectionKeys";
+
+// What is wrong with 自訂選字鍵, for the settings windows to say; empty when the keys can pick: nine
+// different letters or digits, either case.
+inline std::string SelectionKeysError(const std::string& keys) {
+  for (size_t i = 0; i < keys.size(); i++) {
+    char c = static_cast<char>(std::tolower(static_cast<unsigned char>(keys[i])));
+    if (!(c >= 'a' && c <= 'z') && !(c >= '0' && c <= '9')) return "只能用英文字母和數字";
+    for (size_t j = 0; j < i; j++) {
+      if (std::tolower(static_cast<unsigned char>(keys[j])) == c) return std::string(1, c) + " 重複";
+    }
+  }
+  if (keys.size() != 9) return "需要 9 個鍵，目前 " + std::to_string(keys.size()) + " 個";
+  return {};
+}
+
+// The keys picking from the selection's row while choosing (#56), in column order; as many as the row's
+// columns pick. The row shown while typing keeps the digits, the letters then typing Zhuyin or pinyin.
+// 自訂 keys that cannot pick fall back to the digits.
+inline std::string SelectionKeys(const Settings& settings) {
+  switch (settings.get(Setting::kSelectionKeys)) {
+    case 1: return "asdfghjkl";
+    case 2: return "asdfgzxcvb";
+    case 3:
+      if (std::string keys = settings.customSelectionKeys(); SelectionKeysError(keys).empty()) {
+        for (char& c : keys) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return keys;
+      }
+      break;
+  }
+  return "123456789";
+}
 
 }  // namespace ProjectKey

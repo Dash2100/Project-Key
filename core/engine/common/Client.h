@@ -28,7 +28,8 @@ struct PanelContent {
   // Visible rows of the candidate grid; empty hides the candidate area.
   std::vector<std::vector<std::string>> rows;
   int columns = kGridColumns;   // grid columns per row, Setting::kGridColumns
-  int selectedRow = 0;          // only this row carries the 1-9 labels; -1 while typing, none does
+  int selectedRow = 0;          // only this row carries the labels; -1 while typing, none does
+  std::string labels = "123456789";  // the selected row's labels, a key each in column order (Setting::kSelectionKeys)
   int selection = 0;            // index within the selected row; while typing, the guess in row 0 (-1 for none)
   std::string pageLabel;        // "1/3", empty for a single page
   bool expanded = false;        // several rows unfold; otherwise a page label means ↓ unfolds them

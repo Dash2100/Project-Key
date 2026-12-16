@@ -320,6 +320,17 @@
             <ToggleSwitch x:Name="AssociatedPhrases" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
           <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="操作方式" />
+          <tk:SettingsCard Header="選字鍵" Description="選字時用這些鍵選取；設為字母時，選字中按這些字母不會接著打字">
+            <ComboBox x:Name="SelectionKeys" MinWidth="160">
+              <x:String>123456789</x:String>
+              <x:String>asdfghjkl</x:String>
+              <x:String>asdfgzxcvb</x:String>
+              <x:String>自訂</x:String>
+            </ComboBox>
+          </tk:SettingsCard>
+          <tk:SettingsCard x:Name="CustomSelectionKeysCard" Header="自訂選字鍵" Visibility="Collapsed">
+            <TextBox x:Name="CustomSelectionKeys" MinWidth="160" MaxLength="9" PlaceholderText="asdfghjkl" />
+          </tk:SettingsCard>
           <tk:SettingsCard x:Name="KeypadPicksCard" Header="數字鍵盤選字" Description="打字時用數字鍵盤選候選列的字">
             <ToggleSwitch x:Name="KeypadPicks" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>

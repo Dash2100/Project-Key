@@ -105,6 +105,22 @@ public sealed partial class MainWindow : Window {
                allowLoneModifier: false, onChanged: UpdateEmojiUi);
     UpdateEmojiUi();
     Bind(AssociatedPhrases, "AssociatedPhrases", false);
+    Bind(SelectionKeys, "SelectionKeys", 0);
+    void ShowCustomKeys() => CustomSelectionKeysCard.Visibility = SelectionKeys.SelectedIndex == 3 ? Visibility.Visible : Visibility.Collapsed;
+    SelectionKeys.SelectionChanged += (_, _) => ShowCustomKeys();
+    ShowCustomKeys();
+    using (RegistryKey? key = Registry.CurrentUser.OpenSubKey(Key)) CustomSelectionKeys.Text = key?.GetValue("CustomSelectionKeys") as string ?? "";
+    // Saved once they can pick; until then the card says what is wrong.
+    CustomSelectionKeys.TextChanged += (_, _) => {
+      string keys = CustomSelectionKeys.Text;
+      string? error = keys.Length == 0 ? null : SelectionKeysError(keys);
+      CustomSelectionKeysCard.Description = error is null ? null
+          : new TextBlock { Text = error, Foreground = (Brush)Application.Current.Resources["SystemFillColorCriticalBrush"] };
+      if (keys.Length == 0 || error is not null) return;
+      using RegistryKey key = Registry.CurrentUser.CreateSubKey(Key);
+      key.SetValue("CustomSelectionKeys", keys, RegistryValueKind.String);
+    };
+    showDefaults.Add(() => CustomSelectionKeys.Text = "");
     Bind(KeypadPicks, "KeypadPicks");
     Bind(SpaceAction, "SpaceAction", 0);
     Bind(ReturnAction, "ReturnAction", 0);
@@ -357,6 +373,12 @@ public sealed partial class MainWindow : Window {
   [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
   [return: MarshalAs(UnmanagedType.LPUTF8Str)]
   private static extern string? TypingReport(string path, int shape, int legends);
+
+  // What is wrong with 自訂選字鍵, null when they can pick: the engine's check (Settings/SelectionKeys.cpp).
+  [DllImport("ProjectKeyStats.dll", ExactSpelling = true)]
+  [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
+  [return: MarshalAs(UnmanagedType.LPUTF8Str)]
+  private static extern string? SelectionKeysError([MarshalAs(UnmanagedType.LPUTF8Str)] string keys);
 
   private void LoadStats() {
     StatsReport.Children.Clear();

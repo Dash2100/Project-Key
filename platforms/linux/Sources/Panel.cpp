@@ -1114,7 +1114,7 @@ void Panel::drawCandidates(cairo_t* cr, float top, float windowWidth) {
       float wordTop = cellTop + kCellTop + (kCellLine - word.height) / 2;
       if (labeled) {
         // The label shares the candidate's baseline.
-        Line label(layout(std::to_string(i + 1), labelFont_));
+        Line label(layout(content_->labels.substr(i, 1), labelFont_));
         if (on) {
           cairo_set_source_rgba(cr, 1, 1, 1, 0.72);
         } else {

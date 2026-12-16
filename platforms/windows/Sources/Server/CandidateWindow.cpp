@@ -824,7 +824,7 @@ void CandidateWindow::drawCandidates(ID2D1RenderTarget* target, float top, float
       float wordTop = cellTop + kCellTop + (kCellLine - word.height) / 2;
       if (labeled) {
         // The label shares the candidate's baseline.
-        Line label = Measure(fonts_, std::to_wstring(i + 1), fonts_.label());
+        Line label = Measure(fonts_, Widen(content_->labels.substr(i, 1)), fonts_.label());
         if (label.layout) {
           target->DrawTextLayout(D2D1::Point2F(x + kCellSide, wordTop + word.baseline - label.baseline), label.layout.Get(),
                                  on ? onLabel.Get() : muted.Get());

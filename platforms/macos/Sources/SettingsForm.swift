@@ -273,6 +273,10 @@ struct SettingsForm: View {
   @AppStorage(PKEmojiKeyCodeKey) private var emojiKeyCode = Int(kVK_ANSI_Grave)
   @AppStorage(PKEmojiModifiersKey) private var emojiModifiers = Int(NSEvent.ModifierFlags.shift.rawValue)
   @AppStorage(PKAssociatedPhrasesKey) private var associatedPhrases = false
+  @AppStorage(PKSelectionKeysKey) private var selectionKeys = 0
+  @AppStorage(PKCustomSelectionKeysKey) private var customSelectionKeys = ""
+  // 自訂選字鍵 as typed: saved once they can pick
+  @State private var selectionKeysDraft = PKDefaults().string(forKey: PKCustomSelectionKeysKey) ?? ""
   @AppStorage(PKKeypadPicksKey) private var keypadPicks = true
   @AppStorage(PKWheelScrollKey) private var wheelScroll = true
   @AppStorage(PKSpaceActionKey) private var spaceAction = 0
@@ -825,6 +829,29 @@ struct SettingsForm: View {
         .disabled(!chineseSentence)
       }
       Section("操作方式") {
+        Picker(selection: $selectionKeys) {
+          Text("123456789").tag(0)
+          Text("asdfghjkl").tag(1)
+          Text("asdfgzxcvb").tag(2)
+          Text("自訂").tag(3)
+        } label: {
+          Text("選字鍵")
+          Text("選字時用這些鍵選取；設為字母時，選字中按這些字母不會接著打字")
+        }
+        if selectionKeys == 3 {
+          LabeledContent {
+            TextField("", text: $selectionKeysDraft, prompt: Text("asdfghjkl"))
+              .frame(width: 140)
+              .onChange(of: selectionKeysDraft) { keys in
+                if !keys.isEmpty && PKSelectionKeysError(keys) == nil { customSelectionKeys = keys }
+              }
+          } label: {
+            Text("自訂選字鍵")
+            if !selectionKeysDraft.isEmpty, let error = PKSelectionKeysError(selectionKeysDraft) {
+              Text(error).foregroundStyle(.red)
+            }
+          }
+        }
         Toggle(isOn: $keypadPicks) {
           Text("數字鍵盤選字")
           Text("打字時用數字鍵盤選候選列的字")

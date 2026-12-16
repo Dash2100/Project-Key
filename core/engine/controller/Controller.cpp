@@ -393,7 +393,7 @@ bool Controller::handleKeyEvent(const KeyEvent& original) {
   if (choosing_ && boBan() && symbolReading_.empty() && event.key == Key::kCharacter && !event.shift && !event.control &&
       !event.numpad) {
     char c = SingleCharacter(event);
-    if (c && !(c >= '1' && c < '1' + columns()) && composer_->isReadingKey(c) && !composer_->isToneKey(c)) {
+    if (c && selectionKey(event) < 0 && composer_->isReadingKey(c) && !composer_->isToneKey(c)) {
       pick(selection_);
     }
   }

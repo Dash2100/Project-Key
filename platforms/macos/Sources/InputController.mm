@@ -86,6 +86,7 @@ PKPanelContent *Content(const ProjectKey::PanelContent &panel) {
   }
   content.columns = panel.columns;
   content.selectedRow = panel.selectedRow;
+  content.labels = String(panel.labels);
   content.selection = panel.selection;
   content.pageLabel = OptionalString(panel.pageLabel);
   content.expanded = panel.expanded;
@@ -134,6 +135,10 @@ class DefaultsSettings : public ProjectKey::Settings {
   }
   void set(ProjectKey::Setting setting, int value) override {
     [NSUserDefaults.standardUserDefaults setInteger:value forKey:@(Name(setting))];
+  }
+  std::string customSelectionKeys() const override {
+    NSString *keys = [NSUserDefaults.standardUserDefaults stringForKey:@(ProjectKey::kCustomSelectionKeys)];
+    return keys ? keys.UTF8String : "";
   }
 };
 

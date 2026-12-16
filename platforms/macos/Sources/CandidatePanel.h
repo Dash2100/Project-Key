@@ -34,7 +34,8 @@ FOUNDATION_EXPORT NSColor *PKThemePresetColor(NSInteger choice);
 // holds `columns` columns, and a long candidate spans several.
 @property(nonatomic, copy, nullable) NSArray<NSArray<NSString *> *> *rows;
 @property(nonatomic) NSInteger columns;      // grid columns per row, 6 to PKMaxGridColumns
-@property(nonatomic) NSInteger selectedRow;  // index into rows; only this row carries the 1-9 labels
+@property(nonatomic) NSInteger selectedRow;  // index into rows; only this row carries the labels
+@property(nonatomic, copy) NSString *labels;  // the selected row's labels, a key each in column order
 @property(nonatomic) NSInteger selection;    // index within the selected row
 @property(nonatomic, copy, nullable) NSString *pageLabel;               // "1/3", nil for a single page
 @property(nonatomic) BOOL expanded;  // several rows unfold; otherwise a page label means ↓ unfolds them

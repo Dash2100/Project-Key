@@ -23,9 +23,13 @@
 #include "model/Models.h"
 #include "common/TypingStats.h"
 #include "common/PanelMetrics.h"
+#include "common/Settings.h"
 #include "common/Update.h"
 
 namespace ProjectKey::SettingsRows {
+
+using ProjectKey::kCustomSelectionKeys;  // the settings windows name and check 自訂選字鍵 as the engine does
+using ProjectKey::SelectionKeysError;
 
 constexpr char kFcitx[] = "org.fcitx.Fcitx5";
 constexpr char kConfig[] = "fcitx://config/addon/projectkey";
@@ -656,6 +660,7 @@ struct Row {
   enum Kind {
     kToggle, kChoice, kStats, kKey, kShortcut, kClearChoices, kEditPhrases, kShowFolder, kRestore, kSpeechModel, kHeading, kInputMethod,
     kThemeColor,  // a swatch for each of values, then the color CustomThemeColor keeps (ThemeSwatches)
+    kSelectionKeys,  // 自訂選字鍵's field: saved once SelectionKeysError finds nothing wrong, which it shows otherwise
   } kind;
   const char* key;  // empty for kClearChoices, kShowFolder, kRestore and kHeading; the file's name for kEditPhrases
   const char* title;
@@ -720,6 +725,7 @@ bool RowEnabled(const Row& row, Value value) {
   if (key == "FuzzySounds") return chinese;
   if (key == "Abbreviated" || key == "AssociatedPhrases") return chineseSentence;
   if (key == "KeypadPicks") return canPickByKeypad;
+  if (key == kCustomSelectionKeys) return value("SelectionKeys") == "自訂";
   if (key == "CandidatePosition" || key == "TypingCandidates" || key == "ReturnAction" || key == "AddWordCursor") return sentenceInput;
   if (key == "NextDoubtful") return doubtfulInput;
   if (key == "ProofPreview" || key == "ChoosingProof") return doubtfulInput && !on("InputWindow");
@@ -934,6 +940,9 @@ inline const std::vector<Group>& Groups() {
            {Row::kToggle, "NextDoubtful", "選完跳到下一個可疑處", "選字後移到下一個可能選錯的字"},
            {Row::kToggle, "AssociatedPhrases", "聯想詞", "送出後列出常接的詞，Shift 加數字選取"},
            {Row::kHeading, "", "操作方式"},
+           {Row::kChoice, "SelectionKeys", "選字鍵", "選字時用這些鍵選取；設為字母時，選字中按這些字母不會接著打字",
+            {"123456789", "asdfghjkl", "asdfgzxcvb", "自訂"}},
+           {Row::kSelectionKeys, kCustomSelectionKeys, "自訂選字鍵"},
            {Row::kToggle, "KeypadPicks", "數字鍵盤選字", "打字時用數字鍵盤選候選列的字"},
            {Row::kToggle, "WheelScroll", "滾輪捲動候選列", "在候選視窗上捲動時逐列移動"},
            {Row::kHeading, "", "組字與送出"},

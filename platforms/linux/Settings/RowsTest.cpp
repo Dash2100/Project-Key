@@ -111,6 +111,13 @@ int main() {
     return RowEnabled(*rows.at(key), [&](const std::string& name) { return config[name]; });
   };
   assert(pages.at("TypingStats") == "打字統計" && !enabled("SwitchLife"));
+  // 自訂選字鍵 (#56): its field only with 自訂 chosen, and nine different letters or digits.
+  assert(!enabled(kCustomSelectionKeys));
+  config["SelectionKeys"] = "自訂";
+  assert(enabled(kCustomSelectionKeys));
+  assert(SelectionKeysError("qwertasdf").empty() && SelectionKeysError("QWERTasdf").empty());
+  assert(SelectionKeysError("asdfqwea") == "a 重複" && SelectionKeysError("Asdfqwera") == "a 重複");
+  assert(SelectionKeysError("asdf;ghjk") == "只能用英文字母和數字" && SelectionKeysError("asdf") == "需要 9 個鍵，目前 4 個");
   config["TypingStats"] = "True";
   assert(enabled("SwitchLife") && std::string(rows.at("SwitchLife")->values[3]) == "50000000");
   assert(pages.at("ShiftToggle") == "快捷鍵" && pages.at("EnglishMode") == "輸入方式");

@@ -53,6 +53,8 @@ class MemorySettings : public Settings {
   }
   void set(Setting setting, int value) override { values_[setting] = value; }
   void remove(Setting setting) { values_.erase(setting); }
+  std::string customSelectionKeys() const override { return customKeys; }
+  std::string customKeys;
 
  private:
   std::map<Setting, int> values_;
@@ -393,6 +395,28 @@ int main(int argc, char** argv) {
   // Enter commits the sentence as shown.
   assert(controller.handleKey(Special(ProjectKey::Key::kReturn)));
   assert(Contains(client.committed, "的程式重") && client.marked.empty());
+
+  // 選字鍵 asdfghjkl (#56): the letters label the row while choosing and s picks the second word.
+  settings.set(Setting::kSelectionKeys, 1);
+  Type(controller, "ji3ap7183ru.42k7t/6g4tj/6e.4t/6ai6yj3");
+  assert(controller.handleKey(Special(ProjectKey::Key::kSpace)));
+  assert(client.panel.labels == "asdfghjkl");
+  std::string pickedWithS = controller.candidates()[1];
+  assert(controller.handleKey(Press("s")) && Contains(client.marked, pickedWithS));
+  EscapeAll(controller, client);
+  // 自訂: the keys typed, in lowercase; keys that cannot pick (a repeated) leave the digits.
+  settings.set(Setting::kSelectionKeys, 3);
+  settings.customKeys = "QWERTasdf";
+  Type(controller, "ji3ap7183ru.42k7t/6g4tj/6e.4t/6ai6yj3");
+  assert(controller.handleKey(Special(ProjectKey::Key::kSpace)) && client.panel.labels == "qwertasdf");
+  pickedWithS = controller.candidates()[1];
+  assert(controller.handleKey(Press("w")) && Contains(client.marked, pickedWithS));
+  EscapeAll(controller, client);
+  settings.customKeys = "qwertasda";
+  Type(controller, "ji3ap7183ru.42k7t/6g4tj/6e.4t/6ai6yj3");
+  assert(controller.handleKey(Special(ProjectKey::Key::kSpace)) && client.panel.labels == "123456789");
+  EscapeAll(controller, client);
+  settings.remove(Setting::kSelectionKeys);
 
   // Enter commits what is shown, except the syllable still open without a tone, which
   // goes as its Zhuyin: a lone symbol (ㄏ after 我) as itself.

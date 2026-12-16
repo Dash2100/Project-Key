@@ -100,6 +100,8 @@ enum class ReturnAction { AsShown, Commit };  // Setting::kReturnAction
 FCITX_CONFIG_ENUM_NAME_WITH_I18N(ReturnAction, N_("原樣送出"), N_("送出整句"));
 enum class AddWordCursor { SelectionEnd, CompositionEnd, Stay };  // Setting::kAddWordCursor
 FCITX_CONFIG_ENUM_NAME_WITH_I18N(AddWordCursor, N_("移到選取尾端"), N_("移到句尾"), N_("停在原地"));
+enum class SelectionKeys { Digits, HomeRow, LeftHand, Custom };  // Setting::kSelectionKeys, as SelectionKeys names them
+FCITX_CONFIG_ENUM_NAME_WITH_I18N(SelectionKeys, N_("123456789"), N_("asdfghjkl"), N_("asdfgzxcvb"), N_("自訂"));
 enum class PunctuationKey { Shift, Ctrl };  // Setting::kControlPunctuation
 FCITX_CONFIG_ENUM_NAME_WITH_I18N(PunctuationKey, N_("Shift"), N_("Ctrl"));
 enum class RowWidth { Auto, Fixed };  // Setting::kRowWidth
@@ -193,6 +195,9 @@ FCITX_CONFIGURATION(
     fcitx::Option<fcitx::Key, fcitx::KeyConstrain> emojiKey{
         this, "EmojiKey", "表情符號表鍵", fcitx::Key(FcitxKey_asciitilde), fcitx::KeyConstrain(fcitx::KeyConstrainFlag::AllowModifierLess)};
     fcitx::Option<bool> associatedPhrases{this, "AssociatedPhrases", "聯想詞", DefaultFlag(Setting::kAssociatedPhrases)};
+    fcitx::OptionWithAnnotation<SelectionKeys, SelectionKeysI18NAnnotation> selectionKeys{
+        this, "SelectionKeys", "選字鍵", static_cast<SelectionKeys>(Settings::DefaultValue(Setting::kSelectionKeys))};
+    fcitx::Option<std::string> customSelectionKeys{this, kCustomSelectionKeys, "自訂選字鍵", ""};
     fcitx::Option<bool> keypadPicks{this, "KeypadPicks", "數字鍵盤選字", DefaultFlag(Setting::kKeypadPicks)};
     fcitx::OptionWithAnnotation<SpaceAction, SpaceActionI18NAnnotation> spaceAction{
         this, "SpaceAction", "空白鍵", static_cast<SpaceAction>(Settings::DefaultValue(Setting::kSpaceAction))};
@@ -272,6 +277,7 @@ class ConfigSettings : public Settings {
       // The engine opens the list on ~ itself; another key is KeyEvent::emojiList.
       case Setting::kEmojiList: return *config_.emojiList && *config_.emojiKey == fcitx::Key(FcitxKey_asciitilde);
       case Setting::kAssociatedPhrases: return *config_.associatedPhrases;
+      case Setting::kSelectionKeys: return static_cast<int>(*config_.selectionKeys);
       case Setting::kKeypadPicks: return *config_.keypadPicks;
       case Setting::kSpaceAction: return static_cast<int>(*config_.spaceAction);
       case Setting::kReturnAction: return static_cast<int>(*config_.returnAction);
@@ -322,6 +328,7 @@ class ConfigSettings : public Settings {
   }
 
   // The engine sets only the proof modes, from Ctrl+Shift+P, 繁/簡 from its switch, and 語音模型 at startup (KeepQwen3ASR).
+  std::string customSelectionKeys() const override { return *config_.customSelectionKeys; }
   void set(Setting setting, int value) override {
     switch (setting) {
       case Setting::kTraditional: config_.traditional.setValue(value != 0); break;
@@ -623,7 +630,7 @@ class Session : public fcitx::InputContextProperty, public Client {
       list->setPageSize(static_cast<int>(row.size()));
       std::vector<std::string> labels;
       for (size_t i = 0; i < row.size(); i++) {
-        labels.push_back(typing ? "" : std::to_string(i + 1) + " ");
+        labels.push_back(typing ? "" : content.labels.substr(i, 1) + " ");
         list->append<Word>(this, row[i], typing ? 0 : content.selectedRow, static_cast<int>(i));
       }
       list->setLabels(labels);
@@ -718,7 +725,7 @@ class Session : public fcitx::InputContextProperty, public Client {
         else if ((c & 0xc0) != 0x80) halves += 2;
       }
       bool on = labeled && static_cast<int>(i) == content.selection;
-      std::string cell = (labeled ? std::to_string(i + 1) : kFigure) + kEn + word;
+      std::string cell = (labeled ? content.labels.substr(i, 1) : kFigure) + kEn + word;
       for (int pad = std::max(0, 4 * columns - halves); pad > 0; pad -= pad >= 2 ? 2 : 1) cell += pad >= 2 ? kIdeographic : kEn;
       for (int extra = 1; extra < columns; extra++) cell += kIdeographic + kFigure + kEn + kIdeographic;  // the columns it spans past the first
       text.append(on && plain ? "［" : kIdeographic);
