@@ -303,9 +303,9 @@ def readings(data_path, base_path, shares_path):
 
     McBopomofo gives a character's first reading its whole frequency, the second and third a fixed part of it, and
     the rest the floor, whatever people read it as: 吃 ㄐㄧˊ outranks 寄 and 長 ㄓㄤˇ is at the floor. Here a
-    character's own rows are scored by its frequency times the share of that reading among the samples, or, if it
-    is higher, the share of all the spellings of its word together, lowered by as much as McBopomofo puts the
-    reading under the best of them. A reading the samples say nothing of (和 ㄏㄢˋ in some models) keeps its score.
+    character keeps its highest-scoring readings unchanged. For each other reading, use the larger of its
+    measured share and the share of all its spellings together, discounted by its original score gap from
+    the best spelling. A reading outside the tagger's inventory keeps its score.
     The words added to base_path's got every reading of such a character for want of these shares (mined,
     place_readings); the readings a hundred times rarer than another of the same word go, as 喜歡吃 with ㄐㄧˊ.
     """
@@ -349,7 +349,13 @@ def readings(data_path, base_path, shares_path):
             continue
         reading, word, score = row.split()
         if reading in relative.get(word, {}):
-            new = max(FLOOR, max(own[word].values()) + relative[word][reading])
+            # The tagger can miss colloquial readings in Taiwan. Keep every top-scoring
+            # row verbatim so rounding cannot break a tie (e.g. 這 ㄓㄜˋ and ㄓㄟˋ).
+            best = max(own[word].values())
+            if float(score) == best or best <= FLOOR:
+                lines.append(row)
+                continue
+            new = max(FLOOR, best + relative[word][reading])
             rescored += abs(new - float(score)) > 1e-6
             lines.append(line(reading, word, new))
             continue
