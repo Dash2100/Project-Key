@@ -10,6 +10,7 @@
 #include <sstream>
 #include <unordered_set>
 
+#include "model/Big5.h"
 #include "model/CharModel.h"
 #include "model/InputMacro.h"
 #include "model/LatticeDecoder.h"
@@ -665,6 +666,11 @@ std::vector<Formosa::Gramambular2::LanguageModel::Unigram> Lexicon::getUnigrams(
   }
   if (IsLiteral(key)) return {Unigram(key.substr(sizeof(kLiteral) - 1), 0)};
   unigrams = McBopomofoLM::getUnigrams(key);
+  for (Unigram& unigram : unigrams) {
+    if (!japanese_ && IsOutsideBig5Character(unigram.value()) && !isUserPhrase(key, unigram.value())) {
+      unigram = Unigram(unigram.value(), unigram.score() - kOutsideBig5Penalty, unigram.rawValue());
+    }
+  }
   for (size_t i = 0; juche_ && i < unigrams.size(); i++) {
     const std::string& raw = unigrams[i].rawValue();
     if (!raw.starts_with(kMacroPrefix) || !(raw.ends_with("_MEDIUM_JAPANESE") || raw.ends_with("_YEAR_JAPANESE"))) continue;

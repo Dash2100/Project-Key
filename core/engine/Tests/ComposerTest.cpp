@@ -14,6 +14,7 @@
 
 #include "engines/Composer.h"
 #include "controller/Controller.h"
+#include "model/Big5.h"
 #include "model/InputMacro.h"
 #include "engines/zhuyin/ZhuyinComposer.h"
 
@@ -37,6 +38,18 @@ void type(Composer& composer, const std::string& keys) {
     auto result = key == ' ' ? composer.completeWithFirstTone() : composer.typeReadingKey(key);
     assert(result == Composer::KeyResult::kHandled);
   }
+}
+
+// Whether the last segment's words of ㄒㄧㄝˇ (not the other tones' after them) offer 写 after every
+// character of Big5.
+bool OffersBig5First(Composer& composer) {
+  const Segment segment = composer.segments().back();
+  std::vector<std::string> words;
+  for (const std::string& word : composer.candidates(segment)) {
+    if (composer.readingOf(segment, word) == "ㄒㄧㄝˇ") words.push_back(word);
+  }
+  return std::find(words.begin(), words.end(), "写") != words.end() &&
+         std::is_partitioned(words.begin(), words.end(), [](const std::string& word) { return !ProjectKey::IsOutsideBig5Character(word); });
 }
 
 // A scratch file path; also builds on Windows, which has TEMP instead of TMPDIR.
@@ -183,6 +196,13 @@ int main(int argc, char** argv) {
   // nothing that starts at the next syllable (式) is offered.
   assert(at("程") > at("程式") && at("程") < (long)values.size());
   assert(at("式") == (long)values.size());
+
+  // Single characters Big5 lacks, Simplified (写) or rare (㝍), follow every one it has.
+  {
+    Composer xie(lm);
+    type(xie, "vu,3");
+    assert(OffersBig5First(xie));
+  }
 
   Segment chosen = *program;
   assert(composer.choose(chosen, "程式"));
@@ -1136,6 +1156,10 @@ int main(int argc, char** argv) {
     Composer hanyu = pinyin(Romanization::kHanyu);
     type(hanyu, "wo3men5");
     assert(hanyu.text() == "我們" && !hanyu.hasPendingReading());
+    // As in Zhuyin, 写 follows Big5's characters.
+    hanyu.clear();
+    type(hanyu, "xie3");
+    assert(OffersBig5First(hanyu));
     // 1 or Space types the first tone; the letters show as typed until a tone ends them.
     hanyu.clear();
     hanyu.typeReadingKey('m');

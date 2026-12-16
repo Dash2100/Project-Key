@@ -8,6 +8,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "model/Big5.h"
 #include "model/InputMacro.h"
 #include "model/LatticeDecoder.h"
 #include "model/Lexicon.h"
@@ -538,6 +539,7 @@ std::shared_ptr<TonelessIndex> TonelessIndex::Build(const Lexicon& lexicon) {
       scoreBuf[scoreStr.size()] = '\0';
       float score = static_cast<float>(std::strtod(scoreBuf, nullptr));
       if (!std::isfinite(score)) continue;
+      if (IsOutsideBig5Character(word)) score -= static_cast<float>(kOutsideBig5Penalty);  // as Lexicon::getUnigrams
 
       uint32_t cur = 0;
       for (size_t i = 0; i < count; i++) cur = findOrAddChild(cur, sids[i]);
