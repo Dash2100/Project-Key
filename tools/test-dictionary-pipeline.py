@@ -121,18 +121,42 @@ class DictionaryPipelineTests(unittest.TestCase):
         if data_file is None:
             self.skipTest("no local data.txt available")
 
-        rows = {}
-        with open(data_file, encoding="utf-8") as f:
-            for line in f:
-                fields = line.split()
-                if line.startswith("#") or len(fields) < 3:
-                    continue
-                rows.setdefault(fields[0], []).append((float(fields[2]), fields[1]))
-        for ws in rows.values():
-            ws.sort(reverse=True)
-        if "mcbopomofo" not in str(data_file):
-            self.assertEqual(cd.check_reported(REPORTED, rows), [])
-            self.assertEqual(cd.check_rejected(REJECTED, rows), [])
+        # Verify supplement.py curated can derive readings for every reported term and that the
+        # resulting dictionary passes all check-dictionary.py invariants without warnings.
+        with tempfile.TemporaryDirectory() as tmp:
+            curated_file = Path(tmp) / "data-curated.txt"
+            proc = subprocess.run(
+                [sys.executable, str(SUPPLEMENT), "curated", str(data_file), str(REPORTED), str(REJECTED)],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertNotIn("cannot derive reading", proc.stderr, proc.stderr)
+            curated_file.write_text(proc.stdout, encoding="utf-8")
+            faults = cd.check(str(curated_file), str(REPORTED), str(REJECTED))
+            self.assertEqual(faults, [], f"curated dictionary faults: {faults}")
+
+    def test_fetch_names_groups_and_normalization(self):
+        fn_path = ROOT / "tools/bigram-trainer/fetch_names.py"
+        spec = importlib.util.spec_from_file_location("fetch_names", fn_path)
+        fn = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(fn)
+
+        for required in ("taiwan", "japan", "character", "tw_station", "tw_school", "tw_hospital", "tw_org", "work_acg", "work_game"):
+            self.assertIn(required, fn.GROUPS)
+            self.assertTrue(fn.GROUPS[required])
+        # Taiwan variant normalization (臺->台, 佈->布, 賬->帳) and 2..8 Han char window.
+        self.assertEqual(fn.normalize_label("國立臺灣大學", "zh-tw"), "國立台灣大學")
+        self.assertEqual(fn.normalize_label("國立虎尾科技大學", "zh-tw"), "國立虎尾科技大學")
+        self.assertEqual(fn.normalize_label("南港軟體園區站", "zh-tw"), "南港軟體園區站")
+        self.assertEqual(fn.normalize_label("A", "zh-tw"), "")
+        self.assertEqual(fn.normalize_label("太長了九個字的名字啊", "zh-tw"), "")
+        self.assertEqual(fn.normalize_label("機動戰士高達SEED", "zh-tw"), "")
+
+        proc = subprocess.run([sys.executable, str(fn_path), "--list"], capture_output=True, text=True, check=True)
+        listed = proc.stdout.strip().splitlines()
+        self.assertIn("tw_station", listed)
+        self.assertIn("work_game", listed)
 
     def test_split_english_extra_and_mixed_words_dirs(self):
         # 1. build-english-words.py merges every *.txt inside an --extra directory.
