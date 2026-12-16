@@ -250,6 +250,7 @@ class Controller {
   std::optional<Segment> activeSegment() const;
   // words packed into grid rows: where each row starts, and the column each word starts at.
   void pack(const std::vector<std::string>& words, std::vector<int>* rowStarts, std::vector<int>* columns) const;
+  void openListAt(size_t start, bool render, const std::string& promoted = "");
   void startChoosingAt(size_t start, bool render = true, const std::string& promoted = {});
   // moveOn: then to the next doubtful segment, as Setting::kNextDoubtful says.
   void pick(int index, bool moveOn = true);
