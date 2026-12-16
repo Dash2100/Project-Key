@@ -834,11 +834,17 @@ void Controller::commitWithAssociated(const std::string& text) {
     // phrases are those that start with the word's first character, in any reading.
     size_t first = 0;
     NextCodePoint(last.text, first);
+    bool exactReading =
+        last.reading.find(Composer::kAnyTone) == std::string::npos && last.reading.find(Reading::kOr) == std::string::npos;
+    std::vector<std::string> splitReadings =
+        exactReading ? McBopomofo::AssociatedPhrasesV2::SplitReadings(last.reading) : std::vector<std::string>{};
     std::vector<McBopomofo::AssociatedPhrasesV2::Phrase> found =
-        last.reading.find(Composer::kAnyTone) == std::string::npos && last.reading.find(Reading::kOr) == std::string::npos
-            ? env_.lm->findAssociatedPhrasesV2(last.text, McBopomofo::AssociatedPhrasesV2::SplitReadings(last.reading))
+        exactReading
+            ? env_.lm->findAssociatedPhrasesV2(last.text, splitReadings)
             : env_.lm->findAssociatedPhrasesV2(last.text.substr(0, first), {});
+    std::vector<std::string> packSuffixes = env_.lm->associatedPackPhrases(last.text, splitReadings);
     std::unordered_set<std::string> seen;
+    for (const std::string& suffix : packSuffixes) seen.insert(suffix);
     for (const auto& phrase : found) {
       if (phrase.value.size() > last.text.size() && phrase.value.starts_with(last.text)) {
         std::string suffix = phrase.value.substr(last.text.size());
@@ -868,6 +874,14 @@ void Controller::commitWithAssociated(const std::string& text) {
       }
       std::stable_sort(scored.begin(), scored.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
       for (size_t i = 0; i < scored.size(); i++) phrases[i] = std::move(scored[i].second);
+    }
+    // Keep enabled phrase-pack completions visible at the front of the associated row (capped so
+    // everyday associated phrases stay alongside them).
+    if (!packSuffixes.empty()) {
+      constexpr size_t kMaxPackAssociated = 3;
+      if (packSuffixes.size() > kMaxPackAssociated) packSuffixes.resize(kMaxPackAssociated);
+      phrases.insert(phrases.begin(), std::make_move_iterator(packSuffixes.begin()),
+                     std::make_move_iterator(packSuffixes.end()));
     }
     phrases.resize(firstRowSize(phrases));
   }

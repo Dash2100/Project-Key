@@ -854,7 +854,8 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
       for (uint32_t point : CharModel::CodePoints(ch.value)) {
         if (!sentences_->encode({point})) readable = false, unread.insert(point);
       }
-      if (ch.node->overridden || learned(prev, ch) || persistentBoost(prev, ch) >= 0.6 || !readable) {
+      if (ch.node->overridden || learned(prev, ch) || persistentBoost(prev, ch) >= 0.6 || !readable ||
+          (ch.unitCount >= 2 && lexicon.isPackPhrase(ch.node->reading, ch.value))) {
         protectedSpans.push_back({ch.start, ch.length, ch.value});
       }
     }

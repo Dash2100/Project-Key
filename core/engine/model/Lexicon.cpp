@@ -786,6 +786,7 @@ void Lexicon::loadPhrasePacks(const std::vector<std::string>& paths) {
   packData_.clear();
   packEntries_.clear();
   packReadings_.clear();
+  packWords_.clear();
   for (const std::string& path : paths) {
     std::string content = ReadUserFile(path);
     if (content.empty()) continue;
@@ -868,6 +869,7 @@ void Lexicon::loadPhrasePacks(const std::vector<std::string>& paths) {
   for (const PackEntry& e : packEntries_) {
     std::string_view r = packSlice(e.readingOff, e.readingLen);
     if (packReadings_.empty() || packReadings_.back() != r) packReadings_.emplace_back(r);
+    packWords_.emplace(packSlice(e.wordOff, e.wordLen));
   }
   packEntries_.shrink_to_fit();
   packReadings_.shrink_to_fit();
@@ -972,6 +974,42 @@ std::vector<Formosa::Gramambular2::LanguageModel::Unigram> Lexicon::getUnigrams(
 bool Lexicon::isUserPhrase(const std::string& reading, const std::string& value) {
   auto own = userPhrases_.getUnigrams(reading);
   return std::any_of(own.begin(), own.end(), [&](const auto& unigram) { return unigram.value() == value; });
+}
+
+bool Lexicon::isPackPhrase(const std::string& reading, const std::string& value) const {
+  if (japanese_ || packEntries_.empty()) return false;
+  if (reading.find('*') != std::string::npos || reading.find('|') != std::string::npos) {
+    return packWords_.count(value) > 0;
+  }
+  auto it = std::lower_bound(packEntries_.begin(), packEntries_.end(), std::string_view(reading),
+                             [&](const PackEntry& e, std::string_view k) { return packSlice(e.readingOff, e.readingLen) < k; });
+  for (; it != packEntries_.end() && packSlice(it->readingOff, it->readingLen) == reading; ++it) {
+    if (packSlice(it->wordOff, it->wordLen) == value) return true;
+  }
+  return false;
+}
+
+std::vector<std::string> Lexicon::associatedPackPhrases(std::string_view prefix,
+                                                        const std::vector<std::string>& prefixReadings) {
+  std::vector<std::string> suffixes;
+  if (japanese_ || packEntries_.empty() || prefix.empty()) return suffixes;
+  std::string readingPrefix;
+  for (size_t i = 0; i < prefixReadings.size(); i++) {
+    if (i > 0) readingPrefix.push_back(kSeparator);
+    readingPrefix.append(prefixReadings[i]);
+  }
+  if (!readingPrefix.empty()) readingPrefix.push_back(kSeparator);
+  std::unordered_set<std::string> seen;
+  for (const PackEntry& entry : packEntries_) {
+    std::string_view word = packSlice(entry.wordOff, entry.wordLen);
+    if (word.size() <= prefix.size() || !word.starts_with(prefix)) continue;
+    std::string_view reading = packSlice(entry.readingOff, entry.readingLen);
+    if (!readingPrefix.empty() && !reading.starts_with(readingPrefix)) continue;
+    if (isExcludedPhrase(std::string(reading), std::string(word))) continue;
+    std::string suffix(word.substr(prefix.size()));
+    if (seen.insert(suffix).second) suffixes.push_back(std::move(suffix));
+  }
+  return suffixes;
 }
 
 bool Lexicon::isExcludedPhrase(const std::string& reading, const std::string& value) {

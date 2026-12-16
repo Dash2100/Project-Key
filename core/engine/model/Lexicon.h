@@ -49,6 +49,12 @@ class Lexicon : public McBopomofo::McBopomofoLM {
   std::vector<std::string_view> rowsStartingWith(const std::string& prefix) const;
   // Whether `value` is one of the user's own words (loadUserPhrases) for the exact `reading`.
   bool isUserPhrase(const std::string& reading, const std::string& value);
+  // Whether `value` is in an enabled themed phrase pack (loadPhrasePacks) for the exact `reading`.
+  bool isPackPhrase(const std::string& reading, const std::string& value) const;
+  // Suffixes of enabled themed phrase-pack words starting with `prefix` (and matching `prefixReadings`
+  // when non-empty), excluding excluded phrases, for AssociatedPhrases prediction after commit.
+  std::vector<std::string> associatedPackPhrases(std::string_view prefix,
+                                                 const std::vector<std::string>& prefixReadings);
   // Log10 reading-prior penalty (<= 0) for a single-character polyphone secondary reading,
   // normalized per syllable with multi-char reading-mass estimation and sandhi exemptions.
   struct ReadingPrior {
@@ -109,6 +115,7 @@ class Lexicon : public McBopomofo::McBopomofoLM {
   std::string packData_;
   std::vector<PackEntry> packEntries_;      // sorted by reading, then descending score
   std::vector<std::string> packReadings_;   // sorted unique readings for prefix lookup
+  std::unordered_set<std::string> packWords_;  // enabled pack words, for O(1) wildcard-reading checks
   std::vector<std::pair<std::string, std::vector<std::string>>> emojiGroups_;
   std::string emojiData_;
   std::vector<EmojiEntry> emojiEntries_;  // sorted by key

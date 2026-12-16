@@ -4407,6 +4407,26 @@ int main(int argc, char** argv) {
       Type(realCtrl, "ji3ap7rup wu0 ");
       assert(realClient.marked == "我們今天");
       EscapeAll(realCtrl, realClient);
+      // Associated-phrase prediction row after commit includes enabled pack completions (e.g. 破 -> 防).
+      settings.set(Setting::kAssociatedPhrases, 1);
+      realClient.panel = {};
+      realClient.panelVisible = false;
+      Type(realCtrl, "qi4");
+      assert(realCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
+      assert(realClient.panelVisible && !realClient.panel.rows.empty());
+      assert(std::find(realClient.panel.rows[0].begin(), realClient.panel.rows[0].end(), "防") != realClient.panel.rows[0].end());
+      EscapeAll(realCtrl, realClient);
+      // Turning the pack off removes pack completions from associated predictions.
+      settings.set(Setting::kPackMeme, 0);
+      realClient.panel = {};
+      realClient.panelVisible = false;
+      Type(realCtrl, "qi4");
+      assert(realCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
+      if (realClient.panelVisible && !realClient.panel.rows.empty()) {
+        assert(std::find(realClient.panel.rows[0].begin(), realClient.panel.rows[0].end(), "防") == realClient.panel.rows[0].end());
+      }
+      EscapeAll(realCtrl, realClient);
+      settings.remove(Setting::kAssociatedPhrases);
       for (const PackCase& tc : cases) settings.remove(tc.setting);
       settings.remove(Setting::kKeyboardLayout);
     }
