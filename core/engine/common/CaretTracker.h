@@ -60,9 +60,11 @@ class CaretTracker {
     if (base_.valid() && (!host.valid() || (std::abs(host.y - base_.y) < base_.height * 0.5 &&
                                             std::abs(host.height - base_.height) < base_.height * 0.25))) {
       double dx = host.x - base_.x;
-      if (!host.valid() || (dx <= 0.5 && dx >= -base_.height * 12)) {
+      double unit = advance_ > 0 ? advance_ : base_.height * 0.85;
+      // Past the new characters, the host still has the caret after the Zhuyin they replaced.
+      if (!host.valid() || (dx <= 0.5 && dx >= -base_.height * 12) || dx > (steps_ + 0.5) * unit) {
         shown_ = base_;
-        shown_.x += steps_ * (advance_ > 0 ? advance_ : base_.height * 0.85);
+        shown_.x += steps_ * unit;
         estimated_ = true;
         return shown_;
       }

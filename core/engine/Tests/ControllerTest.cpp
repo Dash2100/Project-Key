@@ -206,6 +206,16 @@ int main(int argc, char** argv) {
     assert(tracker.resolve({90, 500, 20}).x == 90);  // mixed width
     tracker = {};
     assert(tracker.resolve({-500, 400, 20}).x == -500);  // another screen
+    // The host still reports the caret after ㄒㄧㄢ once they become 現.
+    tracker = {};
+    tracker.edit("我", 1);
+    tracker.resolve({100, 500, 20});
+    tracker.edit("我發", 2);
+    assert(tracker.resolve({114, 500, 20}).x == 114);
+    tracker.edit("我發現", 3);
+    assert(tracker.resolve({156, 500, 20}).x == 128);
+    assert(tracker.resolve({142, 500, 20}).x == 128);
+    assert(tracker.resolve({129, 500, 20}).x == 129);
   }
   {
     using namespace std::chrono;
