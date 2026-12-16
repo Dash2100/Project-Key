@@ -30,6 +30,7 @@
 #endif
 #include "controller/Controller.h"
 #include "DiagLog.h"
+#include "common/CaretTracker.h"
 #include "common/InputMenu.h"
 #include "model/Models.h"
 #include "common/Update.h"
@@ -804,15 +805,16 @@ class ClientAdapter : public ProjectKey::Client {
 
   void setClient(id nextClient) {
     if (nextClient != client) {
+      clearMarked();
       client = nextClient;
       bundleId = nil;
       hasBundleId = false;
     }
-    if (!nextClient) clearMarked();
   }
 
   void clearMarked() {
     ++revision_;
+    tracker_ = {};
     markedText_ = nil;
     markedLength_ = 0;
     lastLine_ = NSZeroRect;
@@ -874,6 +876,7 @@ class ClientAdapter : public ProjectKey::Client {
       NSUInteger caret = std::min<NSUInteger>(composition.caret, text.length);
       [client setMarkedText:marked selectionRange:NSMakeRange(caret, 0) replacementRange:replacing];
       ++revision_;
+      tracker_.edit(composition.text, caret);
       markedText_ = text;
       markedLength_ = text.length;
       markedCaret_ = caret;
@@ -995,6 +998,16 @@ class ClientAdapter : public ProjectKey::Client {
 
  private:
   NSRect lineRect(CGFloat *textSize = nullptr, bool afterLayout = false) {
+    NSRect rect = queryLineRect(textSize, afterLayout);
+    if (!markedLength_) return rect;
+    auto point = tracker_.resolve({rect.origin.x, rect.origin.y, rect.size.height});
+    if (!point.valid()) return lastLine_;
+    rect.origin = NSMakePoint(point.x, point.y);
+    rect.size.height = point.height;
+    return rect;
+  }
+
+  NSRect queryLineRect(CGFloat *textSize, bool afterLayout) {
     // firstRect takes document offsets, while attributesForCharacterIndex takes
     // offsets within the inline session. A zero-length range asks for the caret.
     if (markedLength_) {
@@ -1028,7 +1041,7 @@ class ClientAdapter : public ProjectKey::Client {
             // The host still reports the previous composition. Keep its position
             // until the deferred query instead of jumping to the start of the line.
             if (textSize) *textSize = NSHeight(lastLine_) / kDefaultLineHeightRatio;
-            return lastLine_;
+            return NSZeroRect;
           }
         }
       } @catch (NSException *exception) {
@@ -1073,6 +1086,7 @@ class ClientAdapter : public ProjectKey::Client {
   }
 
   __weak PKInputController *controller_;
+  ProjectKey::CaretTracker tracker_;
   NSUInteger revision_ = 0;
   NSString *markedText_ = nil;
   NSUInteger markedLength_ = 0;

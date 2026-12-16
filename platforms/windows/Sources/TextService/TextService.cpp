@@ -314,6 +314,7 @@ STDMETHODIMP TextService::Deactivate() {
   SafeRelease(composition_);
   SafeRelease(compositionContext_);
   compositionCaret_ = 0;
+  caretTracker_ = {};
   watchLayout(nullptr);
   SafeRelease(threadMgr_);
   engine_.disconnect();
@@ -370,6 +371,7 @@ STDMETHODIMP TextService::OnCompositionTerminated(TfEditCookie cookie, ITfCompos
     SafeRelease(composition_);
     SafeRelease(compositionContext_);
     compositionCaret_ = 0;
+    caretTracker_ = {};
   }
   engine_.send({Protocol::Request::kReset});
   if (candidateList_) candidateList_->end(threadMgr_);
@@ -1122,6 +1124,7 @@ void TextService::endComposition(TfEditCookie cookie) {
   SafeRelease(composition_);
   SafeRelease(compositionContext_);
   compositionCaret_ = 0;
+  caretTracker_ = {};
 }
 
 void TextService::setComposition(TfEditCookie cookie, ITfContext* context, const Composition& composition) {
@@ -1183,6 +1186,7 @@ void TextService::setComposition(TfEditCookie cookie, ITfContext* context, const
     caret->Release();
   }
   compositionCaret_ = static_cast<LONG>(std::min<size_t>(composition.caret, text.size()));
+  caretTracker_.edit(composition.text, compositionCaret_);
   previousWidth_ = compositionCaret_ >= 2 && IS_LOW_SURROGATE(text[compositionCaret_ - 1]) ? 2 : 1;
   range->Release();
   // A server from before the preedit fields sends only the composition's text.
@@ -1251,6 +1255,16 @@ RECT TextService::anchorRect(TfEditCookie cookie, ITfContext* context, HWND* win
       }
     }
     view->Release();
+  }
+  if (composition_ && context == compositionContext_) {
+    auto point = caretTracker_.resolve({double(rect.left), double(rect.top), double(rect.bottom - rect.top)});
+    if (point.valid()) {
+      rect.left = rect.right = std::lround(point.x);
+      rect.top = std::lround(point.y);
+      rect.bottom = rect.top + std::lround(point.height);
+    } else {
+      rect = {};
+    }
   }
   // A zero-height rect is no position: keep the last real one in the same window.
   if (rect.bottom > rect.top) {

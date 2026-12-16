@@ -33,6 +33,7 @@
 #include "Mandarin/Mandarin.h"
 #include "controller/LearningStore.h"
 #include "common/PhraseFile.h"
+#include "common/CaretTracker.h"
 #include "common/InputMenu.h"
 #include "model/EnglishWords.h"
 #include "model/Models.h"
@@ -183,6 +184,28 @@ int Span(const std::string& candidate) {
 }  // namespace
 
 int main(int argc, char** argv) {
+  {
+    CaretTracker tracker;
+    tracker.edit("電", 1);
+    tracker.resolve({100, 500, 20});
+    tracker.edit("電腦", 2);
+    assert(tracker.resolve({114, 500, 20}).x == 114);
+    tracker.edit("電腦ㄧ", 3);
+    assert(tracker.resolve({114, 500, 20}).x == 128);  // stale
+    assert(tracker.resolve({86, 500, 20}).x == 128);   // jumped to start
+    assert(tracker.resolve({130, 500, 20}).x == 130);  // layout caught up
+    tracker.edit("電腦ㄧㄢ", 4);
+    assert(tracker.resolve({}).x == 144);
+    assert(tracker.resolve({22, 480, 20}).x == 22);  // wrap
+    tracker.edit("電腦ㄧㄢ", 2);
+    assert(tracker.resolve({114, 500, 20}).x == 114);  // navigation
+    tracker.edit("電腦", 2);
+    assert(tracker.resolve({90, 500, 20}).x == 90);  // deletion
+    tracker.edit("電腦A", 3);
+    assert(tracker.resolve({90, 500, 20}).x == 90);  // mixed width
+    tracker = {};
+    assert(tracker.resolve({-500, 400, 20}).x == -500);  // another screen
+  }
   {
     using namespace std::chrono;
     auto choices = std::make_shared<UserChoices>();

@@ -59,6 +59,7 @@
 #endif
 #include "controller/Controller.h"
 #include "DictationShortcut.h"
+#include "common/CaretTracker.h"
 #include "common/InputMenu.h"
 #include "common/Update.h"
 #include "Panel.h"
@@ -442,7 +443,7 @@ class Session : public fcitx::InputContextProperty, public Client {
   bool ownPanel() const { return panel_.shows(ic_); }
   // The app moved the caret, as it does after each preedit change.
   void caretMoved() {
-    if (ownPanel()) panel_.follow(ic_, ic_.cursorRect());
+    if (ownPanel()) panel_.follow(ic_, panelAnchor());
   }
   void insertText(const std::string& text) override {
     clearPreedit();
@@ -468,6 +469,16 @@ class Session : public fcitx::InputContextProperty, public Client {
     if (activeEnd > activeStart) preedit.append(text.substr(activeStart, activeEnd - activeStart), fcitx::TextFormatFlag::HighLight);
     preedit.append(text.substr(activeEnd), normal);
     preedit.setCursor(static_cast<int>(Utf8Bytes(text, composition.caret)));
+    if (inApp && ownPanel()) {
+      if (!tracking_) {
+        tracking_ = true;
+        panelAnchor();  // the insertion point before the first preedit
+      }
+      tracker_.edit(text, composition.caret);
+    } else {
+      tracking_ = false;
+      tracker_ = {};
+    }
     if (inApp) {
       ic_.inputPanel().setClientPreedit(preedit);
     } else {
@@ -482,7 +493,7 @@ class Session : public fcitx::InputContextProperty, public Client {
   // expanded grid's rows as lines of text.
   void showPanel(const PanelContent& content) override {
     if (ownPanel()) {
-      panel_.show(ic_, content, ic_.cursorRect(), /*preedit=*/true);
+      panel_.show(ic_, content, panelAnchor(), /*preedit=*/true);
       return;
     }
     shown_ = content;
@@ -651,12 +662,26 @@ class Session : public fcitx::InputContextProperty, public Client {
   }
 
   void clearPreedit() {
+    tracking_ = false;
+    tracker_ = {};
     ic_.inputPanel().setClientPreedit(fcitx::Text());
     ic_.inputPanel().setPreedit(fcitx::Text());
     ic_.updatePreedit();
   }
 
  private:
+  fcitx::Rect panelAnchor() {
+    auto rect = ic_.cursorRect();
+    if (!tracking_) return rect;
+    auto point = tracker_.resolve({double(rect.left()), double(rect.top()), double(rect.height())});
+    if (!point.valid()) return rect;
+    int x = std::lround(point.x), y = std::lround(point.y);
+    return fcitx::Rect(x, y, x + rect.width(), y + std::lround(point.height));
+  }
+
+  CaretTracker tracker_;
+  bool tracking_ = false;
+
   // A row of the expanded grid as text, its columns lined up as the candidate
   // window's: each cell is a label slot (a digit on the selected row, a figure
   // space elsewhere), an en space and two ideographic widths per column for the

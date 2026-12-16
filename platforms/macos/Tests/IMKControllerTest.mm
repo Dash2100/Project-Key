@@ -624,7 +624,7 @@ int main() {
     assert(NSMinX(PKCandidatePanel.shared.anchorRect) == 781);
     Type(controller, client, @"u");  // ㄧ
     assert(client.markedCaret == 3);
-    assert(NSMinX(PKCandidatePanel.proof.anchorRect) == 781);
+    assert(NSMinX(PKCandidatePanel.proof.anchorRect) > 781);
     client.layoutRange = NSMakeRange(37, 3);
     [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.08]];
     assert(NSMinX(PKCandidatePanel.proof.anchorRect) == 795);
@@ -649,6 +649,21 @@ int main() {
     assert(NSMinX(PKCandidatePanel.proof.anchorRect) == 597);
     Type(controller, client, @"0");
     assert(NSMinX(PKCandidatePanel.proof.anchorRect) == 611);
+    while (client.marked.length) assert([controller handleEvent:Key(@"\x1b", kVK_Escape) client:client]);
+    // A nonempty but stale rectangle must not pull the panel back to the
+    // beginning of the line. The next layout notification supplies the real x.
+    __block CGFloat reported = 600;
+    client.lineRectForIndex = ^NSRect(NSUInteger index) {
+      return NSMakeRect(reported, 500, 1, 20);
+    };
+    Type(controller, client, @"2u04sl3");
+    CGFloat beforeX = NSMinX(PKCandidatePanel.shared.anchorRect);
+    reported = beforeX - 50;
+    Type(controller, client, @"u");
+    assert(NSMinX(PKCandidatePanel.proof.anchorRect) > beforeX);
+    reported = beforeX + 14;
+    [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.08]];
+    assert(NSMinX(PKCandidatePanel.proof.anchorRect) == reported);
     while (client.marked.length) assert([controller handleEvent:Key(@"\x1b", kVK_Escape) client:client]);
     client.lineRectForIndex = nil;
     [NSUserDefaults.standardUserDefaults removeObjectForKey:@"ProofPreview"];
