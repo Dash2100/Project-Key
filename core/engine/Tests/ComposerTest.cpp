@@ -1677,6 +1677,35 @@ int main(int argc, char** argv) {
     std::remove(exclPath.c_str());
   }
 
+  // #60: toneless-pinyin homophones ranked past kWordsPerNode (e.g. 寄 at #28 under ㄐㄧ*) must be
+  // admitted into the Viterbi lattice once learned in 2-char Han context (那就), without polluting
+  // unrelated contexts (我記得 / 筆記本).
+  {
+    auto um = std::make_shared<McBopomofo::UserOverrideModel>(500, 5400.0);
+    auto uc = std::make_shared<ProjectKey::UserChoices>();
+    Composer py(lm, nullptr, um, Composer::kContextWeight, Composer::kTrigramWeight,
+                nullptr, Composer::kCharWeight, nullptr, false, false, false,
+                Formosa::Mandarin::BopomofoKeyboardLayout::StandardLayout(), ProjectKey::Romanization::kHanyu);
+    py.setUserChoices(uc);
+    auto run = [&](const char* keys) {
+      py.clear();
+      type(py, keys);
+      return py.text();
+    };
+    assert(run("najiujiba") != "那就寄吧");
+    assert(py.choose(py.segments()[1], "寄"));
+    assert(py.text().find("寄") != std::string::npos);
+    // Next typing in the exact 2-char context remembers 寄 immediately.
+    assert(run("najiujiba").find("那就寄") == 0);
+    // Unrelated contexts stay unpolluted.
+    assert(run("wojide") == "我記得");
+    assert(run("bijiben") == "筆記本");
+    // Picking 記 back in the same context reverses cleanly.
+    assert(run("najiujiba").find("那就寄") == 0);
+    assert(py.choose(py.segments()[1], "記"));
+    assert(run("najiujiba").find("那就記") == 0);
+  }
+
   std::printf("ComposerTest passed\n");
   return 0;
 }

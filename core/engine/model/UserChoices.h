@@ -58,6 +58,9 @@ class UserChoices {
 
   // Learned new words (`#`) matching `reading`, ordered by decayed weight descending.
   std::vector<std::string> newWordsFor(const std::string& reading, int64_t day = Today()) const;
+  // All non-decayed user-preferred words recorded under `reading` (including single chars in context),
+  // so LatticeDecoder can admit learned homophones ranked past kWordsPerNode into the Viterbi lattice.
+  std::vector<std::string> preferredWordsFor(const std::string& reading, int64_t day = Today()) const;
 
   // Removes every stored record for `(reading, word)` across all context keys. Returns true if any removed.
   bool forget(const std::string& reading, const std::string& word);
@@ -77,8 +80,9 @@ class UserChoices {
 
   // Keyed by contextKey + '\t' + reading + '\t' + word.
   std::unordered_map<std::string, Entry> entries_;
-  // Secondary index for `#` (new-word) entries: reading -> list of keys in entries_, for O(1) hot-path lookups.
+  // Secondary indexes keyed by reading for O(1) hot-path lookups.
   std::unordered_map<std::string, std::vector<std::string>> newWordsByReading_;
+  std::unordered_map<std::string, std::vector<std::string>> wordsByReading_;
   uint64_t version_ = 0;
 };
 

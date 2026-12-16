@@ -166,6 +166,7 @@ class LatticeDecoder {
   mutable size_t charCacheCount_ = 0;
   std::shared_ptr<McBopomofo::UserOverrideModel> userModel_;
   std::shared_ptr<UserChoices> userChoices_;
+  uint64_t userChoicesVersion_ = 0;
   std::shared_ptr<const SentenceModel> sentences_;
   bool deferRerank_ = false;
   bool refinePending_ = false;

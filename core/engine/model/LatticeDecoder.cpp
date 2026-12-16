@@ -40,6 +40,7 @@ constexpr double kCompoundEvidence = 1.5;
 constexpr double kPronounMargin = 5.0;
 constexpr double kNoCharModel = 1e-4;
 constexpr double kSoftSingleUserBoost = 1.0;
+constexpr double kAnchoredSingleUserBoost = 2.5;  // toneless single char with exact 2-char Han context in UserChoices
 
 uint64_t PairKey(uint32_t first, uint32_t second) {
   return (static_cast<uint64_t>(first) << 32) | static_cast<uint64_t>(second);
@@ -363,6 +364,10 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
     memo_.clear();
     personalVersion_ = personal_->version();
   }
+  if (userChoices_ && userChoices_->version() != userChoicesVersion_) {
+    memo_.clear();
+    userChoicesVersion_ = userChoices_->version();
+  }
 
   std::vector<Choice> choices;
   std::vector<std::vector<int>> endingAt(n + 1);
@@ -385,9 +390,6 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
   auto learned = [&](int previous, const Choice& choice) {
     return !isTonelessSingle(choice) && userSuggested(previous, choice);
   };
-  auto softUserBoost = [&](int previous, const Choice& choice) {
-    return isTonelessSingle(choice) && userSuggested(previous, choice) ? kSoftSingleUserBoost : 0.0;
-  };
   auto persistentBoost = [&](int previous, const Choice& choice) {
     if (!userChoices_ || choice.node->overridden || choice.node->punctuation) return 0.0;
     std::string ctxHan = previous >= 0 ? choices[previous].value : hanBefore_;
@@ -399,6 +401,13 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
     size_t endPos = choice.start + choice.length;
     std::string nextSyl = endPos < lattice.unitReadings.size() ? lattice.unitReadings[endPos] : "";
     return userChoices_->boost(ctxHan, nextSyl, choice.node->reading, choice.value, today);
+  };
+  auto softUserBoost = [&](int previous, const Choice& choice) {
+    if (!isTonelessSingle(choice)) return 0.0;
+    double pBoost = persistentBoost(previous, choice);
+    bool suggested = userSuggested(previous, choice);
+    if (pBoost > 0.0 && (suggested || pBoost >= 0.6)) return kAnchoredSingleUserBoost;
+    return suggested ? kSoftSingleUserBoost : 0.0;
   };
 
   // Precompute covered 2-unit spans for 1+1 discount, and single-unit nodes ending at each position for particle proposals.
@@ -475,6 +484,35 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
       const size_t unigramCount = std::min(kWordsPerNode, unigrams.size());
       for (size_t k = 0; k < unigramCount; k++) {
         add(unigrams[k].value(), unigrams[k].score(), /*applyReadingPrior=*/true);
+      }
+      // Admit user-remembered homophones ranked past kWordsPerNode on toneless/romanized spans
+      // (where merging all tones pushes common homophones like 寄 to #28 under ㄐㄧ*) into the
+      // Viterbi lattice so personal learning reaches them without admitting toned-Zhuyin macros/emoji.
+      const bool tonelessSpan = lattice.isRomanized || (!reading.empty() && reading.back() == kAnyTone);
+      if (tonelessSpan && unigramCount < unigrams.size() && !punctuation && ((userChoices_ && !userChoices_->empty()) || userModel_)) {
+        std::unordered_set<std::string> remembered;
+        if (userChoices_ && !userChoices_->empty()) {
+          for (std::string& w : userChoices_->preferredWordsFor(reading, today)) remembered.insert(std::move(w));
+        }
+        if (userModel_) {
+          if (start == 0) {
+            std::string cand = userModel_->suggest(LatticeDecoder::UserKey("", "", reading), now).candidate;
+            if (!cand.empty()) remembered.insert(std::move(cand));
+          } else {
+            for (int prev : endingAt[start]) {
+              const Choice& before = choices[prev];
+              std::string cand = userModel_->suggest(LatticeDecoder::UserKey(before.node->reading, before.value, reading), now).candidate;
+              if (!cand.empty()) remembered.insert(std::move(cand));
+            }
+          }
+        }
+        if (!remembered.empty()) {
+          for (size_t k = unigramCount; k < unigrams.size(); k++) {
+            if (remembered.count(unigrams[k].value())) {
+              add(unigrams[k].value(), unigrams[k].score(), /*applyReadingPrior=*/true);
+            }
+          }
+        }
       }
       if (lattice.allowSandhi && bigram_ && unitCount == 1 && !punctuation && start + length < lattice.unitReadings.size()) {
         const std::string& nextReading = lattice.unitReadings[start + length];
@@ -854,7 +892,8 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
       for (uint32_t point : CharModel::CodePoints(ch.value)) {
         if (!sentences_->encode({point})) readable = false, unread.insert(point);
       }
-      if (ch.node->overridden || learned(prev, ch) || persistentBoost(prev, ch) >= 0.6 || !readable ||
+      if (ch.node->overridden || learned(prev, ch) || persistentBoost(prev, ch) >= 0.6 ||
+          (userSuggested(prev, ch) && persistentBoost(prev, ch) > 0.0) || !readable ||
           (ch.unitCount >= 2 && lexicon.isPackPhrase(ch.node->reading, ch.value))) {
         protectedSpans.push_back({ch.start, ch.length, ch.value});
       }
@@ -1416,7 +1455,17 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
           !lexicon.isUserPhrase(choice.node->reading, value)) {
         altReadingBonus += kReadingWeight * std::max(lexicon.readingPenalty(choice.node->reading, value), -kReadingCap);
       }
-      words.emplace_back(local(idOf(value), unigrams[k].score(), altReadingBonus, chars), value);
+      double userLift = 0.0;
+      if (userChoices_ && !choice.node->overridden && !choice.node->punctuation) {
+        std::string ctxHan = i > 0 ? choices[path[i - 1]].value : hanBefore_;
+        if (i > 0 && CharModel::CodePoints(ctxHan).size() < 2) {
+          ctxHan = (i > 1 ? choices[path[i - 2]].value : hanBefore_) + ctxHan;
+        }
+        size_t endPos = choice.start + choice.length;
+        std::string nextSyl = endPos < lattice.unitReadings.size() ? lattice.unitReadings[endPos] : "";
+        userLift = userChoices_->boost(ctxHan, nextSyl, choice.node->reading, value, today);
+      }
+      words.emplace_back(local(idOf(value), unigrams[k].score(), altReadingBonus, chars) + userLift, value);
     };
     for (size_t k = 0; k < std::min(kWordsPerNode, unigrams.size()); k++) rank(k);
     bool doubtful = false;
