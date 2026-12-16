@@ -315,4 +315,14 @@
 ### 程式碼貢獻
 
 - @KoukeNeko — 中英混合輸入、自訂選字鍵、候選字聲調與排序修正、整句重排與送出修正、自訂詞彙與檔頭遷移、雙拼顯示、快捷鍵、輸入引擎重構、Windows 安裝程式，以及跨平台效能與穩定性改善。
-- @zentring — 改善拼音音節切分，修正 Windows 高負載時重複輸入與組字中斷的問題。
+- @MaoliWolf — 改善拼音音節切分，讓引擎尊重手動分隔符號與排除詞，並修正 Windows 高負載時重複輸入的問題。 [#48](https://github.com/KoukeNeko/Project-Key/pull/48) · [#52](https://github.com/KoukeNeko/Project-Key/pull/52) · [#53](https://github.com/KoukeNeko/Project-Key/pull/53)
+
+### 功能建議與問題回報
+
+- @babushika — 回報直式候選字視窗位置隨選字變動，建議固定顯示位置。 [#33](https://github.com/KoukeNeko/Project-Key/issues/33)
+- @cross1469 — 建議在注音模式下直接選取英文，選完後接著輸入中文。 [#40](https://github.com/KoukeNeko/Project-Key/issues/40)
+- @loliboso — 回報微軟雙拼組字區自動展開為全拼，無法直接核對原始按鍵。 [#45](https://github.com/KoukeNeko/Project-Key/issues/45)
+- @ausir0726 — 建議支援以 `Ctrl` 搭配逗號、句號等按鍵輸入全形標點。 [#47](https://github.com/KoukeNeko/Project-Key/issues/47)
+- @KoukeNeko — 提出加入自訂詞後保留組字畫面、只填詞彙即可加詞的需求，並回報 macOS 模式提示重複顯示及英文辨識依賴系統字典的問題。 [#50](https://github.com/KoukeNeko/Project-Key/issues/50) · [#51](https://github.com/KoukeNeko/Project-Key/issues/51) · [#55](https://github.com/KoukeNeko/Project-Key/issues/55) · [#57](https://github.com/KoukeNeko/Project-Key/issues/57)
+- @MaoliWolf — 建議讓拼音獨立處理組字與音節切分，並與注音共用解碼器。 [#54](https://github.com/KoukeNeko/Project-Key/issues/54)
+- @edwardfeng75 — 建議支援以鍵盤左側的字母鍵選取候選字。 [#56](https://github.com/KoukeNeko/Project-Key/issues/56)
