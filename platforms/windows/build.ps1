@@ -142,7 +142,7 @@ $tests = @(
   @{ Name = 'ProtocolTest'; Source = "$PSScriptRoot\Tests\ProtocolTest.cpp" },
   # KeyOdds.mm is plain C++ (/TP); the wasm bridge is the C ABI the test calls.
   @{ Name = 'UpgradesTest'; Source = "$Core\Tests\UpgradesTest.cpp", "$PSScriptRoot\..\..\tools\wasm\wasm_bridge.cpp", "$PSScriptRoot\..\ios\Keyboard\KeyOdds.mm"
-     Flags = '/W3', '/TP', "/I$PSScriptRoot\..\ios\Keyboard"; Args = "$PSScriptRoot\..\..\core\data\mixed-words.txt" })
+     Flags = '/W3', '/TP', "/I$PSScriptRoot\..\ios\Keyboard"; Args = "$PSScriptRoot\..\..\core\data\mixed-words" })
 foreach ($test in $tests) {
   $flags = if ($test.Flags) { $test.Flags } else { @('/W3') }
   $objects = @(Compile $test.Name.ToLower() @($test.Source) $flags)
@@ -239,7 +239,7 @@ Copy-Item "$Mcb\LICENSE.txt" "$Out\McBopomofo-LICENSE.txt"
 Copy-Item "$PSScriptRoot\..\..\core\data\emoji.txt", "$PSScriptRoot\..\..\core\data\EMOJI-NOTICE.txt" $Out  # the emoji, and the license of their annotations
 Copy-Item "$PSScriptRoot\..\..\core\data\english-words.txt", "$PSScriptRoot\..\..\core\data\SCOWL-LICENSE.txt" $Out  # the English words typed among Zhuyin, and their license
 Copy-Item "$PSScriptRoot\..\..\core\data\TSCharacters.txt", "$PSScriptRoot\..\..\core\data\OPENCC-LICENSE.txt" $Out  # OpenCC's table for 簡體中文, and its license
-Copy-Item "$PSScriptRoot\..\..\core\data\mixed-words.txt" $Out  # Taiwan mixed English+Chinese words & official casing
+Copy-Item "$PSScriptRoot\..\..\core\data\mixed-words" $Out -Recurse -Force  # Taiwan mixed English+Chinese words & official casing
 Copy-Item "$PSScriptRoot\..\..\core\data\packs" $Out -Recurse -Force  # optional themed Chinese phrase packs
 Copy-Item "$PSScriptRoot\..\..\LICENSE" "$Out\LICENSE.txt"
 if (Test-Path "$Trained\bigram.bin") { Copy-Item "$Trained\bigram.bin" $Out } else { Write-Host "no $Trained\bigram.bin`: building without context ranking" }

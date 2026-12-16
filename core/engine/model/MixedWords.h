@@ -1,6 +1,6 @@
 // Taiwan mixed English+Chinese word table (CP值, T恤, QR碼, hold住...) and official
-// casing table (ChatGPT, macOS, GitHub, TypeScript...) loaded from core/data/mixed-words.txt
-// with built-in defaults when no external file is present.
+// casing table (ChatGPT, macOS, GitHub, TypeScript...) loaded from core/data/mixed-words/*.txt
+// (or a single TSV file) with built-in defaults when no external files are present.
 #pragma once
 
 #include <functional>
@@ -18,7 +18,8 @@ class MixedWords {
  public:
   MixedWords();
 
-  // Loads additional/override entries from a TSV file (M\tlatin\treading\tdisplay or C\tlatin\tcased).
+  // Loads additional/override entries from a TSV file or every sorted *.txt file in a directory
+  // (M\tlatin\treading\tdisplay or C\tlatin\tcased).
   bool load(const std::string& path);
 
   // Official casing for an ASCII English/brand token (case-insensitive), e.g. "chatgpt" -> "ChatGPT".
@@ -42,6 +43,7 @@ class MixedWords {
 
  private:
   void seedDefaults();
+  bool loadFile(const std::string& path);
   static std::string NormalizeLatin(const std::string& latin);
 
   std::unordered_map<std::string, std::string> officialCases_;

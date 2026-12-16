@@ -188,8 +188,10 @@ int main(int argc, const char *argv[]) {
       }
       // 3. MixedWords & official casing.
       ProjectKey::MixedWords mixed;
-      NSString *mixedPath = [resDir stringByAppendingPathComponent:@"mixed-words.txt"];
-      mixed.load(mixedPath.fileSystemRepresentation);
+      NSString *mixedPath = [resDir stringByAppendingPathComponent:@"mixed-words"];
+      if (!mixed.load(mixedPath.fileSystemRepresentation)) {
+        mixed.load([resDir stringByAppendingPathComponent:@"mixed-words.txt"].fileSystemRepresentation);
+      }
       auto cpMatches = mixed.matches("cp", "ㄓˊ");
       auto gptCase = mixed.officialCase("chatgpt");
       if (cpMatches.empty() || cpMatches[0] != "CP值" || !gptCase || *gptCase != "ChatGPT") {

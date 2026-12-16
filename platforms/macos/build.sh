@@ -108,7 +108,8 @@ cp ../../core/data/english-words.txt ../../core/data/SCOWL-LICENSE.txt "$APP/Con
 cp ../../core/data/TSCharacters.txt ../../core/data/OPENCC-LICENSE.txt "$APP/Contents/Resources/"  # OpenCC's table for 簡體中文, and its license
 cp -R ../../core/data/contributors "$APP/Contents/Resources/"
 cp -R ../../core/data/packs "$APP/Contents/Resources/"
-cp ../../core/data/mixed-words.txt ../../core/data/changelog.json "$APP/Contents/Resources/"  # Taiwan mixed words & Traditional Chinese changelog
+cp -R ../../core/data/mixed-words "$APP/Contents/Resources/"  # Taiwan mixed words & official casing
+cp ../../core/data/changelog.json "$APP/Contents/Resources/"  # Traditional Chinese changelog
 # From tools/bigram-trainer: the dictionary with the words McBopomofo lacks, replacing
 # McBopomofo's, and the context ranking model; the app falls back to unigrams without it.
 if [ -f "$TRAINED/data.txt" ]; then cp "$TRAINED/data.txt" "$APP/Contents/Resources/"; fi

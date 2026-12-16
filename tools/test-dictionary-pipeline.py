@@ -164,6 +164,50 @@ class DictionaryPipelineTests(unittest.TestCase):
             self.assertEqual(cd.check_reported(REPORTED, rows), [])
             self.assertEqual(cd.check_rejected(REJECTED, rows), [])
 
+    def test_split_english_extra_and_mixed_words_dirs(self):
+        # 1. build-english-words.py merges every *.txt inside an --extra directory.
+        builder = ROOT / "tools/english-words/build-english-words.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            base = tmp_path / "base.txt"
+            extra_dir = tmp_path / "extra"
+            extra_dir.mkdir()
+            base.write_text("# base\nalpha\n", encoding="utf-8")
+            (extra_dir / "a.txt").write_text("# a\nnavbar\n", encoding="utf-8")
+            (extra_dir / "b.txt").write_text("# b\nramen\n", encoding="utf-8")
+            out = tmp_path / "out.txt"
+            subprocess.run(
+                [sys.executable, str(builder), "--merge", str(base), "--extra", str(extra_dir), "--output", str(out)],
+                check=True,
+                capture_output=True,
+            )
+            words = [l for l in out.read_text(encoding="utf-8").splitlines() if l and not l.startswith("#")]
+            self.assertEqual(words, ["alpha", "navbar", "ramen"])
+
+        # 2. core/data/mixed-words/*.txt has valid M/C rows and no duplicate C keys across files.
+        mixed_dir = ROOT / "core/data/mixed-words"
+        files = sorted(mixed_dir.glob("*.txt"))
+        self.assertGreaterEqual(len(files), 2)
+        seen_c = {}
+        total_rows = 0
+        for path in files:
+            for lineno, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                line = raw.strip()
+                if not line or line.startswith("#"):
+                    continue
+                parts = line.split("\t")
+                if parts[0] == "C":
+                    self.assertEqual(len(parts), 3, f"{path.name}:{lineno}: {line}")
+                    key = parts[1].lower()
+                    self.assertNotIn(key, seen_c, f"duplicate C key '{key}' in {path.name}:{lineno} and {seen_c.get(key)}")
+                    seen_c[key] = f"{path.name}:{lineno}"
+                elif parts[0] == "M":
+                    self.assertEqual(len(parts), 4, f"{path.name}:{lineno}: {line}")
+                else:
+                    self.fail(f"{path.name}:{lineno}: unexpected row kind {parts[0]!r}")
+                total_rows += 1
+        self.assertGreater(total_rows, 500)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -127,7 +127,9 @@ ProjectKey::Environment &SharedEnvironment() {
     // 日's lexicon, read when 日 is first switched to (Controller::setJapaneseMode); its other files beside it.
     if (NSString *japanese = [bundle pathForResource:@"japanese" ofType:@"txt"]) env->japanesePath = japanese.fileSystemRepresentation;
     env->mixedWords = std::make_shared<ProjectKey::MixedWords>();
-    if (NSString *mixed = [bundle pathForResource:@"mixed-words" ofType:@"txt"]) {
+    if (NSString *mixed = [bundle pathForResource:@"mixed-words" ofType:nil]) {
+      env->mixedWords->load(mixed.fileSystemRepresentation);
+    } else if (NSString *mixed = [bundle pathForResource:@"mixed-words" ofType:@"txt"]) {
       env->mixedWords->load(mixed.fileSystemRepresentation);
     }
     env->userModel = ProjectKey::NewUserModel();

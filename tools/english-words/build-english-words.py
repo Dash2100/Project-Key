@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Builds core/data/english-words.txt, the words the engine takes letters typed among Zhuyin for English.
 
-Full rebuild from SCOWL Hunspell files (merging tools/english-words/extra-words.txt):
+Full rebuild from SCOWL Hunspell files (merging tools/english-words/extra/*.txt):
   tools/english-words/build-english-words.py --aff en_US.aff --dic en_US.dic --output core/data/english-words.txt
 
-Merge extra-words.txt into an existing english-words.txt without needing the SCOWL zip:
+Merge extra word lists into an existing english-words.txt without needing the SCOWL zip:
   tools/english-words/build-english-words.py --merge core/data/english-words.txt --output core/data/english-words.txt
 
 The inputs are en_US.aff and en_US.dic from SCOWL's Hunspell dictionary, which is SCOWL's size 60 list:
@@ -20,11 +20,11 @@ from pathlib import Path
 
 HEADER = """\
 # English words typed among Zhuyin: SCOWL's en_US Hunspell dictionary (size 60, 2020.12.07), affixes expanded,
-# plus tools/english-words/extra-words.txt, in lowercase. Made by tools/english-words/build-english-words.py;
+# plus tools/english-words/extra/*.txt, in lowercase. Made by tools/english-words/build-english-words.py;
 # base list under SCOWL's license (SCOWL-LICENSE.txt).
 """
 LETTERS = re.compile("[A-Za-z]+")
-DEFAULT_EXTRA = Path(__file__).resolve().with_name("extra-words.txt")
+DEFAULT_EXTRA = Path(__file__).resolve().with_name("extra")
 
 
 def read_affixes(path):
@@ -78,12 +78,23 @@ def read_word_list(path):
     return words
 
 
+def read_word_lists(path):
+    p = Path(path)
+    if p.is_dir():
+        words = set()
+        for child in sorted(p.glob("*.txt")):
+            if child.is_file():
+                words.update(read_word_list(child))
+        return words
+    return read_word_list(p) if p.is_file() else set()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--aff")
     parser.add_argument("--dic")
     parser.add_argument("--merge", help="Existing english-words.txt to merge --extra into")
-    parser.add_argument("--extra", default=str(DEFAULT_EXTRA), help="Supplementary word list (default: extra-words.txt)")
+    parser.add_argument("--extra", default=str(DEFAULT_EXTRA), help="Supplementary word list file or directory (default: extra/)")
     parser.add_argument("--output", required=True)
     args = parser.parse_args()
 
@@ -114,9 +125,8 @@ def main():
     else:
         parser.error("provide either --aff/--dic or --merge")
 
-    extra_path = Path(args.extra)
-    if args.extra and extra_path.is_file():
-        words.update(read_word_list(extra_path))
+    if args.extra:
+        words.update(read_word_lists(args.extra))
 
     with open(args.output, "w", encoding="utf-8", newline="\n") as out:
         out.write(HEADER)

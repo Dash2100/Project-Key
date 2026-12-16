@@ -62,7 +62,7 @@ em++ -std=c++20 -O2 \
   -s MAXIMUM_MEMORY=4GB \
   -s EXPORTED_RUNTIME_METHODS='["ccall","cwrap","UTF8ToString","FS"]' \
   --preload-file "$DATA@/data.txt" \
-  --preload-file "../../core/data/mixed-words.txt@/mixed-words.txt" \
+  --preload-file "../../core/data/mixed-words@/mixed-words" \
   -o dist/projectkey.js
 
 cp index.html dist/index.html

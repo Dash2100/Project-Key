@@ -2,7 +2,7 @@
 // Reading Prior, 64-char Recurrence, Tone-3 Sandhi, Learn Guard, Sentence-Level Doubtful,
 // PKSM0002 INT8 SentenceModel, UserChoices (decay/anti-pollution/new-word/forget/dictation),
 // MixedWords, Privacy Gate & DiagLog, Context-Aware iOS KeyOdds, and WASM C-ABI Bridge.
-// Usage: UpgradesTest <data.txt> <mixed-words.txt>
+// Usage: UpgradesTest <data.txt> <mixed-words>
 #undef NDEBUG
 #include "TestDirectory.h"
 #include <algorithm>
@@ -842,7 +842,7 @@ void TestWasmBridge(const std::string& dataPath, const std::string& mixedPath) {
 
 int main(int argc, char** argv) {
   if (argc < 3) {
-    std::fprintf(stderr, "usage: %s <data.txt> <mixed-words.txt>\n", argv[0]);
+    std::fprintf(stderr, "usage: %s <data.txt> <mixed-words>\n", argv[0]);
     return 2;
   }
   auto lm = std::make_shared<Lexicon>();

@@ -10,6 +10,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -90,7 +91,9 @@ struct Environment {
   std::string bundledDir;
   uint32_t loadedPackMask = 0;
   bool packsInitialized = false;
-  uint64_t phrasePacksVersion = 0;  // changes whenever enabled packs are loaded into lm
+  // Sorted (filename, mtime, size) for drop-in user packs under <userDir>/packs/*.txt.
+  std::vector<std::tuple<std::string, std::filesystem::file_time_type, std::uintmax_t>> userPacksStamp;
+  uint64_t phrasePacksVersion = 0;  // changes whenever enabled or user packs are loaded into lm
   Settings* settings = nullptr;
   // Whether text (letters and spaces) is English words; UseNewestModels makes it the bundled english-words.txt's.
   std::function<bool(const std::string&)> isEnglish;

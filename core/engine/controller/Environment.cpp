@@ -66,7 +66,9 @@ bool UseNewestModels(Environment& env, const std::string& bundled, const std::st
   if (!env.simplified) env.simplified = LoadSimplified(Utf8(Path(bundled) / "TSCharacters.txt"));  // likewise
   if (!env.mixedWords) {
     env.mixedWords = std::make_shared<MixedWords>();
-    env.mixedWords->load(Utf8(Path(bundled) / "mixed-words.txt"));
+    if (!env.mixedWords->load(Utf8(Path(bundled) / "mixed-words"))) {
+      env.mixedWords->load(Utf8(Path(bundled) / "mixed-words.txt"));
+    }
   }
   if (!env.isEnglish) {  // likewise
     auto english = std::make_shared<EnglishWords>();
@@ -90,6 +92,7 @@ bool UseNewestModels(Environment& env, const std::string& bundled, const std::st
   ++env.models;
   env.bundledDir = bundled;
   env.packsInitialized = false;
+  env.userPacksStamp.clear();
   env.userPhrasesStamp.reset();  // the new lexicon has none yet
   env.excludedPhrasesStamp.reset();
   std::error_code error;
@@ -145,18 +148,46 @@ void ReloadUserPhrases(Environment& env) {
 }
 
 void ReloadPhrasePacks(Environment& env) {
-  if (!env.lm || !env.settings || env.bundledDir.empty()) return;
-  uint32_t mask = EnabledPhrasePacksMask(*env.settings);
-  if (env.packsInitialized && mask == env.loadedPackMask) return;
+  if (!env.lm) return;
+  uint32_t mask = (env.settings && !env.bundledDir.empty()) ? EnabledPhrasePacksMask(*env.settings) : 0;
+  std::vector<std::filesystem::path> userPackFiles;
+  decltype(env.userPacksStamp) userStamp;
+  if (!env.userPhrasesPath.empty()) {
+    std::error_code error;
+    std::filesystem::path userPacksDir = Path(env.userPhrasesPath).parent_path() / "packs";
+    for (const auto& entry : std::filesystem::directory_iterator(userPacksDir, error)) {
+      std::error_code entryErr;
+      if (entry.is_regular_file(entryErr) && entry.path().extension() == ".txt") {
+        userPackFiles.push_back(entry.path());
+      }
+    }
+    std::sort(userPackFiles.begin(), userPackFiles.end());
+    userStamp.reserve(userPackFiles.size());
+    for (const auto& file : userPackFiles) {
+      std::error_code statErr;
+      auto written = std::filesystem::last_write_time(file, statErr);
+      auto size = statErr ? std::uintmax_t{0} : std::filesystem::file_size(file, statErr);
+      if (!statErr) userStamp.emplace_back(Utf8(file.filename()), written, size);
+    }
+  }
+  if (env.packsInitialized && mask == env.loadedPackMask && userStamp == env.userPacksStamp) return;
+  if (!env.packsInitialized && mask == 0 && userPackFiles.empty()) {
+    env.loadedPackMask = 0;
+    env.userPacksStamp.clear();
+    env.packsInitialized = true;
+    return;
+  }
   std::vector<std::string> paths;
-  if (mask != 0) {
+  if (mask != 0 && !env.bundledDir.empty()) {
     std::filesystem::path packsDir = Path(env.bundledDir) / "packs";
     for (const PhrasePack& pack : kPhrasePacks) {
       if (mask & pack.bit) paths.push_back(Utf8(packsDir / pack.file));
     }
   }
+  for (const auto& file : userPackFiles) paths.push_back(Utf8(file));
   env.lm->loadPhrasePacks(paths);
   env.loadedPackMask = mask;
+  env.userPacksStamp = std::move(userStamp);
   env.packsInitialized = true;
   env.phrasePacksVersion++;
 }

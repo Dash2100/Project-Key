@@ -201,7 +201,8 @@ install(FILES ../../core/data/english-words.txt ../../core/data/SCOWL-LICENSE.tx
 # OpenCC's table for 簡體中文, and its license.
 install(DIRECTORY ../../core/data/contributors DESTINATION "${DATA_DIR}")
 install(DIRECTORY ../../core/data/packs DESTINATION "${DATA_DIR}")
-install(FILES ../../core/data/TSCharacters.txt ../../core/data/OPENCC-LICENSE.txt ../../core/data/mixed-words.txt ../../core/data/changelog.json DESTINATION "${DATA_DIR}")
+install(DIRECTORY ../../core/data/mixed-words DESTINATION "${DATA_DIR}")
+install(FILES ../../core/data/TSCharacters.txt ../../core/data/OPENCC-LICENSE.txt ../../core/data/changelog.json DESTINATION "${DATA_DIR}")
 # From tools/bigram-trainer when it was run: the dictionary with the words McBopomofo
 # lacks (it replaces McBopomofo's) and the context ranking models.
 # REQUIRE_MODELS stops the build without them, as releases need them; models-version.txt is

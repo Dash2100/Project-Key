@@ -1,6 +1,7 @@
 #include "model/MixedWords.h"
 
 #include <algorithm>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 
@@ -120,7 +121,7 @@ void MixedWords::seedDefaults() {
   }
 }
 
-bool MixedWords::load(const std::string& path) {
+bool MixedWords::loadFile(const std::string& path) {
   std::ifstream file(Path(path));
   if (!file) return false;
   std::string line;
@@ -142,6 +143,26 @@ bool MixedWords::load(const std::string& path) {
     }
   }
   return true;
+}
+
+bool MixedWords::load(const std::string& path) {
+  std::error_code error;
+  std::filesystem::path target = Path(path);
+  if (std::filesystem::is_directory(target, error)) {
+    std::vector<std::filesystem::path> files;
+    for (const auto& entry : std::filesystem::directory_iterator(target, error)) {
+      if (entry.is_regular_file(error) && entry.path().extension() == ".txt") {
+        files.push_back(entry.path());
+      }
+    }
+    std::sort(files.begin(), files.end());
+    bool loaded = false;
+    for (const auto& file : files) {
+      if (loadFile(Utf8(file))) loaded = true;
+    }
+    return loaded;
+  }
+  return loadFile(path);
 }
 
 std::optional<std::string> MixedWords::officialCase(const std::string& latin) const {

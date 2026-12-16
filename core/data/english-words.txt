@@ -1,5 +1,5 @@
 # English words typed among Zhuyin: SCOWL's en_US Hunspell dictionary (size 60, 2020.12.07), affixes expanded,
-# plus tools/english-words/extra-words.txt, in lowercase. Made by tools/english-words/build-english-words.py;
+# plus tools/english-words/extra/*.txt, in lowercase. Made by tools/english-words/build-english-words.py;
 # base list under SCOWL's license (SCOWL-LICENSE.txt).
 a
 aa

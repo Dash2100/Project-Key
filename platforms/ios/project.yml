@@ -81,7 +81,8 @@ targets:
         buildPhase: resources
       - path: ../../core/data/EMOJI-NOTICE.txt
         buildPhase: resources
-      - path: ../../core/data/mixed-words.txt
+      - path: ../../core/data/mixed-words
+        type: folder
         buildPhase: resources
       - path: ../../core/data/packs
         type: folder

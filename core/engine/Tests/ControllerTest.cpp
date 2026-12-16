@@ -2866,7 +2866,7 @@ int main(int argc, char** argv) {
     local.settings = &prefs;
     local.lm = env.lm;
     local.mixedWords = std::make_shared<MixedWords>();
-    assert(local.mixedWords->load((here / "../../data/mixed-words.txt").string()));
+    assert(local.mixedWords->load((here / "../../data/mixed-words").string()));
     local.userChoices = std::make_shared<UserChoices>();
     local.isEnglish = [](const std::string& text) {
       static const std::set<std::string> known = {
@@ -3179,7 +3179,7 @@ int main(int argc, char** argv) {
     }
     assert(cases.size() >= 300);
     auto mixedWords = std::make_shared<MixedWords>();
-    assert(mixedWords->load((here / "../../data/mixed-words.txt").string()));
+    assert(mixedWords->load((here / "../../data/mixed-words").string()));
     auto latin = [](const std::string& text) {
       return std::any_of(text.begin(), text.end(), [](unsigned char c) { return std::isalnum(c); });
     };
@@ -3331,7 +3331,7 @@ int main(int argc, char** argv) {
     }
     assert(sentences.size() >= 900);
     auto mixedWords = std::make_shared<MixedWords>();
-    assert(mixedWords->load((here / "../../data/mixed-words.txt").string()));
+    assert(mixedWords->load((here / "../../data/mixed-words").string()));
     MemorySettings prefs;
     Environment local;
     local.settings = &prefs;
@@ -4432,15 +4432,19 @@ int main(int argc, char** argv) {
     }
   }
 
-  // #58: bundled english-words.txt (with extra-words.txt) + mixed-words.txt C rows work both
-  // standalone and inside multi-word English phrases, without clobbering ordinary English phrases
-  // or colliding with Zhuyin syllables.
+  // #58: bundled english-words.txt (with tools/english-words/extra/*.txt) + mixed-words/*.txt
+  // C rows work both standalone and inside multi-word English phrases, without clobbering ordinary
+  // English phrases or colliding with Zhuyin syllables.
   {
     std::filesystem::path dataDir = std::filesystem::path(__FILE__).parent_path() / "../../data";
     auto ew = std::make_shared<ProjectKey::EnglishWords>();
     assert(ew->load((dataDir / "english-words.txt").string()));
     auto mw = std::make_shared<ProjectKey::MixedWords>();
-    assert(mw->load((dataDir / "mixed-words.txt").string()));
+    assert(mw->load((dataDir / "mixed-words").string()));
+    // Single-file loading remains supported alongside directory loading.
+    ProjectKey::MixedWords singleFile;
+    assert(singleFile.load((dataDir / "mixed-words/acronyms.txt").string()));
+    assert(singleFile.officialCase("json") == "JSON");
     auto isEng = [ew](const std::string& text) { return ew->contains(text); };
 
     // Standalone new lowercase words & canonical-cased acronyms/brands.
@@ -4487,6 +4491,54 @@ int main(int argc, char** argv) {
     assert(typeAndReturn("vm ul4") == "需要");
     assert(typeAndReturn("vm,6g/ ") == "學生");
     assert(typeAndReturn("cp3cl3") == "很好");
+  }
+
+  // Dynamic drop-in user phrase packs (<userDir>/packs/*.txt): auto-loaded and hot-reloaded on add/edit/remove.
+  {
+    std::filesystem::path tmpDir = std::filesystem::temp_directory_path() / "projectkey_user_packs_test";
+    std::error_code ec;
+    std::filesystem::remove_all(tmpDir, ec);
+    std::filesystem::create_directories(tmpDir / "packs");
+
+    auto packLm = std::make_shared<Lexicon>();
+    packLm->loadLanguageModel(argv[1]);
+    assert(packLm->isDataModelLoaded());
+
+    MemorySettings packSettings;
+    Environment packEnv;
+    packEnv.lm = packLm;
+    packEnv.settings = &packSettings;
+    packEnv.userPhrasesPath = (tmpDir / "phrases.txt").string();
+    FakeClient packClient;
+    Controller packCtrl(packEnv, packClient);
+
+    auto typeZhuyin = [&](const char* keys) {
+      packClient.committed.clear();
+      packCtrl.reset();
+      Type(packCtrl, keys);
+      assert(packCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
+      return packClient.committed;
+    };
+
+    // 1. Drop a new pack file into <userDir>/packs/ -> hot-loaded without touching settings or C++.
+    {
+      std::ofstream out(tmpDir / "packs/custom.txt");
+      out << "# custom drop-in pack\n星穹鐵道 ㄒㄧㄥ-ㄑㄩㄥˊ-ㄊㄧㄝˇ-ㄉㄠˋ\n";
+    }
+    assert(typeZhuyin("vu/ fm/6wu,32l4") == "星穹鐵道");
+
+    // 2. Edit/add another pack file -> hot-reloaded on next composition.
+    {
+      std::ofstream out(tmpDir / "packs/extra.txt");
+      out << "雲端部署 ㄩㄣˊ-ㄉㄨㄢ-ㄅㄨˋ-ㄕㄨˇ\n";
+    }
+    assert(typeZhuyin("mp62j0 1j4gj3") == "雲端部署");
+
+    // 3. Remove the drop-in file -> unloaded on next composition.
+    std::filesystem::remove(tmpDir / "packs/custom.txt", ec);
+    assert(typeZhuyin("vu/ fm/6wu,32l4") != "星穹鐵道");
+
+    std::filesystem::remove_all(tmpDir, ec);
   }
 
   std::printf("ControllerTest passed\n");
