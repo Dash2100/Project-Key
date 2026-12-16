@@ -29,6 +29,12 @@ constexpr size_t kMaxSandhiCandidates = 3;
 constexpr double kCoveredSingleBigramDiscount = 0.75;
 constexpr double kCoveredSingleSplitPenalty = 0.3;
 constexpr double kDetachedSuffixPenalty = 1.0;
+// Log10 ratios: roughly 2:1 for local character evidence, 3:1 for
+// the original walk, and 30:1 before protecting a split compound.
+constexpr double kLocalEvidence = 0.3;
+constexpr double kWalkEvidence = 0.5;
+constexpr double kCompoundEvidence = 1.5;
+constexpr double kPronounMargin = 5.0;
 constexpr double kNoCharModel = 1e-4;
 constexpr double kSoftSingleUserBoost = 1.0;
 
@@ -1214,8 +1220,76 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
           best = scored.size() - 1;
         }
 
+        // Compare only the region that changed. A fluent suffix can mask an
+        // unlikely substitution in an otherwise settled sentence.
+        auto weakReplacement = [&]() {
+          const auto& original = uniquePaths[scored[walkScoredPos]];
+          const auto& proposed = uniquePaths[scored[best]];
+          const auto& other = proposed.indices;
+          size_t first = 0, end = walked.size(), otherEnd = other.size();
+          while (first < end && first < otherEnd && walked[first] == other[first]) ++first;
+          while (end > first && otherEnd > first && walked[end - 1] == other[otherEnd - 1]) {
+            --end;
+            --otherEnd;
+          }
+          if (first == end || first == otherEnd) return false;
+          const Choice& from = choices[walked[first]];
+          const Choice& to = choices[other[first]];
+          const double lead = fused[best] - fused[walkScoredPos];
+          const double cost = original.adjusted - proposed.adjusted;
+          if (end - first == 2 && otherEnd - first == 1) {
+            // Do not merge two words when even the sentence model prefers the original.
+            return lead < kSentenceProposalMargin && lm[best] < lm[walkScoredPos];
+          }
+          if (end - first != 1) return false;
+          if (otherEnd - first == 2) {
+            // Protect a compound when only its first syllable is detached.
+            const auto& tail = choices[other[first + 1]];
+            return to.unitCount == 1 && from.unitCount == tail.unitCount + 1 && from.value.ends_with(tail.value) &&
+                   cost > kCompoundEvidence && lead < kSentenceDoubtfulGap;
+          }
+          if (otherEnd - first != 1 || from.unitCount != to.unitCount) return false;
+          if (from.unitCount > 1) {
+            return std::abs(cost) < kSentenceProposalMargin && lead < 1.0;
+          }
+          // At the start of a sentence there is no antecedent to resolve a
+          // third-person pronoun. Keep the walk's choice for an isolated swap.
+          auto pronoun = [](const std::string& s) {
+            return s == "他" || s == "她" || s == "它" || s == "牠" || s == "祂";
+          };
+          if (!first && !prefixLength && pronoun(from.value) && pronoun(to.value))
+            return lead < kPronounMargin;
+          if (lead >= kSentenceDoubtfulGap || cost < kWalkEvidence || end == walked.size() ||
+              from.chars.size() != 1 || to.chars.size() != 1) return false;
+          // Leave grammatical particles available for contextual corrections.
+          if (from.value == "的" || from.value == "得" || from.value == "地" || from.value == "了") return false;
+          // A substitution can change only its own trigram and the next two.
+          auto localScore = [&](const std::vector<int>& indices) {
+            double total = 0;
+            for (size_t i = first; i < std::min(end + 2, indices.size()); ++i) {
+              const auto& prev = i ? choices[indices[i - 1]].chars : openingChars;
+              const auto* before = i >= 2 ? &choices[indices[i - 2]].chars : i ? &openingChars : nullptr;
+              total += charScore(before, prev, choices[indices[i]].chars);
+            }
+            return total;
+          };
+          if (localScore(walked) - localScore(other) <= charWeight_ * kLocalEvidence) return false;
+          const auto& tokens = encoded[walkScoredPos];
+          size_t at = prefixLength;
+          for (size_t i = 0; i < first; i++) at += choices[walked[i]].chars.size();
+          auto alt = sentences_->encode({to.chars[0]});
+          if (!alt || at >= tokens.size() || at >= static_cast<size_t>(sentences_->context() - 1)) return false;
+          const double gain = sentences_->log10Next(tokens, at, alt->front(), sentenceCache_) -
+                              sentences_->log10Next(tokens, at, tokens[at], sentenceCache_);
+          // 在/再 proposals bypass the normal gain check. When local models
+          // disagree with that proposal, require positive evidence at the edit.
+          bool forcedPair = (from.value == "在" && to.value == "再") || (from.value == "再" && to.value == "在");
+          return gain < (forcedPair ? kLocalEvidence : -kLocalEvidence);
+        };
         size_t chosenPos = best;
-        if (bigram_ && best != walkScoredPos && (fused[best] - fused[walkScoredPos]) < kSentenceSwapMargin) {
+        if (bigram_ && best != walkScoredPos &&
+            (fused[best] - fused[walkScoredPos] < kSentenceSwapMargin ||
+             (chars_ && !lexicon.isJapanese() && weakReplacement()))) {
           chosenPos = walkScoredPos;
         }
         path = uniquePaths[scored[chosenPos]].indices;
