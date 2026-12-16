@@ -137,6 +137,13 @@ int main() {
   assert(!enabled("ShiftToggle") && !enabled("BoBan"));
   config["EnglishMode"] = "True";
   assert(enabled("ShiftToggle") && enabled("CapsLockToggle"));
+  assert(!enabled("TabSwitchesToEnglish"));
+  config["ZhuyinToEnglish"] = "True";
+  assert(enabled("TabSwitchesToEnglish"));
+  config["EnglishMode"] = "False";
+  assert(!enabled("TabSwitchesToEnglish"));
+  config["EnglishMode"] = "True";
+  config.erase("ZhuyinToEnglish");
   config["TraditionalChinese"] = "True";
   config["Japanese"] = "關閉";
   config["SimplifiedToggle"] = "True";

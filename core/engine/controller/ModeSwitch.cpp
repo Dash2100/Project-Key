@@ -456,7 +456,7 @@ std::optional<std::pair<InputMode, std::string>> Controller::compositionOffer() 
 }
 
 // Tab: the composition as compositionOffer has it, and on in that mode, English sent to the app and 英
-// when 英文模式 is on; the others' keys typed again, for Tab to take on again.
+// when 英文模式 and Setting::kTabSwitchesToEnglish are on; the others' keys typed again, for Tab to take on again.
 
 bool Controller::convertComposition() {
   std::optional<std::pair<InputMode, std::string>> offer = compositionOffer();
@@ -466,7 +466,7 @@ bool Controller::convertComposition() {
   hidePanel();
   if (offer->first == InputMode::kEnglish) {
     insertText(offer->second.substr(capital_ ? 1 : 0));  // takes the composition's place
-    if (env_.settings->flag(Setting::kEnglishMode)) {
+    if (env_.settings->flag(Setting::kEnglishMode) && env_.settings->flag(Setting::kTabSwitchesToEnglish)) {
       setMode(InputMode::kEnglish);
     } else {
       capital_ = 0;

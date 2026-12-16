@@ -84,6 +84,8 @@ enum class Setting {
   kSelectionKeys,       // 選字鍵, the keys picking from the selection's row while choosing: 0 123456789, 1 asdfghjkl,
                         // 2 asdfgzxcvb, 3 自訂, Settings::customSelectionKeys (SelectionKeys)
   kShowModeBadge,       // 顯示切換提示: the floating badge of the input mode (ModeLabel) as it switches or a field takes focus
+  kTabSwitchesToEnglish,  // 轉英文後切換到英文: Tab sending 中 or 日 as English (kZhuyinToEnglish) also switches to 英;
+                          // off, the language stays
   kCount,               // not a setting: how many there are, for a platform that registers every default
 };
 

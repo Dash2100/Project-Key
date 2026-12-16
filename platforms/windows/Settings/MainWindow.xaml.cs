@@ -139,6 +139,7 @@ public sealed partial class MainWindow : Window {
     Bind(EnglishToZhuyin, "EnglishToZhuyin");
     Bind(ZhuyinToEnglish, "ZhuyinToEnglish");
     Bind(EnglishPhraseFirst, "EnglishPhraseFirst", false);
+    Bind(TabSwitchesToEnglish, "TabSwitchesToEnglish");
     Bind(Dictation, "Dictation", false);
     Bind(TraditionalChinese, "TraditionalChinese");
     Bind(Simplified, "Simplified", false);
@@ -200,6 +201,7 @@ public sealed partial class MainWindow : Window {
       DictationKeyCard.IsEnabled = Dictation.IsOn;
       FuzzySoundsCard.IsEnabled = chinese;
       EnglishPhraseFirstCard.IsEnabled = ZhuyinToEnglish.IsOn;
+      TabSwitchesToEnglishCard.IsEnabled = ZhuyinToEnglish.IsOn && EnglishMode.IsOn;
       DigitPicksCard.IsEnabled = hasPinyin && typingCandidates;
       CompositionLimitCard.IsEnabled = ShuangpinKeysCard.IsEnabled = hasPinyin;
       BoBanCard.IsEnabled = hasZhuyin;

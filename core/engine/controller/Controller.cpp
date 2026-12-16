@@ -503,6 +503,7 @@ bool Controller::handleComposing(const KeyEvent& event) {
        (event.key == Key::kReturn && env_.settings->get(Setting::kReturnAction) == 1))) {
     bool english = event.key == Key::kTab && !event.shift && roman_.known &&
                    env_.settings->flag(Setting::kZhuyinToEnglish) && env_.settings->flag(Setting::kEnglishMode) &&
+                   env_.settings->flag(Setting::kTabSwitchesToEnglish) &&
                    roman_.offers.front().find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-") == std::string::npos;
     sendRoman(roman_.offers.front());
     if (english) setMode(InputMode::kEnglish);

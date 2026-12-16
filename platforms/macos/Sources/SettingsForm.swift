@@ -295,6 +295,7 @@ struct SettingsForm: View {
   @AppStorage(PKEnglishToZhuyinKey) private var englishToZhuyin = true
   @AppStorage(PKZhuyinToEnglishKey) private var zhuyinToEnglish = true
   @AppStorage(PKEnglishPhraseFirstKey) private var englishPhraseFirst = false
+  @AppStorage(PKTabSwitchesToEnglishKey) private var tabSwitchesToEnglish = true
   @AppStorage(PKControlPunctuationKey) private var controlPunctuation = 0
   @AppStorage(PKTabInterceptKey) private var tabIntercept = false
   @AppStorage(PKDictationKey) private var dictation = false
@@ -448,6 +449,7 @@ struct SettingsForm: View {
 
   private var englishLabel: Color { englishMode ? .primary : Color(nsColor: .disabledControlTextColor) }
   private var phraseFirstLabel: Color { zhuyinToEnglish ? .primary : Color(nsColor: .disabledControlTextColor) }
+  private var tabSwitchLabel: Color { zhuyinToEnglish && englishMode ? .primary : Color(nsColor: .disabledControlTextColor) }
   private var shiftLabel: Color { canShift ? .primary : Color(nsColor: .disabledControlTextColor) }
   private var scriptKeyLabel: Color { canSwitchScript && simplifiedToggle ? .primary : Color(nsColor: .disabledControlTextColor) }
   private var sentenceLabel: Color { !sentenceInput ? Color(nsColor: .disabledControlTextColor) : .primary }
@@ -645,6 +647,11 @@ struct SettingsForm: View {
           Text("中文或日文轉英文")
           Text("中文或日文（羅馬字）模式打的 hello 按 ⇥ 成英文，注音也列入候選")
         }
+        Toggle(isOn: $tabSwitchesToEnglish) {
+          Text("轉英文後切換到英文").foregroundStyle(tabSwitchLabel)
+          Text("關閉時，按 ⇥ 成英文後留在中文或日文")
+        }
+        .disabled(!zhuyinToEnglish || !englishMode)
         Toggle(isOn: $englishPhraseFirst) {
           Text("整段英文優先").foregroundStyle(phraseFirstLabel)
           Text("開頭可當注音時，「up next」列在「next」前")

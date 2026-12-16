@@ -1457,6 +1457,14 @@ int main(int argc, char** argv) {
   assert(controller.handleKey(Special(ProjectKey::Key::kTab)));
   assert(HasSuffix(client.committed, "hello") && client.marked.empty());
   assert(!controller.handleKey(Press("r")));  // now in 英
+  TapShift(controller);
+  // Without the switch, Tab sends the English and stays in 中.
+  settings.set(Setting::kTabSwitchesToEnglish, 0);
+  Type(controller, "hello");
+  assert(controller.handleKey(Special(ProjectKey::Key::kTab)));
+  assert(HasSuffix(client.committed, "hello") && client.marked.empty() && !controller.englishMode());
+  settings.remove(Setting::kTabSwitchesToEnglish);
+  TapShift(controller);
   // A lone Shift only switches: the English stays.
   for (std::string key : {"j", "i", "3"}) controller.handleKey(Press(key)), client.committed += key;
   TapShift(controller);
@@ -1770,6 +1778,14 @@ int main(int argc, char** argv) {
     assert(client.panel.keyHint == "Tab" && client.panel.segments[0] == "hello");
     assert(controller.handleKey(Special(ProjectKey::Key::kTab)));
     assert(client.committed == "hello" && client.marked.empty() && client.indicator == "ａ半");
+    // Without the switch, 日 stays.
+    toMode("あ半");
+    client.committed.clear();
+    settings.set(Setting::kTabSwitchesToEnglish, 0);
+    Type(controller, "hello");
+    assert(controller.handleKey(Special(ProjectKey::Key::kTab)));
+    assert(client.committed == "hello" && client.marked.empty() && client.indicator == "あ半");
+    settings.remove(Setting::kTabSwitchesToEnglish);
     // 中 to 日: romaji of 日's words that are no Zhuyin syllables.
     client.committed.clear();
     toMode("ㄅ半");

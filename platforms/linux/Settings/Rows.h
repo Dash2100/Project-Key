@@ -683,6 +683,7 @@ bool RowEnabled(const Row& row, Value value) {
   if (row.enabledWith && !on(row.enabledWith)) return false;
   if (key == "RowWidth") return value("Vertical") != "直式";
   if (key == "ShowWidthFill") return on("ShowModeBadge");  // and enabledWith FullWidthToggle
+  if (key == "TabSwitchesToEnglish") return on("EnglishMode");  // and enabledWith ZhuyinToEnglish
   // ㄅ半 applies to Zhuyin only. Keep shared options available for other enabled layouts.
   const auto zhuyin = [](const std::string& layout) {
     return std::find(kZhuyinLayouts.begin(), kZhuyinLayouts.end(), layout) != kZhuyinLayouts.end();
@@ -898,6 +899,7 @@ inline const std::vector<Group>& Groups() {
            {Row::kHeading, "", "Tab 轉換"},
            {Row::kToggle, "EnglishToZhuyin", "英文轉中文或日文", "用英文輸入 ji3，按 Tab 成「我」，開日文時 kitte 成「切手」", {}, {}, "EnglishMode"},
            {Row::kToggle, "ZhuyinToEnglish", "中文或日文轉英文", "中文或日文（羅馬字）模式打的 hello 按 Tab 成英文，注音也列入候選"},
+           {Row::kToggle, "TabSwitchesToEnglish", "轉英文後切換到英文", "關閉時，按 Tab 成英文後留在中文或日文", {}, {}, "ZhuyinToEnglish"},
            {Row::kToggle, "EnglishPhraseFirst", "整段英文優先", "開頭可當注音時，「up next」列在「next」前", {}, {}, "ZhuyinToEnglish"},
        }},
 #ifdef PROJECTKEY_ADVANCED_MODEL
