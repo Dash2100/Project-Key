@@ -83,6 +83,9 @@ targets:
         buildPhase: resources
       - path: ../../core/data/mixed-words.txt
         buildPhase: resources
+      - path: ../../core/data/packs
+        type: folder
+        buildPhase: resources
     entitlements:
       path: build/Keyboard.entitlements
       properties:

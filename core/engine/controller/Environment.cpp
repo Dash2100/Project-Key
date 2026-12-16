@@ -5,6 +5,7 @@
 #include <unordered_set>
 
 #include "common/FileReads.h"
+#include "common/PhrasePacks.h"
 #include "controller/LearningStore.h"
 #include "model/EnglishWords.h"
 #include "model/Models.h"
@@ -87,6 +88,8 @@ bool UseNewestModels(Environment& env, const std::string& bundled, const std::st
                       : nullptr;
   FileReads::DropCache();  // what the loads read; typing reads its own
   ++env.models;
+  env.bundledDir = bundled;
+  env.packsInitialized = false;
   env.userPhrasesStamp.reset();  // the new lexicon has none yet
   env.excludedPhrasesStamp.reset();
   std::error_code error;
@@ -139,6 +142,23 @@ void ReloadUserPhrases(Environment& env) {
   if (env.japanese) {
     reload(*env.japanese, JapanesePhrasesPath(env), JapaneseExcludedPath(env), env.japanesePhrasesStamp, env.japaneseExcludedStamp);
   }
+}
+
+void ReloadPhrasePacks(Environment& env) {
+  if (!env.lm || !env.settings || env.bundledDir.empty()) return;
+  uint32_t mask = EnabledPhrasePacksMask(*env.settings);
+  if (env.packsInitialized && mask == env.loadedPackMask) return;
+  std::vector<std::string> paths;
+  if (mask != 0) {
+    std::filesystem::path packsDir = Path(env.bundledDir) / "packs";
+    for (const PhrasePack& pack : kPhrasePacks) {
+      if (mask & pack.bit) paths.push_back(Utf8(packsDir / pack.file));
+    }
+  }
+  env.lm->loadPhrasePacks(paths);
+  env.loadedPackMask = mask;
+  env.packsInitialized = true;
+  env.phrasePacksVersion++;
 }
 
 std::vector<std::string> DictationWords(const Environment& env) {

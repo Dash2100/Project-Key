@@ -4322,6 +4322,43 @@ int main(int argc, char** argv) {
     assert(!controller.englishMode());
   }
 
+  // Optional themed phrase packs: all off by default, and toggling a pack setting reloads Lexicon on the next key.
+  {
+    assert(!settings.flag(Setting::kPackMeme) && !settings.flag(Setting::kPackTech) &&
+           !settings.flag(Setting::kPackAcg) && !settings.flag(Setting::kPackTaiwan) &&
+           !settings.flag(Setting::kPackMedical) && !settings.flag(Setting::kPackLegal));
+    std::filesystem::path packRoot = TestRoot() / "ControllerTest-packs";
+    std::filesystem::create_directories(packRoot / "packs");
+    {
+      std::ofstream out(packRoot / "packs" / "meme.txt");
+      out << "測迷因 ㄘㄜˋ-ㄇㄧˊ-ㄧㄣ\n";
+    }
+    Environment packEnv = env;
+    packEnv.lm = std::make_shared<ProjectKey::Lexicon>();
+    packEnv.lm->loadLanguageModel(argv[1]);
+    packEnv.bundledDir = packRoot.string();
+    packEnv.packsInitialized = false;
+    packEnv.loadedPackMask = 0;
+    packEnv.phrasePacksVersion = 0;
+    FakeClient packClient;
+    Controller packCtrl(packEnv, packClient);
+    Type(packCtrl, "hk4au6up ");
+    assert(packClient.marked != "測迷因");
+    EscapeAll(packCtrl, packClient);
+
+    settings.set(Setting::kPackMeme, 1);
+    Type(packCtrl, "hk4au6up ");
+    assert(packClient.marked == "測迷因");
+    EscapeAll(packCtrl, packClient);
+
+    settings.set(Setting::kPackMeme, 0);
+    Type(packCtrl, "hk4au6up ");
+    assert(packClient.marked != "測迷因");
+    EscapeAll(packCtrl, packClient);
+    settings.remove(Setting::kPackMeme);
+    std::filesystem::remove_all(packRoot);
+  }
+
   std::printf("ControllerTest passed\n");
   return 0;
 }

@@ -11,6 +11,8 @@ Usage:
   supplement.py readings <data.txt> <McBopomofo's data.txt> <reading-shares.tsv>
                                                    data.txt with a character's own readings scored by how often it is
                                                    read so, and without the added words' readings it hardly has
+  supplement.py curated <data.txt> <reported-terms.tsv> [rejected-terms.tsv]
+                                                   apply curated reachability terms and rejection/floor guards
   supplement.py rebase <new> <old> <trained>      trained (old's lines and the words added to it) on new instead
 
 rebase carries McBopomofo's fixes into a published dictionary between training runs: the
@@ -372,6 +374,113 @@ def readings(data_path, base_path, shares_path):
     write(lines)
 
 
+ZHUYIN_READING = re.compile(r"^[ㄅ-ㄩˊˇˋ˙]+(?:-[ㄅ-ㄩˊˇˋ˙]+)*$")
+
+
+def parse_reported(path):
+    """[(word, reading_or_empty)] from reported-terms.tsv."""
+    entries = []
+    with open(path, encoding="utf-8") as f:
+        for raw in f:
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            cols = line.split("\t")
+            word = cols[0].strip()
+            reading = cols[1].strip() if len(cols) >= 3 and ZHUYIN_READING.match(cols[1].strip()) else ""
+            if word:
+                entries.append((word, reading))
+    return entries
+
+
+def parse_rejected(path):
+    """[(reading, word, action)] from rejected-terms.tsv."""
+    entries = []
+    with open(path, encoding="utf-8") as f:
+        for number, raw in enumerate(f, 1):
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            cols = line.split("\t")
+            if len(cols) < 3 or cols[2].strip() not in ("drop", "floor"):
+                raise SystemExit(f"{path}:{number}: expected reading<TAB>word<TAB>drop|floor")
+            entries.append((cols[0].strip(), cols[1].strip(), cols[2].strip()))
+    return entries
+
+
+def curated(data_path, reported_path, rejected_path=None):
+    """Apply curated reachability terms (reported-terms.tsv) and rejection/floor rules (rejected-terms.tsv)."""
+    with open(data_path, encoding="utf-8") as f:
+        rows = [l.rstrip("\n") for l in f if not l.startswith("#") and l.strip()]
+
+    rejected = {}
+    if rejected_path:
+        for reading, word, action in parse_rejected(rejected_path):
+            rejected[(reading, word)] = action
+
+    # Count single-char entries per syllable so 'drop' never leaves a syllable empty.
+    single_counts = {}
+    for row in rows:
+        if row[0] == "_":
+            continue
+        reading = row.split()[0]
+        if "-" not in reading:
+            single_counts[reading] = single_counts.get(reading, 0) + 1
+
+    lines, dropped, floored = [], 0, 0
+    for row in rows:
+        if row[0] == "_":
+            lines.append(row)
+            continue
+        reading, word, score_s = row.split()
+        action = rejected.get((reading, word))
+        if action == "drop":
+            if "-" not in reading and single_counts.get(reading, 0) <= 1:
+                print(f"kept {reading} {word}: sole character for syllable", file=sys.stderr)
+                lines.append(row)
+            else:
+                if "-" not in reading:
+                    single_counts[reading] -= 1
+                dropped += 1
+            continue
+        if action == "floor":
+            score = float(score_s)
+            if score > FLOOR:
+                lines.append(line(reading, word, FLOOR))
+                floored += 1
+                continue
+        lines.append(row)
+
+    known = {}
+    for row in lines:
+        if row[0] == "_":
+            continue
+        reading, word, score_s = row.split()
+        known.setdefault(word, {})[reading] = float(score_s)
+
+    added = 0
+    for word, explicit in parse_reported(reported_path):
+        if explicit:
+            if explicit not in known.get(word, {}):
+                lines.append(line(explicit, word, TERM_SCORE))
+                known.setdefault(word, {})[explicit] = TERM_SCORE
+                added += 1
+            continue
+        if word in known:
+            continue
+        derived = place_readings(known, word)
+        if not derived:
+            print(f"curated: cannot derive reading for {word}", file=sys.stderr)
+            continue
+        for reading in derived:
+            lines.append(line(reading, word, TERM_SCORE))
+            known.setdefault(word, {})[reading] = TERM_SCORE
+            added += 1
+
+    print(f"curated: {added} added, {floored} floored, {dropped} dropped", file=sys.stderr)
+    write(lines)
+
+
 def rebase(new_path, old_path, trained_path):
     new_words = read_data(new_path).keys()
     with open(old_path, encoding="utf-8") as f:
@@ -409,6 +518,8 @@ if __name__ == "__main__":
         merge(data, rest)
     elif command == "readings":
         readings(data, *rest)
+    elif command == "curated":
+        curated(data, *rest)
     elif command == "rebase":
         rebase(data, *rest)
     else:

@@ -283,6 +283,12 @@ struct SettingsForm: View {
   @AppStorage(PKReturnActionKey) private var returnAction = 0
   @AppStorage(PKAddWordCursorKey) private var addWordCursor = 0
   @AppStorage(PKRememberChoicesKey) private var rememberChoices = true
+  @AppStorage(PKPackMemeKey) private var packMeme = false
+  @AppStorage(PKPackTechKey) private var packTech = false
+  @AppStorage(PKPackAcgKey) private var packAcg = false
+  @AppStorage(PKPackTaiwanKey) private var packTaiwan = false
+  @AppStorage(PKPackMedicalKey) private var packMedical = false
+  @AppStorage(PKPackLegalKey) private var packLegal = false
   @AppStorage(PKEnglishModeKey) private var englishMode = true
   @AppStorage(PKShiftToggleKey) private var shiftToggle = true
   @AppStorage(PKFullWidthToggleKey) private var fullWidthToggle = true
@@ -926,6 +932,32 @@ struct SettingsForm: View {
         } label: {
           Text("排除詞")
           Text("選字時按 ⌦ 也會加入")
+        }
+      }
+      Section("主題詞包") {
+        Toggle(isOn: $packMeme) {
+          Text("迷因與網路用語")
+          Text("流行語、實況與社群常用詞")
+        }
+        Toggle(isOn: $packTech) {
+          Text("資訊與 AI")
+          Text("程式開發、科技與 AI 術語")
+        }
+        Toggle(isOn: $packAcg) {
+          Text("動漫與遊戲")
+          Text("常見作品、角色與圈內用語")
+        }
+        Toggle(isOn: $packTaiwan) {
+          Text("台灣生活與專名")
+          Text("在地日常縮寫、機構與生活用語")
+        }
+        Toggle(isOn: $packMedical) {
+          Text("醫學與藥品")
+          Text("醫療、症狀與常見藥品名詞")
+        }
+        Toggle(isOn: $packLegal) {
+          Text("法律與法規")
+          Text("法律條文、訴訟與法學用語")
         }
       }
       if japanese != 0 {

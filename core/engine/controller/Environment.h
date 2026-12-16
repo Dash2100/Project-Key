@@ -86,6 +86,11 @@ struct Environment {
   std::optional<std::pair<std::filesystem::file_time_type, std::uintmax_t>> japanesePhrasesStamp, japaneseExcludedStamp;  // 日's
   uint64_t userPhrasesVersion = 0;  // changes with each load
   Romanization userPhrasesRomanization = Romanization::kNone;  // the layout's they were read in (Lexicon::loadUserPhrases)
+  // Bundled resources directory (contains packs/<id>.txt for optional themed phrase packs).
+  std::string bundledDir;
+  uint32_t loadedPackMask = 0;
+  bool packsInitialized = false;
+  uint64_t phrasePacksVersion = 0;  // changes whenever enabled packs are loaded into lm
   Settings* settings = nullptr;
   // Whether text (letters and spaces) is English words; UseNewestModels makes it the bundled english-words.txt's.
   std::function<bool(const std::string&)> isEnglish;
@@ -225,6 +230,9 @@ std::string JapaneseExcludedPath(const Environment& env);
 // Loads Environment::userPhrasesPath into the lexicon when it was written since the last load,
 // or was removed, and likewise 日's (JapanesePhrasesPath) into Environment::japanese once that is read.
 void ReloadUserPhrases(Environment& env);
+// Loads enabled themed phrase packs (PhrasePacks.h) from Environment::bundledDir/packs into Environment::lm
+// whenever the enabled pack settings change or a new lexicon is loaded.
+void ReloadPhrasePacks(Environment& env);
 
 // The user's own words (phrases.txt), newest first, that the speech model is asked to spell as they do.
 std::vector<std::string> DictationWords(const Environment& env);

@@ -87,6 +87,7 @@ ProjectKey::Environment &SharedEnvironment() {
     auto *env = new ProjectKey::Environment();
     env->lm = std::make_shared<ProjectKey::Lexicon>();
     NSBundle *bundle = [NSBundle bundleForClass:PKKeyboardViewController.class];
+    env->bundledDir = bundle.resourcePath.fileSystemRepresentation;
     NSString *data = [bundle pathForResource:@"data" ofType:@"txt"];
     env->lm->loadLanguageModel(data.fileSystemRepresentation);
     if (!env->lm->isDataModelLoaded()) NSLog(@"Project Key: cannot load %@", data);

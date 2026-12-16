@@ -93,11 +93,12 @@ void Controller::makeComposer() {
   int japanese = JapaneseModeActive(env_) ? env_.settings->get(Setting::kJapanese) : 0;
   if (!env_.settings->flag(Setting::kFullWidthToggle)) env_.fullWidth = false;  // turned off while it was on
   ReloadUserPhrases(env_);
+  ReloadPhrasePacks(env_);
   if (env_.lm) env_.lm->setJuche(env_.settings->flag(Setting::kJuche));  // a new composition looks dates up again
   // The composer keeps the words it looked up, so new user phrases need a new one.
   ComposerSpec next{personal_, abbreviated, omitTones, fuzzy, rememberChoices, openWord,
                     zhuyinToEnglish, englishPhraseFirst, single, keyboardLayout, japanese,
-                    env_.models, env_.userPhrasesVersion};
+                    env_.models, env_.userPhrasesVersion, env_.phrasePacksVersion};
   if (composer_ && next == spec_) return;
   spec_ = next;
   japanese_ = japanese;

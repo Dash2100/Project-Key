@@ -781,6 +781,99 @@ void Lexicon::loadEmoji(const std::string& path) {
   tonelessIndex_.reset();
 }
 
+void Lexicon::loadPhrasePacks(const std::vector<std::string>& paths) {
+  constexpr float kDefaultPackScore = -5.2f;
+  packData_.clear();
+  packEntries_.clear();
+  packReadings_.clear();
+  for (const std::string& path : paths) {
+    std::string content = ReadUserFile(path);
+    if (content.empty()) continue;
+    size_t base = packData_.size();
+    packData_.append(content);
+    if (!packData_.empty() && packData_.back() != '\n') packData_.push_back('\n');
+    size_t pos = base;
+    while (pos < packData_.size()) {
+      size_t nl = packData_.find('\n', pos);
+      size_t end = nl == std::string::npos ? packData_.size() : nl;
+      size_t lineEnd = end;
+      if (lineEnd > pos && packData_[lineEnd - 1] == '\r') --lineEnd;
+      size_t s = pos;
+      while (s < lineEnd && (packData_[s] == ' ' || packData_[s] == '\t')) ++s;
+      if (s < lineEnd && packData_[s] != '#') {
+        size_t wEnd = s;
+        while (wEnd < lineEnd && packData_[wEnd] != ' ' && packData_[wEnd] != '\t') ++wEnd;
+        size_t rStart = wEnd;
+        while (rStart < lineEnd && (packData_[rStart] == ' ' || packData_[rStart] == '\t')) ++rStart;
+        size_t rEnd = rStart;
+        while (rEnd < lineEnd && packData_[rEnd] != ' ' && packData_[rEnd] != '\t') ++rEnd;
+        if (wEnd > s && rEnd > rStart && packData_[rStart] != '_') {
+          float score = kDefaultPackScore;
+          size_t scStart = rEnd;
+          while (scStart < lineEnd && (packData_[scStart] == ' ' || packData_[scStart] == '\t')) ++scStart;
+          if (scStart < lineEnd) {
+            size_t scEnd = scStart;
+            while (scEnd < lineEnd && packData_[scEnd] != ' ' && packData_[scEnd] != '\t') ++scEnd;
+            if (scEnd - scStart < 32) {
+              char buf[32];
+              std::memcpy(buf, packData_.data() + scStart, scEnd - scStart);
+              buf[scEnd - scStart] = '\0';
+              char* parsedEnd = nullptr;
+              double parsed = std::strtod(buf, &parsedEnd);
+              if (parsedEnd == buf + (scEnd - scStart) && std::isfinite(parsed) && parsed < 0.0) {
+                score = static_cast<float>(parsed);
+              }
+            }
+          }
+          packEntries_.push_back(PackEntry{
+              static_cast<uint32_t>(rStart),
+              static_cast<uint32_t>(rEnd - rStart),
+              static_cast<uint32_t>(s),
+              static_cast<uint32_t>(wEnd - s),
+              score,
+          });
+        }
+      }
+      pos = nl == std::string::npos ? packData_.size() : nl + 1;
+    }
+  }
+  // Sort by (reading, word, descending score) to deduplicate keeping highest score per (reading, word).
+  std::sort(packEntries_.begin(), packEntries_.end(), [&](const PackEntry& a, const PackEntry& b) {
+    auto ra = packSlice(a.readingOff, a.readingLen), rb = packSlice(b.readingOff, b.readingLen);
+    if (ra != rb) return ra < rb;
+    auto wa = packSlice(a.wordOff, a.wordLen), wb = packSlice(b.wordOff, b.wordLen);
+    if (wa != wb) return wa < wb;
+    return a.score > b.score;
+  });
+  if (!packEntries_.empty()) {
+    size_t write = 0;
+    for (size_t i = 0; i < packEntries_.size(); i++) {
+      if (write > 0 &&
+          packSlice(packEntries_[i].readingOff, packEntries_[i].readingLen) ==
+              packSlice(packEntries_[write - 1].readingOff, packEntries_[write - 1].readingLen) &&
+          packSlice(packEntries_[i].wordOff, packEntries_[i].wordLen) ==
+              packSlice(packEntries_[write - 1].wordOff, packEntries_[write - 1].wordLen)) {
+        continue;
+      }
+      packEntries_[write++] = packEntries_[i];
+    }
+    packEntries_.resize(write);
+  }
+  // Re-sort by (reading, descending score) for lookup order.
+  std::stable_sort(packEntries_.begin(), packEntries_.end(), [&](const PackEntry& a, const PackEntry& b) {
+    auto ra = packSlice(a.readingOff, a.readingLen), rb = packSlice(b.readingOff, b.readingLen);
+    if (ra != rb) return ra < rb;
+    return a.score > b.score;
+  });
+  for (const PackEntry& e : packEntries_) {
+    std::string_view r = packSlice(e.readingOff, e.readingLen);
+    if (packReadings_.empty() || packReadings_.back() != r) packReadings_.emplace_back(r);
+  }
+  packEntries_.shrink_to_fit();
+  packReadings_.shrink_to_fit();
+  tonelessIndex_.reset();
+}
+
 const Lexicon::EmojiEntry* Lexicon::findEmoji(std::string_view reading) const {
   auto it = std::lower_bound(emojiEntries_.begin(), emojiEntries_.end(), reading,
                              [&](const EmojiEntry& e, std::string_view k) { return emojiSlice(e.keyOff, e.keyLen) < k; });
@@ -812,6 +905,29 @@ std::vector<Formosa::Gramambular2::LanguageModel::Unigram> Lexicon::getUnigrams(
   for (Unigram& unigram : unigrams) {
     if (!japanese_ && IsOutsideBig5Character(unigram.value()) && !isUserPhrase(key, unigram.value())) {
       unigram = Unigram(unigram.value(), unigram.score() - kOutsideBig5Penalty, unigram.rawValue());
+    }
+  }
+  if (!japanese_ && !packEntries_.empty()) {
+    auto it = std::lower_bound(packEntries_.begin(), packEntries_.end(), std::string_view(key),
+                               [&](const PackEntry& e, std::string_view k) { return packSlice(e.readingOff, e.readingLen) < k; });
+    bool changed = false;
+    for (; it != packEntries_.end() && packSlice(it->readingOff, it->readingLen) == key; ++it) {
+      std::string word(packSlice(it->wordOff, it->wordLen));
+      if (isExcludedPhrase(key, word)) continue;
+      double packScore = static_cast<double>(it->score);
+      auto existing = std::find_if(unigrams.begin(), unigrams.end(), [&](const Unigram& u) { return u.value() == word; });
+      if (existing != unigrams.end()) {
+        if (!isUserPhrase(key, word) && packScore > existing->score()) {
+          *existing = Unigram(existing->value(), packScore, existing->rawValue());
+          changed = true;
+        }
+      } else {
+        unigrams.emplace_back(std::move(word), packScore);
+        changed = true;
+      }
+    }
+    if (changed) {
+      std::stable_sort(unigrams.begin(), unigrams.end(), [](const Unigram& a, const Unigram& b) { return a.score() > b.score(); });
     }
   }
   for (size_t i = 0; juche_ && i < unigrams.size(); i++) {
@@ -858,17 +974,34 @@ bool Lexicon::isUserPhrase(const std::string& reading, const std::string& value)
   return std::any_of(own.begin(), own.end(), [&](const auto& unigram) { return unigram.value() == value; });
 }
 
+bool Lexicon::isExcludedPhrase(const std::string& reading, const std::string& value) {
+  auto excluded = excludedPhrases_.getUnigrams(reading);
+  return std::any_of(excluded.begin(), excluded.end(), [&](const auto& unigram) { return unigram.value() == value; });
+}
+
 bool Lexicon::hasUnigrams(const std::string& key) {
   if (key == kEmojiGroups || key == kEmojiGroupsAlone) return !emojiGroups_.empty();
   if (key.rfind(kEmojiList, 0) == 0) return std::strtoul(key.c_str() + sizeof(kEmojiList) - 1, nullptr, 10) < emojiGroups_.size();
   if (key.rfind(kLiteral, 0) == 0) return IsLiteral(key);
-  return McBopomofoLM::hasUnigrams(key) || findEmoji(key) != nullptr;
+  if (McBopomofoLM::hasUnigrams(key) || findEmoji(key) != nullptr) return true;
+  if (!japanese_ && !packEntries_.empty()) {
+    auto it = std::lower_bound(packEntries_.begin(), packEntries_.end(), std::string_view(key),
+                               [&](const PackEntry& e, std::string_view k) { return packSlice(e.readingOff, e.readingLen) < k; });
+    for (; it != packEntries_.end() && packSlice(it->readingOff, it->readingLen) == key; ++it) {
+      if (!isExcludedPhrase(key, std::string(packSlice(it->wordOff, it->wordLen)))) return true;
+    }
+  }
+  return false;
 }
 
 std::vector<std::string_view> Lexicon::rowsStartingWith(const std::string& prefix) const {
   std::vector<std::string_view> rows = rows_ ? rows_->findRows(prefix) : std::vector<std::string_view>{};
   for (auto it = std::lower_bound(userReadings_.begin(), userReadings_.end(), prefix);
        it != userReadings_.end() && it->compare(0, prefix.size(), prefix) == 0; ++it) {
+    rows.push_back(*it);
+  }
+  for (auto it = std::lower_bound(packReadings_.begin(), packReadings_.end(), prefix);
+       it != packReadings_.end() && it->compare(0, prefix.size(), prefix) == 0; ++it) {
     rows.push_back(*it);
   }
   return rows;

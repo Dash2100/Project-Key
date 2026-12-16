@@ -37,6 +37,9 @@ class Lexicon : public McBopomofo::McBopomofoLM {
   // after the dictionary's words, and the table's groups stand for the readings _emoji_groups (what
   // ~ types, ～, then the groups' names) and _emoji_list_<n> (the n-th group's emoji), which ~ opens.
   void loadEmoji(const std::string& path);
+  // Optional themed phrase packs (core/data/packs/*.txt): "word reading [score]" lines overlaid below
+  // user phrases and subject to excluded phrases. Passing an empty vector clears active packs.
+  void loadPhrasePacks(const std::vector<std::string>& paths);
   std::string emojiGroupName(size_t group) const { return group < emojiGroups_.size() ? emojiGroups_[group].first : ""; }
   size_t emojiGroupCount() const { return emojiGroups_.size(); }
   std::vector<Formosa::Gramambular2::LanguageModel::Unigram> getUnigrams(const std::string& key) override;
@@ -76,6 +79,13 @@ class Lexicon : public McBopomofo::McBopomofoLM {
     uint32_t valOff = 0;
     uint32_t valLen = 0;
   };
+  struct PackEntry {
+    uint32_t readingOff = 0;
+    uint32_t readingLen = 0;
+    uint32_t wordOff = 0;
+    uint32_t wordLen = 0;
+    float score = -5.2f;
+  };
   struct PackedPrior {
     uint64_t key = 0;  // bit 63: rare, bits [21..41]: syllable id, bits [0..20]: Han code point
     float penalty = 0;
@@ -83,7 +93,11 @@ class Lexicon : public McBopomofo::McBopomofoLM {
   std::string_view emojiSlice(uint32_t off, uint32_t len) const {
     return std::string_view(emojiData_.data() + off, len);
   }
+  std::string_view packSlice(uint32_t off, uint32_t len) const {
+    return std::string_view(packData_.data() + off, len);
+  }
   const EmojiEntry* findEmoji(std::string_view reading) const;
+  bool isExcludedPhrase(const std::string& reading, const std::string& value);
 
   McBopomofo::MemoryMappedFile file_;
   FileReads pages_;
@@ -92,6 +106,9 @@ class Lexicon : public McBopomofo::McBopomofoLM {
   std::string excludedPhrasesText_;
   std::vector<std::string> userReadings_;
   std::string userPhrasesProblem_;
+  std::string packData_;
+  std::vector<PackEntry> packEntries_;      // sorted by reading, then descending score
+  std::vector<std::string> packReadings_;   // sorted unique readings for prefix lookup
   std::vector<std::pair<std::string, std::vector<std::string>>> emojiGroups_;
   std::string emojiData_;
   std::vector<EmojiEntry> emojiEntries_;  // sorted by key

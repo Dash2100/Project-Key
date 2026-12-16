@@ -17,6 +17,12 @@ FOUNDATION_EXPORT NSString *const PKEmojiKeyCodeKey;      // 表情符號表鍵:
 FOUNDATION_EXPORT NSString *const PKEmojiModifiersKey;    // 表情符號表鍵: NSEventModifierFlags (default Shift)
 FOUNDATION_EXPORT NSString *const PKAssociatedPhrasesKey;  // 聯想詞: after a commit, the phrases that follow it are offered
 FOUNDATION_EXPORT NSString *const PKRememberChoicesKey;  // the user override model
+FOUNDATION_EXPORT NSString *const PKPackMemeKey;         // 主題詞包: 迷因與網路用語
+FOUNDATION_EXPORT NSString *const PKPackTechKey;         // 主題詞包: 資訊與 AI
+FOUNDATION_EXPORT NSString *const PKPackAcgKey;          // 主題詞包: 動漫與遊戲
+FOUNDATION_EXPORT NSString *const PKPackTaiwanKey;       // 主題詞包: 台灣生活與專名
+FOUNDATION_EXPORT NSString *const PKPackMedicalKey;      // 主題詞包: 醫學與藥品
+FOUNDATION_EXPORT NSString *const PKPackLegalKey;        // 主題詞包: 法律與法規
 FOUNDATION_EXPORT NSString *const PKEnglishModeKey;      // 英文模式: 英 can be switched to, by the two keys below
 FOUNDATION_EXPORT NSString *const PKShiftToggleKey;      // a lone Shift switches 中/英
 FOUNDATION_EXPORT NSString *const PKFullWidthToggleKey;  // ⇧ Space switches full-width

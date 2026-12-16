@@ -330,6 +330,7 @@ class Controller {
     int japanese = 0;
     unsigned models = 0;
     uint64_t userPhrasesVersion = 0;
+    uint64_t phrasePacksVersion = 0;
     bool operator==(const ComposerSpec&) const = default;
   } spec_;
   // What English mode let through since the last other key, so Tab

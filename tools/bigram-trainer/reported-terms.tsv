@@ -1,3 +1,9 @@
+# Curated / reachability regression list of terms that data.txt must always contain.
+# Format (tab-separated):
+#   word<TAB>note                     (derive readings from data.txt characters)
+#   word<TAB>reading<TAB>note         (enforce an exact Zhuyin reading, e.g. ㄇㄤˊ-ㄐㄩ)
+# Lines starting with '#' and blank lines are ignored.
+# Kept as a permanent reachability guard (checked by tools/check-dictionary.py --reported).
 拭鏡布	reported: typed as 試鏡不
 盲狙	reported: typed as 忙居
 反灰	reported: typed as 反揮
