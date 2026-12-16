@@ -387,7 +387,8 @@ NSString *gNewerRelease;
 // A failed check finds nothing: it is tried again with the next.
 void CheckForUpdate(const ProjectKey::Settings &settings) {
   if (!settings.flag(ProjectKey::Setting::kCheckForUpdates)) return;
-  std::string current = ([NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"").UTF8String ?: "";
+  NSString *version = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"";
+  std::string current = version.UTF8String ?: "";
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
     int outPipe[2] = {-1, -1};
     if (pipe(outPipe) != 0) return;
