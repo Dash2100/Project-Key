@@ -408,6 +408,13 @@ std::optional<Segment> Controller::activeSegment() const {
 }
 
 void Controller::startChoosingAt(size_t start, bool render, const std::string& promoted) {
+  // Opening the list often follows a walk (a pick, Down), and refine() waits while choosing: without this the
+  // list would be of the unreranked sentence, and change under the user once it closed.
+  composer_->refine();
+  openListAt(start, render, promoted);
+}
+
+void Controller::openListAt(size_t start, bool render, const std::string& promoted) {
   symbolReading_.clear();
   excludeConfirm_ = false;
   notice_.clear();
@@ -416,9 +423,6 @@ void Controller::startChoosingAt(size_t start, bool render, const std::string& p
   undoLine_.clear();
   activeStart_ = start;
   activeEnd_ = SIZE_MAX;
-  // Opening the list often follows a walk (a pick, Down), and refine() waits while choosing: without this the
-  // list would be of the unreranked sentence, and change under the user once it closed.
-  composer_->refine();
   std::optional<Segment> whole = composer_->segmentFrom(start);
   size_t cursor = composer_->cursor();
   // Choosing the word before the cursor, with the cursor inside a phrase, is choosing the
@@ -629,7 +633,8 @@ void Controller::pickFromTypingRow(int index) {
     client_.beep();
     return;
   }
-  startChoosingAt(*rowSegment_, /*render=*/false);
+  // Not reranked first: the index is into the row as drawn, which a click can reach before refine() has run.
+  openListAt(*rowSegment_, /*render=*/false);
   if (choosing_ && index >= 0 && index < rowEnd(0)) {
     pick(index, /*moveOn=*/false);
   } else {

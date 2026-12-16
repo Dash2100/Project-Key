@@ -76,10 +76,11 @@ class MockClient : public ProjectKey::Client {
   std::string inserted;
   std::string beforeCaret;
   std::string sentence;
+  ProjectKey::PanelContent panel;
   int beeps = 0;
   void insertText(const std::string& text) override { inserted += text; }
   void setComposition(const ProjectKey::Composition& composition) override { sentence = composition.sentence; }
-  void showPanel(const ProjectKey::PanelContent&) override {}
+  void showPanel(const ProjectKey::PanelContent& content) override { panel = content; }
   void hidePanel() override {}
   void showIndicator(const std::string&) override {}
   void beep() override { beeps++; }
@@ -772,6 +773,38 @@ void TestChoosingKeepsDeferredRerank(std::shared_ptr<Lexicon> lm) {
   std::printf("  [ok] Choosing keeps the deferred rerank\n");
 }
 
+void TestTypingRowClickTakesShownWord(std::shared_ptr<Lexicon> lm) {
+  const std::string walked = "候選字", shownWord = walked;
+  std::string modelPath = TempPath("UpgradesTest-click-rerank.bin");
+  WriteSentenceModelV2(modelPath, {"候", "選", "字", "自"}, "自");
+  auto model = std::make_shared<SentenceModel>();
+  assert(model->load(modelPath));
+  MemorySettings settings;
+  settings.set(Setting::kTypingCandidates, 1);
+  Environment env;
+  env.lm = lm;
+  env.sentences = model;
+  env.settings = &settings;
+  env.userModel = ProjectKey::NewUserModel();
+  MockClient client;
+  Controller controller(env, client);
+  controller.setDeferredRerank(true);
+  for (char key : std::string("c.4vm03y4")) {
+    KeyEvent event;
+    event.characters = std::string(1, key);
+    controller.handleKey(event);
+  }
+  // A click can arrive before the front end asks for the refinement, on the row drawn without it.
+  assert(client.sentence == walked);
+  assert(!client.panel.rows.empty() && !client.panel.rows[0].empty() && client.panel.rows[0][0] == shownWord);
+  controller.clickCandidate(0, 0);
+  // A shorter word would look the same until the rest of the sentence is reranked.
+  controller.refine();
+  assert(client.sentence == walked);
+  std::remove(modelPath.c_str());
+  std::printf("  [ok] A click on the typing row takes the word shown\n");
+}
+
 void TestContextAwareKeyOdds(std::shared_ptr<Lexicon> lm) {
   std::string charsPath = TempPath("UpgradesTest-keyodds-chars.bin");
   auto code = [](const char* utf8) { return static_cast<uint64_t>(ProjectKey::CharModel::CodePoints(utf8)[0]); };
@@ -823,8 +856,9 @@ int main(int argc, char** argv) {
   TestUserChoicesAndDictationFlywheel(lm);
   TestMixedWordsAndControllerPrivacy(lm, argv[2]);
   TestChoosingKeepsDeferredRerank(lm);
+  TestTypingRowClickTakesShownWord(lm);
   TestContextAwareKeyOdds(lm);
   TestWasmBridge(argv[1], argv[2]);
-  std::printf("UpgradesTest passed (all 8 suites)!\n");
+  std::printf("UpgradesTest passed (all 9 suites)!\n");
   return 0;
 }
