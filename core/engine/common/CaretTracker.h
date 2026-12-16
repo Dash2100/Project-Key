@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <string>
+#include "common/Client.h"
 #include "common/Utf8.h"
 
 namespace ProjectKey {
@@ -15,6 +16,16 @@ class CaretTracker {
       return std::isfinite(x) && std::isfinite(y) && std::isfinite(height) && height > 0 && (x || y);
     }
   };
+
+  // Ignore edits within the unfinished syllable, including a one-symbol
+  // reading. Keep the suffix when editing in the middle of a sentence.
+  void edit(const Composition& composition) {
+    uint32_t anchor = composition.panelCaret();
+    if (anchor == composition.caret) return edit(composition.text, anchor);
+    size_t start = Utf8Bytes(composition.text, anchor);
+    size_t end = Utf8Bytes(composition.text, composition.caret);
+    edit(composition.text.substr(0, start) + composition.text.substr(end), anchor);
+  }
 
   // Only predict for appending full-width text. Conversion, cursor navigation,
   // deletion and mixed-width runs must be free to move in either direction.

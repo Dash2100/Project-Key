@@ -194,7 +194,7 @@ void Controller::refresh() {
   // candidates are always open, nor where Enter sends its word (spec_.openWord).
   bool showsWord = (choosing_ && !env_.candidatesAlwaysOpen) || (spec_.openWord && !japanese_);
   std::u16string open = showsWord ? u"" : ToUtf16(composer_->shownReading());
-  uint32_t openGrowth = 0;
+  uint32_t openGrowth = 0, openUnits = 0;
   // That word is a guess, so the proof row shows it marked in the sentence. With no syllable
   // open, the word just typed takes its place, so the panel stays up from one syllable to the
   // next instead of fading out at each tone.
@@ -227,7 +227,8 @@ void Controller::refresh() {
     content.doubtful.push_back(segment.doubtful);
     if (spliced) {
       text.replace(at, 1, open);
-      openGrowth = static_cast<uint32_t>(open.size()) - 1;
+      openUnits = static_cast<uint32_t>(open.size());
+      openGrowth = openUnits - 1;
       caret += openGrowth;  // the open syllable is always before the cursor
       if (hasActive && activeStart == marked.size()) activeLength += openGrowth;  // chosen, it is chosen as its Zhuyin
     }
@@ -277,6 +278,8 @@ void Controller::refresh() {
     // has a caret to put the panel at, and the text shows only in the proof row.
     shownInApp.text = "\u3000";
     shownInApp.caret = shownInApp.activeStart = shownInApp.activeLength = 0;
+  } else if (!japanese_ && !romanized() && !roman_.preferred) {
+    shownInApp.pendingZhuyin = openUnits + static_cast<uint32_t>(reading.size());
   }
   client_.setComposition(shownInApp);
   replacing_ = 0;

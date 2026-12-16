@@ -468,13 +468,15 @@ class Session : public fcitx::InputContextProperty, public Client {
     preedit.append(text.substr(0, activeStart), normal);
     if (activeEnd > activeStart) preedit.append(text.substr(activeStart, activeEnd - activeStart), fcitx::TextFormatFlag::HighLight);
     preedit.append(text.substr(activeEnd), normal);
-    preedit.setCursor(static_cast<int>(Utf8Bytes(text, composition.caret)));
+    // Fcitx and Wayland position native popups at the preedit cursor. Keep
+    // the reading visible after that point without moving the popup per key.
+    preedit.setCursor(static_cast<int>(Utf8Bytes(text, composition.panelCaret())));
     if (inApp && ownPanel()) {
       if (!tracking_) {
         tracking_ = true;
         panelAnchor();  // the insertion point before the first preedit
       }
-      tracker_.edit(text, composition.caret);
+      tracker_.edit(composition);
     } else {
       tracking_ = false;
       tracker_ = {};

@@ -167,7 +167,7 @@ class TextService : public ITfTextInputProcessorEx,
   ITfComposition* composition_ = nullptr;
   ITfContext* compositionContext_ = nullptr;
   CaretTracker caretTracker_;
-  LONG compositionCaret_ = 0;  // UTF-16 offset within the composition
+  LONG panelCaret_ = 0;  // UTF-16 offset within the composition
   LONG previousWidth_ = 1;  // UTF-16 units in the preceding scalar
   TfGuidAtom inputAtom_ = TF_INVALID_GUIDATOM, activeAtom_ = TF_INVALID_GUIDATOM;
   EngineClient engine_;

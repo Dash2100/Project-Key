@@ -819,7 +819,7 @@ class ClientAdapter : public ProjectKey::Client {
     markedLength_ = 0;
     lastLine_ = NSZeroRect;
     previousCharacter_ = 0;
-    markedCaret_ = 0;
+    panelCaret_ = 0;
   }
 
   void cacheBundleId(NSString *resolved) {
@@ -876,12 +876,12 @@ class ClientAdapter : public ProjectKey::Client {
       NSUInteger caret = std::min<NSUInteger>(composition.caret, text.length);
       [client setMarkedText:marked selectionRange:NSMakeRange(caret, 0) replacementRange:replacing];
       ++revision_;
-      tracker_.edit(composition.text, caret);
+      tracker_.edit(composition);
       markedText_ = text;
       markedLength_ = text.length;
-      markedCaret_ = caret;
+      panelCaret_ = std::min<NSUInteger>(composition.panelCaret(), text.length);
       // Some clients only return geometry for a character, not the end position.
-      previousCharacter_ = caret ? [text rangeOfComposedCharacterSequenceAtIndex:caret - 1].location : 0;
+      previousCharacter_ = panelCaret_ ? [text rangeOfComposedCharacterSequenceAtIndex:panelCaret_ - 1].location : 0;
     } @catch (NSException *exception) {
       NSLog(@"Project Key: setMarkedText failed: %@", exception);
     }
@@ -1017,15 +1017,15 @@ class ClientAdapter : public ProjectKey::Client {
           NSRange marked = [client markedRange];
           if (marked.location != NSNotFound && marked.length == markedLength_ &&
               marked.location <= NSUIntegerMax - markedLength_) {
-            NSRange caret = NSMakeRange(marked.location + markedCaret_, 0);
+            NSRange caret = NSMakeRange(marked.location + panelCaret_, 0);
             NSRange actual = caret;
             NSRect rect = [client firstRectForCharacterRange:caret actualRange:&actual];
             auto valid = [](NSRect r) { return NSHeight(r) > 0 && !NSEqualPoints(r.origin, NSZeroPoint); };
             bool exact = NSEqualRanges(actual, caret) && valid(rect);
-            if (!exact && markedCaret_) {
+            if (!exact && panelCaret_) {
               // Some hosts expose only glyph bounds. Use the trailing edge of
               // the preceding grapheme, including its full UTF-16 sequence.
-              NSRange previous = NSMakeRange(marked.location + previousCharacter_, markedCaret_ - previousCharacter_);
+              NSRange previous = NSMakeRange(marked.location + previousCharacter_, panelCaret_ - previousCharacter_);
               actual = previous;
               rect = [client firstRectForCharacterRange:previous actualRange:&actual];
               exact = NSEqualRanges(actual, previous) && valid(rect) && rect.size.width != 0;
@@ -1049,8 +1049,8 @@ class ClientAdapter : public ProjectKey::Client {
       }
     }
     auto usable = [](NSRect r) { return NSHeight(r) > 0 && !NSEqualPoints(r.origin, NSZeroPoint); };
-    NSRect rect = SafeLineRect(client, markedCaret_, textSize);
-    if (!markedCaret_) return rect;
+    NSRect rect = SafeLineRect(client, panelCaret_, textSize);
+    if (!panelCaret_) return rect;
     if (usable(rect)) {
       lastLine_ = rect;
       return rect;
@@ -1059,7 +1059,7 @@ class ClientAdapter : public ProjectKey::Client {
     // IMK can cache only the prefix that was laid out before the key event.
     // In Electron even the pending Zhuyin syllable may have no rectangles.
     // Walk back at most one syllable plus the preceding character.
-    NSUInteger index = markedCaret_;
+    NSUInteger index = panelCaret_;
     for (int n = 0; n < 5 && index; ++n) {
       index = [markedText_ rangeOfComposedCharacterSequenceAtIndex:index - 1].location;
       rect = SafeLineRect(client, index, textSize);
@@ -1074,7 +1074,7 @@ class ClientAdapter : public ProjectKey::Client {
       }
       // Normalize the fallback font to the measured advance of one full-width
       // character. This also preserves proportional widths for mixed text.
-      NSString *tail = [markedText_ substringWithRange:NSMakeRange(index, markedCaret_ - index)];
+      NSString *tail = [markedText_ substringWithRange:NSMakeRange(index, panelCaret_ - index)];
       NSFont *font = [NSFont systemFontOfSize:advance];
       NSDictionary *attributes = @{NSFontAttributeName:font};
       CGFloat unit = [@"中" sizeWithAttributes:attributes].width;
@@ -1092,7 +1092,7 @@ class ClientAdapter : public ProjectKey::Client {
   NSUInteger markedLength_ = 0;
   NSRect lastLine_ = NSZeroRect;
   NSUInteger previousCharacter_ = 0;
-  NSUInteger markedCaret_ = 0;
+  NSUInteger panelCaret_ = 0;
 };
 
 // The key event as the shared Controller sees it.

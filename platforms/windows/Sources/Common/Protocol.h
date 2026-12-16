@@ -194,10 +194,11 @@ inline void WriteComposition(Writer& w, const Composition& c) {
 
 // After the composition's fields, in framed replies only, whose older readers skip what follows them.
 inline void WritePreedit(Writer& w, const Composition& c) {
-  if (c.typed.empty() && c.sentence.empty()) return;
+  if (c.typed.empty() && c.sentence.empty() && !c.pendingZhuyin) return;
   w.str(c.typed);
   w.u32(c.typedCaret);
   w.str(c.sentence);
+  if (c.pendingZhuyin) w.u32(c.pendingZhuyin);
 }
 
 inline Composition ReadComposition(Reader& r) {
@@ -211,6 +212,7 @@ inline Composition ReadComposition(Reader& r) {
     c.typed = r.str();
     c.typedCaret = r.u32();
     c.sentence = r.str();
+    if (r.more()) c.pendingZhuyin = r.u32();
   }
   return c;
 }

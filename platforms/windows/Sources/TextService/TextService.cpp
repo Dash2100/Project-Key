@@ -313,7 +313,7 @@ STDMETHODIMP TextService::Deactivate() {
   if (composition_) publishPreedit({});  // the session that would have ended it may not have run yet
   SafeRelease(composition_);
   SafeRelease(compositionContext_);
-  compositionCaret_ = 0;
+  panelCaret_ = 0;
   caretTracker_ = {};
   watchLayout(nullptr);
   SafeRelease(threadMgr_);
@@ -370,7 +370,7 @@ STDMETHODIMP TextService::OnCompositionTerminated(TfEditCookie cookie, ITfCompos
     publishPreedit({});
     SafeRelease(composition_);
     SafeRelease(compositionContext_);
-    compositionCaret_ = 0;
+    panelCaret_ = 0;
     caretTracker_ = {};
   }
   engine_.send({Protocol::Request::kReset});
@@ -1123,7 +1123,7 @@ void TextService::endComposition(TfEditCookie cookie) {
   composition_->EndComposition(cookie);
   SafeRelease(composition_);
   SafeRelease(compositionContext_);
-  compositionCaret_ = 0;
+  panelCaret_ = 0;
   caretTracker_ = {};
 }
 
@@ -1185,9 +1185,9 @@ void TextService::setComposition(TfEditCookie cookie, ITfContext* context, const
     SetSelection(cookie, compositionContext_, caret);
     caret->Release();
   }
-  compositionCaret_ = static_cast<LONG>(std::min<size_t>(composition.caret, text.size()));
-  caretTracker_.edit(composition.text, compositionCaret_);
-  previousWidth_ = compositionCaret_ >= 2 && IS_LOW_SURROGATE(text[compositionCaret_ - 1]) ? 2 : 1;
+  panelCaret_ = static_cast<LONG>(std::min<size_t>(composition.panelCaret(), text.size()));
+  caretTracker_.edit(composition);
+  previousWidth_ = panelCaret_ >= 2 && IS_LOW_SURROGATE(text[panelCaret_ - 1]) ? 2 : 1;
   range->Release();
   // A server from before the preedit fields sends only the composition's text.
   bool older = composition.typed.empty() && composition.sentence.empty();
@@ -1196,7 +1196,7 @@ void TextService::setComposition(TfEditCookie cookie, ITfContext* context, const
                  (older ? text : Widen(composition.typed)) + separator + Widen(composition.sentence));
 }
 
-// Anchor the panel at the insertion point, including during composition.
+// Anchor the panel before pending Zhuyin without moving the TSF selection.
 RECT TextService::anchorRect(TfEditCookie cookie, ITfContext* context, HWND* window) {
   RECT rect{}, field{};
   ITfContextView* view = nullptr;
@@ -1224,8 +1224,8 @@ RECT TextService::anchorRect(TfEditCookie cookie, ITfContext* context, HWND* win
     LONG shifted = 0;
     if (composition_ && SUCCEEDED(composition_->GetRange(&range))) {
       range->Collapse(cookie, TF_ANCHOR_START);
-      if (compositionCaret_ > 0 && SUCCEEDED(range->ShiftEnd(cookie, compositionCaret_, &shifted, nullptr)) &&
-          shifted == compositionCaret_) {
+      if (panelCaret_ > 0 && SUCCEEDED(range->ShiftEnd(cookie, panelCaret_, &shifted, nullptr)) &&
+          shifted == panelCaret_) {
         range->Collapse(cookie, TF_ANCHOR_END);
         rect = rectFor(range);
         // Chromium may only provide geometry for a nonempty range.

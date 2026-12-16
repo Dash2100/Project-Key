@@ -128,6 +128,13 @@ int main() {
   assert(sent.typed == "ce shi" && sent.typedCaret == 6 && sent.sentence == "測試");
   assert(Protocol::WriteReply(composing, 4).find("ce shi") == std::string::npos);
 
+  assert(sent.panelCaret() == 0 && sent.pendingZhuyin == 0);
+  composing.operations[0].composition = {"你ㄏㄠ", 3, 0, 0, 0, "你ㄏㄠ", 3, "你ㄏㄠ", 2};
+  readComposing = {};
+  assert(Protocol::ReadReply(Protocol::WriteReply(composing), readComposing));
+  const auto& inlineText = readComposing.operations[0].composition;
+  assert(inlineText.caret == 3 && inlineText.panelCaret() == 1 && inlineText.typedCaret == 3);
+
   // Dictation's bars and label.
   Protocol::Reply dictating;
   Protocol::Operation dictation;

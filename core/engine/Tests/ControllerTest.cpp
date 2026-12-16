@@ -71,7 +71,7 @@ class FakeClient : public Client {
  public:
   std::string committed, marked;
   std::string typed, sentence;  // Composition's, for an app that draws the input itself
-  uint32_t typedCaret = 0;
+  uint32_t typedCaret = 0, panelCaret = 0;
   bool panelVisible = false;
   PanelContent panel;
   std::string indicator;
@@ -86,6 +86,7 @@ class FakeClient : public Client {
     if (composition.replaceBefore) committed.erase(committed.size() - composition.replaceBefore);
     marked = composition.text;
     caret = composition.caret;
+    panelCaret = composition.panelCaret();
     activeLength = composition.activeLength;
     typed = composition.typed;
     typedCaret = composition.typedCaret;
@@ -2008,6 +2009,11 @@ int main(int argc, char** argv) {
   // Once a syllable ends, the panel shows its word and stays while the next one is typed.
   Type(controller, "su3c");
   assert(client.marked == "你ㄏ" && client.panelVisible && client.panel.rows[0][0] == "你");
+  assert(client.caret == 2 && client.panelCaret == 1);
+  Type(controller, "l");
+  assert(client.marked == "你ㄏㄠ" && client.caret == 3 && client.panelCaret == 1);
+  Type(controller, "3");
+  assert(client.caret == 2 && client.panelCaret == 2);
   EscapeAll(controller, client);
   // A key in the place a whole syllable ends in replaces what is there, as in an ordinary Zhuyin
   // input method; with 省略聲調, it starts the next syllable.
@@ -2015,7 +2021,7 @@ int main(int argc, char** argv) {
   assert(client.marked == "ㄋㄨ");
   EscapeAll(controller, client);
   Type(controller, "g2");  // ㄕ then ㄉ
-  assert(client.marked == "ㄉ");
+  assert(client.marked == "ㄉ" && client.panelCaret == 0);
   EscapeAll(controller, client);
   settings.set(Setting::kOmitTones, 1);
   Type(controller, "suj");
@@ -2027,7 +2033,7 @@ int main(int argc, char** argv) {
   settings.remove(Setting::kOmitTones);
   settings.set(Setting::kAbbreviated, 1);
   Type(controller, "ja");
-  assert(client.marked == "我ㄇ");
+  assert(client.marked == "我ㄇ" && client.panelCaret == 1);
   EscapeAll(controller, client);
   // A tone ends the syllable but not the panel: it shows the word just typed, without
   // digits, rather than fading out until the next key. Arrows put it away.
@@ -2693,6 +2699,7 @@ int main(int argc, char** argv) {
   settings.set(Setting::kAbbreviated, 0);
   Type(controller, "su3c");
   assert(client.sentence == Joined(client.panel.segments) + "ㄏ" && client.panel.pendingReading == "ㄏ");
+  assert(client.panelCaret == 0 && client.typedCaret == 2 && client.panel.caret == 1);
   EscapeAll(controller, client);
   settings.set(Setting::kAbbreviated, abbreviated);
   settings.remove(Setting::kInputWindow);

@@ -66,6 +66,10 @@ struct Composition {
   std::string typed;
   uint32_t typedCaret = 0;
   std::string sentence;
+  // UTF-16 units of unfinished Zhuyin immediately before the editing caret.
+  // The candidate window stays at the start of this reading until conversion.
+  uint32_t pendingZhuyin = 0;
+  uint32_t panelCaret() const { return pendingZhuyin <= caret ? caret - pendingZhuyin : caret; }
 };
 
 class Client {

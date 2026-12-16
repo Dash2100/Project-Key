@@ -624,11 +624,11 @@ int main() {
     assert(NSMinX(PKCandidatePanel.shared.anchorRect) == 781);
     Type(controller, client, @"u");  // ㄧ
     assert(client.markedCaret == 3);
-    assert(NSMinX(PKCandidatePanel.proof.anchorRect) > 781);
+    assert(NSMinX(PKCandidatePanel.proof.anchorRect) == 781);
     client.layoutRange = NSMakeRange(37, 3);
     [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.08]];
-    assert(NSMinX(PKCandidatePanel.proof.anchorRect) == 795);
-    if (PKCandidatePanel.shared.visible) assert(NSMinX(PKCandidatePanel.shared.anchorRect) == 795);
+    assert(NSMinX(PKCandidatePanel.proof.anchorRect) == 781);
+    if (PKCandidatePanel.shared.visible) assert(NSMinX(PKCandidatePanel.shared.anchorRect) == 781);
     client.documentRect = ^NSRect(NSRange range) {
       if (!range.length) return NSZeroRect;
       return NSMakeRect(753 + (range.location - 37) * 14, 600, 14, 20);
@@ -646,9 +646,9 @@ int main() {
     Type(controller, client, @"2u04sl3");
     assert(NSMinX(PKCandidatePanel.shared.anchorRect) == 583);
     Type(controller, client, @"u");
-    assert(NSMinX(PKCandidatePanel.proof.anchorRect) == 597);
+    assert(NSMinX(PKCandidatePanel.proof.anchorRect) == 583);
     Type(controller, client, @"0");
-    assert(NSMinX(PKCandidatePanel.proof.anchorRect) == 611);
+    assert(NSMinX(PKCandidatePanel.proof.anchorRect) == 583);
     while (client.marked.length) assert([controller handleEvent:Key(@"\x1b", kVK_Escape) client:client]);
     // A nonempty but stale rectangle must not pull the panel back to the
     // beginning of the line. The next layout notification supplies the real x.
@@ -659,12 +659,24 @@ int main() {
     Type(controller, client, @"2u04sl3");
     CGFloat beforeX = NSMinX(PKCandidatePanel.shared.anchorRect);
     reported = beforeX - 50;
-    Type(controller, client, @"u");
+    Type(controller, client, @"su3");  // converted syllable advances even if the host stalls
     assert(NSMinX(PKCandidatePanel.proof.anchorRect) > beforeX);
     reported = beforeX + 14;
     [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.08]];
     assert(NSMinX(PKCandidatePanel.proof.anchorRect) == reported);
     while (client.marked.length) assert([controller handleEvent:Key(@"\x1b", kVK_Escape) client:client]);
+    // The independent input window stays at the placeholder even as the
+    // sentence grows, and follows the field if the host scrolls.
+    [NSUserDefaults.standardUserDefaults setBool:YES forKey:PKInputWindowKey];
+    Type(controller, client, @"su3");
+    assert(client.markedCaret == 0 && NSMinX(PKCandidatePanel.proof.anchorRect) == reported);
+    Type(controller, client, @"cl3u");
+    assert([client.marked isEqualToString:@"\u3000"] && NSMinX(PKCandidatePanel.proof.anchorRect) == reported);
+    reported += 30;
+    Type(controller, client, @"0");
+    assert(NSMinX(PKCandidatePanel.proof.anchorRect) == reported);
+    while (client.marked.length) assert([controller handleEvent:Key(@"\x1b", kVK_Escape) client:client]);
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:PKInputWindowKey];
     client.lineRectForIndex = nil;
     [NSUserDefaults.standardUserDefaults removeObjectForKey:@"ProofPreview"];
 
