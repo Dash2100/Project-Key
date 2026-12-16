@@ -662,7 +662,11 @@ int main() {
     Type(controller, client, @"su3");  // converted syllable advances even if the host stalls
     assert(NSMinX(PKCandidatePanel.proof.anchorRect) > beforeX);
     reported = beforeX + 14;
-    [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.08]];
+    // The recheck is a dispatch_after on the main queue; a busy machine delivers it later than a fixed wait.
+    for (NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:5];
+         NSMinX(PKCandidatePanel.proof.anchorRect) != reported && limit.timeIntervalSinceNow > 0;) {
+      [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+    }
     assert(NSMinX(PKCandidatePanel.proof.anchorRect) == reported);
     while (client.marked.length) assert([controller handleEvent:Key(@"\x1b", kVK_Escape) client:client]);
     // The independent input window stays at the placeholder even as the
