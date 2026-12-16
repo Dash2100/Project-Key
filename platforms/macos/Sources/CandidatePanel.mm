@@ -657,7 +657,6 @@ NSColor *PKThemePresetColor(NSInteger choice) {
   _cellsContent = nil;
   _cachedCells.clear();
   _cachedCells.shrink_to_fit();
-  self.content = nil;
 }
 
 @end
