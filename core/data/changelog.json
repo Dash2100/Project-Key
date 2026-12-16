@@ -1,10 +1,38 @@
 {
-  "latest": "0.19.1",
-  "tag_name": "v0.19.1",
-  "html_url": "https://github.com/KoukeNeko/Project-Key/releases/tag/v0.19.1",
+  "latest": "0.19.2",
+  "tag_name": "v0.19.2",
+  "html_url": "https://github.com/KoukeNeko/Project-Key/releases/tag/v0.19.2",
   "published_at": "2026-12-17",
   "assets": [],
   "releases": [
+    {
+      "version": "0.19.2",
+      "tag": "v0.19.2",
+      "date": "2026-12-17",
+      "summary": "本次更新降低 macOS 長時間打字時的記憶體用量，雙拼組字區預設顯示實際按鍵，並在設定中列出協助回報問題與提出建議的貢獻者。",
+      "url": "https://github.com/KoukeNeko/Project-Key/releases/tag/v0.19.2",
+      "sections": [
+        {
+          "title": "macOS 記憶體用量",
+          "items": [
+            "候選列與校對列改用字形輪廓繪製常用漢字，減少累積的字形快取。輸入法也啟用 macOS 的省記憶體配置模式。",
+            "在一台 Apple Silicon Mac 上，使用模擬文字客戶端逐鍵輸入 798 句，前 1,200 秒每秒取樣的主程序記憶體占用（phys_footprint）峰值由 64.2 MiB 降至 35.9 MiB。新版完整測試歷時 1,807 秒，系統記錄的瞬間峰值為 36.8 MiB。兩版逐句輸出完全一致。實際用量會隨環境與輸入內容而異。"
+          ]
+        },
+        {
+          "title": "雙拼顯示按鍵",
+          "items": [
+            "「雙拼顯示按鍵」預設開啟。例如輸入 bzj;，組字區會顯示 bzj;，候選列仍顯示「北京」。若偏好顯示 bei jing，可在設定中關閉此選項。#45"
+          ]
+        },
+        {
+          "title": "貢獻者",
+          "items": [
+            "Windows、macOS 與 Linux 設定頁將貢獻者分為「程式碼貢獻」和「問題回報與建議」，並列出已完成處理的議題回報者。感謝 @HokusaiCode 回報選取音節時缺少反白提示的問題，已補入 v0.19.1 更新紀錄。#44 · #49"
+          ]
+        }
+      ]
+    },
     {
       "version": "0.19.1",
       "tag": "v0.19.1",
@@ -560,7 +588,7 @@
     {
       "version": "0.12.5",
       "tag": "v0.12.5",
-      "date": "",
+      "date": "2026-12-01",
       "summary": "語音模型的記憶體用量（所有平台）：語音模型（約 1 GB）改為僅在開啟語音輸入時載入，關閉後即自記憶體釋放",
       "url": "https://github.com/KoukeNeko/Project-Key/releases/tag/v0.12.5",
       "sections": [
@@ -714,27 +742,6 @@
           "title": "錯誤修正",
           "items": [
             "候選視窗出現在其他 App（Linux）：在 COSMIC、niri 等以 Smithay 實作的 Wayland 合成器上，顯示過中英模式提示或 Tab 提示後，候選視窗可能停留在最初出現的 App 中。現在候選視窗會跟著正在輸入的 App 的游標。"
-          ]
-        }
-      ]
-    },
-    {
-      "version": "0.11.0",
-      "tag": "v0.11.0",
-      "date": "2026-11-23",
-      "summary": "輸入法選單的更新提示：輸入法於啟動時及每天一次向 GitHub 檢查新版本",
-      "url": "https://github.com/KoukeNeko/Project-Key/releases/tag/v0.11.0",
-      "sections": [
-        {
-          "title": "新功能",
-          "items": [
-            "輸入法選單的更新提示：輸入法於啟動時及每天一次向 GitHub 檢查新版本。有新版本時，選單會顯示「更新到 版本」，選取後開啟設定進行更新。可於設定的「關於 > 自動檢查更新」關閉。"
-          ]
-        },
-        {
-          "title": "錯誤修正",
-          "items": [
-            "殘留的候選視窗（Windows）：App 停止使用輸入法時，候選視窗、Tab 提示與模式提示會一併關閉，不再留在該 App 中。"
           ]
         }
       ]
