@@ -813,6 +813,7 @@ class ClientAdapter : public ProjectKey::Client {
 
   void clearMarked() {
     ++revision_;
+    markedText_ = nil;
     markedLength_ = 0;
     lastLine_ = NSZeroRect;
     previousCharacter_ = 0;
@@ -873,6 +874,7 @@ class ClientAdapter : public ProjectKey::Client {
       NSUInteger caret = std::min<NSUInteger>(composition.caret, text.length);
       [client setMarkedText:marked selectionRange:NSMakeRange(caret, 0) replacementRange:replacing];
       ++revision_;
+      markedText_ = text;
       markedLength_ = text.length;
       markedCaret_ = caret;
       // Some clients only return geometry for a character, not the end position.
@@ -1033,21 +1035,46 @@ class ClientAdapter : public ProjectKey::Client {
         // Some text clients implement only the inline character API.
       }
     }
-    for (NSUInteger index : {markedCaret_, previousCharacter_}) {
-      if (!index) break;
-      BOOL failed = NO;
-      NSRect rect = SafeLineRect(client, index, textSize, &failed);
-      if (NSHeight(rect) > 0 && !NSEqualPoints(rect.origin, NSZeroPoint)) {
-        lastLine_ = rect;
-        return rect;
+    auto usable = [](NSRect r) { return NSHeight(r) > 0 && !NSEqualPoints(r.origin, NSZeroPoint); };
+    NSRect rect = SafeLineRect(client, markedCaret_, textSize);
+    if (!markedCaret_) return rect;
+    if (usable(rect)) {
+      lastLine_ = rect;
+      return rect;
+    }
+
+    // IMK can cache only the prefix that was laid out before the key event.
+    // In Electron even the pending Zhuyin syllable may have no rectangles.
+    // Walk back at most one syllable plus the preceding character.
+    NSUInteger index = markedCaret_;
+    for (int n = 0; n < 5 && index; ++n) {
+      index = [markedText_ rangeOfComposedCharacterSequenceAtIndex:index - 1].location;
+      rect = SafeLineRect(client, index, textSize);
+      if (!usable(rect)) continue;
+      CGFloat advance = NSHeight(rect);
+      if (index) {
+        NSUInteger before = [markedText_ rangeOfComposedCharacterSequenceAtIndex:index - 1].location;
+        NSRect previous = SafeLineRect(client, before);
+        CGFloat step = NSMinX(rect) - NSMinX(previous);
+        if (usable(previous) && fabs(NSMinY(rect) - NSMinY(previous)) < NSHeight(rect) / 2 &&
+            step > 0 && step < NSHeight(rect) * 2) advance = step;
       }
-      if (failed) break;
+      // Normalize the fallback font to the measured advance of one full-width
+      // character. This also preserves proportional widths for mixed text.
+      NSString *tail = [markedText_ substringWithRange:NSMakeRange(index, markedCaret_ - index)];
+      NSFont *font = [NSFont systemFontOfSize:advance];
+      NSDictionary *attributes = @{NSFontAttributeName:font};
+      CGFloat unit = [@"中" sizeWithAttributes:attributes].width;
+      rect.origin.x += round([tail sizeWithAttributes:attributes].width * advance / MAX(1, unit));
+      lastLine_ = rect;
+      return rect;
     }
     return SafeLineRect(client, 0, textSize);
   }
 
   __weak PKInputController *controller_;
   NSUInteger revision_ = 0;
+  NSString *markedText_ = nil;
   NSUInteger markedLength_ = 0;
   NSRect lastLine_ = NSZeroRect;
   NSUInteger previousCharacter_ = 0;

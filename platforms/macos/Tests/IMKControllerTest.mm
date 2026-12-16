@@ -605,13 +605,13 @@ int main() {
       return index == 4 ? NSZeroRect : NSMakeRect(700 + index * 14, 600, 0, 20);
     };
     assert([controller handleEvent:Key(@"", kVK_End) client:client]);
-    assert(NSEqualRects(PKCandidatePanel.proof.anchorRect, NSMakeRect(700 + 3 * 14, 600, 0, 20)));
+    assert(NSEqualRects(PKCandidatePanel.proof.anchorRect, NSMakeRect(700 + 4 * 14, 600, 0, 20)));
     assert([controller handleEvent:Key(@"", kVK_Home) client:client]);
     client.lineRectForIndex = ^NSRect(NSUInteger index) {
       return index == 0 ? NSMakeRect(700, 600, 0, 20) : NSMakeRect(0, 0, 0, 20);
     };
     assert([controller handleEvent:Key(@"", kVK_End) client:client]);
-    assert(NSEqualRects(PKCandidatePanel.proof.anchorRect, NSMakeRect(700, 600, 0, 20)));
+    assert(NSEqualRects(PKCandidatePanel.proof.anchorRect, NSMakeRect(700 + 4 * 20, 600, 0, 20)));
     while (client.marked.length) assert([controller handleEvent:Key(@"\x1b", kVK_Escape) client:client]);
     // A web editor can return the previous layout until the key event finishes.
     // Its inline coordinates point near the start, not at the insertion point.
@@ -638,6 +638,18 @@ int main() {
     assert(NSMinX(PKCandidatePanel.proof.anchorRect) == 781);
     while (client.marked.length) assert([controller handleEvent:Key(@"\x1b", kVK_Escape) client:client]);
     client.documentRect = nil;
+    // Electron exposes the two converted characters, but no inline geometry
+    // for the pending reading or the insertion point, even after layout.
+    client.lineRectForIndex = ^NSRect(NSUInteger index) {
+      return index < 2 ? NSMakeRect(555 + index * 14, 622, 1, 13) : NSZeroRect;
+    };
+    Type(controller, client, @"2u04sl3");
+    assert(NSMinX(PKCandidatePanel.shared.anchorRect) == 583);
+    Type(controller, client, @"u");
+    assert(NSMinX(PKCandidatePanel.proof.anchorRect) == 597);
+    Type(controller, client, @"0");
+    assert(NSMinX(PKCandidatePanel.proof.anchorRect) == 611);
+    while (client.marked.length) assert([controller handleEvent:Key(@"\x1b", kVK_Escape) client:client]);
     client.lineRectForIndex = nil;
     [NSUserDefaults.standardUserDefaults removeObjectForKey:@"ProofPreview"];
 
