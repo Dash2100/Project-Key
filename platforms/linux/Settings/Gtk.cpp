@@ -74,8 +74,8 @@ bool WriteConfig(const char* key, const char* value) {
 
 // The row has gone back to what is saved.
 void Unsaved(GtkWidget* row) {
-  AdwDialog* dialog = adw_alert_dialog_new("無法儲存", "Fcitx5 沒有回應，設定沒有改變。");
-  adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "close", "好");
+  AdwDialog* dialog = adw_alert_dialog_new(Interface::Tr("無法儲存"), Interface::Tr("Fcitx5 沒有回應，設定沒有改變。"));
+  adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "close", Interface::Tr("好"));
   adw_dialog_present(dialog, row);
 }
 
@@ -216,7 +216,7 @@ gboolean RecordedKeyEvent(GtkEventControllerKey* keys, guint keyval, GdkModifier
     return TRUE;
   }
   bool saved = !recorded.empty() && WriteConfig(row->key, recorded.c_str());
-  gtk_button_set_label(button, saved ? KeyLabel(recorded).c_str() : static_cast<const char*>(g_object_get_data(G_OBJECT(button), "shown")));
+  gtk_button_set_label(button, saved ? Interface::Label(KeyLabel(recorded)).c_str() : static_cast<const char*>(g_object_get_data(G_OBJECT(button), "shown")));
   g_object_set_data(G_OBJECT(button), "recording", nullptr);
   gtk_widget_remove_controller(gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(keys)), GTK_EVENT_CONTROLLER(keys));
   if (!recorded.empty() && !saved) Unsaved(GTK_WIDGET(button));
@@ -232,7 +232,7 @@ void RecordKey(GtkButton* button, gpointer data) {
   g_object_set_data(G_OBJECT(keys), "button", button);
   g_object_set_data(G_OBJECT(button), "recording", keys);
   g_object_set_data_full(G_OBJECT(button), "shown", g_strdup(gtk_button_get_label(button)), g_free);
-  gtk_button_set_label(button, RecordingLabel(false, false, false, false).c_str());
+  gtk_button_set_label(button, Interface::Label(RecordingLabel(false, false, false, false)).c_str());
   g_signal_connect(keys, "key-pressed", G_CALLBACK((+[](GtkEventControllerKey* keys, guint keyval, guint, GdkModifierType state, gpointer data) -> gboolean {
                      return RecordedKeyEvent(keys, keyval, state, false, static_cast<const Row*>(data));
                    })),
@@ -398,7 +398,7 @@ GtkWidget* BuildReleaseBody(const ChangelogRelease& rel, bool padded = true) {
     }
   }
   if (!rel.url.empty() && rel.url.rfind("https://", 0) == 0) {
-    GtkWidget* link = gtk_link_button_new_with_label(rel.url.c_str(), "在 GitHub 查看完整發行說明");
+    GtkWidget* link = gtk_link_button_new_with_label(rel.url.c_str(), Interface::Tr("在 GitHub 查看完整發行說明"));
     gtk_widget_set_halign(link, GTK_ALIGN_START);
     gtk_box_append(GTK_BOX(box), link);
   }
@@ -442,7 +442,7 @@ void PopulateHistory(UpdatePageState* ui, const std::vector<ChangelogRelease>& r
   for (const auto& rel : releases) {
     GtkWidget* exp = adw_expander_row_new();
     std::string title = "v" + rel.version;
-    if (rel.version == PROJECTKEY_VERSION) title += "（目前版本）";
+    if (rel.version == PROJECTKEY_VERSION) title += Interface::Tr("（目前版本）");
     if (!rel.date.empty()) title += "  ·  " + rel.date;
     adw_preferences_row_set_title(ADW_PREFERENCES_ROW(exp), title.c_str());
     if (!rel.summary.empty()) adw_expander_row_set_subtitle(ADW_EXPANDER_ROW(exp), rel.summary.c_str());
@@ -520,20 +520,20 @@ void ReadNextUpdateLine(UpdateStreamContext* sc) {
 void RunUpdateProcess(UpdatePageState* ui, const std::string& command, const std::string& statusNote, const std::string& updatedSettings) {
   if (!ui->alive || ui->updating) return;
   if (command.empty()) {
-    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(ui->statusRow), "無法驗證更新來源");
-    adw_action_row_set_subtitle(ui->statusRow, "缺少有效的更新連結或 SHA-256 校驗碼，請至 GitHub 手動更新");
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(ui->statusRow), Interface::Tr("無法驗證更新來源"));
+    adw_action_row_set_subtitle(ui->statusRow, Interface::Tr("缺少有效的更新連結或 SHA-256 校驗碼，請至 GitHub 手動更新"));
     return;
   }
   const char* argv[] = {"/bin/sh", "-c", command.c_str(), nullptr};
   GSubprocessFlags flags = static_cast<GSubprocessFlags>(G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_MERGE);
   GSubprocess* update = g_subprocess_newv(argv, flags, nullptr);
   if (!update) {
-    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(ui->statusRow), "無法啟動更新");
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(ui->statusRow), Interface::Tr("無法啟動更新"));
     return;
   }
   ui->updating = true;
   ClearActions(ui);
-  adw_preferences_row_set_title(ADW_PREFERENCES_ROW(ui->statusRow), "正在更新…");
+  adw_preferences_row_set_title(ADW_PREFERENCES_ROW(ui->statusRow), Interface::Tr("正在更新…"));
   adw_action_row_set_subtitle(ui->statusRow, statusNote.c_str());
 
   // Native progress row inside the top card with pulsing bar + live log caption
@@ -547,7 +547,7 @@ void RunUpdateProcess(UpdatePageState* ui, const std::string& command, const std
   GtkWidget* bar = gtk_progress_bar_new();
   gtk_progress_bar_set_pulse_step(GTK_PROGRESS_BAR(bar), 0.12);
   gtk_box_append(GTK_BOX(box), bar);
-  GtkWidget* caption = gtk_label_new("準備開始更新…");
+  GtkWidget* caption = gtk_label_new(Interface::Tr("準備開始更新…"));
   gtk_label_set_xalign(GTK_LABEL(caption), 0);
   gtk_label_set_ellipsize(GTK_LABEL(caption), PANGO_ELLIPSIZE_END);
   gtk_widget_add_css_class(caption, "caption");
@@ -601,7 +601,7 @@ void RunUpdateProcess(UpdatePageState* ui, const std::string& command, const std
               ctx->ui->pulseTimer = 0;
             }
             if (ctx->ui->progressBar) gtk_progress_bar_set_fraction(ctx->ui->progressBar, 1.0);
-            if (ctx->ui->progressLog) gtk_label_set_text(ctx->ui->progressLog, "更新完成，正在重新啟動 Fcitx5…");
+            if (ctx->ui->progressLog) gtk_label_set_text(ctx->ui->progressLog, Interface::Tr("更新完成，正在重新啟動 Fcitx5…"));
           }
           if (GDBusConnection* bus = Bus()) {
             GVariant* restarted = g_dbus_connection_call_sync(bus, kFcitx, "/controller", "org.fcitx.Fcitx.Controller1", "Restart",
@@ -615,15 +615,15 @@ void RunUpdateProcess(UpdatePageState* ui, const std::string& command, const std
             if (launched) {
               gtk_window_destroy(GTK_WINDOW(gtk_widget_get_root(GTK_WIDGET(ctx->ui->statusRow))));
             } else {
-              adw_preferences_row_set_title(ADW_PREFERENCES_ROW(ctx->ui->statusRow), "已更新完成");
-              adw_action_row_set_subtitle(ctx->ui->statusRow, "請重新開啟設定視窗");
+              adw_preferences_row_set_title(ADW_PREFERENCES_ROW(ctx->ui->statusRow), Interface::Tr("已更新完成"));
+              adw_action_row_set_subtitle(ctx->ui->statusRow, Interface::Tr("請重新開啟設定視窗"));
             }
           }
         } else if (ctx->ui->alive) {
           StopProgressRow(ctx->ui.get());
-          adw_preferences_row_set_title(ADW_PREFERENCES_ROW(ctx->ui->statusRow), "無法更新");
-          adw_action_row_set_subtitle(ctx->ui->statusRow, "詳細記錄在 ~/.cache/projectkey-update.log");
-          GtkWidget* retry = gtk_button_new_with_label("重試");
+          adw_preferences_row_set_title(ADW_PREFERENCES_ROW(ctx->ui->statusRow), Interface::Tr("無法更新"));
+          adw_action_row_set_subtitle(ctx->ui->statusRow, Interface::Tr("詳細記錄在 ~/.cache/projectkey-update.log"));
+          GtkWidget* retry = gtk_button_new_with_label(Interface::Tr("重試"));
           gtk_widget_set_valign(retry, GTK_ALIGN_CENTER);
           g_signal_connect(retry, "clicked", G_CALLBACK(+[](GtkButton*, gpointer p) { CheckForUpdate(static_cast<UpdatePageState*>(p)); }), ctx->ui.get());
           gtk_box_append(GTK_BOX(ctx->ui->actionsBox), retry);
@@ -637,27 +637,27 @@ void ApplyUpdateResult(UpdatePageState* ui, const ReleaseManifest& manifest, boo
   ClearActions(ui);
   if (!manifest.releases.empty()) PopulateHistory(ui, manifest.releases);
   if (!ok || manifest.latest.empty()) {
-    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(ui->statusRow), "無法檢查更新");
-    adw_action_row_set_subtitle(ui->statusRow, "無法連線至更新伺服器或達到查詢上限");
-    GtkWidget* retry = gtk_button_new_with_label("重試");
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(ui->statusRow), Interface::Tr("無法檢查更新"));
+    adw_action_row_set_subtitle(ui->statusRow, Interface::Tr("無法連線至更新伺服器或達到查詢上限"));
+    GtkWidget* retry = gtk_button_new_with_label(Interface::Tr("重試"));
     gtk_widget_set_valign(retry, GTK_ALIGN_CENTER);
     g_signal_connect(retry, "clicked", G_CALLBACK(+[](GtkButton*, gpointer p) { CheckForUpdate(static_cast<UpdatePageState*>(p)); }), ui);
     gtk_box_append(GTK_BOX(ui->actionsBox), retry);
-    GtkWidget* dl = gtk_link_button_new_with_label(kReleasesPage, "下載頁");
+    GtkWidget* dl = gtk_link_button_new_with_label(kReleasesPage, Interface::Tr("下載頁"));
     gtk_widget_set_valign(dl, GTK_ALIGN_CENTER);
     gtk_box_append(GTK_BOX(ui->actionsBox), dl);
     return;
   }
   if (IsNewerThanInstalled(manifest.latest)) {
-    std::string title = "有新版本可更新 v" + manifest.latest;
+    std::string title = Interface::Tr("有新版本可更新 v") + manifest.latest;
     std::filesystem::path brew = HomebrewPrefix();
-    std::string sub = std::string("目前版本 v") + PROJECTKEY_VERSION + (brew.empty() ? " · 透過 install.sh（pkexec）升級" : " · 由 Homebrew 管理");
+    std::string sub = std::string(Interface::Tr("目前版本 v")) + PROJECTKEY_VERSION + " · " + Interface::Tr(brew.empty() ? "透過 install.sh（pkexec）升級" : "由 Homebrew 管理");
     adw_preferences_row_set_title(ADW_PREFERENCES_ROW(ui->statusRow), title.c_str());
     adw_action_row_set_subtitle(ui->statusRow, sub.c_str());
     ui->installShUrl = manifest.installShUrl;
     ui->installShDigest = manifest.installShDigest;
 
-    GtkWidget* updateBtn = gtk_button_new_with_label(("更新到 " + manifest.latest).c_str());
+    GtkWidget* updateBtn = gtk_button_new_with_label((Interface::Tr("更新到 ") + manifest.latest).c_str());
     gtk_widget_set_valign(updateBtn, GTK_ALIGN_CENTER);
     gtk_widget_add_css_class(updateBtn, "suggested-action");
     g_signal_connect(
@@ -666,23 +666,23 @@ void ApplyUpdateResult(UpdatePageState* ui, const ReleaseManifest& manifest, boo
           auto* ui = static_cast<UpdatePageState*>(p);
           std::filesystem::path brew = HomebrewPrefix();
           if (!brew.empty()) {
-            RunUpdateProcess(ui, UpdateCommand(brew), "Homebrew 從原始碼建置，約需幾分鐘…", UpdatedSettings(brew));
+            RunUpdateProcess(ui, UpdateCommand(brew), Interface::Tr("Homebrew 從原始碼建置，約需幾分鐘…"), UpdatedSettings(brew));
           } else {
             RunUpdateProcess(ui, ScriptUpdateCommand(ui->installShUrl, ui->installShDigest),
-                             "正在透過 install.sh 更新（可能需要輸入系統密碼）…", "");
+                             Interface::Tr("正在透過 install.sh 更新（可能需要輸入系統密碼）…"), "");
           }
         }),
         ui);
     gtk_box_append(GTK_BOX(ui->actionsBox), updateBtn);
 
     if (brew.empty()) {
-      GtkWidget* copyBtn = gtk_button_new_with_label("複製指令");
+      GtkWidget* copyBtn = gtk_button_new_with_label(Interface::Tr("複製指令"));
       gtk_widget_set_valign(copyBtn, GTK_ALIGN_CENTER);
       g_signal_connect(
           copyBtn, "clicked",
           G_CALLBACK(+[](GtkButton* btn, gpointer) {
             gdk_clipboard_set_text(gtk_widget_get_clipboard(GTK_WIDGET(btn)), kInstallCommand);
-            gtk_button_set_label(btn, "已複製");
+            gtk_button_set_label(btn, Interface::Tr("已複製"));
           }),
           nullptr);
       gtk_box_append(GTK_BOX(ui->actionsBox), copyBtn);
@@ -698,7 +698,7 @@ void ApplyUpdateResult(UpdatePageState* ui, const ReleaseManifest& manifest, boo
         gtk_widget_set_margin_bottom(box, 12);
         gtk_widget_set_margin_start(box, 14);
         gtk_widget_set_margin_end(box, 14);
-        GtkWidget* hdr = gtk_label_new(("v" + rel.version + " 新版有什麼").c_str());
+        GtkWidget* hdr = gtk_label_new(("v" + rel.version + " " + Interface::Tr("新版有什麼")).c_str());
         gtk_label_set_xalign(GTK_LABEL(hdr), 0);
         gtk_widget_add_css_class(hdr, "heading");
         gtk_box_append(GTK_BOX(box), hdr);
@@ -710,9 +710,9 @@ void ApplyUpdateResult(UpdatePageState* ui, const ReleaseManifest& manifest, boo
       }
     }
   } else {
-    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(ui->statusRow), ("已是最新版本 v" + std::string(PROJECTKEY_VERSION)).c_str());
-    adw_action_row_set_subtitle(ui->statusRow, "目前沒有可用的更新");
-    GtkWidget* checkBtn = gtk_button_new_with_label("檢查更新");
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(ui->statusRow), (Interface::Tr("已是最新版本 v") + std::string(PROJECTKEY_VERSION)).c_str());
+    adw_action_row_set_subtitle(ui->statusRow, Interface::Tr("目前沒有可用的更新"));
+    GtkWidget* checkBtn = gtk_button_new_with_label(Interface::Tr("檢查更新"));
     gtk_widget_set_valign(checkBtn, GTK_ALIGN_CENTER);
     g_signal_connect(checkBtn, "clicked", G_CALLBACK(+[](GtkButton*, gpointer p) { CheckForUpdate(static_cast<UpdatePageState*>(p)); }), ui);
     gtk_box_append(GTK_BOX(ui->actionsBox), checkBtn);
@@ -759,8 +759,8 @@ void CheckForUpdate(UpdatePageState* ui) {
   if (ui->checking || ui->updating) return;
   ui->checking = true;
   ClearActions(ui);
-  adw_preferences_row_set_title(ADW_PREFERENCES_ROW(ui->statusRow), "正在檢查更新…");
-  adw_action_row_set_subtitle(ui->statusRow, ("目前版本 v" + std::string(PROJECTKEY_VERSION)).c_str());
+  adw_preferences_row_set_title(ADW_PREFERENCES_ROW(ui->statusRow), Interface::Tr("正在檢查更新…"));
+  adw_action_row_set_subtitle(ui->statusRow, (Interface::Tr("目前版本 v") + std::string(PROJECTKEY_VERSION)).c_str());
   FetchUpdateFrom(ui, kAllReleases, true);
 }
 
@@ -768,19 +768,20 @@ void CheckForUpdate(UpdatePageState* ui) {
 // 選字模型 row, whose downloads go to DownloadedModels().
 const AddOn* AddOnOf(GtkLabel* label) { return static_cast<const AddOn*>(g_object_get_data(G_OBJECT(label), "addon")); }
 std::filesystem::path FolderOf(GtkLabel* label) { return AddOnOf(label) ? AddOnOf(label)->downloaded() : DownloadedModels(); }
-std::string InstalledText(GtkLabel* label) { return AddOnOf(label) ? InstalledAddOnText(*AddOnOf(label)) : InstalledModelsText(); }
+std::string InstalledText(GtkLabel* label) { return AddOnOf(label) ? Interface::Label(InstalledAddOnText(*AddOnOf(label))) : Interface::Label(InstalledModelsText()); }
 
 void CheckForModels(GtkLabel* label);
 
 void RetryModels(GtkLabel* label) {
   if (!AddOnOf(label) || g_object_get_data(G_OBJECT(label), "checking")) return;
-  gtk_label_set_text(label, "檢查中…");
+  gtk_label_set_text(label, Interface::Tr("檢查中…"));
   CheckForModels(label);
 }
 
 void ModelsFailure(GtkLabel* label, bool checking) {
-  if (!AddOnOf(label)) return gtk_label_set_text(label, "無法下載");
-  std::string message = checking ? AddOnRetry(*AddOnOf(label)) : "下載失敗，<a href=\"#\">重試</a>";
+  if (!AddOnOf(label)) return gtk_label_set_text(label, Interface::Tr("無法下載"));
+  std::string message = checking ? InstalledText(label) + "\n" + Interface::Tr("檢查失敗") : Interface::Tr("下載失敗");
+  message += std::string(" <a href=\"#\">") + Interface::Tr("重試") + "</a>";
   gtk_label_set_markup(label, message.c_str());
 }
 
@@ -831,7 +832,7 @@ void ReadModelsFile(ModelsDownload* download) {
           long long before = download->done * 100 / total;
           download->done += read;
           long long percent = download->done * 100 / total;
-          if (percent != before) gtk_label_set_text(download->label, ("下載中 " + std::to_string(percent) + "%").c_str());
+          if (percent != before) gtk_label_set_text(download->label, (Interface::Tr("下載中 ") + std::to_string(percent) + "%").c_str());
           return ReadModelsFile(download);
         }
         download->out.close();
@@ -891,7 +892,7 @@ void StartModelsDownload(GtkLabel* label) {
     return ModelsFailure(label, false);
   }
   if (auto* remove = static_cast<GtkWidget*>(g_object_get_data(G_OBJECT(label), "remove"))) gtk_widget_set_visible(remove, false);
-  gtk_label_set_text(label, "下載中 0%");  // no link left to follow again
+  gtk_label_set_text(label, Interface::Tr("下載中 0%"));  // no link left to follow again
   g_object_ref(label);
   NextModelsFile(new ModelsDownload{label, soup_session_new_with_options("user-agent", "ProjectKey", nullptr), *newer, std::move(stage)});
   g_object_set_data(G_OBJECT(label), "models", nullptr);
@@ -944,7 +945,7 @@ void CheckForModels(GtkLabel* label) {
           g_object_set_data(G_OBJECT(label), "checking", nullptr);
           NewerModels newer = AddOnOf(label) ? FindNewerAddOn(releases, *AddOnOf(label)) : FindNewerModels(releases);
           if (!newer.date.empty()) {
-            char* markup = g_markup_printf_escaped("<a href=\"#\">%s %s（%lld MB）</a>", DownloadAction(AddOnOf(label)).c_str(), newer.date.c_str(), newer.bytes() / 1000000);
+            char* markup = g_markup_printf_escaped("<a href=\"#\">%s %s（%lld MB）</a>", Interface::Label(DownloadAction(AddOnOf(label))).c_str(), newer.date.c_str(), newer.bytes() / 1000000);
             gtk_label_set_markup(label, markup);
             g_free(markup);
             g_object_set_data_full(G_OBJECT(label), "models", new NewerModels(std::move(newer)),
@@ -954,7 +955,7 @@ void CheckForModels(GtkLabel* label) {
             if (g_object_get_data(G_OBJECT(label), "automatic")) StartModelsDownload(label);
           } else if (const auto* addOn = AddOnOf(label)) {
             if (AddOnVersion(*addOn).empty()) ModelsFailure(label, true);
-            else gtk_label_set_text(label, InstalledAddOnText(*addOn).c_str());
+            else gtk_label_set_text(label, Interface::Label(InstalledAddOnText(*addOn)).c_str());
           }
           g_object_unref(label);
         }
@@ -980,22 +981,22 @@ GtkWidget* InfoRow(const char* title, GtkWidget** value, const char* text) {
 // once one is downloaded. The addon loads it, and drops it after a removal, when told to reload its models.
 GtkWidget* AddOnRow(const AddOn& addOn) {
   GtkWidget* value = nullptr;
-  GtkWidget* row = InfoRow(addOn.title, &value, InstalledAddOnText(addOn).c_str());
+  GtkWidget* row = InfoRow(addOn.title, &value, Interface::Label(InstalledAddOnText(addOn)).c_str());
   gtk_label_set_selectable(GTK_LABEL(value), false);  // it may become a link
   g_object_set_data(G_OBJECT(value), "addon", const_cast<AddOn*>(&addOn));
   g_signal_connect(value, "activate-link", G_CALLBACK((+[](GtkLabel* label, const char* uri, gpointer data) -> gboolean {
                      return g_object_get_data(G_OBJECT(label), "models") ? Later<StartModelsDownload>(label, uri, data)
                                                                          : Later<RetryModels>(label, uri, data);
                    })), nullptr);
-  GtkWidget* remove = gtk_button_new_with_label("移除");
+  GtkWidget* remove = gtk_button_new_with_label(Interface::Tr("移除"));
   gtk_widget_set_valign(remove, GTK_ALIGN_CENTER);
   gtk_widget_set_visible(remove, CanRemoveAddOn(addOn));
   g_object_set_data(G_OBJECT(value), "remove", remove);
   g_object_set_data(G_OBJECT(remove), "label", value);
   g_signal_connect(remove, "clicked", G_CALLBACK((+[](GtkButton* button, gpointer) {
                      const AddOn& addOn = *AddOnOf(GTK_LABEL(g_object_get_data(G_OBJECT(button), "label")));
-                     AdwDialog* dialog = adw_alert_dialog_new(addOn.removeTitle, addOn.removeBody);
-                     adw_alert_dialog_add_responses(ADW_ALERT_DIALOG(dialog), "cancel", "取消", "remove", "移除", nullptr);
+                     AdwDialog* dialog = adw_alert_dialog_new(Interface::Tr(addOn.removeTitle), Interface::Tr(addOn.removeBody));
+                     adw_alert_dialog_add_responses(ADW_ALERT_DIALOG(dialog), "cancel", Interface::Tr("取消"), "remove", Interface::Tr("移除"), nullptr);
                      adw_alert_dialog_set_response_appearance(ADW_ALERT_DIALOG(dialog), "remove", ADW_RESPONSE_DESTRUCTIVE);
                      adw_alert_dialog_set_default_response(ADW_ALERT_DIALOG(dialog), "cancel");
                      adw_alert_dialog_set_close_response(ADW_ALERT_DIALOG(dialog), "cancel");
@@ -1008,13 +1009,13 @@ GtkWidget* AddOnRow(const AddOn& addOn) {
                                         g_dbus_connection_call(Bus(), kFcitx, "/projectkey", "org.projectkey.Engine", "ReloadModels", nullptr,
                                                                nullptr, G_DBUS_CALL_FLAGS_NONE, -1, nullptr, nullptr, nullptr);
                                         if (!removed) {
-                                          AdwDialog* failed = adw_alert_dialog_new("無法移除", (std::string(addOn.title) + "的檔案仍在資料夾中。").c_str());
-                                          adw_alert_dialog_add_response(ADW_ALERT_DIALOG(failed), "close", "好");
+                                          AdwDialog* failed = adw_alert_dialog_new(Interface::Tr("無法移除"), (std::string(addOn.title) + "的檔案仍在資料夾中。").c_str());
+                                          adw_alert_dialog_add_response(ADW_ALERT_DIALOG(failed), "close", Interface::Tr("好"));
                                           adw_dialog_present(failed, button);
                                           return;
                                         }
                                         gtk_widget_set_visible(button, false);
-                                        gtk_label_set_text(label, InstalledAddOnText(addOn).c_str());
+                                        gtk_label_set_text(label, Interface::Label(InstalledAddOnText(addOn)).c_str());
                                         CheckForModels(label);  // offers it again
                                       })),
                                       button);
@@ -1135,7 +1136,7 @@ GtkWidget* ThemeColorRow(const Row& row, const std::string& choice, const std::s
     gtk_widget_set_valign(button, GTK_ALIGN_CENTER);
     gtk_widget_add_css_class(button, "pk-swatch");
     gtk_widget_add_css_class(button, (std::string("pk-") + row.key + "-" + std::to_string(swatch)).c_str());
-    gtk_widget_set_tooltip_text(button, row.values[swatch]);
+    gtk_widget_set_tooltip_text(button, Interface::Tr(row.values[swatch]));
     gtk_accessible_update_property(GTK_ACCESSIBLE(button), GTK_ACCESSIBLE_PROPERTY_LABEL, row.values[swatch], -1);
     g_object_set_data(G_OBJECT(button), "swatch", GINT_TO_POINTER(swatch));
     g_signal_connect(button, "clicked", G_CALLBACK((+[](GtkButton* button, gpointer data) {
@@ -1189,8 +1190,8 @@ void Restore(AdwAlertDialog*, const char* response, gpointer data) {
     gtk_window_destroy(old);
     g_object_unref(old);
     if (!removed) {
-      AdwDialog* dialog = adw_alert_dialog_new("無法刪除資料", "設定已恢復，自訂詞、排除詞或選字紀錄仍在資料夾中。");
-      adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "close", "好");
+      AdwDialog* dialog = adw_alert_dialog_new(Interface::Tr("無法刪除資料"), Interface::Tr("設定已恢復，自訂詞、排除詞或選字紀錄仍在資料夾中。"));
+      adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "close", Interface::Tr("好"));
       adw_dialog_present(dialog, GTK_WIDGET(gtk_application_get_active_window(app)));
     }
     return G_SOURCE_REMOVE;
@@ -1208,7 +1209,7 @@ void PaintStats(GtkWidget* box, bool clear = false) {
   while (auto* child = gtk_widget_get_first_child(box)) gtk_box_remove(GTK_BOX(box), child);
   auto add = [box](GtkWidget* child) { gtk_box_append(GTK_BOX(box), child); };
   auto label = [](const std::string& title, const char* style = nullptr) {
-    auto* w = gtk_label_new(title.c_str());
+    auto* w = gtk_label_new(Interface::Tr(title.c_str()));
     if (style) gtk_widget_add_css_class(w, style);
     gtk_label_set_xalign(GTK_LABEL(w), 0);
     return w;
@@ -1235,9 +1236,9 @@ void PaintStats(GtkWidget* box, bool clear = false) {
   auto* heading = columns(4);
   gtk_box_append(heading, label("鍵盤熱力圖", "heading"));
   auto* legend = label("", "caption");
-  std::string markup = "少 ";
+  std::string markup = std::string(Interface::Tr("少")) + " ";
   for (const char* color : kHeat) markup += std::string("<span foreground='") + color + "'>▰</span>";
-  gtk_label_set_markup(GTK_LABEL(legend), (markup + " 多").c_str());
+  gtk_label_set_markup(GTK_LABEL(legend), (markup + " " + Interface::Tr("多")).c_str());
   gtk_label_set_xalign(GTK_LABEL(legend), 1);
   gtk_box_append(heading, legend);
   auto* board = gtk_grid_new();
@@ -1272,7 +1273,7 @@ void PaintStats(GtkWidget* box, bool clear = false) {
     ++y;
   }
   if (!data.other.empty()) {
-    auto* other = label("其他按鍵　" + data.other, "caption");
+    auto* other = label(Interface::Tr("其他按鍵　") + data.other, "caption");
     gtk_label_set_wrap(GTK_LABEL(other), true);
     add(other);
   }
@@ -1345,6 +1346,17 @@ void StatsStyles() {
 
 // Keep source strings separate from translated labels and configuration values.
 void TranslateWidgets(GtkWidget* widget) {
+  if ((GTK_IS_DROP_DOWN(widget) || ADW_IS_COMBO_ROW(widget)) &&
+      !g_object_get_data(G_OBJECT(widget), "language-picker")) {
+    // Translate display strings only. Replacing the model would reset selection and write settings.
+    auto* expression = gtk_cclosure_expression_new(G_TYPE_STRING, nullptr, 0, nullptr,
+        G_CALLBACK(+[](GtkStringObject* item, gpointer) -> char* {
+          return g_strdup(Interface::Tr(gtk_string_object_get_string(item)));
+        }), nullptr, nullptr);
+    if (GTK_IS_DROP_DOWN(widget)) gtk_drop_down_set_expression(GTK_DROP_DOWN(widget), expression);
+    else adw_combo_row_set_expression(ADW_COMBO_ROW(widget), expression);
+    gtk_expression_unref(expression);
+  }
   if (GTK_IS_DROP_DOWN(widget) || GTK_IS_EDITABLE(widget) || GTK_IS_TEXT_VIEW(widget)) return;
   auto property = [widget](const char* key) {
     auto* object = G_OBJECT(widget);
@@ -1369,6 +1381,7 @@ void TranslateWidgets(GtkWidget* widget) {
 GtkWidget* LanguageChoice() {
   const char* names[] = {Interface::Tr("跟隨系統"), "繁體中文", "简体中文", "English", "日本語", nullptr};
   auto* choice = gtk_drop_down_new_from_strings(names);
+  g_object_set_data(G_OBJECT(choice), "language-picker", GINT_TO_POINTER(1));
   gtk_widget_set_valign(choice, GTK_ALIGN_CENTER);
   gtk_drop_down_set_selected(GTK_DROP_DOWN(choice), Interface::selection);
   g_signal_connect(choice, "notify::selected", G_CALLBACK((+[](GtkDropDown* d, GParamSpec*, gpointer) {
@@ -1420,8 +1433,8 @@ void Activate(GtkApplication* app) {
     if (!strcmp(section.title, "一般設定")) {
       gtk_widget_set_sensitive(groups.back(), true);
       auto* language = adw_action_row_new();
-      adw_preferences_row_set_title(ADW_PREFERENCES_ROW(language), "介面語言");
-      adw_action_row_set_subtitle(ADW_ACTION_ROW(language), "設定、選單和提示的顯示語言，不影響輸入方式。");
+      adw_preferences_row_set_title(ADW_PREFERENCES_ROW(language), Interface::Tr("介面語言"));
+      adw_action_row_set_subtitle(ADW_ACTION_ROW(language), Interface::Tr("設定、選單和提示的顯示語言，不影響輸入方式。"));
       auto* picker = LanguageChoice();
       adw_action_row_add_suffix(ADW_ACTION_ROW(language), picker);
       adw_action_row_set_activatable_widget(ADW_ACTION_ROW(language), picker);
@@ -1521,7 +1534,7 @@ void Activate(GtkApplication* app) {
         adw_action_row_add_suffix(ADW_ACTION_ROW(widget), entry);
       } else if (row.kind == Row::kKey || row.kind == Row::kShortcut) {
         widget = adw_action_row_new();
-        GtkWidget* change = gtk_button_new_with_label(KeyLabel(text(row.key)).c_str());
+        GtkWidget* change = gtk_button_new_with_label(Interface::Label(KeyLabel(text(row.key))).c_str());
         gtk_widget_set_valign(change, GTK_ALIGN_CENTER);
         g_signal_connect(change, "clicked", G_CALLBACK(RecordKey), const_cast<Row*>(&row));
         adw_action_row_add_suffix(ADW_ACTION_ROW(widget), change);
@@ -1540,7 +1553,7 @@ void Activate(GtkApplication* app) {
                            if (error) g_warning("Project Key: cannot open %s: %s", file.c_str(), error->message);
                            g_clear_error(&error);
                            g_free(uri);
-                           gtk_button_set_label(button, "無法開啟");
+                           gtk_button_set_label(button, Interface::Tr("無法開啟"));
                          })),
                          const_cast<Row*>(&row));
         adw_action_row_add_suffix(ADW_ACTION_ROW(widget), edit);
@@ -1567,8 +1580,8 @@ void Activate(GtkApplication* app) {
         adw_preferences_group_set_header_suffix(ADW_PREFERENCES_GROUP(groups.back()), reload);
         g_signal_connect_swapped(reload, "clicked", G_CALLBACK(+[](GtkWidget* box) { PaintStats(box); }), report);
         g_signal_connect(clear, "clicked", G_CALLBACK(+[](GtkButton* button, gpointer label) {
-          AdwDialog* dialog = adw_alert_dialog_new("清除所有打字統計？", "此操作無法復原。");
-          adw_alert_dialog_add_responses(ADW_ALERT_DIALOG(dialog), "cancel", "取消", "clear", "清除", nullptr);
+          AdwDialog* dialog = adw_alert_dialog_new(Interface::Tr("清除所有打字統計？"), Interface::Tr("此操作無法復原。"));
+          adw_alert_dialog_add_responses(ADW_ALERT_DIALOG(dialog), "cancel", Interface::Tr("取消"), "clear", Interface::Tr("清除"), nullptr);
           adw_alert_dialog_set_response_appearance(ADW_ALERT_DIALOG(dialog), "clear", ADW_RESPONSE_DESTRUCTIVE);
           adw_alert_dialog_set_close_response(ADW_ALERT_DIALOG(dialog), "cancel");
           g_signal_connect_object(dialog, "response", G_CALLBACK(+[](AdwAlertDialog*, const char* response, gpointer target) {
@@ -1603,7 +1616,7 @@ void Activate(GtkApplication* app) {
                            if (error) g_warning("Project Key: cannot open %s: %s", folder.c_str(), error->message);
                            g_clear_error(&error);
                            g_free(uri);
-                           gtk_button_set_label(button, "無法開啟");
+                           gtk_button_set_label(button, Interface::Tr("無法開啟"));
                          })),
                          nullptr);
         adw_action_row_add_suffix(ADW_ACTION_ROW(widget), show);
@@ -1612,9 +1625,9 @@ void Activate(GtkApplication* app) {
         GtkWidget* restore = gtk_button_new_with_label("恢復…");
         gtk_widget_set_valign(restore, GTK_ALIGN_CENTER);
         g_signal_connect(restore, "clicked", G_CALLBACK((+[](GtkButton* button, gpointer) {
-                           AdwDialog* dialog = adw_alert_dialog_new(kRestoreTitle, kRestoreBody);
-                           adw_alert_dialog_add_responses(ADW_ALERT_DIALOG(dialog), "cancel", "取消", "settings", "恢復設定", "data",
-                                                          "一併刪除資料", nullptr);
+                           AdwDialog* dialog = adw_alert_dialog_new(Interface::Tr(kRestoreTitle), Interface::Tr(kRestoreBody));
+                           adw_alert_dialog_add_responses(ADW_ALERT_DIALOG(dialog), "cancel", Interface::Tr("取消"), "settings", Interface::Tr("恢復設定"), "data",
+                                                          Interface::Tr("一併刪除資料"), nullptr);
                            adw_alert_dialog_set_response_appearance(ADW_ALERT_DIALOG(dialog), "data", ADW_RESPONSE_DESTRUCTIVE);
                            adw_alert_dialog_set_default_response(ADW_ALERT_DIALOG(dialog), "cancel");
                            adw_alert_dialog_set_close_response(ADW_ALERT_DIALOG(dialog), "cancel");
@@ -1704,7 +1717,7 @@ void Activate(GtkApplication* app) {
   g_signal_connect(checkForUpdates, "notify::active", G_CALLBACK(ToggleChanged), const_cast<char*>(kCheckForUpdatesRow.key));
   adw_preferences_group_add(ADW_PREFERENCES_GROUP(updatePrefs), checkForUpdates);
   GtkWidget* value = nullptr;
-  adw_preferences_group_add(ADW_PREFERENCES_GROUP(updatePrefs), InfoRow("選字模型", &value, InstalledModelsText().c_str()));
+  adw_preferences_group_add(ADW_PREFERENCES_GROUP(updatePrefs), InfoRow("選字模型", &value, Interface::Label(InstalledModelsText()).c_str()));
   gtk_label_set_selectable(GTK_LABEL(value), false);  // it may become a link
   CheckForModels(GTK_LABEL(value));
   adw_preferences_page_add(ADW_PREFERENCES_PAGE(updatesPage), ADW_PREFERENCES_GROUP(updatePrefs));
@@ -1734,7 +1747,7 @@ void Activate(GtkApplication* app) {
   adw_action_row_add_suffix(ADW_ACTION_ROW(repo), project);
   adw_preferences_group_add(ADW_PREFERENCES_GROUP(credits), repo);
   GtkWidget* engine = adw_action_row_new();
-  adw_preferences_row_set_title(ADW_PREFERENCES_ROW(engine), "引擎與詞庫");
+  adw_preferences_row_set_title(ADW_PREFERENCES_ROW(engine), Interface::Tr("引擎與詞庫"));
   GtkWidget* link = gtk_link_button_new_with_label(kEngineUrl, "McBopomofo");
   gtk_widget_set_valign(link, GTK_ALIGN_CENTER);
   adw_action_row_add_suffix(ADW_ACTION_ROW(engine), link);
@@ -1793,7 +1806,7 @@ void Activate(GtkApplication* app) {
   GtkWidget* view = adw_toolbar_view_new();
   adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(view), adw_header_bar_new());
   if (!available) {
-    GtkWidget* missing = adw_banner_new("讀不到設定：Fcitx5 沒有在執行，或沒有安裝 Project Key。");
+    GtkWidget* missing = adw_banner_new(Interface::Tr("讀不到設定：Fcitx5 沒有在執行，或沒有安裝 Project Key。"));
     adw_banner_set_revealed(ADW_BANNER(missing), true);
     adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(view), missing);
   }
@@ -2064,7 +2077,7 @@ void ActivateWelcome(GtkApplication* app) {
   // The newest 選字模型 is downloaded.
   GtkWidget* models = adw_preferences_group_new();
   GtkWidget* value = nullptr;
-  adw_preferences_group_add(ADW_PREFERENCES_GROUP(models), InfoRow("選字模型", &value, InstalledModelsText().c_str()));
+  adw_preferences_group_add(ADW_PREFERENCES_GROUP(models), InfoRow("選字模型", &value, Interface::Label(InstalledModelsText()).c_str()));
   gtk_label_set_selectable(GTK_LABEL(value), false);  // it may become a link
   g_object_set_data(G_OBJECT(value), "automatic", GINT_TO_POINTER(1));
   CheckForModels(GTK_LABEL(value));

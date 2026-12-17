@@ -1405,7 +1405,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
         action.connect<fcitx::SimpleAction::Activated>([this, command = item.command](fcitx::InputContext* ic) { runMenuCommand(command, ic); });
         instance_->userInterfaceManager().registerAction("projectkey-menu-" + std::to_string(static_cast<unsigned>(item.command)), &action);
       }
-      action.setShortText(Interface::Tr(item.title.c_str()));
+      action.setShortText(Interface::FormatLabel(item.title, Interface::Language()));
       action.setCheckable(item.checkable);
       action.setChecked(item.checked);
       menu.addAction(fcitx::StatusGroup::InputMethod, &action);

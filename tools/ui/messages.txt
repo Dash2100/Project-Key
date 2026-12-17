@@ -188,3 +188,251 @@ Space 選字　　Enter 送出　　單按 Shift 切換語言|Space: choose    E
 選字時按 Delete 也會加入|Press Delete during selection to add a word here.|候補選択中に Delete でも追加できます
 每行一個詞和讀音，如 漢字 か-ん-じ|One word and reading per line, e.g. 漢字 か-ん-じ|一行に単語と読みを入力します。例：漢字 か-ん-じ
 自訂詞、排除詞與選字紀錄存放處|Stores custom words, exclusions and selection history.|登録単語、除外単語、選択履歴の保存場所です
+鍵盤排列|Keyboard layout|キーボード配列
+方案|Scheme|方式
+拼音（Beta）|Pinyin (Beta)|ピンイン（ベータ）
+大千|Standard (Daqian)|標準（大千）
+倚天|Eten|倚天
+許氏|Hsu|許氏
+倚天 26 鍵|Eten 26|倚天 26 キー
+與繁體相同|Same as Traditional|繁体字と同じ
+漢語拼音|Hanyu Pinyin|漢語ピンイン
+注音二式|MPS II|注音符号第二式
+耶魯拼音|Yale|イェール式
+華羅拼音|Hua Luo|華羅式
+通用拼音|Tongyong Pinyin|通用ピンイン
+威妥瑪拼音|Wade–Giles|ウェード式
+國語羅馬字|Gwoyeu Romatzyh|国語ローマ字
+拉丁化新文字|Latinxua Sin Wenz|ラテン化新文字
+郵政式拼音|Postal romanization|郵政式
+法式拼音|French romanization|フランス式
+德式拼音|German romanization|ドイツ式
+微軟|Microsoft|マイクロソフト
+搜狗|Sogou|捜狗
+小鶴|Xiaohe|小鶴
+自然碼|Ziranma|自然碼
+紫光|Ziguang|紫光
+智能 ABC|Intelligent ABC|智能 ABC
+拼音加加|Pinyin Jiajia|拼音加加
+國標|GB standard|中国国家標準
+不限|Unlimited|制限なし
+羅馬字（shi：し）|Romaji (shi → し)|ローマ字（shi → し）
+注音（ㄒㄧ：し）|Zhuyin (ㄒㄧ → し)|注音（ㄒㄧ → し）
+JIS かな（d：し）|JIS kana (d → し)|JIS かな（d → し）
+游標後（Windows）|After cursor (Windows)|カーソルの後ろ（Windows）
+游標前（macOS）|Before cursor (macOS)|カーソルの前（macOS）
+自訂|Custom|カスタム
+自訂選字鍵|Custom selection keys|候補選択キーのカスタマイズ
+輸入空白|Insert space|スペースを入力
+送出整句|Commit sentence|文全体を確定
+無動作|Do nothing|何もしない
+原樣送出|Commit as typed|そのまま確定
+移到選取尾端|End of selection|選択範囲の末尾
+移到句尾|End of sentence|文末
+停在原地|Keep position|移動しない
+橫式|Horizontal|横並び
+直式|Vertical|縦並び
+自動|Automatic|自動
+固定|Fixed|固定
+淺色|Light|ライト
+深色|Dark|ダーク
+模糊|Blur|ぼかし
+永遠|Always|常に表示
+有可疑字時|Only for possible errors|誤変換の可能性がある場合のみ
+依鍵盤外形|Match keyboard|キーボードに合わせる
+美式 QWERTY|US QWERTY|米国 QWERTY
+德文 QWERTZ|German QWERTZ|ドイツ語 QWERTZ
+法文 AZERTY|French AZERTY|フランス語 AZERTY
+日文 JIS|Japanese JIS|日本語 JIS
+隱藏字母與符號|Hide letters and symbols|英字と記号を非表示
+少|Low|少
+多|High|多
+鍵盤熱力圖|Keyboard heat map|キーボードのヒートマップ
+手指負荷估算（主鍵區，不含空白鍵）|Estimated finger load (main keys, excluding Space)|指ごとの推定負荷（メインキーのみ、スペースを除く）
+最近 7 個使用日 · 擊鍵數|Keystrokes on the last 7 active days|直近の使用日 7 日間の打鍵数
+左手|Left hand|左手
+右手|Right hand|右手
+點選按鍵查看次數|Select a key to see its count|キーを選択して打鍵数を確認
+累計擊鍵|Total keystrokes|総打鍵数
+送出字數|Characters entered|入力文字数
+退格率|Backspace rate|バックスペース使用率
+只計算小鍵收到的按鍵和送出字數。不儲存文字、按鍵順序或上傳資料|Only keystrokes and committed characters are counted. Text and key sequences are never saved. No data is uploaded.|打鍵数と確定した文字数のみを集計します。入力内容やキーの順序は保存せず、データも送信しません。
+各鍵累計達到指定次數時提醒，僅供估算|Notify when a key reaches the estimated count.|各キーが指定の打鍵数に達すると通知します。回数は目安です。
+只影響統計顯示，不改變輸入方式|Only changes the statistics display.|統計の表示だけを変更します。
+尚無統計。開啟後打字，再切回這裡更新。|No statistics yet. Enable tracking, type, then return here.|統計はまだありません。有効にして入力し、この画面に戻ってください。
+無法讀取統計|Couldn’t read statistics|統計を読み込めません
+無法清除統計|Couldn’t clear statistics|統計を消去できません
+清除統計…|Clear statistics…|統計を消去…
+清除所有打字統計？|Clear all typing statistics?|入力統計をすべて消去しますか？
+此操作無法復原。|This can’t be undone.|この操作は取り消せません。
+清除|Clear|消去
+清除紀錄|Clear history|履歴を消去
+編輯…|Edit…|編集…
+顯示|Show|表示
+恢復…|Reset…|リセット…
+恢復設定|Reset settings|設定をリセット
+一併刪除資料|Also delete data|データも削除
+恢復原廠設定？|Restore default settings?|設定を初期状態に戻しますか？
+設定將改回預設值。「一併刪除資料」另刪除自訂詞、排除詞、選字紀錄與打字統計，無法復原；下載的選字模型保留。|Settings will return to their defaults. “Also delete data” permanently deletes custom and excluded words, selection history and typing statistics. Downloaded models are kept.|設定を初期状態に戻します。「データも削除」を選ぶと登録単語、除外単語、選択履歴、入力統計も削除され、復元できません。ダウンロード済みのモデルは残ります。
+重設|Reset|リセット
+取消|Cancel|キャンセル
+好|OK|OK
+重試|Retry|再試行
+無法開啟|Couldn’t open|開けません
+無法儲存|Couldn’t save|保存できません
+Fcitx5 沒有回應，設定沒有改變。|Fcitx5 didn’t respond. Settings are unchanged.|Fcitx5 が応答しないため、設定は変更されませんでした。
+找不到資料夾|Folder not found|フォルダが見つかりません
+無法刪除資料|Couldn’t delete data|データを削除できません
+設定已恢復，自訂詞、排除詞或選字紀錄仍在資料夾中。|Settings were reset. Some custom words, exclusions or history remain in the folder.|設定をリセットしました。登録単語、除外単語、選択履歴の一部がフォルダに残っています。
+每日在背景檢查新版本，有更新時於輸入法選單提示|Check daily in the background and show available updates in the input method menu.|毎日バックグラウンドで更新を確認し、入力メソッドのメニューで通知します。
+歷史更新紀錄|Version history|更新履歴
+專案資訊|Project information|プロジェクト情報
+版本|Version|バージョン
+授權|License|ライセンス
+引擎與詞庫|Engine and dictionaries|エンジンと辞書
+貢獻者|Contributors|貢献者
+程式碼貢獻|Code contributions|コードの貢献
+問題回報與建議|Bug reports and feedback|不具合報告とご意見
+讀不到設定：Fcitx5 沒有在執行，或沒有安裝 Project Key。|Settings unavailable. Start Fcitx5 or install Project Key.|設定を読み込めません。Fcitx5 を起動するか、Project Key をインストールしてください。
+歡迎視窗|Welcome window|ようこそ画面
+大小|Size|サイズ
+比例|Scale|拡大率
+開啟設定|Open Settings|設定を開く
+在 Finder 顯示|Show in Finder|Finder に表示
+複製路徑|Copy path|パスをコピー
+快速加入|Quick add|すばやく追加
+要求權限…|Request access…|アクセスを要求…
+輔助使用權限|Accessibility access|アクセシビリティの許可
+已授權|Allowed|許可済み
+未授權|Not allowed|未許可
+請先切換至 Project Key|Switch to Project Key first|先に Project Key に切り替えてください
+防止 Electron 等 App 誤觸 ⇥|Prevent unintended Tab actions in Electron and other apps|Electron などのアプリで意図しない Tab 操作を防ぐ
+在系統層級攔截 ⇥，避免轉換或送出時同時觸發 App 的 Tab 動作；需授予「輔助使用」權限|Intercept Tab during conversion or commit so the app doesn’t also respond. Requires Accessibility access.|変換や確定時にアプリ側の Tab 操作を防ぎます。アクセシビリティの許可が必要です。
+僅在有組字或出現 ⇥ 轉換提示時攔截 ⇥，一般按 ⇥ 不受影響|Only intercept Tab during composition or when a conversion hint appears.|入力中または変換のヒントが表示されたときだけ Tab を処理します。
+無法加入，請到「設定 > 時間與語言 > 語言與地區」新增鍵盤|Couldn’t add the keyboard. Go to Settings > Time & language > Language & region.|キーボードを追加できませんでした。「設定」>「時刻と言語」>「言語と地域」で追加してください。
+未安裝|Not installed|未インストール
+已安裝|Installed|インストール済み
+下載未完成|Incomplete download|ダウンロード未完了
+未下載|Not downloaded|未ダウンロード
+重新下載|Download again|再ダウンロード
+下載|Download|ダウンロード
+下載中 |Downloading |ダウンロード中
+下載中 0%|Downloading 0%|ダウンロード中 0%
+下載失敗|Download failed|ダウンロードに失敗しました
+檢查失敗|Check failed|確認に失敗しました
+無法下載|Couldn’t download|ダウンロードできません
+移除|Remove|削除
+無法移除|Couldn’t remove|削除できません
+台灣黑熊|BlackBear|台湾黒熊
+台灣黑熊 BlackBear-ASR|BlackBear-ASR|台湾黒熊 BlackBear-ASR
+移除台灣黑熊？|Remove BlackBear?|台湾黒熊を削除しますか？
+移除 Qwen3-ASR？|Remove Qwen3-ASR?|Qwen3-ASR を削除しますか？
+將刪除此模型的所有版本與未完成的下載。重新下載後即可再次使用。|All versions and partial downloads will be deleted. Download the model again to use it.|すべてのバージョンと未完了のダウンロードを削除します。再ダウンロードするとまた使えます。
+更新內容|Release notes|更新内容
+在 GitHub 查看完整發行說明|View full release notes on GitHub|GitHub でリリースノートを読む
+（目前版本）| (current version)|（現在のバージョン）
+目前版本|Current version|現在のバージョン
+目前版本 v|Current version v|現在のバージョン v
+有新版本可更新 v|Update available: v|新しいバージョン v
+已是最新版本 v|Up to date · v|最新バージョン v
+正在檢查更新…|Checking for updates…|アップデートを確認中…
+檢查中…|Checking…|確認中…
+檢查更新|Check for updates|アップデートを確認
+無法檢查更新|Couldn’t check for updates|アップデートを確認できません
+無法連線至更新伺服器或達到查詢上限|The server is unreachable or the request limit was reached.|サーバーに接続できないか、リクエストの上限に達しました。
+目前沒有可用的更新|No updates available|利用可能なアップデートはありません
+新版有什麼|What’s new|新機能
+下載頁|Downloads|ダウンロードページ
+無法驗證更新來源|Couldn’t verify update source|更新元を確認できません
+缺少有效的更新連結或 SHA-256 校驗碼，請至 GitHub 手動更新|Missing update URL or SHA-256 checksum. Update manually on GitHub.|有効な URL または SHA-256 チェックサムがありません。GitHub から手動で更新してください。
+無法啟動更新|Couldn’t start update|更新を開始できません
+正在更新…|Updating…|更新中…
+準備開始更新…|Preparing update…|更新を準備中…
+更新完成，正在重新啟動 Fcitx5…|Update complete. Restarting Fcitx5…|更新が完了しました。Fcitx5 を再起動中…
+已更新完成|Update complete|更新完了
+請重新開啟設定視窗|Reopen the settings window|設定画面を開き直してください
+無法更新|Update failed|更新に失敗しました
+詳細記錄在 ~/.cache/projectkey-update.log|See ~/.cache/projectkey-update.log for details.|詳細は ~/.cache/projectkey-update.log をご覧ください。
+複製指令|Copy command|コマンドをコピー
+已複製|Copied|コピーしました
+正在下載更新…|Downloading update…|アップデートをダウンロード中…
+正在安裝並重啟輸入法…|Installing and restarting the input method…|インストールして入力メソッドを再起動中…
+無法完成更新|Couldn’t finish updating|更新を完了できません
+請重試，或前往下載頁手動安裝|Try again or install manually from the downloads page.|再試行するか、ダウンロードページから手動でインストールしてください。
+複製 brew 指令|Copy brew command|brew コマンドをコピー
+已複製 brew 指令|Copied brew command|brew コマンドをコピーしました
+複製 scoop 指令|Copy Scoop command|Scoop コマンドをコピー
+正在下載更新檔案…|Downloading update…|更新ファイルをダウンロード中…
+安裝中…|Installing…|インストール中…
+正在驗證 SHA-256 並安裝更新（可能需要系統管理員權限）…|Verifying SHA-256 and installing the update. Administrator access may be required.|SHA-256 を検証して更新をインストール中です。管理者権限が必要な場合があります。
+安裝已取消或失敗，請重試|Installation canceled or failed. Try again.|インストールがキャンセルされたか失敗しました。再試行してください。
+下載或安裝失敗，請重試|Download or installation failed. Try again.|ダウンロードまたはインストールに失敗しました。再試行してください。
+暫不支援|Not supported yet|現在未対応
+約 1 GB|About 1 GB|約 1 GB
+OpenFormosa 開發，聽得懂臺灣國語；約 1.5 GB|Developed by OpenFormosa for Taiwanese Mandarin. About 1.5 GB.|OpenFormosa が開発した台湾華語対応モデル。約 1.5 GB。
+Acrylic 透出後方視窗；Mica 與 Mica Alt 帶入桌布色調|Acrylic shows windows behind the panel. Mica and Mica Alt use wallpaper colors.|Acrylic は背後のウィンドウを透かし、Mica と Mica Alt は壁紙の色を反映します。
+與繁體中文都開啟時預設輸出簡體，可用選單或快捷鍵切回繁體|When both scripts are enabled, Simplified is the default. Use the menu or shortcut to switch back.|両方を有効にすると簡体字が既定になります。メニューやショートカットで繁体字に戻せます。
+按 ~ 開啟；關閉時直接打出～|Press ~ to open. When off, type ～ directly.|~ で開きます。オフの場合は ～ を入力します。
+點擊後按下想設定的組合鍵或功能鍵（Esc 取消）|Click, then press a shortcut or function key. Esc cancels.|クリックしてキーの組み合わせまたはファンクションキーを押します。Esc でキャンセルします。
+點擊後按下想設定的單鍵或組合鍵（Esc 取消）；開啟語音輸入時，這個鍵只用來錄音，App 收不到|Click and press a key or shortcut. Esc cancels. While voice input is on, the key is reserved for recording.|クリックしてキーまたは組み合わせを押します。Esc でキャンセルします。音声入力が有効な間は録音専用です。
+2 個音節|2 syllables|2 音節
+4 個音節|4 syllables|4 音節
+8 個音節|8 syllables|8 音節
+16 個音節|16 syllables|16 音節
+32 個音節|32 syllables|32 音節
+1,000 萬次|10 million|1,000 万回
+2,000 萬次|20 million|2,000 万回
+5,000 萬次|50 million|5,000 万回
+8,000 萬次|80 million|8,000 万回
+1 億次|100 million|1 億回
+⇪ 切換英文|Switch to English with ⇪|⇪ で英語に切り替え
+單按 ⇧ 切換語言|Tap ⇧ to switch languages|⇧ で言語を切り替え
+跨語言轉換（⇥）|Language conversion (⇥)|言語変換（⇥）
+切換英文與上次使用的語言。關閉 ⇧ 切換時可輪流切換所有語言|Switch between English and the previous language. Cycle through all languages if ⇧ switching is off.|英語と前の言語を切り替えます。⇧ 切り替えがオフの場合は全言語を順番に切り替えます
+多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 ⇥ 轉換|Use Romaji, Zhuyin or kana to enter Japanese. Press ⇥ to correct the input mode.|ローマ字、注音、かなで日本語を入力。入力モードを間違えたら ⇥ で変換します
+用英文輸入 ji3，按 ⇥ 成「我」，開日文時 kitte 成「切手」|Type ji3 in English and press ⇥ for 我, or kitte for 切手 with Japanese enabled.|英語で ji3 と入力し ⇥ で「我」に変換。日本語が有効なら kitte で「切手」に変換します
+中文或日文（羅馬字）模式打的 hello 按 ⇥ 成英文，注音也列入候選|Press ⇥ to convert hello to English in Chinese or Romaji mode. Zhuyin is also offered.|中国語・ローマ字モードで hello を ⇥ で英語に変換。注音も候補に表示します
+送出後列出常接的詞，⇧ 加數字選取|Show likely next words after committing. Select with ⇧ and a number.|確定後に予測候補を表示します。⇧ と数字で選択します
+組字時用 ⇧+方向鍵加入自訂詞後的游標位置|Cursor position after adding a word with ⇧ and arrow keys.|⇧ と矢印で単語を追加した後のカーソル位置です
+選字時按 ⌦ 也會加入|Press ⌦ during selection to add a word here.|候補選択中に ⌦ でも追加できます
+已下載 |Downloaded: |ダウンロード済み：
+未設定|Not set|未設定
+請按壓組合鍵|Press a shortcut|キーの組み合わせを押してください
+請改用功能鍵、修飾鍵或組合鍵|Use a function key, modifier or shortcut|ファンクションキー、修飾キー、またはキーの組み合わせを使ってください
+請改用功能鍵或組合鍵|Use a function key or shortcut|ファンクションキーまたはキーの組み合わせを使ってください
+青綠|Teal|青緑
+藍|Blue|青
+紫|Purple|紫
+粉|Pink|ピンク
+橘|Orange|オレンジ
+綠|Green|緑
+石墨|Graphite|グラファイト
+白|White|白
+跟隨主題色|Match accent color|アクセントカラーに合わせる
+其他按鍵　|Other keys: |その他のキー：
+由 Homebrew 管理|Managed by Homebrew|Homebrew で管理
+由 Scoop 管理|Managed by Scoop|Scoop で管理
+直接安裝（pkg／zip）|Direct install (pkg/zip)|直接インストール（pkg／zip）
+直接安裝（install.ps1 自動升級）|Direct install (automatic updates via install.ps1)|直接インストール（install.ps1 で自動更新）
+透過 install.sh（pkexec）升級|Update via install.sh (pkexec)|install.sh（pkexec）で更新
+Homebrew 從原始碼建置，約需幾分鐘…|Homebrew is building from source. This may take a few minutes…|Homebrew でソースからビルド中です。数分かかる場合があります…
+正在透過 install.sh 更新（可能需要輸入系統密碼）…|Updating with install.sh. You may be asked for your password…|install.sh で更新中です。パスワードを求められることがあります…
+檢查失敗，重試|Check failed. Retry|確認に失敗しました。再試行
+下載失敗，重試|Download failed. Retry|ダウンロードに失敗しました。再試行
+無法儲存：Fcitx5 沒有回應，設定沒有改變。|Couldn’t save. Fcitx5 didn’t respond. Settings are unchanged.|Fcitx5 が応答しないため、設定を保存できませんでした。
+清除所有打字統計？此操作無法復原。|Clear all typing statistics? This can’t be undone.|入力統計をすべて消去しますか？この操作は取り消せません。
+⇧ Space 切換全形|Toggle character width with ⇧ Space|⇧ Space で全角・半角を切り替え
+中文模式下搭配標點鍵輸入全形標點；選 ⌃ 時，⇧ 加標點鍵輸入半形|Hold this key for full-width punctuation. With ⌃ selected, ⇧ produces half-width punctuation.|このキーで全角の句読点を入力します。⌃ 選択時は ⇧ で半角になります。
+macOS 27.3 不支援直接拖進清單；請先在系統設定按「+」，再把右側圖示拖進選檔視窗，或按 ⌘⇧G 貼上路徑|On macOS 27.3, click + in System Settings, then drag the icon into the file dialog or press ⌘⇧G and paste the path.|macOS 27.3 ではシステム設定で「+」をクリックし、右のアイコンをファイル選択画面にドラッグするか、⌘⇧G でパスを貼り付けてください。
+若清單中找不到 Project Key，可直接將右側圖示拖進系統設定清單，或在 Finder 顯示|If Project Key is missing, drag the icon into the list in System Settings or reveal it in Finder.|Project Key が見つからない場合は、右のアイコンをシステム設定のリストにドラッグするか、Finder に表示してください。
+繁體中文輸入方式|Traditional Chinese input method|繁体字中国語の入力方式
+簡體中文輸入方式|Simplified Chinese input method|簡体字中国語の入力方式
+已展開|Expanded|展開済み
+已收合|Collapsed|折りたたみ済み
+選單鍵|Menu key|メニューキー
+羅馬字|Romaji|ローマ字
+按 %s 開啟；~ 直接打出～|Press %s to open. The ~ key types ～.|%s で開きます。~ キーで ～ を入力します。
+驗證 SHA-256 並套用新版|Verifying SHA-256 and applying the update|SHA-256 を検証してアップデートを適用中
+進度 |Progress: |進行状況：
+左 |Left |左
+右 |Right |右

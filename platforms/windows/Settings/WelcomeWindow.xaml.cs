@@ -101,7 +101,7 @@ public sealed partial class WelcomeWindow : Window {
   }
 
   private void OnAdd(object sender, RoutedEventArgs e) {
-    if (!InstallLayoutOrTip(Tip, 0)) AddCard.Description = AddFailed;
+    if (!InstallLayoutOrTip(Tip, 0)) AddCard.Description = InterfaceLanguage.Text(AddFailed);
     Refresh();
   }
 

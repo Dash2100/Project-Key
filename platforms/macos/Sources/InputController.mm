@@ -1464,7 +1464,7 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
       [menu addItem:NSMenuItem.separatorItem];
       continue;
     }
-    NSMenuItem *added = [menu addItemWithTitle:@(Interface::Translate(item.title.c_str(), language)) action:MenuAction(item.command) keyEquivalent:@""];
+    NSMenuItem *added = [menu addItemWithTitle:@(Interface::FormatLabel(item.title, language).c_str()) action:MenuAction(item.command) keyEquivalent:@""];
     added.state = item.checked ? NSControlStateValueOn : NSControlStateValueOff;
   }
   return menu;

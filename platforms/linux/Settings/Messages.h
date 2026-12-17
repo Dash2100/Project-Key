@@ -37,4 +37,7 @@ inline int Language() {
 inline const char* Tr(const char* source) {
   return Translate(source, Language());
 }
+inline std::string Label(const std::string& source) {
+  return FormatLabel(source, Language());
+}
 }

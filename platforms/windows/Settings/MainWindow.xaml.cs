@@ -31,6 +31,7 @@ namespace ProjectKey.Settings;
 // Changes are written at once, as on macOS; there is no Apply button.
 public sealed partial class MainWindow : Window {
   private const string Key = @"Software\ProjectKey";
+  private readonly List<Action> languageRefresh = new();
   private const double Width = 940;
 
   private void LoadContributors() {
@@ -64,6 +65,82 @@ public sealed partial class MainWindow : Window {
   public MainWindow() {
     InitializeComponent();
     InterfaceLanguage.Bind(InterfacePicker, tr => {
+      Translated0.Content = tr("關閉");
+      Translated1.Content = tr("羅馬字（shi：し）");
+      Translated2.Content = tr("注音（ㄒㄧ：し）");
+      Translated3.Content = tr("JIS かな（d：し）");
+      SimplifiedKeyCard.Description = tr("點擊後按下想設定的組合鍵或功能鍵（Esc 取消）");
+      EmojiListCard.Description = tr("按 ~ 開啟；關閉時直接打出～");
+      EmojiKeyCard.Description = tr("點擊後按下想設定的組合鍵或功能鍵（Esc 取消）");
+      DictationKeyCard.Description = tr("點擊後按下想設定的單鍵或組合鍵（Esc 取消）；開啟語音輸入時，這個鍵只用來錄音，App 收不到");
+      Translated8.Content = tr("台灣黑熊");
+      BlackBearSpeech.Header = tr("台灣黑熊 BlackBear-ASR");
+      BlackBearSpeech.Description = tr("OpenFormosa 開發，聽得懂臺灣國語；約 1.5 GB");
+      QwenSpeech.Description = tr("約 1 GB");
+      Translated12.Content = tr("橫式");
+      Translated13.Content = tr("直式");
+      Translated14.Content = tr("自動");
+      Translated15.Content = tr("固定");
+      Localized125.Description = tr("Acrylic 透出後方視窗；Mica 與 Mica Alt 帶入桌布色調");
+      Translated17.Content = tr("自動");
+      Translated18.Content = tr("淺色");
+      Translated19.Content = tr("深色");
+      Translated20.Content = tr("永遠");
+      Translated21.Content = tr("有可疑字時");
+      Translated22.Content = tr("關閉");
+      Translated23.Content = tr("永遠");
+      Translated24.Content = tr("有可疑字時");
+      Translated25.Content = tr("關閉");
+      Translated26.Content = tr("游標後（Windows）");
+      Translated27.Content = tr("游標前（macOS）");
+      Translated28.Content = tr("自訂");
+      CustomSelectionKeysCard.Header = tr("自訂選字鍵");
+      Localized153.Description = tr("暫不支援");
+      Translated31.Content = tr("選字");
+      Translated32.Content = tr("輸入空白");
+      Translated33.Content = tr("送出整句");
+      Translated34.Content = tr("無動作");
+      Translated35.Content = tr("原樣送出");
+      Translated36.Content = tr("送出整句");
+      Translated37.Content = tr("移到選取尾端");
+      Translated38.Content = tr("移到句尾");
+      Translated39.Content = tr("停在原地");
+      ClearChoices.Content = tr("清除紀錄");
+      EditPhrases.Content = tr("編輯…");
+      EditExcluded.Content = tr("編輯…");
+      EditJapanesePhrases.Content = tr("編輯…");
+      EditJapaneseExcluded.Content = tr("編輯…");
+      ShowFolder.Content = tr("顯示");
+      Localized172.Description = tr("只計算小鍵收到的按鍵和送出字數。不儲存文字、按鍵順序或上傳資料");
+      SwitchLifeCard.Description = tr("各鍵累計達到指定次數時提醒，僅供估算");
+      Translated48.Content = tr("關閉");
+      Translated49.Content = tr("1,000 萬次");
+      Translated50.Content = tr("2,000 萬次");
+      Translated51.Content = tr("5,000 萬次");
+      Translated52.Content = tr("8,000 萬次");
+      Translated53.Content = tr("1 億次");
+      Localized177.Description = tr("只影響統計顯示，不改變輸入方式");
+      Translated55.Content = tr("依鍵盤外形");
+      Translated56.Content = tr("美式 QWERTY");
+      Translated57.Content = tr("德文 QWERTZ");
+      Translated58.Content = tr("法文 AZERTY");
+      Translated59.Content = tr("日文 JIS");
+      Translated60.Content = tr("隱藏字母與符號");
+      ClearStatsButton.Content = tr("清除統計…");
+      Update.Header = tr("正在檢查更新…");
+      Translated63.Text = tr("檢查中…");
+      Localized181.Description = tr("每日在背景檢查新版本，有更新時於輸入法選單提示");
+      Translated65.Text = tr("歷史更新紀錄");
+      Translated66.Text = tr("專案資訊");
+      Translated67.Header = tr("版本");
+      Translated68.Header = tr("授權");
+      Translated69.Header = tr("引擎與詞庫");
+      Translated70.Text = tr("貢獻者");
+      Translated71.Text = tr("程式碼貢獻");
+      Translated72.Text = tr("問題回報與建議");
+      Translated73.Text = tr("重設");
+      Restore.Content = tr("恢復…");
+      foreach (var refresh in languageRefresh) refresh();
       Localized0.Text = tr("Project Key 設定");
       Localized1.Content = tr("語言");
       Localized2.Content = tr("中文");
@@ -285,6 +362,8 @@ public sealed partial class MainWindow : Window {
       CheckForUpdates.OnContent = tr("開啟");
       Models.Header = tr("選字模型");
       Localized185.Header = tr("恢復原廠設定");
+      AutomationProperties.SetName(InputMethod, tr("繁體中文輸入方式"));
+      AutomationProperties.SetName(SimplifiedInputMethod, tr("簡體中文輸入方式"));
       Title = tr("Project Key 設定");
       if (Pages.SelectedItem is NavigationViewItem selected) Pages.Header = selected.Content;
     });
@@ -312,7 +391,12 @@ public sealed partial class MainWindow : Window {
     int[] limits = [0, 2, 4, 8, 16, 32];
     int savedLimit = Read("CompositionLimit", 0);
     if (savedLimit > 0 && !limits.Contains(savedLimit)) limits = [.. limits.Append(savedLimit).OrderBy(n => n)];
-    foreach (int limit in limits) CompositionLimit.Items.Add(limit == 0 ? "不限" : $"{limit} 個音節");
+    foreach (int limit in limits) {
+      string source = limit == 0 ? "不限" : $"{limit} 個音節";
+      var item = new ComboBoxItem { Content = InterfaceLanguage.Text(source) };
+      CompositionLimit.Items.Add(item);
+      languageRefresh.Add(() => item.Content = InterfaceLanguage.Text(source));
+    }
     Bind(CompositionLimit, "CompositionLimit", 0, limits);
     Bind(ShuangpinKeys, "ShuangpinKeys");
     Bind(BoBan, "BoBan", false);
@@ -326,8 +410,8 @@ public sealed partial class MainWindow : Window {
       if (emojiVk == 0) emojiVk = DefaultEmojiVk;
       int emojiMods = Read("EmojiModifiers", DefaultEmojiMods) & (ModControl | ModAlt | ModShift);
       EmojiListCard.Description = (emojiVk == DefaultEmojiVk && emojiMods == DefaultEmojiMods)
-          ? "按 ~ 開啟；關閉時直接打出～"
-          : $"按 {FormatHotkey(emojiVk, emojiMods)} 開啟；~ 直接打出～";
+          ? InterfaceLanguage.Text("按 ~ 開啟；關閉時直接打出～")
+          : InterfaceLanguage.Text("按 %s 開啟；~ 直接打出～").Replace("%s", FormatHotkey(emojiVk, emojiMods));
     }
     EmojiList.Toggled += (_, _) => UpdateEmojiUi();
     BindHotkey(EmojiKeyButton, "EmojiKey", "EmojiModifiers", DefaultEmojiVk, DefaultEmojiMods,
@@ -528,21 +612,21 @@ public sealed partial class MainWindow : Window {
     string[] titles = ["累計擊鍵", "送出字數", "退格率"];
     for (int i = 0; i < titles.Length; i++) {
       var cell = new StackPanel { Spacing = 2 };
-      cell.Children.Add(StatText(titles[i]));
+      cell.Children.Add(StatText(InterfaceLanguage.Text(titles[i])));
       cell.Children.Add(StatText(data.GetProperty("totals")[i].ToString(), 20));
       StatsCell(totals, cell);
     }
     int[] colors = [0x303b42, 0x294d50, 0x236561, 0x148575, 0x18a892, 0x65dfbd];
     var heading = StatsRow(StatsReport);
-    StatsCell(heading, StatText("鍵盤熱力圖", 15));
+    StatsCell(heading, StatText(InterfaceLanguage.Text("鍵盤熱力圖"), 15));
     var scale = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, HorizontalAlignment = HorizontalAlignment.Right };
-    scale.Children.Add(StatText("少"));
+    scale.Children.Add(StatText(InterfaceLanguage.Text("少")));
     foreach (int color in colors) scale.Children.Add(new Border { Width = 11, Height = 8, Background = StatsColor(color), CornerRadius = new CornerRadius(2) });
-    scale.Children.Add(StatText("多"));
+    scale.Children.Add(StatText(InterfaceLanguage.Text("多")));
     StatsCell(heading, scale);
     var board = new StackPanel { Background = StatsColor(0x151d21), CornerRadius = new CornerRadius(9), Padding = new Thickness(5) };
     StatsReport.Children.Add(board);
-    var detail = StatText("點選按鍵查看次數");
+    var detail = StatText(InterfaceLanguage.Text("點選按鍵查看次數"));
     Button? selected = null;
     foreach (var keys in data.GetProperty("rows").EnumerateArray()) {
       var row = StatsRow(board);
@@ -577,7 +661,7 @@ public sealed partial class MainWindow : Window {
     StatsReport.Children.Add(detail);
     string other = data.GetProperty("other").ToString();
     if (other.Length > 0) StatsReport.Children.Add(StatText("其他按鍵　" + other, 12));
-    StatsReport.Children.Add(StatText("手指負荷估算（主鍵區，不含空白鍵）", 15));
+    StatsReport.Children.Add(StatText(InterfaceLanguage.Text("手指負荷估算（主鍵區，不含空白鍵）"), 15));
     var hands = new StackPanel { Spacing = 6 };
     StatsReport.Children.Add(hands);
     foreach (var hand in data.GetProperty("hands").EnumerateArray()) {
@@ -585,7 +669,7 @@ public sealed partial class MainWindow : Window {
       string finger = hand[0].ToString();
       for (int i = 1; i <= 2; i++) {
         var group = new Grid();
-        StatsCell(group, StatText(finger.Length == 0 ? (i == 1 ? "左手" : "右手") : finger));
+        StatsCell(group, StatText(finger.Length == 0 ? (i == 1 ? InterfaceLanguage.Text("左手") : InterfaceLanguage.Text("右手")) : finger));
         var value = StatText(hand[i].ToString());
         value.HorizontalAlignment = HorizontalAlignment.Right;
         StatsCell(group, value);
@@ -598,7 +682,7 @@ public sealed partial class MainWindow : Window {
         StatsCell(bar, new Border { Height = 7, Background = StatsColor(0x8597ab) }, 1000 - left);
       }
     }
-    StatsReport.Children.Add(StatText("最近 7 個使用日 · 擊鍵數", 15));
+    StatsReport.Children.Add(StatText(InterfaceLanguage.Text("最近 7 個使用日 · 擊鍵數"), 15));
     var chart = StatsRow(StatsReport, 4);
     foreach (var day in data.GetProperty("days").EnumerateArray()) {
       var column = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Bottom };
@@ -630,7 +714,7 @@ public sealed partial class MainWindow : Window {
     string path = UserFolder("typing-stats.txt");
     ClearStatsButton.IsEnabled = File.Exists(path);
     if (!ClearStatsButton.IsEnabled) {
-      StatsReport.Children.Add(StatText("尚無統計。開啟後打字，再切回這裡更新。"));
+      StatsReport.Children.Add(StatText(InterfaceLanguage.Text("尚無統計。開啟後打字，再切回這裡更新。")));
       return;
     }
     try {
@@ -640,21 +724,21 @@ public sealed partial class MainWindow : Window {
     } catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or JsonException or InvalidDataException
                                 or InvalidOperationException or KeyNotFoundException or IndexOutOfRangeException or FormatException or ArgumentException) {
       StatsReport.Children.Clear();
-      StatsReport.Children.Add(StatText("無法讀取統計"));
+      StatsReport.Children.Add(StatText(InterfaceLanguage.Text("無法讀取統計")));
     }
   }
 
   private async void ClearStats(object sender, RoutedEventArgs args) {
     var dialog = new ContentDialog {
-      XamlRoot = Root.XamlRoot, Title = "清除所有打字統計？", Content = "此操作無法復原。",
-      PrimaryButtonText = "清除", CloseButtonText = "取消", DefaultButton = ContentDialogButton.Close
+      XamlRoot = Root.XamlRoot, Title = InterfaceLanguage.Text("清除所有打字統計？"), Content = InterfaceLanguage.Text("此操作無法復原。"),
+      PrimaryButtonText = InterfaceLanguage.Text("清除"), CloseButtonText = InterfaceLanguage.Text("取消"), DefaultButton = ContentDialogButton.Close
     };
     if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
     try {
       File.Delete(UserFolder("typing-stats.txt"));
       LoadStats();
     } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
-      StatsReport.Children.Add(StatText("無法清除統計"));
+      StatsReport.Children.Add(StatText(InterfaceLanguage.Text("無法清除統計")));
     }
   }
 
@@ -693,7 +777,7 @@ public sealed partial class MainWindow : Window {
     string dir = ModelsInUse();
     string version = ModelsVersion(dir);
     bool installed = File.Exists(Path.Combine(dir, "bigram.bin")) && File.Exists(Path.Combine(dir, "chars.bin"));
-    return new TextBlock { Text = !installed ? "未安裝" : version != "" ? version : "已安裝" };
+    return new TextBlock { Text = !installed ? InterfaceLanguage.Text("未安裝") : version != "" ? version : InterfaceLanguage.Text("已安裝") };
   }
 
   // A model downloaded apart from the models that nothing installs: a speech model
@@ -818,7 +902,7 @@ public sealed partial class MainWindow : Window {
         if (IsAcceptableHotkey(vk, mods, allowLoneModifier)) {
           FinishCapture(vk, mods);
         } else {
-          string msg = allowLoneModifier ? "請改用功能鍵、修飾鍵或組合鍵" : "請改用功能鍵或組合鍵";
+          string msg = allowLoneModifier ? InterfaceLanguage.Text("請改用功能鍵、修飾鍵或組合鍵") : InterfaceLanguage.Text("請改用功能鍵或組合鍵");
           DispatcherQueue.TryEnqueue(() => { if (recording) button.Content = msg; });
         }
         return (IntPtr)1;
@@ -829,7 +913,7 @@ public sealed partial class MainWindow : Window {
         if (allowLoneModifier && pendingModifierVk == vk && heldModVks.Count == 0) {
           FinishCapture(vk, 0);
         } else {
-          string preview = heldModVks.Count > 0 ? FormatModifiersPrefix(ModifiersFrom(heldModVks)) + "…" : "請按壓組合鍵";
+          string preview = heldModVks.Count > 0 ? FormatModifiersPrefix(ModifiersFrom(heldModVks)) + "…" : InterfaceLanguage.Text("請按壓組合鍵");
           DispatcherQueue.TryEnqueue(() => { if (recording) button.Content = preview; });
         }
         return (IntPtr)1;
@@ -855,7 +939,7 @@ public sealed partial class MainWindow : Window {
         SetButton(false, FormatHotkey(savedVk, savedMods));
         return;
       }
-      button.Content = "請按壓組合鍵";
+      button.Content = InterfaceLanguage.Text("請按壓組合鍵");
     };
 
     button.Unchecked += (_, _) => {
@@ -919,16 +1003,16 @@ public sealed partial class MainWindow : Window {
 
   private static string FormatKeyName(int vk) {
     switch (vk) {
-      case 0xA5: return "右 Alt";
-      case 0xA4: return "左 Alt";
+      case 0xA5: return InterfaceLanguage.Text("右 ") + "Alt";
+      case 0xA4: return InterfaceLanguage.Text("左 ") + "Alt";
       case 0x12: return "Alt";
-      case 0xA3: return "右 Ctrl";
-      case 0xA2: return "左 Ctrl";
+      case 0xA3: return InterfaceLanguage.Text("右 ") + "Ctrl";
+      case 0xA2: return InterfaceLanguage.Text("左 ") + "Ctrl";
       case 0x11: return "Ctrl";
-      case 0xA1: return "右 Shift";
-      case 0xA0: return "左 Shift";
+      case 0xA1: return InterfaceLanguage.Text("右 ") + "Shift";
+      case 0xA0: return InterfaceLanguage.Text("左 ") + "Shift";
       case 0x10: return "Shift";
-      case 0x5D: return "選單鍵";
+      case 0x5D: return InterfaceLanguage.Text("選單鍵");
       case 0x2D: return "Insert";
       case 0x2E: return "Delete";
       case 0x24: return "Home";
@@ -1019,8 +1103,8 @@ public sealed partial class MainWindow : Window {
 
   private static string AddOnStatus(AddOn addOn) {
     string version = AddOnVersion(addOn);
-    if (version != "") return "已下載 " + version;
-    return HasPartialDownload(addOn.Folder) ? "下載未完成" : "未下載";
+    if (version != "") return InterfaceLanguage.Text("已下載 ") + version;
+    return InterfaceLanguage.Text(HasPartialDownload(addOn.Folder) ? "下載未完成" : "未下載");
   }
 
   private record ModelsFile(string Name, long Size, string Digest, string Url);
@@ -1042,7 +1126,7 @@ public sealed partial class MainWindow : Window {
 
   private static UIElement WithRemove(CommunityToolkit.WinUI.Controls.SettingsCard card, AddOn addOn, UIElement shown) {
     if (AddOnVersion(addOn) == "" && !HasPartialDownload(addOn.Folder)) return shown;
-    var remove = new Button { Content = "移除" };
+    var remove = new Button { Content = InterfaceLanguage.Text("移除") };
     remove.Click += (_, _) => RemoveAddOn(card, addOn);
     var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
     row.Children.Add(shown);
@@ -1054,10 +1138,10 @@ public sealed partial class MainWindow : Window {
   private static async void RemoveAddOn(CommunityToolkit.WinUI.Controls.SettingsCard card, AddOn addOn) {
     var dialog = new ContentDialog {
       XamlRoot = card.XamlRoot,
-      Title = addOn.RemoveTitle,
-      Content = addOn.RemoveBody,
-      PrimaryButtonText = "移除",
-      CloseButtonText = "取消",
+      Title = InterfaceLanguage.Text(addOn.RemoveTitle),
+      Content = InterfaceLanguage.Text(addOn.RemoveBody),
+      PrimaryButtonText = InterfaceLanguage.Text("移除"),
+      CloseButtonText = InterfaceLanguage.Text("取消"),
       DefaultButton = ContentDialogButton.Close,
     };
     if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
@@ -1078,7 +1162,7 @@ public sealed partial class MainWindow : Window {
         }
       }
     } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
-      card.Content = WithRemove(card, addOn, new TextBlock { Text = "無法移除" });
+      card.Content = WithRemove(card, addOn, new TextBlock { Text = InterfaceLanguage.Text("無法移除") });
       return;
     }
     CheckForReleases(AddOnReleases(card, addOn));
@@ -1088,7 +1172,7 @@ public sealed partial class MainWindow : Window {
     if (checking && (release.Prefix == "models-" || release.InUse() != "")) return;
     var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
     if (checking) panel.Children.Add(release.Installed());
-    var retry = new Button { Content = checking ? "檢查失敗，重試" : "下載失敗，重試" };
+    var retry = new Button { Content = InterfaceLanguage.Text(checking ? "檢查失敗，重試" : "下載失敗，重試") };
     retry.Click += (_, _) => CheckForReleases(release);
     panel.Children.Add(retry);
     release.Card.Content = release.Around(panel);
@@ -1130,7 +1214,7 @@ public sealed partial class MainWindow : Window {
         DownloadRelease(releasesOf, date, newestFiles);
         return;
       }
-      string action = HasPartialDownload(releasesOf.Folder) ? "重新下載" : "下載";
+      string action = InterfaceLanguage.Text(HasPartialDownload(releasesOf.Folder) ? "重新下載" : "下載");
       var button = new Button { Content = $"{action} {date}（{newestFiles.Sum(file => file.Size) / 1_000_000} MB）" };
       button.Click += (_, _) => DownloadRelease(releasesOf, date, newestFiles);
       releasesOf.Card.Content = releasesOf.Around(button);
@@ -1146,10 +1230,10 @@ public sealed partial class MainWindow : Window {
   }
 
   private static async void DownloadRelease(Releases releasesOf, string date, List<ModelsFile> files) {
-    var status = new TextBlock { Text = "下載中 0%" };
+    var status = new TextBlock { Text = InterfaceLanguage.Text("下載中 0%") };
     releasesOf.Card.Content = status;
     long total = Math.Max(1, files.Sum(file => file.Size));  // a file without a size must not divide by zero
-    var progress = new Progress<long>(done => status.Text = $"下載中 {done * 100 / total}%");
+    var progress = new Progress<long>(done => status.Text = InterfaceLanguage.Text("下載中 ") + $"{done * 100 / total}%");
     string partial = Path.Combine(releasesOf.Folder, date + ".partial");
     FileStream? lease = null;
     try {
@@ -1294,7 +1378,7 @@ public sealed partial class MainWindow : Window {
         swatches[i].Button.IsChecked = i == index;
         swatches[i].Ring.Opacity = i == index ? 1 : 0;
       }
-      ThemeColorName.Text = current == custom ? $"自訂 #{customColor:X6}" : ThemeColorChoices[index].Name;
+      ThemeColorName.Text = current == custom ? InterfaceLanguage.Text("自訂") + $" #{customColor:X6}" : InterfaceLanguage.Text(ThemeColorChoices[index].Name);
       themeColorChanged?.Invoke();
     }
     void Choose(int value) {
@@ -1329,8 +1413,8 @@ public sealed partial class MainWindow : Window {
       swatch.Children.Add(fill);
       if (choice.Value == custom) swatch.Children.Add(plus);
       var button = new ToggleButton { Content = swatch };
-      ToolTipService.SetToolTip(button, choice.Name);
-      AutomationProperties.SetName(button, choice.Name);
+      ToolTipService.SetToolTip(button, InterfaceLanguage.Text(choice.Name));
+      AutomationProperties.SetName(button, InterfaceLanguage.Text(choice.Name));
       int value = choice.Value;
       button.Click += (_, _) => {
         if (value != custom) {
@@ -1391,7 +1475,7 @@ public sealed partial class MainWindow : Window {
         swatches[i].Button.IsChecked = i == index;
         swatches[i].Ring.Opacity = i == index ? 1 : 0;
       }
-      BadgeColorName.Text = current == custom ? $"自訂 #{customColor:X6}" : BadgeColorChoices[index].Name;
+      BadgeColorName.Text = current == custom ? InterfaceLanguage.Text("自訂") + $" #{customColor:X6}" : InterfaceLanguage.Text(BadgeColorChoices[index].Name);
     }
     void Choose(int value) {
       current = value;
@@ -1432,8 +1516,8 @@ public sealed partial class MainWindow : Window {
       if (choice.Value == followTheme) swatch.Children.Add(followDot);
       if (choice.Value == custom) swatch.Children.Add(plus);
       var button = new ToggleButton { Content = swatch };
-      ToolTipService.SetToolTip(button, choice.Name);
-      AutomationProperties.SetName(button, choice.Name);
+      ToolTipService.SetToolTip(button, InterfaceLanguage.Text(choice.Name));
+      AutomationProperties.SetName(button, InterfaceLanguage.Text(choice.Name));
       int value = choice.Value;
       button.Click += (_, _) => {
         if (value != custom) {
@@ -1476,13 +1560,18 @@ public sealed partial class MainWindow : Window {
       InputMethodChoice chosen = methods.LastOrDefault(m => m.First <= value) ?? methods[0];
       showing = true;
       method.SelectedIndex = Array.IndexOf(methods, chosen);
-      layout.ItemsSource = chosen.Layouts;
+      layout.ItemsSource = chosen.Layouts.Select(InterfaceLanguage.Text).ToArray();
       layout.SelectedIndex = Math.Clamp(value - chosen.First, 0, chosen.Layouts.Length - 1);
       showing = false;
-      AutomationProperties.SetName(layout, chosen.LayoutsTitle);
+      AutomationProperties.SetName(layout, InterfaceLanguage.Text(chosen.LayoutsTitle));
       layout.Visibility = chosen.Layouts.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
     }
-    foreach (InputMethodChoice choice in methods) method.Items.Add(choice.Name);
+    foreach (InputMethodChoice choice in methods) {
+      var item = new ComboBoxItem { Content = InterfaceLanguage.Text(choice.Name) };
+      method.Items.Add(item);
+      languageRefresh.Add(() => item.Content = InterfaceLanguage.Text(choice.Name));
+    }
+    languageRefresh.Add(() => Show(Read(name, fallback)));
     Show(Read(name, fallback));
     method.SelectionChanged += (_, _) => {
       if (showing || method.SelectedIndex < 0) return;
@@ -1503,11 +1592,11 @@ public sealed partial class MainWindow : Window {
     StopKeyRecording();
     var dialog = new ContentDialog {
       XamlRoot = Content.XamlRoot,
-      Title = "恢復原廠設定？",
-      Content = "設定將改回預設值。「一併刪除資料」另刪除自訂詞、排除詞、選字紀錄與打字統計，無法復原；下載的選字模型保留。",
-      PrimaryButtonText = "恢復設定",
-      SecondaryButtonText = "一併刪除資料",
-      CloseButtonText = "取消",
+      Title = InterfaceLanguage.Text("恢復原廠設定？"),
+      Content = InterfaceLanguage.Text("設定將改回預設值。「一併刪除資料」另刪除自訂詞、排除詞、選字紀錄與打字統計，無法復原；下載的選字模型保留。"),
+      PrimaryButtonText = InterfaceLanguage.Text("恢復設定"),
+      SecondaryButtonText = InterfaceLanguage.Text("一併刪除資料"),
+      CloseButtonText = InterfaceLanguage.Text("取消"),
       DefaultButton = ContentDialogButton.Close,
     };
     ContentDialogResult result = await dialog.ShowAsync();
@@ -1524,7 +1613,7 @@ public sealed partial class MainWindow : Window {
         if (Directory.Exists(UserDataFolder())) File.Delete(Path.Combine(UserDataFolder(), name));
       }
     } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
-      Restore.Content = "無法刪除資料";
+      Restore.Content = InterfaceLanguage.Text("無法刪除資料");
     }
     await SendToServer(7);  // Protocol.h: Request::kClearChoices
     ClearChoices.IsEnabled = false;
@@ -1596,7 +1685,7 @@ public sealed partial class MainWindow : Window {
     }
     if (Uri.TryCreate(rel.Url, UriKind.Absolute, out Uri? uri) && uri.Scheme == Uri.UriSchemeHttps) {
       panel.Children.Add(new HyperlinkButton {
-        Content = "在 GitHub 查看完整發行說明",
+        Content = InterfaceLanguage.Text("在 GitHub 查看完整發行說明"),
         NavigateUri = uri,
         Padding = new Thickness(0, 4, 0, 0),
       });
@@ -1609,7 +1698,7 @@ public sealed partial class MainWindow : Window {
     ReleaseHistory.Children.Clear();
     foreach (ChangelogRelease rel in releases) {
       string header = $"v{rel.Version}";
-      if (rel.Version == Version.Text) header += "（目前版本）";
+      if (rel.Version == Version.Text) header += InterfaceLanguage.Text("（目前版本）");
       if (!string.IsNullOrEmpty(rel.Date)) header += $"  ·  {rel.Date}";
       var expander = new CommunityToolkit.WinUI.Controls.SettingsExpander {
         Header = header,
@@ -1637,7 +1726,7 @@ public sealed partial class MainWindow : Window {
     string[] lines = body.Replace("\r\n", "\n").Split('\n');
     int start = Array.FindIndex(lines, l => l.Trim() == "## 繁體中文");
     if (start < 0) return null;
-    string intro = "", subHeading = "", currentTitle = "更新內容";
+    string intro = "", subHeading = "", currentTitle = InterfaceLanguage.Text("更新內容");
     var sections = new List<ChangelogSection>();
     void AddItem(string item) {
       if (sections.Count > 0 && sections[^1].Title == currentTitle) sections[^1].Items.Add(item);
@@ -1679,9 +1768,9 @@ public sealed partial class MainWindow : Window {
   // Checks GitHub releases directly (with User-Agent: ProjectKey) for both the latest release
   // and Traditional Chinese release notes. Non-Scoop users update via install.ps1 -Zip -Digest -Update.
   private async void CheckForUpdate() {
-    Update.Header = "正在檢查更新…";
-    Update.Description = $"目前版本 v{Version.Text}";
-    Update.Content = new TextBlock { Text = "檢查中…" };
+    Update.Header = InterfaceLanguage.Text("正在檢查更新…");
+    Update.Description = InterfaceLanguage.Text("目前版本 v") + $"{Version.Text}";
+    Update.Content = new TextBlock { Text = InterfaceLanguage.Text("檢查中…") };
     UpdateWhatsNew.Visibility = Visibility.Collapsed;
     UpdateWhatsNew.Children.Clear();
     try {
@@ -1709,20 +1798,20 @@ public sealed partial class MainWindow : Window {
       if (newestEl is null || string.IsNullOrEmpty(latest)) throw new FormatException("No release found");
       PopulateReleaseHistory(history);
       if (System.Version.Parse(latest) <= System.Version.Parse(Version.Text)) {
-        Update.Header = $"已是最新版本 v{Version.Text}";
-        Update.Description = "目前沒有可用的更新";
-        var recheck = new Button { Content = "檢查更新" };
+        Update.Header = InterfaceLanguage.Text("已是最新版本 v") + $"{Version.Text}";
+        Update.Description = InterfaceLanguage.Text("目前沒有可用的更新");
+        var recheck = new Button { Content = InterfaceLanguage.Text("檢查更新") };
         recheck.Click += (_, _) => CheckForUpdate();
         Update.Content = recheck;
         return;
       }
-      Update.Header = $"有新版本可更新 v{latest}";
+      Update.Header = InterfaceLanguage.Text("有新版本可更新 v") + $"{latest}";
       bool scoop = IsScoopInstalled();
-      Update.Description = $"目前版本 v{Version.Text} · {(scoop ? "由 Scoop 管理" : "直接安裝（install.ps1 自動升級）")}";
+      Update.Description = InterfaceLanguage.Text("目前版本 v") + $"{Version.Text} · {(InterfaceLanguage.Text(scoop ? "由 Scoop 管理" : "直接安裝（install.ps1 自動升級）"))}";
       ChangelogRelease? newer = history.Find(r => r.Version == latest);
       if (newer is not null) {
         UpdateWhatsNew.Children.Add(new TextBlock {
-          Text = $"v{newer.Version} 新版有什麼",
+          Text = $"v{newer.Version} " + InterfaceLanguage.Text("新版有什麼"),
           Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
         });
         UpdateWhatsNew.Children.Add(BuildReleaseBody(newer));
@@ -1745,12 +1834,12 @@ public sealed partial class MainWindow : Window {
       }
       var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
       if (scoop) {
-        var copyScoop = new Button { Content = "複製 scoop 指令" };
+        var copyScoop = new Button { Content = InterfaceLanguage.Text("複製 scoop 指令") };
         copyScoop.Click += (_, _) => {
           var pkg = new Windows.ApplicationModel.DataTransfer.DataPackage();
           pkg.SetText("scoop update project-key");
           Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(pkg);
-          copyScoop.Content = "已複製";
+          copyScoop.Content = InterfaceLanguage.Text("已複製");
         };
         actions.Children.Add(copyScoop);
       }
@@ -1762,25 +1851,25 @@ public sealed partial class MainWindow : Window {
           safeHtml = new Uri($"https://github.com/KoukeNeko/Project-Key/releases/tag/v{latest}");
         }
         actions.Children.Add(new HyperlinkButton {
-          Content = $"下載 {latest}",
+          Content = InterfaceLanguage.Text("下載") + " " + latest,
           NavigateUri = safeHtml,
         });
       } else {
-        var button = new Button { Content = $"更新到 {latest}" };
+        var button = new Button { Content = InterfaceLanguage.Text("更新到 ") + latest };
         button.Click += (_, _) => InstallUpdate(zip);
         actions.Children.Add(button);
       }
       Update.Content = actions;
     } catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException
                                     or KeyNotFoundException or ArgumentException or FormatException) {
-      Update.Header = "無法檢查更新";
-      Update.Description = "無法連線至更新伺服器或達到查詢上限";
+      Update.Header = InterfaceLanguage.Text("無法檢查更新");
+      Update.Description = InterfaceLanguage.Text("無法連線至更新伺服器或達到查詢上限");
       var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-      var retry = new Button { Content = "重試" };
+      var retry = new Button { Content = InterfaceLanguage.Text("重試") };
       retry.Click += (_, _) => CheckForUpdate();
       actions.Children.Add(retry);
       actions.Children.Add(new HyperlinkButton {
-        Content = "下載頁",
+        Content = InterfaceLanguage.Text("下載頁"),
         NavigateUri = new Uri("https://github.com/KoukeNeko/Project-Key/releases"),
       });
       Update.Content = actions;
@@ -1794,9 +1883,9 @@ public sealed partial class MainWindow : Window {
   // nothing in the user's writable %TEMP% runs elevated. It stops this window and the engine server,
   // installs, and starts both again.
   private async void InstallUpdate(ModelsFile zip) {
-    var status = new TextBlock { Text = "下載中 0%" };
-    Update.Header = "正在更新…";
-    Update.Description = "正在下載更新檔案…";
+    var status = new TextBlock { Text = InterfaceLanguage.Text("下載中 0%") };
+    Update.Header = InterfaceLanguage.Text("正在更新…");
+    Update.Description = InterfaceLanguage.Text("正在下載更新檔案…");
     Update.Content = status;
     UpdateWhatsNew.Visibility = Visibility.Collapsed;
     UpdateProgress.IsIndeterminate = false;
@@ -1804,14 +1893,14 @@ public sealed partial class MainWindow : Window {
     UpdateProgress.Visibility = Visibility.Visible;
     var progress = new Progress<long>(done => {
       long pct = zip.Size > 0 ? Math.Min(100, done * 100 / zip.Size) : 0;
-      status.Text = $"下載中 {pct}%";
+      status.Text = InterfaceLanguage.Text("下載中 ") + $"{pct}%";
       UpdateProgress.Value = pct;
     });
     try {
       if (Directory.Exists(UpdateFolder)) Directory.Delete(UpdateFolder, true);
       await Task.Run(() => Download([zip], UpdateFolder, progress));
-      status.Text = "安裝中…";
-      Update.Description = "正在驗證 SHA-256 並安裝更新（可能需要系統管理員權限）…";
+      status.Text = InterfaceLanguage.Text("安裝中…");
+      Update.Description = InterfaceLanguage.Text("正在驗證 SHA-256 並安裝更新（可能需要系統管理員權限）…");
       UpdateProgress.IsIndeterminate = true;
       // Program Files, which build.ps1 and install.ps1 put this app under; only administrators change it.
       string installer = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "install.ps1"));
@@ -1826,15 +1915,15 @@ public sealed partial class MainWindow : Window {
       await install.WaitForExitAsync();
       // Still running: install.ps1 stopped before it replaced anything, as when the administrator prompt is declined.
       UpdateProgress.Visibility = Visibility.Collapsed;
-      Update.Header = "無法完成更新";
-      Update.Description = "安裝已取消或失敗，請重試";
-      Update.Content = new TextBlock { Text = "無法更新" };
+      Update.Header = InterfaceLanguage.Text("無法完成更新");
+      Update.Description = InterfaceLanguage.Text("安裝已取消或失敗，請重試");
+      Update.Content = new TextBlock { Text = InterfaceLanguage.Text("無法更新") };
     } catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException
                                     or InvalidDataException or System.ComponentModel.Win32Exception) {
       UpdateProgress.Visibility = Visibility.Collapsed;
-      Update.Header = "無法完成更新";
-      Update.Description = "下載或安裝失敗，請重試";
-      Update.Content = new TextBlock { Text = "無法更新" };
+      Update.Header = InterfaceLanguage.Text("無法完成更新");
+      Update.Description = InterfaceLanguage.Text("下載或安裝失敗，請重試");
+      Update.Content = new TextBlock { Text = InterfaceLanguage.Text("無法更新") };
     }
   }
 
@@ -1929,7 +2018,7 @@ public sealed partial class MainWindow : Window {
       }
       Process.Start(new ProcessStartInfo(file) { UseShellExecute = true });
     } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) {
-      button.Content = "無法開啟";
+      button.Content = InterfaceLanguage.Text("無法開啟");
     }
   }
 
@@ -1939,7 +2028,7 @@ public sealed partial class MainWindow : Window {
       Directory.CreateDirectory(UserDataFolder());
       Process.Start(new ProcessStartInfo(UserDataFolder()) { UseShellExecute = true });
     } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) {
-      ShowFolder.Content = "無法開啟";
+      ShowFolder.Content = InterfaceLanguage.Text("無法開啟");
     }
   }
 
@@ -1978,6 +2067,7 @@ public sealed partial class MainWindow : Window {
 
 internal static class InterfaceLanguage {
   private const string Path = @"Software\ProjectKey";
+  internal static Func<string, string> Text { get; private set; } = text => text;
   internal static void Bind(ComboBox picker, Action<Func<string, string>> apply) {
     using var key = Registry.CurrentUser.CreateSubKey(Path);
     int selected = key.GetValue("InterfaceLanguage") is int value && value is >= 0 and <= 4 ? value : 0;
@@ -1990,6 +2080,7 @@ internal static class InterfaceLanguage {
         ? translations[language - 2] : text;
       ((ComboBoxItem)picker.Items[0]).Content = Tr("跟隨系統");
       AutomationProperties.SetName(picker, Tr("介面語言"));
+      Text = Tr;
       apply(Tr);
     }
     foreach (string label in new[] { "跟隨系統", "繁體中文", "简体中文", "English", "日本語" })
@@ -2005,54 +2096,54 @@ internal static class InterfaceLanguage {
   }
   private static readonly Dictionary<string, string[]> Messages = new() {
 // Generated by tools/ui/generate.py
-    ["介面語言"] = new[] { "介面语言", "Interface language", "表示言語" },
+    ["介面語言"] = new[] { "界面语言", "Interface language", "表示言語" },
     ["跟隨系統"] = new[] { "跟随系统", "System default", "システムに合わせる" },
-    ["設定、選單和提示的顯示語言，不影響輸入方式。"] = new[] { "设定、选单和提示的显示语言，不影响输入方式。", "Changes the interface language, leaving your input method unchanged.", "入力方式を変えずに表示言語だけを変更します。" },
-    ["Project Key 設定"] = new[] { "Project Key 设定", "Project Key Settings", "Project Key 設定" },
-    ["語言"] = new[] { "语言", "Input Languages", "入力言語" },
+    ["設定、選單和提示的顯示語言，不影響輸入方式。"] = new[] { "更改设置、菜单和提示的显示语言，不影响输入方式。", "Changes the interface language, leaving your input method unchanged.", "入力方式を変えずに表示言語だけを変更します。" },
+    ["Project Key 設定"] = new[] { "Project Key 设置", "Project Key Settings", "Project Key 設定" },
+    ["語言"] = new[] { "输入语言", "Input Languages", "入力言語" },
     ["中文"] = new[] { "中文", "Chinese", "中国語" },
-    ["英文"] = new[] { "英文", "English", "英語" },
-    ["日文"] = new[] { "日文", "Japanese", "日本語" },
-    ["共用設定"] = new[] { "共用设定", "Shared Settings", "共通設定" },
-    ["一般設定"] = new[] { "一般设定", "General", "一般設定" },
+    ["英文"] = new[] { "英语", "English", "英語" },
+    ["日文"] = new[] { "日语", "Japanese", "日本語" },
+    ["共用設定"] = new[] { "通用设置", "Shared Settings", "共通設定" },
+    ["一般設定"] = new[] { "常规设置", "General", "一般設定" },
     ["快捷鍵"] = new[] { "快捷键", "Shortcuts", "ショートカット" },
     ["語音輸入"] = new[] { "语音输入", "Voice Input", "音声入力" },
     ["組字與選字"] = new[] { "组字与选字", "Composition", "変換と候補" },
     ["外觀與顯示"] = new[] { "外观与显示", "Appearance", "外観と表示" },
-    ["個人化"] = new[] { "个人化", "Personalization", "個人設定" },
+    ["個人化"] = new[] { "个性化", "Personalization", "個人設定" },
     ["詞庫與學習"] = new[] { "词库与学习", "Dictionary", "辞書と学習" },
     ["打字統計"] = new[] { "打字统计", "Typing Statistics", "入力統計" },
     ["系統"] = new[] { "系统", "System", "システム" },
     ["更新"] = new[] { "更新", "Updates", "更新" },
     ["關於"] = new[] { "关于", "About", "このアプリについて" },
-    ["加入鍵盤"] = new[] { "加入键盘", "Add keyboard", "キーボードを追加" },
-    ["加入輸入方式"] = new[] { "加入输入方式", "Add input source", "入力ソースを追加" },
-    ["加入輸入法"] = new[] { "加入输入法", "Add input method", "入力メソッドを追加" },
-    ["加入"] = new[] { "加入", "Add", "追加" },
-    ["已加入"] = new[] { "已加入", "Added", "追加済み" },
+    ["加入鍵盤"] = new[] { "添加键盘", "Add keyboard", "キーボードを追加" },
+    ["加入輸入方式"] = new[] { "添加输入法", "Add input source", "入力ソースを追加" },
+    ["加入輸入法"] = new[] { "添加输入法", "Add input method", "入力メソッドを追加" },
+    ["加入"] = new[] { "添加", "Add", "追加" },
+    ["已加入"] = new[] { "已添加", "Added", "追加済み" },
     ["切換到 Project Key"] = new[] { "切换到 Project Key", "Switch to Project Key", "Project Key に切り替える" },
     ["使用中"] = new[] { "使用中", "Active", "使用中" },
     ["試打"] = new[] { "试打", "Try typing", "入力テスト" },
     ["選字"] = new[] { "选字", "Choose", "候補選択" },
-    ["送出"] = new[] { "送出", "Commit", "確定" },
-    ["單按切換語言"] = new[] { "单按切换语言", "Tap to switch languages", "押して言語を切り替え" },
+    ["送出"] = new[] { "提交", "Commit", "確定" },
+    ["單按切換語言"] = new[] { "轻按切换语言", "Tap to switch languages", "押して言語を切り替え" },
     ["選字模型"] = new[] { "选字模型", "Candidate model", "変換モデル" },
-    ["設定…"] = new[] { "设定…", "Settings…", "設定…" },
+    ["設定…"] = new[] { "设置…", "Settings…", "設定…" },
     ["完成"] = new[] { "完成", "Done", "完了" },
-    ["Fcitx5 沒有執行"] = new[] { "Fcitx5 没有执行", "Fcitx5 is not running", "Fcitx5 が起動していません" },
-    ["請重新啟動 Fcitx5"] = new[] { "请重新启动 Fcitx5", "Restart Fcitx5", "Fcitx5 を再起動してください" },
-    ["應用程式"] = new[] { "应用程式", "Applications", "アプリ" },
-    ["記住各 App 的輸入狀態"] = new[] { "记住各 App 的输入状态", "Remember input settings per app", "アプリごとに入力状態を記憶" },
-    ["切回 App 時恢復輸入語言、繁簡及全半形狀態"] = new[] { "切回 App 时恢复输入语言、繁简及全半形状态", "Restore language, Chinese script and character width when returning to an app", "アプリに戻ると入力言語、繁体字・簡体字、全角・半角を復元します" },
-    ["聚焦時顯示輸入模式"] = new[] { "聚焦时显示输入模式", "Show input mode on focus", "フォーカス時に入力モードを表示" },
-    ["切換視窗或點入輸入框時，顯示目前的輸入模式"] = new[] { "切换视窗或点入输入框时，显示目前的输入模式", "Show the current mode when switching windows or entering a text field", "ウィンドウや入力欄を切り替えるときに現在のモードを表示します" },
+    ["Fcitx5 沒有執行"] = new[] { "Fcitx5 未运行", "Fcitx5 is not running", "Fcitx5 が起動していません" },
+    ["請重新啟動 Fcitx5"] = new[] { "请重启 Fcitx5", "Restart Fcitx5", "Fcitx5 を再起動してください" },
+    ["應用程式"] = new[] { "应用", "Applications", "アプリ" },
+    ["記住各 App 的輸入狀態"] = new[] { "记住各应用的输入状态", "Remember input settings per app", "アプリごとに入力状態を記憶" },
+    ["切回 App 時恢復輸入語言、繁簡及全半形狀態"] = new[] { "切回应用时恢复输入语言、繁简及全角/半角状态", "Restore language, Chinese script and character width when returning to an app", "アプリに戻ると入力言語、繁体字・簡体字、全角・半角を復元します" },
+    ["聚焦時顯示輸入模式"] = new[] { "获得焦点时显示输入模式", "Show input mode on focus", "フォーカス時に入力モードを表示" },
+    ["切換視窗或點入輸入框時，顯示目前的輸入模式"] = new[] { "切换窗口或点击输入框时，显示当前的输入模式", "Show the current mode when switching windows or entering a text field", "ウィンドウや入力欄を切り替えるときに現在のモードを表示します" },
     ["日期"] = new[] { "日期", "Dates", "日付" },
     ["主體紀元"] = new[] { "主体纪元", "Juche calendar", "主体暦" },
-    ["今天、今年等日期也列出北韓紀年，如 主體115年"] = new[] { "今天、今年等日期也列出北韩纪年，如 主体115年", "Include Juche years in date suggestions, such as Juche 115", "日付の候補に主体暦も表示します（例：主体115年）" },
+    ["今天、今年等日期也列出北韓紀年，如 主體115年"] = new[] { "今天、今年等日期也显示朝鲜纪年，如 主体115年", "Include Juche years in date suggestions, such as Juche 115", "日付の候補に主体暦も表示します（例：主体115年）" },
     ["開啟"] = new[] { "开启", "On", "オン" },
     ["關閉"] = new[] { "关闭", "Off", "オフ" },
     ["中文鍵盤"] = new[] { "中文键盘", "Chinese keyboards", "中国語キーボード" },
-    ["中文共用"] = new[] { "中文共用", "Shared Chinese settings", "中国語の共通設定" },
+    ["中文共用"] = new[] { "中文通用设置", "Shared Chinese settings", "中国語の共通設定" },
     ["繁體中文"] = new[] { "繁体中文", "Traditional Chinese", "繁体字中国語" },
     ["簡體中文"] = new[] { "简体中文", "Simplified Chinese", "簡体字中国語" },
     ["輸入方式"] = new[] { "输入方式", "Input method", "入力方式" },
@@ -2064,36 +2155,36 @@ internal static class InterfaceLanguage {
     ["組字音節上限"] = new[] { "组字音节上限", "Syllable limit", "音節数の上限" },
     ["雙拼顯示按鍵"] = new[] { "双拼显示按键", "Show Shuangpin keys", "双拼のキーを表示" },
     ["簡拼"] = new[] { "简拼", "Initials", "簡拼" },
-    ["近似音"] = new[] { "近似音", "Fuzzy matching", "あいまい入力" },
+    ["近似音"] = new[] { "模糊音", "Fuzzy matching", "あいまい入力" },
     ["中英混打"] = new[] { "中英混打", "Mixed Chinese and English", "中国語と英語の混在入力" },
-    ["英文設定"] = new[] { "英文设定", "English settings", "英語設定" },
+    ["英文設定"] = new[] { "英语设置", "English settings", "英語設定" },
     ["啟用"] = new[] { "启用", "Enable", "有効にする" },
-    ["Caps Lock 切換英文"] = new[] { "Caps Lock 切换英文", "Switch to English with Caps Lock", "Caps Lock で英語に切り替え" },
-    ["整段英文優先"] = new[] { "整段英文优先", "Prefer English phrases", "英語フレーズを優先" },
-    ["日文設定"] = new[] { "日文设定", "Japanese settings", "日本語設定" },
-    ["日文輸入（Beta）"] = new[] { "日文输入（Beta）", "Japanese input (Beta)", "日本語入力（ベータ）" },
-    ["日文隱私模式"] = new[] { "日文隐私模式", "Private mode", "プライベートモード" },
-    ["日文傳統變換"] = new[] { "日文传统变换", "Traditional conversion", "従来の変換" },
+    ["Caps Lock 切換英文"] = new[] { "Caps Lock 切换英语", "Switch to English with Caps Lock", "Caps Lock で英語に切り替え" },
+    ["整段英文優先"] = new[] { "整段英语优先", "Prefer English phrases", "英語フレーズを優先" },
+    ["日文設定"] = new[] { "日语设置", "Japanese settings", "日本語設定" },
+    ["日文輸入（Beta）"] = new[] { "日语输入（Beta）", "Japanese input (Beta)", "日本語入力（ベータ）" },
+    ["日文隱私模式"] = new[] { "日语隐私模式", "Private mode", "プライベートモード" },
+    ["日文傳統變換"] = new[] { "日语传统变换", "Traditional conversion", "従来の変換" },
     ["切換語言"] = new[] { "切换语言", "Switch languages", "言語切り替え" },
-    ["單按 Shift 切換語言"] = new[] { "单按 Shift 切换语言", "Tap Shift to switch languages", "Shift で言語を切り替え" },
+    ["單按 Shift 切換語言"] = new[] { "轻按 Shift 切换语言", "Tap Shift to switch languages", "Shift で言語を切り替え" },
     ["繁簡切換"] = new[] { "繁简切换", "Chinese script", "繁体字・簡体字" },
     ["快捷鍵切換繁簡"] = new[] { "快捷键切换繁简", "Switch scripts with a shortcut", "ショートカットで字体を切り替え" },
     ["繁簡切換鍵"] = new[] { "繁简切换键", "Script shortcut", "字体切り替えキー" },
-    ["全半形"] = new[] { "全半形", "Character width", "全角・半角" },
-    ["Shift+Space 切換全形"] = new[] { "Shift+Space 切换全形", "Toggle width with Shift+Space", "Shift+Space で全角・半角を切り替え" },
+    ["全半形"] = new[] { "全角/半角", "Character width", "全角・半角" },
+    ["Shift+Space 切換全形"] = new[] { "Shift+Space 切换全角", "Toggle width with Shift+Space", "Shift+Space で全角・半角を切り替え" },
     ["標點符號"] = new[] { "标点符号", "Punctuation", "句読点" },
     ["標點組合鍵"] = new[] { "标点组合键", "Punctuation modifier", "句読点の修飾キー" },
     ["表情符號"] = new[] { "表情符号", "Emoji", "絵文字" },
-    ["表情符號表"] = new[] { "表情符号表", "Emoji picker", "絵文字一覧" },
-    ["表情符號表鍵"] = new[] { "表情符号表键", "Emoji shortcut", "絵文字キー" },
+    ["表情符號表"] = new[] { "表情面板", "Emoji picker", "絵文字一覧" },
+    ["表情符號表鍵"] = new[] { "表情面板键", "Emoji shortcut", "絵文字キー" },
     ["跨語言轉換（Tab）"] = new[] { "跨语言转换（Tab）", "Language conversion (Tab)", "言語変換（Tab）" },
-    ["英文轉中文或日文"] = new[] { "英文转中文或日文", "English to Chinese or Japanese", "英語から中国語・日本語へ" },
-    ["中文或日文轉英文"] = new[] { "中文或日文转英文", "Chinese or Japanese to English", "中国語・日本語から英語へ" },
+    ["英文轉中文或日文"] = new[] { "英语转中文或日语", "English to Chinese or Japanese", "英語から中国語・日本語へ" },
+    ["中文或日文轉英文"] = new[] { "中文或日语转英语", "Chinese or Japanese to English", "中国語・日本語から英語へ" },
     ["轉換後切換語言"] = new[] { "转换后切换语言", "Switch language after conversion", "変換後に言語を切り替え" },
     ["錄音"] = new[] { "录音", "Recording", "録音" },
     ["語音輸入（Beta）"] = new[] { "语音输入（Beta）", "Voice input (Beta)", "音声入力（ベータ）" },
     ["語音輸入鍵"] = new[] { "语音输入键", "Voice input shortcut", "音声入力キー" },
-    ["辨識模型"] = new[] { "辨识模型", "Recognition model", "認識モデル" },
+    ["辨識模型"] = new[] { "识别模型", "Recognition model", "認識モデル" },
     ["語音模型"] = new[] { "语音模型", "Speech model", "音声モデル" },
     ["選字行為"] = new[] { "选字行为", "Candidate selection", "候補選択" },
     ["選字起點"] = new[] { "选字起点", "Selection starts at", "選択開始位置" },
@@ -2102,99 +2193,347 @@ internal static class InterfaceLanguage {
     ["操作方式"] = new[] { "操作方式", "Controls", "操作" },
     ["選字鍵"] = new[] { "选字键", "Selection keys", "選択キー" },
     ["數字鍵盤選字"] = new[] { "数字键盘选字", "Select with keypad", "テンキーで選択" },
-    ["滾輪捲動候選列"] = new[] { "滚轮卷动候选列", "Scroll candidates with mouse wheel", "ホイールで候補をスクロール" },
-    ["組字與送出"] = new[] { "组字与送出", "Composition and commit", "入力と確定" },
-    ["空白鍵"] = new[] { "空白键", "Space", "スペースキー" },
+    ["滾輪捲動候選列"] = new[] { "滚轮滚动候选栏", "Scroll candidates with mouse wheel", "ホイールで候補をスクロール" },
+    ["組字與送出"] = new[] { "组字与提交", "Composition and commit", "入力と確定" },
+    ["空白鍵"] = new[] { "空格键", "Space", "スペースキー" },
     ["Enter 鍵"] = new[] { "Enter 键", "Enter", "Enter キー" },
-    ["加詞後游標"] = new[] { "加词后游标", "Cursor after adding a word", "単語追加後のカーソル" },
+    ["加詞後游標"] = new[] { "加词后光标", "Cursor after adding a word", "単語追加後のカーソル" },
     ["顯示與排列"] = new[] { "显示与排列", "Layout", "表示と配置" },
     ["輸入時顯示候選字"] = new[] { "输入时显示候选字", "Show candidates while typing", "入力中に候補を表示" },
     ["候選字排列"] = new[] { "候选字排列", "Candidate layout", "候補の配置" },
-    ["每列欄數"] = new[] { "每列栏数", "Columns per row", "列数" },
-    ["候選列寬度"] = new[] { "候选列宽度", "Candidate width", "候補の幅" },
+    ["每列欄數"] = new[] { "每行列数", "Columns per row", "列数" },
+    ["候選列寬度"] = new[] { "候选栏宽度", "Candidate width", "候補の幅" },
     ["顏色與效果"] = new[] { "颜色与效果", "Colors and effects", "色と効果" },
     ["外觀"] = new[] { "外观", "Appearance", "外観" },
     ["主題色"] = new[] { "主题色", "Theme color", "テーマ色" },
     ["顯示切換提示"] = new[] { "显示切换提示", "Show mode indicator", "切り替え通知を表示" },
     ["切換提示色"] = new[] { "切换提示色", "Indicator color", "通知の色" },
-    ["顯示全半形底色"] = new[] { "显示全半形底色", "Show width background", "全角・半角の背景色を表示" },
+    ["顯示全半形底色"] = new[] { "显示全角/半角底色", "Show width background", "全角・半角の背景色を表示" },
     ["整句預覽"] = new[] { "整句预览", "Sentence preview", "文のプレビュー" },
     ["輸入時"] = new[] { "输入时", "While typing", "入力時" },
     ["選字時"] = new[] { "选字时", "While selecting", "選択時" },
-    ["獨立輸入視窗"] = new[] { "独立输入视窗", "Separate input window", "独立した入力ウィンドウ" },
-    ["個人化學習"] = new[] { "个人化学习", "Personalized learning", "個人学習" },
+    ["獨立輸入視窗"] = new[] { "独立输入窗口", "Separate input window", "独立した入力ウィンドウ" },
+    ["個人化學習"] = new[] { "个性化学习", "Personalized learning", "個人学習" },
     ["記住選過的字"] = new[] { "记住选过的字", "Remember selections", "選択を記憶" },
-    ["選字紀錄"] = new[] { "选字纪录", "Selection history", "選択履歴" },
+    ["選字紀錄"] = new[] { "选字记录", "Selection history", "選択履歴" },
     ["中文詞庫"] = new[] { "中文词库", "Chinese dictionary", "中国語辞書" },
-    ["自訂詞"] = new[] { "自订词", "Custom words", "ユーザー単語" },
+    ["自訂詞"] = new[] { "自定义词", "Custom words", "ユーザー単語" },
     ["排除詞"] = new[] { "排除词", "Excluded words", "除外単語" },
-    ["日文詞庫"] = new[] { "日文词库", "Japanese dictionary", "日本語辞書" },
-    ["日文自訂詞"] = new[] { "日文自订词", "Custom Japanese words", "日本語の登録単語" },
-    ["日文排除詞"] = new[] { "日文排除词", "Excluded Japanese words", "日本語の除外単語" },
-    ["資料位置"] = new[] { "资料位置", "Data location", "保存場所" },
-    ["資料夾"] = new[] { "资料夹", "Folder", "フォルダ" },
+    ["日文詞庫"] = new[] { "日语词库", "Japanese dictionary", "日本語辞書" },
+    ["日文自訂詞"] = new[] { "日语自定义词", "Custom Japanese words", "日本語の登録単語" },
+    ["日文排除詞"] = new[] { "日语排除词", "Excluded Japanese words", "日本語の除外単語" },
+    ["資料位置"] = new[] { "数据位置", "Data location", "保存場所" },
+    ["資料夾"] = new[] { "文件夹", "Folder", "フォルダ" },
     ["本機打字統計"] = new[] { "本机打字统计", "Local typing statistics", "ローカル入力統計" },
     ["單鍵敲擊提醒"] = new[] { "单键敲击提醒", "Keystroke reminder", "打鍵数の通知" },
-    ["鍵盤外形"] = new[] { "键盘外形", "Keyboard shape", "キーボード形状" },
+    ["鍵盤外形"] = new[] { "键盘类型", "Keyboard shape", "キーボード形状" },
     ["鍵帽配置"] = new[] { "键帽配置", "Key layout", "キー配列" },
     ["使用概況"] = new[] { "使用概况", "Usage", "使用状況" },
-    ["恢復原廠設定"] = new[] { "恢复原厂设定", "Restore defaults", "初期設定に戻す" },
+    ["恢復原廠設定"] = new[] { "恢撤销厂设置", "Restore defaults", "初期設定に戻す" },
     ["自動檢查更新"] = new[] { "自动检查更新", "Check automatically", "自動で更新を確認" },
-    ["更新設定"] = new[] { "更新设定", "Update settings", "更新設定" },
-    ["Space 選字　　Enter 送出　　單按 Shift 切換語言"] = new[] { "Space 选字　　Enter 送出　　单按 Shift 切换语言", "Space: choose    Enter: commit    Shift: switch language", "Space で選択　Enter で確定　Shift で言語切替" },
-    ["全形"] = new[] { "全形", "Full width", "全角" },
-    ["編輯自訂詞…"] = new[] { "编辑自订词…", "Edit custom words…", "ユーザー単語を編集…" },
+    ["更新設定"] = new[] { "更新设置", "Update settings", "更新設定" },
+    ["Space 選字　　Enter 送出　　單按 Shift 切換語言"] = new[] { "Space 选字　　Enter 提交　　轻按 Shift 切换语言", "Space: choose    Enter: commit    Shift: switch language", "Space で選択　Enter で確定　Shift で言語切替" },
+    ["全形"] = new[] { "全角", "Full width", "全角" },
+    ["編輯自訂詞…"] = new[] { "编辑自定义词…", "Edit custom words…", "ユーザー単語を編集…" },
     ["編輯排除詞…"] = new[] { "编辑排除词…", "Edit excluded words…", "除外単語を編集…" },
     ["檢查 Project Key 安裝"] = new[] { "检查 Project Key 安装", "Check Project Key installation", "Project Key のインストールを確認" },
     ["更新到 "] = new[] { "更新到 ", "Update to ", "更新先：" },
-    ["拼音與雙拼"] = new[] { "拼音与双拼", "Pinyin and Shuangpin", "ピンインと双拼" },
+    ["拼音與雙拼"] = new[] { "拼音和双拼", "Pinyin and Shuangpin", "ピンインと双拼" },
     ["ㄅ半模式"] = new[] { "ㄅ半模式", "BoBan mode", "ㄅ半モード" },
-    ["輸入聲調後用方向鍵選字，空白鍵翻頁"] = new[] { "输入声调后用方向键选字，空白键翻页", "After a tone, use arrows to select and Space to page", "声調入力後、矢印で選択、スペースでページ移動" },
-    ["ㄕㄉㄜ 直接成「是的」"] = new[] { "ㄕㄉㄜ 直接成「是的」", "Type ㄕㄉㄜ for 是的", "ㄕㄉㄜ で「是的」を入力" },
+    ["輸入聲調後用方向鍵選字，空白鍵翻頁"] = new[] { "输入声调后用方向键选字，空格键翻页", "After a tone, use arrows to select and Space to page", "声調入力後、矢印で選択、スペースでページ移動" },
+    ["ㄕㄉㄜ 直接成「是的」"] = new[] { "ㄕㄉㄜ 直接成“是的”", "Type ㄕㄉㄜ for 是的", "ㄕㄉㄜ で「是的」を入力" },
     ["開啟後無法用數字標聲調"] = new[] { "开启后无法用数字标声调", "Disables tone numbers", "数字による声調入力は無効になります" },
-    ["超過上限時，自動送出前面的完整詞，保留後面的音節供修改"] = new[] { "超过上限时，自动送出前面的完整词，保留后面的音节供修改", "Commit earlier words and keep the latest syllables editable", "先頭の単語を確定し、末尾の音節を編集可能にします" },
+    ["超過上限時，自動送出前面的完整詞，保留後面的音節供修改"] = new[] { "超过上限时，自动提交前面的完整词，保留后面的音节供修改", "Commit earlier words and keep the latest syllables editable", "先頭の単語を確定し、末尾の音節を編集可能にします" },
     ["組字區顯示按下的雙拼鍵，不展開為漢語拼音"] = new[] { "组字区显示按下的双拼键，不展开为汉语拼音", "Show typed keys instead of expanded Pinyin", "ピンインに展開せず、押したキーを表示します" },
-    ["ㄨㄇ 成「我們」"] = new[] { "ㄨㄇ 成「我们」", "Type ㄨㄇ for 我們", "ㄨㄇ で「我們」を入力" },
-    ["ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出"] = new[] { "ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出", "Include similar sounds such as ㄓ/ㄗ and ㄣ/ㄥ", "ㄓ/ㄗ、ㄣ/ㄥ などの類似音も表示します" },
-    ["中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub"] = new[] { "中文模式直接输入英文与中英混合词，如 USB线、CP值、GitHub", "Type English and mixed terms such as USB線, CP值 and GitHub in Chinese mode", "中国語モードで英語や USB線、CP值、GitHub などを入力できます" },
-    ["關閉後，切換語言時會略過英文"] = new[] { "关闭后，切换语言时会略过英文", "Skip English when disabled", "オフの場合は英語をスキップします" },
-    ["切換英文與上次使用的語言。關閉 Shift 切換時可輪流切換所有語言"] = new[] { "切换英文与上次使用的语言。关闭 Shift 切换时可轮流切换所有语言", "Switch between English and the previous language. Cycle through all languages if Shift switching is off.", "英語と前の言語を切り替えます。Shift 切り替えがオフの場合は全言語を順番に切り替えます" },
-    ["開頭可當注音時，「up next」列在「next」前"] = new[] { "开头可当注音时，「up next」列在「next」前", "Rank “up next” before “next” when the first letters also match Zhuyin.", "先頭が注音としても読める場合に「next」より「up next」を優先します" },
-    ["多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 Tab 轉換"] = new[] { "多一个「あ」模式：打罗马字、注音或かな成假名与汉字，打错中、日模式时按 Tab 转换", "Use Romaji, Zhuyin or kana to enter Japanese. Press Tab to correct the input mode.", "ローマ字、注音、かなで日本語を入力。入力モードを間違えたら Tab で変換します" },
-    ["停用日文選字學習、打字統計和再變換"] = new[] { "停用日文选字学习、打字统计和再变换", "Disable Japanese learning, statistics and reconversion.", "日本語の学習、統計、再変換を無効にします" },
-    ["先顯示假名，按空白鍵才轉換漢字"] = new[] { "先显示假名，按空白键才转换汉字", "Show kana first and press Space to convert to kanji.", "かなを表示してからスペースで漢字に変換します" },
-    ["單按回到上次使用的語言，連按可輪流切換已啟用的語言"] = new[] { "单按回到上次使用的语言，连按可轮流切换已启用的语言", "Tap to return to the previous language. Tap repeatedly to cycle through enabled languages.", "一度押すと前の言語に戻り、連打すると有効な言語を順に切り替えます" },
+    ["ㄨㄇ 成「我們」"] = new[] { "ㄨㄇ 成“我们”", "Type ㄨㄇ for 我們", "ㄨㄇ で「我們」を入力" },
+    ["ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出"] = new[] { "ㄓ/ㄗ、ㄣ/ㄥ 等的字也显示", "Include similar sounds such as ㄓ/ㄗ and ㄣ/ㄥ", "ㄓ/ㄗ、ㄣ/ㄥ などの類似音も表示します" },
+    ["中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub"] = new[] { "中文模式直接输入英语与中英混合词，如 USB线、CP值、GitHub", "Type English and mixed terms such as USB線, CP值 and GitHub in Chinese mode", "中国語モードで英語や USB線、CP值、GitHub などを入力できます" },
+    ["關閉後，切換語言時會略過英文"] = new[] { "关闭后，切换语言时会略过英语", "Skip English when disabled", "オフの場合は英語をスキップします" },
+    ["切換英文與上次使用的語言。關閉 Shift 切換時可輪流切換所有語言"] = new[] { "切换英语与上次使用的语言。关闭 Shift 切换时可轮流切换所有语言", "Switch between English and the previous language. Cycle through all languages if Shift switching is off.", "英語と前の言語を切り替えます。Shift 切り替えがオフの場合は全言語を順番に切り替えます" },
+    ["開頭可當注音時，「up next」列在「next」前"] = new[] { "开头可当注音时，“up next”列在“next”前", "Rank “up next” before “next” when the first letters also match Zhuyin.", "先頭が注音としても読める場合に「next」より「up next」を優先します" },
+    ["多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 Tab 轉換"] = new[] { "多一个“あ”模式：打罗马字、注音或かな成假名与汉字，打错中、日模式时按 Tab 转换", "Use Romaji, Zhuyin or kana to enter Japanese. Press Tab to correct the input mode.", "ローマ字、注音、かなで日本語を入力。入力モードを間違えたら Tab で変換します" },
+    ["停用日文選字學習、打字統計和再變換"] = new[] { "停用日语选字学习、打字统计和再变换", "Disable Japanese learning, statistics and reconversion.", "日本語の学習、統計、再変換を無効にします" },
+    ["先顯示假名，按空白鍵才轉換漢字"] = new[] { "先显示假名，按空格键才转换汉字", "Show kana first and press Space to convert to kanji.", "かなを表示してからスペースで漢字に変換します" },
+    ["單按回到上次使用的語言，連按可輪流切換已啟用的語言"] = new[] { "轻按回到上次使用的语言，连按可轮流切换已启用的语言", "Tap to return to the previous language. Tap repeatedly to cycle through enabled languages.", "一度押すと前の言語に戻り、連打すると有効な言語を順に切り替えます" },
     ["繁體中文與簡體中文都啟用時可用"] = new[] { "繁体中文与简体中文都启用时可用", "Requires both Traditional and Simplified Chinese.", "繁体字と簡体字の両方を有効にしてください" },
-    ["全形時英數與符號打成全形"] = new[] { "全形时英数与符号打成全形", "Use full-width letters, numbers and symbols.", "英数字と記号を全角で入力します" },
-    ["中文模式下搭配標點鍵輸入全形標點；選 Ctrl 時，Shift+標點鍵輸入半形"] = new[] { "中文模式下搭配标点键输入全形标点；选 Ctrl 时，Shift+标点键输入半形", "Hold this key for full-width punctuation. With Ctrl selected, Shift produces half-width punctuation.", "このキーで全角の句読点を入力します。Ctrl 選択時は Shift で半角になります" },
-    ["用英文輸入 ji3，按 Tab 成「我」，開日文時 kitte 成「切手」"] = new[] { "用英文输入 ji3，按 Tab 成「我」，开日文时 kitte 成「切手」", "Type ji3 in English and press Tab for 我, or kitte for 切手 with Japanese enabled.", "英語で ji3 と入力し Tab で「我」に変換。日本語が有効なら kitte で「切手」に変換します" },
-    ["中文或日文（羅馬字）模式打的 hello 按 Tab 成英文，注音也列入候選"] = new[] { "中文或日文（罗马字）模式打的 hello 按 Tab 成英文，注音也列入候选", "Press Tab to convert hello to English in Chinese or Romaji mode. Zhuyin is also offered.", "中国語・ローマ字モードで hello を Tab で英語に変換。注音も候補に表示します" },
-    ["按住語音輸入鍵說話，放開後輸入；連按兩下則持續錄音"] = new[] { "按住语音输入键说话，放开后输入；连按两下则持续录音", "Hold to speak and release to insert. Double-tap for continuous recording.", "押しながら話し、離すと入力します。連続録音は二度押しします" },
+    ["全形時英數與符號打成全形"] = new[] { "全角时英数与符号打成全角", "Use full-width letters, numbers and symbols.", "英数字と記号を全角で入力します" },
+    ["中文模式下搭配標點鍵輸入全形標點；選 Ctrl 時，Shift+標點鍵輸入半形"] = new[] { "中文模式下搭配标点键输入全角标点；选 Ctrl 时，Shift+标点键输入半角", "Hold this key for full-width punctuation. With Ctrl selected, Shift produces half-width punctuation.", "このキーで全角の句読点を入力します。Ctrl 選択時は Shift で半角になります" },
+    ["用英文輸入 ji3，按 Tab 成「我」，開日文時 kitte 成「切手」"] = new[] { "用英语输入 ji3，按 Tab 成“我”，开日语时 kitte 成“切手”", "Type ji3 in English and press Tab for 我, or kitte for 切手 with Japanese enabled.", "英語で ji3 と入力し Tab で「我」に変換。日本語が有効なら kitte で「切手」に変換します" },
+    ["中文或日文（羅馬字）模式打的 hello 按 Tab 成英文，注音也列入候選"] = new[] { "中文或日语（罗马字）模式打的 hello 按 Tab 成英语，注音也列入候选", "Press Tab to convert hello to English in Chinese or Romaji mode. Zhuyin is also offered.", "中国語・ローマ字モードで hello を Tab で英語に変換。注音も候補に表示します" },
+    ["按住語音輸入鍵說話，放開後輸入；連按兩下則持續錄音"] = new[] { "按住语音输入键说话，放开后输入；连双击则持续录音", "Hold to speak and release to insert. Double-tap for continuous recording.", "押しながら話し、離すと入力します。連続録音は二度押しします" },
     ["開啟語音輸入時只用來錄音，App 收不到"] = new[] { "开启语音输入时只用来录音，App 收不到", "While enabled, this key is reserved for recording.", "有効時は録音専用キーになり、アプリには送信されません" },
     ["語音輸入使用的模型；可兩個都下載，切換後立即改用"] = new[] { "语音输入使用的模型；可两个都下载，切换后立即改用", "Download both models and switch between them instantly.", "両方のモデルをダウンロードしてすぐに切り替えられます" },
-    ["開啟選字時，先選游標前或游標後的詞"] = new[] { "开启选字时，先选游标前或游标后的词", "Select the word before or after the cursor first.", "カーソルの前後どちらの単語から選択するかを指定します" },
+    ["開啟選字時，先選游標前或游標後的詞"] = new[] { "开启选字时，先选光标前或光标后的词", "Select the word before or after the cursor first.", "カーソルの前後どちらの単語から選択するかを指定します" },
     ["選字後移到下一個可能選錯的字"] = new[] { "选字后移到下一个可能选错的字", "Jump to the next possible error after selecting a candidate.", "選択後に次の誤変換候補へ移動します" },
-    ["送出後列出常接的詞，Shift 加數字選取"] = new[] { "送出后列出常接的词，Shift 加数字选取", "Show likely next words after committing. Select with Shift and a number.", "確定後に予測候補を表示します。Shift と数字で選択します" },
+    ["送出後列出常接的詞，Shift 加數字選取"] = new[] { "提交后显示常接的词，Shift 加数字选取", "Show likely next words after committing. Select with Shift and a number.", "確定後に予測候補を表示します。Shift と数字で選択します" },
     ["選字時用這些鍵選取；設為字母時，選字中按這些字母不會接著打字"] = new[] { "选字时用这些键选取；设为字母时，选字中按这些字母不会接着打字", "These keys select candidates. Letter keys will not enter text during selection.", "候補選択に使うキーです。選択中は指定した文字キーで入力できません" },
-    ["打字時用數字鍵盤選候選列的字"] = new[] { "打字时用数字键盘选候选列的字", "Use the numeric keypad to select candidates while typing.", "入力中はテンキーで候補を選択します" },
-    ["在候選視窗上捲動時逐列移動"] = new[] { "在候选视窗上卷动时逐列移动", "Scroll one row at a time in the candidate window.", "候補ウィンドウで一行ずつスクロールします" },
-    ["組字時按空白鍵的動作；注音還沒打完時一律當作一聲，選「無動作」時按 ↓ 選字"] = new[] { "组字时按空白键的动作；注音还没打完时一律当作一声，选「无动作」时按 ↓ 选字", "Space marks the first tone in incomplete Zhuyin. With no action assigned, use ↓ to select.", "注音の入力途中では第一声になります。動作なしの場合は ↓ で候補を選択します" },
-    ["組字時按 Enter 的動作；送出整句會把沒加聲調的音節也換成字"] = new[] { "组字时按 Enter 的动作；送出整句会把没加声调的音节也换成字", "Committing the sentence also converts syllables without tones.", "文全体を確定すると声調のない音節も変換します" },
-    ["組字時用 Shift+方向鍵加入自訂詞後的游標位置"] = new[] { "组字时用 Shift+方向键加入自订词后的游标位置", "Cursor position after adding a word with Shift and arrow keys.", "Shift と矢印で単語を追加した後のカーソル位置です" },
-    ["關閉後可按 ↓ 選字，整句預覽仍依下方設定顯示"] = new[] { "关闭后可按 ↓ 选字，整句预览仍依下方设定显示", "When off, press ↓ to select. Sentence preview follows the settings below.", "オフの場合は ↓ で選択します。文のプレビューは下の設定に従います" },
-    ["直式一行一個候選字，↑↓ 選字，←→ 換頁"] = new[] { "直式一行一个候选字，↑↓ 选字，←→ 换页", "In vertical layout, use ↑↓ to select and ←→ to change pages.", "縦表示では ↑↓ で選択し、←→ でページを移動します" },
+    ["打字時用數字鍵盤選候選列的字"] = new[] { "打字时用数字键盘选候选栏的字", "Use the numeric keypad to select candidates while typing.", "入力中はテンキーで候補を選択します" },
+    ["在候選視窗上捲動時逐列移動"] = new[] { "在候选窗口上滚动时逐行移动", "Scroll one row at a time in the candidate window.", "候補ウィンドウで一行ずつスクロールします" },
+    ["組字時按空白鍵的動作；注音還沒打完時一律當作一聲，選「無動作」時按 ↓ 選字"] = new[] { "组字时按空格键的动作；注音还没打完时一律当作一声，选“无动作”时按 ↓ 选字", "Space marks the first tone in incomplete Zhuyin. With no action assigned, use ↓ to select.", "注音の入力途中では第一声になります。動作なしの場合は ↓ で候補を選択します" },
+    ["組字時按 Enter 的動作；送出整句會把沒加聲調的音節也換成字"] = new[] { "组字时按 Enter 的动作；提交整句会把没加声调的音节也换成字", "Committing the sentence also converts syllables without tones.", "文全体を確定すると声調のない音節も変換します" },
+    ["組字時用 Shift+方向鍵加入自訂詞後的游標位置"] = new[] { "组字时用 Shift+方向键添加自定义词后的光标位置", "Cursor position after adding a word with Shift and arrow keys.", "Shift と矢印で単語を追加した後のカーソル位置です" },
+    ["關閉後可按 ↓ 選字，整句預覽仍依下方設定顯示"] = new[] { "关闭后可按 ↓ 选字，整句预览仍依下方设置显示", "When off, press ↓ to select. Sentence preview follows the settings below.", "オフの場合は ↓ で選択します。文のプレビューは下の設定に従います" },
+    ["直式一行一個候選字，↑↓ 選字，←→ 換頁"] = new[] { "纵向一行一个候选字，↑↓ 选字，←→ 换页", "In vertical layout, use ↑↓ to select and ←→ to change pages.", "縦表示では ↑↓ で選択し、←→ でページを移動します" },
     ["自動隨候選字長短排列；固定時每格等寬"] = new[] { "自动随候选字长短排列；固定时每格等宽", "Automatic fits each candidate. Fixed uses equal widths.", "自動では候補の長さに合わせ、固定では幅を揃えます" },
-    ["模糊需要 KDE、GNOME、niri，或開了輸入法模糊的 Hyprland。"] = new[] { "模糊需要 KDE、GNOME、niri，或开了输入法模糊的 Hyprland。", "Blur requires KDE, GNOME, niri or Hyprland with input method blur enabled.", "ぼかしには KDE、GNOME、niri または入力メソッドのぼかしを有効にした Hyprland が必要です。" },
-    ["切換語言、全半形或繁簡時，在游標旁顯示目前的模式"] = new[] { "切换语言、全半形或繁简时，在游标旁显示目前的模式", "Show the current mode by the cursor when switching language, width or script.", "言語、文字幅、字体を切り替えたときにカーソル付近にモードを表示します" },
-    ["切換語言或全形時的浮動提示顏色"] = new[] { "切换语言或全形时的浮动提示颜色", "Color of the language and width indicator.", "言語や全角・半角の切り替え表示の色です" },
-    ["關閉後，浮動提示只顯示語言圖示，仍可切換全半形"] = new[] { "关闭后，浮动提示只显示语言图示，仍可切换全半形", "When off, show only the language icon. Width switching remains available.", "オフの場合は言語アイコンのみ表示します。文字幅は引き続き切り替えられます" },
-    ["候選視窗上方列出整句，標出可疑字"] = new[] { "候选视窗上方列出整句，标出可疑字", "Show the sentence above candidates and highlight possible errors.", "候補の上に文を表示し、誤変換の可能性がある文字を強調します" },
-    ["整句只顯示在候選視窗，App 內先放一個空白"] = new[] { "整句只显示在候选视窗，App 内先放一个空白", "Show composition in the candidate window and insert a temporary space in the app.", "文は候補ウィンドウだけに表示し、アプリには一時的に空白を挿入します" },
+    ["模糊需要 KDE、GNOME、niri，或開了輸入法模糊的 Hyprland。"] = new[] { "模糊需要 KDE、GNOME、niri，或开了输入法模糊效果的 Hyprland。", "Blur requires KDE, GNOME, niri or Hyprland with input method blur enabled.", "ぼかしには KDE、GNOME、niri または入力メソッドのぼかしを有効にした Hyprland が必要です。" },
+    ["切換語言、全半形或繁簡時，在游標旁顯示目前的模式"] = new[] { "切换语言、全角/半角或繁简时，在光标旁显示当前的模式", "Show the current mode by the cursor when switching language, width or script.", "言語、文字幅、字体を切り替えたときにカーソル付近にモードを表示します" },
+    ["切換語言或全形時的浮動提示顏色"] = new[] { "切换语言或全角时的浮动提示颜色", "Color of the language and width indicator.", "言語や全角・半角の切り替え表示の色です" },
+    ["關閉後，浮動提示只顯示語言圖示，仍可切換全半形"] = new[] { "关闭后，浮动提示只显示语言图示，仍可切换全角/半角", "When off, show only the language icon. Width switching remains available.", "オフの場合は言語アイコンのみ表示します。文字幅は引き続き切り替えられます" },
+    ["候選視窗上方列出整句，標出可疑字"] = new[] { "候选窗口上方显示整句，标出可疑字", "Show the sentence above candidates and highlight possible errors.", "候補の上に文を表示し、誤変換の可能性がある文字を強調します" },
+    ["整句只顯示在候選視窗，App 內先放一個空白"] = new[] { "整句只显示在候选窗口，App 内先放一个空格", "Show composition in the candidate window and insert a temporary space in the app.", "文は候補ウィンドウだけに表示し、アプリには一時的に空白を挿入します" },
     ["選過的字之後排在前面"] = new[] { "选过的字之后排在前面", "Rank previously selected words higher.", "以前選択した単語を優先します" },
     ["每行一個詞，可只寫詞或附注音／拼音，如 小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ"] = new[] { "每行一个词，可只写词或附注音／拼音，如 小键 ㄒㄧㄠˇ-ㄐㄧㄢˋ", "One word per line, optionally followed by Zhuyin or Pinyin, e.g. 小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ", "一行に一語。注音やピンインを追加できます。例：小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ" },
-    ["選字時按 Delete 也會加入"] = new[] { "选字时按 Delete 也会加入", "Press Delete during selection to add a word here.", "候補選択中に Delete でも追加できます" },
+    ["選字時按 Delete 也會加入"] = new[] { "选字时按 Delete 也会添加", "Press Delete during selection to add a word here.", "候補選択中に Delete でも追加できます" },
     ["每行一個詞和讀音，如 漢字 か-ん-じ"] = new[] { "每行一个词和读音，如 汉字 か-ん-じ", "One word and reading per line, e.g. 漢字 か-ん-じ", "一行に単語と読みを入力します。例：漢字 か-ん-じ" },
-    ["自訂詞、排除詞與選字紀錄存放處"] = new[] { "自订词、排除词与选字纪录存放处", "Stores custom words, exclusions and selection history.", "登録単語、除外単語、選択履歴の保存場所です" },
+    ["自訂詞、排除詞與選字紀錄存放處"] = new[] { "自定义词、排除词与选字记录存放处", "Stores custom words, exclusions and selection history.", "登録単語、除外単語、選択履歴の保存場所です" },
+    ["鍵盤排列"] = new[] { "键盘布局", "Keyboard layout", "キーボード配列" },
+    ["方案"] = new[] { "方案", "Scheme", "方式" },
+    ["拼音（Beta）"] = new[] { "拼音（Beta）", "Pinyin (Beta)", "ピンイン（ベータ）" },
+    ["大千"] = new[] { "大千", "Standard (Daqian)", "標準（大千）" },
+    ["倚天"] = new[] { "倚天", "Eten", "倚天" },
+    ["許氏"] = new[] { "许氏", "Hsu", "許氏" },
+    ["倚天 26 鍵"] = new[] { "倚天 26 键", "Eten 26", "倚天 26 キー" },
+    ["與繁體相同"] = new[] { "与繁体相同", "Same as Traditional", "繁体字と同じ" },
+    ["漢語拼音"] = new[] { "汉语拼音", "Hanyu Pinyin", "漢語ピンイン" },
+    ["注音二式"] = new[] { "注音二式", "MPS II", "注音符号第二式" },
+    ["耶魯拼音"] = new[] { "耶鲁拼音", "Yale", "イェール式" },
+    ["華羅拼音"] = new[] { "华罗拼音", "Hua Luo", "華羅式" },
+    ["通用拼音"] = new[] { "通用拼音", "Tongyong Pinyin", "通用ピンイン" },
+    ["威妥瑪拼音"] = new[] { "威妥玛拼音", "Wade–Giles", "ウェード式" },
+    ["國語羅馬字"] = new[] { "国语罗马字", "Gwoyeu Romatzyh", "国語ローマ字" },
+    ["拉丁化新文字"] = new[] { "拉丁化新文字", "Latinxua Sin Wenz", "ラテン化新文字" },
+    ["郵政式拼音"] = new[] { "邮政式拼音", "Postal romanization", "郵政式" },
+    ["法式拼音"] = new[] { "法式拼音", "French romanization", "フランス式" },
+    ["德式拼音"] = new[] { "德式拼音", "German romanization", "ドイツ式" },
+    ["微軟"] = new[] { "微软", "Microsoft", "マイクロソフト" },
+    ["搜狗"] = new[] { "搜狗", "Sogou", "捜狗" },
+    ["小鶴"] = new[] { "小鹤", "Xiaohe", "小鶴" },
+    ["自然碼"] = new[] { "自然码", "Ziranma", "自然碼" },
+    ["紫光"] = new[] { "紫光", "Ziguang", "紫光" },
+    ["智能 ABC"] = new[] { "智能 ABC", "Intelligent ABC", "智能 ABC" },
+    ["拼音加加"] = new[] { "拼音加加", "Pinyin Jiajia", "拼音加加" },
+    ["國標"] = new[] { "国标", "GB standard", "中国国家標準" },
+    ["不限"] = new[] { "不限", "Unlimited", "制限なし" },
+    ["羅馬字（shi：し）"] = new[] { "罗马字（shi：し）", "Romaji (shi → し)", "ローマ字（shi → し）" },
+    ["注音（ㄒㄧ：し）"] = new[] { "注音（ㄒㄧ：し）", "Zhuyin (ㄒㄧ → し)", "注音（ㄒㄧ → し）" },
+    ["JIS かな（d：し）"] = new[] { "JIS かな（d：し）", "JIS kana (d → し)", "JIS かな（d → し）" },
+    ["游標後（Windows）"] = new[] { "光标后（Windows）", "After cursor (Windows)", "カーソルの後ろ（Windows）" },
+    ["游標前（macOS）"] = new[] { "光标前（macOS）", "Before cursor (macOS)", "カーソルの前（macOS）" },
+    ["自訂"] = new[] { "自定义", "Custom", "カスタム" },
+    ["自訂選字鍵"] = new[] { "自定义选字键", "Custom selection keys", "候補選択キーのカスタマイズ" },
+    ["輸入空白"] = new[] { "输入空格", "Insert space", "スペースを入力" },
+    ["送出整句"] = new[] { "提交整句", "Commit sentence", "文全体を確定" },
+    ["無動作"] = new[] { "无动作", "Do nothing", "何もしない" },
+    ["原樣送出"] = new[] { "原样提交", "Commit as typed", "そのまま確定" },
+    ["移到選取尾端"] = new[] { "移到选取尾端", "End of selection", "選択範囲の末尾" },
+    ["移到句尾"] = new[] { "移到句尾", "End of sentence", "文末" },
+    ["停在原地"] = new[] { "停在原地", "Keep position", "移動しない" },
+    ["橫式"] = new[] { "横向", "Horizontal", "横並び" },
+    ["直式"] = new[] { "纵向", "Vertical", "縦並び" },
+    ["自動"] = new[] { "自动", "Automatic", "自動" },
+    ["固定"] = new[] { "固定", "Fixed", "固定" },
+    ["淺色"] = new[] { "浅色", "Light", "ライト" },
+    ["深色"] = new[] { "深色", "Dark", "ダーク" },
+    ["模糊"] = new[] { "模糊", "Blur", "ぼかし" },
+    ["永遠"] = new[] { "永远", "Always", "常に表示" },
+    ["有可疑字時"] = new[] { "有可疑字时", "Only for possible errors", "誤変換の可能性がある場合のみ" },
+    ["依鍵盤外形"] = new[] { "依键盘类型", "Match keyboard", "キーボードに合わせる" },
+    ["美式 QWERTY"] = new[] { "美式 QWERTY", "US QWERTY", "米国 QWERTY" },
+    ["德文 QWERTZ"] = new[] { "德文 QWERTZ", "German QWERTZ", "ドイツ語 QWERTZ" },
+    ["法文 AZERTY"] = new[] { "法文 AZERTY", "French AZERTY", "フランス語 AZERTY" },
+    ["日文 JIS"] = new[] { "日语 JIS", "Japanese JIS", "日本語 JIS" },
+    ["隱藏字母與符號"] = new[] { "隐藏字母与符号", "Hide letters and symbols", "英字と記号を非表示" },
+    ["少"] = new[] { "少", "Low", "少" },
+    ["多"] = new[] { "多", "High", "多" },
+    ["鍵盤熱力圖"] = new[] { "键盘热力图", "Keyboard heat map", "キーボードのヒートマップ" },
+    ["手指負荷估算（主鍵區，不含空白鍵）"] = new[] { "手指负荷估算（主键区，不含空格键）", "Estimated finger load (main keys, excluding Space)", "指ごとの推定負荷（メインキーのみ、スペースを除く）" },
+    ["最近 7 個使用日 · 擊鍵數"] = new[] { "最近 7 个使用日 · 击键数", "Keystrokes on the last 7 active days", "直近の使用日 7 日間の打鍵数" },
+    ["左手"] = new[] { "左手", "Left hand", "左手" },
+    ["右手"] = new[] { "右手", "Right hand", "右手" },
+    ["點選按鍵查看次數"] = new[] { "点击按键查看次数", "Select a key to see its count", "キーを選択して打鍵数を確認" },
+    ["累計擊鍵"] = new[] { "累计击键次数", "Total keystrokes", "総打鍵数" },
+    ["送出字數"] = new[] { "提交字数", "Characters entered", "入力文字数" },
+    ["退格率"] = new[] { "退格率", "Backspace rate", "バックスペース使用率" },
+    ["只計算小鍵收到的按鍵和送出字數。不儲存文字、按鍵順序或上傳資料"] = new[] { "只计算小键收到的按键和提交字数。不保存文字、按键顺序或上传数据", "Only keystrokes and committed characters are counted. Text and key sequences are never saved. No data is uploaded.", "打鍵数と確定した文字数のみを集計します。入力内容やキーの順序は保存せず、データも送信しません。" },
+    ["各鍵累計達到指定次數時提醒，僅供估算"] = new[] { "各键累计达到指定次数时提醒，仅供估算", "Notify when a key reaches the estimated count.", "各キーが指定の打鍵数に達すると通知します。回数は目安です。" },
+    ["只影響統計顯示，不改變輸入方式"] = new[] { "只影响统计显示，不改变输入方式", "Only changes the statistics display.", "統計の表示だけを変更します。" },
+    ["尚無統計。開啟後打字，再切回這裡更新。"] = new[] { "尚无统计。开启后打字，再切回这里更新。", "No statistics yet. Enable tracking, type, then return here.", "統計はまだありません。有効にして入力し、この画面に戻ってください。" },
+    ["無法讀取統計"] = new[] { "无法读取统计", "Couldn’t read statistics", "統計を読み込めません" },
+    ["無法清除統計"] = new[] { "无法清除统计", "Couldn’t clear statistics", "統計を消去できません" },
+    ["清除統計…"] = new[] { "清除统计…", "Clear statistics…", "統計を消去…" },
+    ["清除所有打字統計？"] = new[] { "清除所有打字统计？", "Clear all typing statistics?", "入力統計をすべて消去しますか？" },
+    ["此操作無法復原。"] = new[] { "此操作无法撤销。", "This can’t be undone.", "この操作は取り消せません。" },
+    ["清除"] = new[] { "清除", "Clear", "消去" },
+    ["清除紀錄"] = new[] { "清除记录", "Clear history", "履歴を消去" },
+    ["編輯…"] = new[] { "编辑…", "Edit…", "編集…" },
+    ["顯示"] = new[] { "显示", "Show", "表示" },
+    ["恢復…"] = new[] { "恢复…", "Reset…", "リセット…" },
+    ["恢復設定"] = new[] { "恢复设置", "Reset settings", "設定をリセット" },
+    ["一併刪除資料"] = new[] { "一并删除数据", "Also delete data", "データも削除" },
+    ["恢復原廠設定？"] = new[] { "恢撤销厂设置？", "Restore default settings?", "設定を初期状態に戻しますか？" },
+    ["設定將改回預設值。「一併刪除資料」另刪除自訂詞、排除詞、選字紀錄與打字統計，無法復原；下載的選字模型保留。"] = new[] { "设置将改回默认值。“一并删除数据”另删除自定义词、排除词、选字记录与打字统计，无法撤销；下载的选字模型保留。", "Settings will return to their defaults. “Also delete data” permanently deletes custom and excluded words, selection history and typing statistics. Downloaded models are kept.", "設定を初期状態に戻します。「データも削除」を選ぶと登録単語、除外単語、選択履歴、入力統計も削除され、復元できません。ダウンロード済みのモデルは残ります。" },
+    ["重設"] = new[] { "重置", "Reset", "リセット" },
+    ["取消"] = new[] { "取消", "Cancel", "キャンセル" },
+    ["好"] = new[] { "确定", "OK", "OK" },
+    ["重試"] = new[] { "重试", "Retry", "再試行" },
+    ["無法開啟"] = new[] { "无法开启", "Couldn’t open", "開けません" },
+    ["無法儲存"] = new[] { "无法保存", "Couldn’t save", "保存できません" },
+    ["Fcitx5 沒有回應，設定沒有改變。"] = new[] { "Fcitx5 无响应，设置没有改变。", "Fcitx5 didn’t respond. Settings are unchanged.", "Fcitx5 が応答しないため、設定は変更されませんでした。" },
+    ["找不到資料夾"] = new[] { "找不到文件夹", "Folder not found", "フォルダが見つかりません" },
+    ["無法刪除資料"] = new[] { "无法删除数据", "Couldn’t delete data", "データを削除できません" },
+    ["設定已恢復，自訂詞、排除詞或選字紀錄仍在資料夾中。"] = new[] { "设置已恢复，自定义词、排除词或选字记录仍在文件夹中。", "Settings were reset. Some custom words, exclusions or history remain in the folder.", "設定をリセットしました。登録単語、除外単語、選択履歴の一部がフォルダに残っています。" },
+    ["每日在背景檢查新版本，有更新時於輸入法選單提示"] = new[] { "每日在后台检查新版本，有更新时于输入法菜单提示", "Check daily in the background and show available updates in the input method menu.", "毎日バックグラウンドで更新を確認し、入力メソッドのメニューで通知します。" },
+    ["歷史更新紀錄"] = new[] { "历史更新记录", "Version history", "更新履歴" },
+    ["專案資訊"] = new[] { "专案资讯", "Project information", "プロジェクト情報" },
+    ["版本"] = new[] { "版本", "Version", "バージョン" },
+    ["授權"] = new[] { "许可", "License", "ライセンス" },
+    ["引擎與詞庫"] = new[] { "引擎与词库", "Engine and dictionaries", "エンジンと辞書" },
+    ["貢獻者"] = new[] { "贡献者", "Contributors", "貢献者" },
+    ["程式碼貢獻"] = new[] { "代码贡献", "Code contributions", "コードの貢献" },
+    ["問題回報與建議"] = new[] { "问题回报与建议", "Bug reports and feedback", "不具合報告とご意見" },
+    ["讀不到設定：Fcitx5 沒有在執行，或沒有安裝 Project Key。"] = new[] { "读不到设置：Fcitx5 未运行，或没有安装 Project Key。", "Settings unavailable. Start Fcitx5 or install Project Key.", "設定を読み込めません。Fcitx5 を起動するか、Project Key をインストールしてください。" },
+    ["歡迎視窗"] = new[] { "欢迎窗口", "Welcome window", "ようこそ画面" },
+    ["大小"] = new[] { "大小", "Size", "サイズ" },
+    ["比例"] = new[] { "比例", "Scale", "拡大率" },
+    ["開啟設定"] = new[] { "开启设置", "Open Settings", "設定を開く" },
+    ["在 Finder 顯示"] = new[] { "在 Finder 显示", "Show in Finder", "Finder に表示" },
+    ["複製路徑"] = new[] { "复制路径", "Copy path", "パスをコピー" },
+    ["快速加入"] = new[] { "快速添加", "Quick add", "すばやく追加" },
+    ["要求權限…"] = new[] { "要求权限…", "Request access…", "アクセスを要求…" },
+    ["輔助使用權限"] = new[] { "辅助使用权限", "Accessibility access", "アクセシビリティの許可" },
+    ["已授權"] = new[] { "已许可", "Allowed", "許可済み" },
+    ["未授權"] = new[] { "未许可", "Not allowed", "未許可" },
+    ["請先切換至 Project Key"] = new[] { "请先切换至 Project Key", "Switch to Project Key first", "先に Project Key に切り替えてください" },
+    ["防止 Electron 等 App 誤觸 ⇥"] = new[] { "防止 Electron 等 App 误触 ⇥", "Prevent unintended Tab actions in Electron and other apps", "Electron などのアプリで意図しない Tab 操作を防ぐ" },
+    ["在系統層級攔截 ⇥，避免轉換或送出時同時觸發 App 的 Tab 動作；需授予「輔助使用」權限"] = new[] { "在系统层级拦截 ⇥，避免转换或提交时同时触发 App 的 Tab 动作；需授予“辅助使用”权限", "Intercept Tab during conversion or commit so the app doesn’t also respond. Requires Accessibility access.", "変換や確定時にアプリ側の Tab 操作を防ぎます。アクセシビリティの許可が必要です。" },
+    ["僅在有組字或出現 ⇥ 轉換提示時攔截 ⇥，一般按 ⇥ 不受影響"] = new[] { "仅在有组字或出现 ⇥ 转换提示时拦截 ⇥，一般按 ⇥ 不受影响", "Only intercept Tab during composition or when a conversion hint appears.", "入力中または変換のヒントが表示されたときだけ Tab を処理します。" },
+    ["無法加入，請到「設定 > 時間與語言 > 語言與地區」新增鍵盤"] = new[] { "无法添加，请到“设置 > 时间与语言 > 语言与地区”新增键盘", "Couldn’t add the keyboard. Go to Settings > Time & language > Language & region.", "キーボードを追加できませんでした。「設定」>「時刻と言語」>「言語と地域」で追加してください。" },
+    ["未安裝"] = new[] { "未安装", "Not installed", "未インストール" },
+    ["已安裝"] = new[] { "已安装", "Installed", "インストール済み" },
+    ["下載未完成"] = new[] { "下载未完成", "Incomplete download", "ダウンロード未完了" },
+    ["未下載"] = new[] { "未下载", "Not downloaded", "未ダウンロード" },
+    ["重新下載"] = new[] { "重新下载", "Download again", "再ダウンロード" },
+    ["下載"] = new[] { "下载", "Download", "ダウンロード" },
+    ["下載中 "] = new[] { "下载中 ", "Downloading ", "ダウンロード中" },
+    ["下載中 0%"] = new[] { "下载中 0%", "Downloading 0%", "ダウンロード中 0%" },
+    ["下載失敗"] = new[] { "下载失败", "Download failed", "ダウンロードに失敗しました" },
+    ["檢查失敗"] = new[] { "检查失败", "Check failed", "確認に失敗しました" },
+    ["無法下載"] = new[] { "无法下载", "Couldn’t download", "ダウンロードできません" },
+    ["移除"] = new[] { "删除", "Remove", "削除" },
+    ["無法移除"] = new[] { "无法删除", "Couldn’t remove", "削除できません" },
+    ["台灣黑熊"] = new[] { "台湾黑熊", "BlackBear", "台湾黒熊" },
+    ["台灣黑熊 BlackBear-ASR"] = new[] { "台湾黑熊 BlackBear-ASR", "BlackBear-ASR", "台湾黒熊 BlackBear-ASR" },
+    ["移除台灣黑熊？"] = new[] { "删除台湾黑熊？", "Remove BlackBear?", "台湾黒熊を削除しますか？" },
+    ["移除 Qwen3-ASR？"] = new[] { "删除 Qwen3-ASR？", "Remove Qwen3-ASR?", "Qwen3-ASR を削除しますか？" },
+    ["將刪除此模型的所有版本與未完成的下載。重新下載後即可再次使用。"] = new[] { "将删除此模型的所有版本与未完成的下载。重新下载后即可再次使用。", "All versions and partial downloads will be deleted. Download the model again to use it.", "すべてのバージョンと未完了のダウンロードを削除します。再ダウンロードするとまた使えます。" },
+    ["更新內容"] = new[] { "更新内容", "Release notes", "更新内容" },
+    ["在 GitHub 查看完整發行說明"] = new[] { "在 GitHub 查看完整发行说明", "View full release notes on GitHub", "GitHub でリリースノートを読む" },
+    ["（目前版本）"] = new[] { "（当前版本）", " (current version)", "（現在のバージョン）" },
+    ["目前版本"] = new[] { "当前版本", "Current version", "現在のバージョン" },
+    ["目前版本 v"] = new[] { "当前版本 v", "Current version v", "現在のバージョン v" },
+    ["有新版本可更新 v"] = new[] { "有新版本可更新 v", "Update available: v", "新しいバージョン v" },
+    ["已是最新版本 v"] = new[] { "已是最新版本 v", "Up to date · v", "最新バージョン v" },
+    ["正在檢查更新…"] = new[] { "正在检查更新…", "Checking for updates…", "アップデートを確認中…" },
+    ["檢查中…"] = new[] { "检查中…", "Checking…", "確認中…" },
+    ["檢查更新"] = new[] { "检查更新", "Check for updates", "アップデートを確認" },
+    ["無法檢查更新"] = new[] { "无法检查更新", "Couldn’t check for updates", "アップデートを確認できません" },
+    ["無法連線至更新伺服器或達到查詢上限"] = new[] { "无法连接至更新服务器或达到查询上限", "The server is unreachable or the request limit was reached.", "サーバーに接続できないか、リクエストの上限に達しました。" },
+    ["目前沒有可用的更新"] = new[] { "当前没有可用的更新", "No updates available", "利用可能なアップデートはありません" },
+    ["新版有什麼"] = new[] { "新版有什么", "What’s new", "新機能" },
+    ["下載頁"] = new[] { "下载页", "Downloads", "ダウンロードページ" },
+    ["無法驗證更新來源"] = new[] { "无法验证更新来源", "Couldn’t verify update source", "更新元を確認できません" },
+    ["缺少有效的更新連結或 SHA-256 校驗碼，請至 GitHub 手動更新"] = new[] { "缺少有效的更新连结或 SHA-256 校验码，请至 GitHub 手动更新", "Missing update URL or SHA-256 checksum. Update manually on GitHub.", "有効な URL または SHA-256 チェックサムがありません。GitHub から手動で更新してください。" },
+    ["無法啟動更新"] = new[] { "无法启动更新", "Couldn’t start update", "更新を開始できません" },
+    ["正在更新…"] = new[] { "正在更新…", "Updating…", "更新中…" },
+    ["準備開始更新…"] = new[] { "准备开始更新…", "Preparing update…", "更新を準備中…" },
+    ["更新完成，正在重新啟動 Fcitx5…"] = new[] { "更新完成，正在重启 Fcitx5…", "Update complete. Restarting Fcitx5…", "更新が完了しました。Fcitx5 を再起動中…" },
+    ["已更新完成"] = new[] { "已更新完成", "Update complete", "更新完了" },
+    ["請重新開啟設定視窗"] = new[] { "请重新开启设置窗口", "Reopen the settings window", "設定画面を開き直してください" },
+    ["無法更新"] = new[] { "无法更新", "Update failed", "更新に失敗しました" },
+    ["詳細記錄在 ~/.cache/projectkey-update.log"] = new[] { "详细记录在 ~/.cache/projectkey-update.log", "See ~/.cache/projectkey-update.log for details.", "詳細は ~/.cache/projectkey-update.log をご覧ください。" },
+    ["複製指令"] = new[] { "复制指令", "Copy command", "コマンドをコピー" },
+    ["已複製"] = new[] { "已复制", "Copied", "コピーしました" },
+    ["正在下載更新…"] = new[] { "正在下载更新…", "Downloading update…", "アップデートをダウンロード中…" },
+    ["正在安裝並重啟輸入法…"] = new[] { "正在安装并重启输入法…", "Installing and restarting the input method…", "インストールして入力メソッドを再起動中…" },
+    ["無法完成更新"] = new[] { "无法完成更新", "Couldn’t finish updating", "更新を完了できません" },
+    ["請重試，或前往下載頁手動安裝"] = new[] { "请重试，或前往下载页手动安装", "Try again or install manually from the downloads page.", "再試行するか、ダウンロードページから手動でインストールしてください。" },
+    ["複製 brew 指令"] = new[] { "复制 brew 指令", "Copy brew command", "brew コマンドをコピー" },
+    ["已複製 brew 指令"] = new[] { "已复制 brew 指令", "Copied brew command", "brew コマンドをコピーしました" },
+    ["複製 scoop 指令"] = new[] { "复制 scoop 指令", "Copy Scoop command", "Scoop コマンドをコピー" },
+    ["正在下載更新檔案…"] = new[] { "正在下载更新文件…", "Downloading update…", "更新ファイルをダウンロード中…" },
+    ["安裝中…"] = new[] { "安装中…", "Installing…", "インストール中…" },
+    ["正在驗證 SHA-256 並安裝更新（可能需要系統管理員權限）…"] = new[] { "正在验证 SHA-256 并安装更新（可能需要系统管理员权限）…", "Verifying SHA-256 and installing the update. Administrator access may be required.", "SHA-256 を検証して更新をインストール中です。管理者権限が必要な場合があります。" },
+    ["安裝已取消或失敗，請重試"] = new[] { "安装已取消或失败，请重试", "Installation canceled or failed. Try again.", "インストールがキャンセルされたか失敗しました。再試行してください。" },
+    ["下載或安裝失敗，請重試"] = new[] { "下载或安装失败，请重试", "Download or installation failed. Try again.", "ダウンロードまたはインストールに失敗しました。再試行してください。" },
+    ["暫不支援"] = new[] { "暂不支持", "Not supported yet", "現在未対応" },
+    ["約 1 GB"] = new[] { "约 1 GB", "About 1 GB", "約 1 GB" },
+    ["OpenFormosa 開發，聽得懂臺灣國語；約 1.5 GB"] = new[] { "OpenFormosa 开发，听得懂台湾国语；约 1.5 GB", "Developed by OpenFormosa for Taiwanese Mandarin. About 1.5 GB.", "OpenFormosa が開発した台湾華語対応モデル。約 1.5 GB。" },
+    ["Acrylic 透出後方視窗；Mica 與 Mica Alt 帶入桌布色調"] = new[] { "Acrylic 透出后方窗口；Mica 与 Mica Alt 带入壁纸色调", "Acrylic shows windows behind the panel. Mica and Mica Alt use wallpaper colors.", "Acrylic は背後のウィンドウを透かし、Mica と Mica Alt は壁紙の色を反映します。" },
+    ["與繁體中文都開啟時預設輸出簡體，可用選單或快捷鍵切回繁體"] = new[] { "与繁体中文都开启时默认输出简体，可用菜单或快捷键切回繁体", "When both scripts are enabled, Simplified is the default. Use the menu or shortcut to switch back.", "両方を有効にすると簡体字が既定になります。メニューやショートカットで繁体字に戻せます。" },
+    ["按 ~ 開啟；關閉時直接打出～"] = new[] { "按 ~ 开启；关闭时直接打出～", "Press ~ to open. When off, type ～ directly.", "~ で開きます。オフの場合は ～ を入力します。" },
+    ["點擊後按下想設定的組合鍵或功能鍵（Esc 取消）"] = new[] { "点击后按下想设置的组合键或功能键（Esc 取消）", "Click, then press a shortcut or function key. Esc cancels.", "クリックしてキーの組み合わせまたはファンクションキーを押します。Esc でキャンセルします。" },
+    ["點擊後按下想設定的單鍵或組合鍵（Esc 取消）；開啟語音輸入時，這個鍵只用來錄音，App 收不到"] = new[] { "点击后按下想设置的单键或组合键（Esc 取消）；开启语音输入时，这个键只用来录音，App 收不到", "Click and press a key or shortcut. Esc cancels. While voice input is on, the key is reserved for recording.", "クリックしてキーまたは組み合わせを押します。Esc でキャンセルします。音声入力が有効な間は録音専用です。" },
+    ["2 個音節"] = new[] { "2 个音节", "2 syllables", "2 音節" },
+    ["4 個音節"] = new[] { "4 个音节", "4 syllables", "4 音節" },
+    ["8 個音節"] = new[] { "8 个音节", "8 syllables", "8 音節" },
+    ["16 個音節"] = new[] { "16 个音节", "16 syllables", "16 音節" },
+    ["32 個音節"] = new[] { "32 个音节", "32 syllables", "32 音節" },
+    ["1,000 萬次"] = new[] { "1,000 万次", "10 million", "1,000 万回" },
+    ["2,000 萬次"] = new[] { "2,000 万次", "20 million", "2,000 万回" },
+    ["5,000 萬次"] = new[] { "5,000 万次", "50 million", "5,000 万回" },
+    ["8,000 萬次"] = new[] { "8,000 万次", "80 million", "8,000 万回" },
+    ["1 億次"] = new[] { "1 亿次", "100 million", "1 億回" },
+    ["⇪ 切換英文"] = new[] { "⇪ 切换英语", "Switch to English with ⇪", "⇪ で英語に切り替え" },
+    ["單按 ⇧ 切換語言"] = new[] { "轻按 ⇧ 切换语言", "Tap ⇧ to switch languages", "⇧ で言語を切り替え" },
+    ["跨語言轉換（⇥）"] = new[] { "跨语言转换（⇥）", "Language conversion (⇥)", "言語変換（⇥）" },
+    ["切換英文與上次使用的語言。關閉 ⇧ 切換時可輪流切換所有語言"] = new[] { "切换英语与上次使用的语言。关闭 ⇧ 切换时可轮流切换所有语言", "Switch between English and the previous language. Cycle through all languages if ⇧ switching is off.", "英語と前の言語を切り替えます。⇧ 切り替えがオフの場合は全言語を順番に切り替えます" },
+    ["多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 ⇥ 轉換"] = new[] { "多一个“あ”模式：打罗马字、注音或かな成假名与汉字，打错中、日模式时按 ⇥ 转换", "Use Romaji, Zhuyin or kana to enter Japanese. Press ⇥ to correct the input mode.", "ローマ字、注音、かなで日本語を入力。入力モードを間違えたら ⇥ で変換します" },
+    ["用英文輸入 ji3，按 ⇥ 成「我」，開日文時 kitte 成「切手」"] = new[] { "用英语输入 ji3，按 ⇥ 成“我”，开日语时 kitte 成“切手”", "Type ji3 in English and press ⇥ for 我, or kitte for 切手 with Japanese enabled.", "英語で ji3 と入力し ⇥ で「我」に変換。日本語が有効なら kitte で「切手」に変換します" },
+    ["中文或日文（羅馬字）模式打的 hello 按 ⇥ 成英文，注音也列入候選"] = new[] { "中文或日语（罗马字）模式打的 hello 按 ⇥ 成英语，注音也列入候选", "Press ⇥ to convert hello to English in Chinese or Romaji mode. Zhuyin is also offered.", "中国語・ローマ字モードで hello を ⇥ で英語に変換。注音も候補に表示します" },
+    ["送出後列出常接的詞，⇧ 加數字選取"] = new[] { "提交后显示常接的词，⇧ 加数字选取", "Show likely next words after committing. Select with ⇧ and a number.", "確定後に予測候補を表示します。⇧ と数字で選択します" },
+    ["組字時用 ⇧+方向鍵加入自訂詞後的游標位置"] = new[] { "组字时用 ⇧+方向键添加自定义词后的光标位置", "Cursor position after adding a word with ⇧ and arrow keys.", "⇧ と矢印で単語を追加した後のカーソル位置です" },
+    ["選字時按 ⌦ 也會加入"] = new[] { "选字时按 ⌦ 也会添加", "Press ⌦ during selection to add a word here.", "候補選択中に ⌦ でも追加できます" },
+    ["已下載 "] = new[] { "已下载 ", "Downloaded: ", "ダウンロード済み：" },
+    ["未設定"] = new[] { "未设置", "Not set", "未設定" },
+    ["請按壓組合鍵"] = new[] { "请按压组合键", "Press a shortcut", "キーの組み合わせを押してください" },
+    ["請改用功能鍵、修飾鍵或組合鍵"] = new[] { "请改用功能键、修饰键或组合键", "Use a function key, modifier or shortcut", "ファンクションキー、修飾キー、またはキーの組み合わせを使ってください" },
+    ["請改用功能鍵或組合鍵"] = new[] { "请改用功能键或组合键", "Use a function key or shortcut", "ファンクションキーまたはキーの組み合わせを使ってください" },
+    ["青綠"] = new[] { "青绿", "Teal", "青緑" },
+    ["藍"] = new[] { "蓝", "Blue", "青" },
+    ["紫"] = new[] { "紫", "Purple", "紫" },
+    ["粉"] = new[] { "粉", "Pink", "ピンク" },
+    ["橘"] = new[] { "橘", "Orange", "オレンジ" },
+    ["綠"] = new[] { "绿", "Green", "緑" },
+    ["石墨"] = new[] { "石墨", "Graphite", "グラファイト" },
+    ["白"] = new[] { "白", "White", "白" },
+    ["跟隨主題色"] = new[] { "跟随主题色", "Match accent color", "アクセントカラーに合わせる" },
+    ["其他按鍵　"] = new[] { "其他按键　", "Other keys: ", "その他のキー：" },
+    ["由 Homebrew 管理"] = new[] { "由 Homebrew 管理", "Managed by Homebrew", "Homebrew で管理" },
+    ["由 Scoop 管理"] = new[] { "由 Scoop 管理", "Managed by Scoop", "Scoop で管理" },
+    ["直接安裝（pkg／zip）"] = new[] { "直接安装（pkg／zip）", "Direct install (pkg/zip)", "直接インストール（pkg／zip）" },
+    ["直接安裝（install.ps1 自動升級）"] = new[] { "直接安装（install.ps1 自动升级）", "Direct install (automatic updates via install.ps1)", "直接インストール（install.ps1 で自動更新）" },
+    ["透過 install.sh（pkexec）升級"] = new[] { "透过 install.sh（pkexec）升级", "Update via install.sh (pkexec)", "install.sh（pkexec）で更新" },
+    ["Homebrew 從原始碼建置，約需幾分鐘…"] = new[] { "Homebrew 从原始码建置，约需几分钟…", "Homebrew is building from source. This may take a few minutes…", "Homebrew でソースからビルド中です。数分かかる場合があります…" },
+    ["正在透過 install.sh 更新（可能需要輸入系統密碼）…"] = new[] { "正在透过 install.sh 更新（可能需要输入系统密码）…", "Updating with install.sh. You may be asked for your password…", "install.sh で更新中です。パスワードを求められることがあります…" },
+    ["檢查失敗，重試"] = new[] { "检查失败，重试", "Check failed. Retry", "確認に失敗しました。再試行" },
+    ["下載失敗，重試"] = new[] { "下载失败，重试", "Download failed. Retry", "ダウンロードに失敗しました。再試行" },
+    ["無法儲存：Fcitx5 沒有回應，設定沒有改變。"] = new[] { "无法保存：Fcitx5 无响应，设置没有改变。", "Couldn’t save. Fcitx5 didn’t respond. Settings are unchanged.", "Fcitx5 が応答しないため、設定を保存できませんでした。" },
+    ["清除所有打字統計？此操作無法復原。"] = new[] { "清除所有打字统计？此操作无法撤销。", "Clear all typing statistics? This can’t be undone.", "入力統計をすべて消去しますか？この操作は取り消せません。" },
+    ["⇧ Space 切換全形"] = new[] { "⇧ Space 切换全角", "Toggle character width with ⇧ Space", "⇧ Space で全角・半角を切り替え" },
+    ["中文模式下搭配標點鍵輸入全形標點；選 ⌃ 時，⇧ 加標點鍵輸入半形"] = new[] { "中文模式下搭配标点键输入全角标点；选 ⌃ 时，⇧ 加标点键输入半角", "Hold this key for full-width punctuation. With ⌃ selected, ⇧ produces half-width punctuation.", "このキーで全角の句読点を入力します。⌃ 選択時は ⇧ で半角になります。" },
+    ["macOS 27.3 不支援直接拖進清單；請先在系統設定按「+」，再把右側圖示拖進選檔視窗，或按 ⌘⇧G 貼上路徑"] = new[] { "macOS 27.3 不支持直接拖进清单；请先在系统设置按“+”，再把右侧图示拖进选档窗口，或按 ⌘⇧G 贴上路径", "On macOS 27.3, click + in System Settings, then drag the icon into the file dialog or press ⌘⇧G and paste the path.", "macOS 27.3 ではシステム設定で「+」をクリックし、右のアイコンをファイル選択画面にドラッグするか、⌘⇧G でパスを貼り付けてください。" },
+    ["若清單中找不到 Project Key，可直接將右側圖示拖進系統設定清單，或在 Finder 顯示"] = new[] { "若清单中找不到 Project Key，可直接将右侧图示拖进系统设置清单，或在 Finder 显示", "If Project Key is missing, drag the icon into the list in System Settings or reveal it in Finder.", "Project Key が見つからない場合は、右のアイコンをシステム設定のリストにドラッグするか、Finder に表示してください。" },
+    ["繁體中文輸入方式"] = new[] { "繁体中文输入方式", "Traditional Chinese input method", "繁体字中国語の入力方式" },
+    ["簡體中文輸入方式"] = new[] { "简体中文输入方式", "Simplified Chinese input method", "簡体字中国語の入力方式" },
+    ["已展開"] = new[] { "已展开", "Expanded", "展開済み" },
+    ["已收合"] = new[] { "已收合", "Collapsed", "折りたたみ済み" },
+    ["選單鍵"] = new[] { "菜单键", "Menu key", "メニューキー" },
+    ["羅馬字"] = new[] { "罗马字", "Romaji", "ローマ字" },
+    ["按 %s 開啟；~ 直接打出～"] = new[] { "按 %s 开启；~ 直接打出～", "Press %s to open. The ~ key types ～.", "%s で開きます。~ キーで ～ を入力します。" },
+    ["驗證 SHA-256 並套用新版"] = new[] { "验证 SHA-256 并应用新版", "Verifying SHA-256 and applying the update", "SHA-256 を検証してアップデートを適用中" },
+    ["進度 "] = new[] { "进度 ", "Progress: ", "進行状況：" },
+    ["左 "] = new[] { "左 ", "Left ", "左" },
+    ["右 "] = new[] { "右 ", "Right ", "右" },
 // End generated messages
   };
 }

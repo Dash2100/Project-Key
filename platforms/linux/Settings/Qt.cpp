@@ -106,7 +106,7 @@ QWidget* StatsCard(const StatsPage& page) {
   QString legend = "少 ";
   for (auto* color : kHeat) legend += QString("<font color='%1'>▰</font>").arg(color);
   auto* heading = line();
-  heading->addWidget(new QLabel("<b>鍵盤熱力圖</b>"));
+  heading->addWidget(new QLabel(QString("<b>%1</b>").arg(Interface::Tr("鍵盤熱力圖"))));
   heading->addStretch();
   heading->addWidget(new QLabel(legend + " 多"));
   auto* board = new QFrame;
@@ -145,11 +145,11 @@ QWidget* StatsCard(const StatsPage& page) {
   layout->addWidget(board);
   layout->addWidget(detail);
   if (!data.other.empty()) {
-    auto* other = new QLabel("其他按鍵　" + QString::fromStdString(data.other));
+    auto* other = new QLabel(Interface::Tr("其他按鍵　") + QString::fromStdString(data.other));
     other->setWordWrap(true);
     layout->addWidget(other);
   }
-  layout->addWidget(new QLabel("<b>手指負荷估算</b>（主鍵區，不含空白鍵）"));
+  layout->addWidget(new QLabel(QString("<b>%1</b>").arg(Interface::Tr("手指負荷估算（主鍵區，不含空白鍵）"))));
   for (auto& hand : data.hands) {
     auto* row = line();
     for (int i : {1, 2}) {
@@ -167,7 +167,7 @@ QWidget* StatsCard(const StatsPage& page) {
       layout->addWidget(bar);
     }
   }
-  layout->addWidget(new QLabel("<b>最近 7 個使用日 · 擊鍵數</b>"));
+  layout->addWidget(new QLabel(QString("<b>%1</b>").arg(Interface::Tr("最近 7 個使用日 · 擊鍵數"))));
   auto* chart = line();
   for (auto& day : data.days) {
     auto* column = new QVBoxLayout;
@@ -210,7 +210,7 @@ bool WriteConfig(QDBusInterface& controller, const QString& key, const QString& 
 
 // The control has gone back to what is saved.
 void Unsaved(QWidget* control) {
-  QMessageBox::warning(control->window(), "Project Key 設定", "無法儲存：Fcitx5 沒有回應，設定沒有改變。");
+  QMessageBox::warning(control->window(), "Project Key 設定", Interface::Tr("無法儲存：Fcitx5 沒有回應，設定沒有改變。"));
 }
 
 // A kKey or kShortcut row's button: once clicked, the first key pressed or released that the row
@@ -220,13 +220,13 @@ class KeyButton : public QPushButton {
   KeyButton(QDBusInterface& controller, QString key, bool shortcut) : controller_(controller), key_(std::move(key)), shortcut_(shortcut) {
     connect(this, &QPushButton::clicked, this, [this] {
       recording_ = true;
-      setText(QString::fromStdString(RecordingLabel(false, false, false, false)));
+      setText(QString::fromStdString(Interface::Label(RecordingLabel(false, false, false, false))));
       grabKeyboard();
     });
   }
   void show(const QString& name) {
     name_ = name;
-    setText(QString::fromStdString(KeyLabel(name.toStdString())));
+    setText(QString::fromStdString(Interface::Label(KeyLabel(name.toStdString()))));
   }
 
  protected:
@@ -403,7 +403,7 @@ void PopulateQtHistory(QtUpdateUI* ui, const std::vector<ChangelogRelease>& rele
     v->setSpacing(4);
 
     QString headerText = QString::fromStdString("v" + rel.version);
-    if (rel.version == PROJECTKEY_VERSION) headerText += "（目前版本）";
+    if (rel.version == PROJECTKEY_VERSION) headerText += Interface::Tr("（目前版本）");
     if (!rel.date.empty()) headerText += QString::fromStdString(" · " + rel.date);
     auto* toggle = new QToolButton;
     toggle->setText(headerText);
@@ -444,21 +444,21 @@ void CheckForUpdateQt(QtUpdateUI* ui);
 void RunQtUpdate(QtUpdateUI* ui, const std::string& command, const QString& note, const QString& updatedSettings) {
   if (ui->updating) return;
   if (command.empty()) {
-    ui->title->setText("無法驗證更新來源");
-    ui->subtitle->setText("缺少有效的更新連結或 SHA-256 校驗碼，請至 GitHub 手動更新");
+    ui->title->setText(Interface::Tr("無法驗證更新來源"));
+    ui->subtitle->setText(Interface::Tr("缺少有效的更新連結或 SHA-256 校驗碼，請至 GitHub 手動更新"));
     return;
   }
   ui->updating = true;
   ClearLayout(ui->actions);
   ClearLayout(ui->whatsNewBox);
-  ui->title->setText("正在更新…");
+  ui->title->setText(Interface::Tr("正在更新…"));
   ui->subtitle->setText(note);
 
   auto* bar = new QProgressBar;
   bar->setRange(0, 0);  // indeterminate pulse while install.sh / brew runs
   bar->setTextVisible(false);
   bar->setMaximumHeight(6);
-  auto* logLine = new QLabel("準備開始更新…");
+  auto* logLine = new QLabel(Interface::Tr("準備開始更新…"));
   QPalette pal = logLine->palette();
   pal.setColor(QPalette::WindowText, pal.color(QPalette::PlaceholderText));
   logLine->setPalette(pal);
@@ -507,21 +507,21 @@ void RunQtUpdate(QtUpdateUI* ui, const std::string& command, const QString& note
     ui->updating = false;
     if (status != QProcess::NormalExit || code != 0) {
       ClearLayout(ui->whatsNewBox);
-      ui->title->setText("無法更新");
-      ui->subtitle->setText("詳細記錄在 ~/.cache/projectkey-update.log");
-      auto* retry = new QPushButton("重試");
+      ui->title->setText(Interface::Tr("無法更新"));
+      ui->subtitle->setText(Interface::Tr("詳細記錄在 ~/.cache/projectkey-update.log"));
+      auto* retry = new QPushButton(Interface::Tr("重試"));
       QObject::connect(retry, &QPushButton::clicked, ui->title, [ui] { CheckForUpdateQt(ui); });
       ui->actions->addWidget(retry);
       return;
     }
     bar->setRange(0, 100);
     bar->setValue(100);
-    if (guardLog) guardLog->setText("更新完成，正在重新啟動 Fcitx5…");
+    if (guardLog) guardLog->setText(Interface::Tr("更新完成，正在重新啟動 Fcitx5…"));
     QDBusInterface(kFcitx, "/controller", "org.fcitx.Fcitx.Controller1").call("Restart");
     QString bin = updatedSettings.isEmpty() ? QString("projectkey-settings") : updatedSettings;
     if (!QProcess::startDetached(bin, {})) {
-      ui->title->setText("已更新完成");
-      ui->subtitle->setText("請重新開啟設定視窗");
+      ui->title->setText(Interface::Tr("已更新完成"));
+      ui->subtitle->setText(Interface::Tr("請重新開啟設定視窗"));
       return;
     }
     QApplication::quit();
@@ -532,7 +532,7 @@ void RunQtUpdate(QtUpdateUI* ui, const std::string& command, const QString& note
       if (!guardTitle) return;
       ui->updating = false;
       ClearLayout(ui->whatsNewBox);
-      ui->title->setText("無法啟動更新");
+      ui->title->setText(Interface::Tr("無法啟動更新"));
     }
   });
   update->start("/bin/sh", {"-c", QString::fromStdString(command)});
@@ -544,12 +544,12 @@ void ApplyQtUpdateResult(QtUpdateUI* ui, const ReleaseManifest& manifest, bool o
   ClearLayout(ui->whatsNewBox);
   if (!manifest.releases.empty()) PopulateQtHistory(ui, manifest.releases);
   if (!ok || manifest.latest.empty()) {
-    ui->title->setText("無法檢查更新");
-    ui->subtitle->setText("無法連線至更新伺服器或達到查詢上限");
-    auto* retry = new QPushButton("重試");
+    ui->title->setText(Interface::Tr("無法檢查更新"));
+    ui->subtitle->setText(Interface::Tr("無法連線至更新伺服器或達到查詢上限"));
+    auto* retry = new QPushButton(Interface::Tr("重試"));
     QObject::connect(retry, &QPushButton::clicked, ui->title, [ui] { CheckForUpdateQt(ui); });
     ui->actions->addWidget(retry);
-    auto* dl = new QPushButton("下載頁");
+    auto* dl = new QPushButton(Interface::Tr("下載頁"));
     QObject::connect(dl, &QPushButton::clicked, ui->title, [] { QDesktopServices::openUrl(QUrl(kReleasesPage)); });
     ui->actions->addWidget(dl);
     return;
@@ -557,32 +557,32 @@ void ApplyQtUpdateResult(QtUpdateUI* ui, const ReleaseManifest& manifest, bool o
   if (IsNewerThanInstalled(manifest.latest)) {
     std::filesystem::path brew = HomebrewPrefix();
     QString latest = QString::fromStdString(manifest.latest);
-    ui->title->setText("有新版本可更新 v" + latest);
-    ui->subtitle->setText(QString("目前版本 v%1 · %2").arg(PROJECTKEY_VERSION, brew.empty() ? "透過 install.sh（pkexec）升級" : "由 Homebrew 管理"));
+    ui->title->setText(Interface::Tr("有新版本可更新 v") + latest);
+    ui->subtitle->setText(QString(Interface::Tr("目前版本 v")).append("%1 · %2").arg(PROJECTKEY_VERSION, Interface::Tr(brew.empty() ? "透過 install.sh（pkexec）升級" : "由 Homebrew 管理")));
     ui->installShUrl = manifest.installShUrl;
     ui->installShDigest = manifest.installShDigest;
-    auto* btn = new QPushButton("更新到 " + latest);
+    auto* btn = new QPushButton(Interface::Tr("更新到 ") + latest);
     QObject::connect(btn, &QPushButton::clicked, ui->title, [ui] {
       std::filesystem::path brew = HomebrewPrefix();
       if (!brew.empty()) {
-        RunQtUpdate(ui, UpdateCommand(brew), "Homebrew 從原始碼建置，約需幾分鐘…", QString::fromStdString(UpdatedSettings(brew)));
+        RunQtUpdate(ui, UpdateCommand(brew), Interface::Tr("Homebrew 從原始碼建置，約需幾分鐘…"), QString::fromStdString(UpdatedSettings(brew)));
       } else {
         RunQtUpdate(ui, ScriptUpdateCommand(ui->installShUrl, ui->installShDigest),
-                    "正在透過 install.sh 更新（可能需要輸入系統密碼）…", "");
+                    Interface::Tr("正在透過 install.sh 更新（可能需要輸入系統密碼）…"), "");
       }
     });
     ui->actions->addWidget(btn);
     if (brew.empty()) {
-      auto* copy = new QPushButton("複製指令");
+      auto* copy = new QPushButton(Interface::Tr("複製指令"));
       QObject::connect(copy, &QPushButton::clicked, copy, [copy] {
         QGuiApplication::clipboard()->setText(kInstallCommand);
-        copy->setText("已複製");
+        copy->setText(Interface::Tr("已複製"));
       });
       ui->actions->addWidget(copy);
     }
     for (const auto& rel : manifest.releases) {
       if (rel.version == manifest.latest) {
-        auto* hdr = new QLabel(QString::fromStdString("v" + rel.version + " 新版有什麼"));
+        auto* hdr = new QLabel(QString::fromStdString("v" + rel.version + " " + Interface::Tr("新版有什麼")));
         QFont f = hdr->font();
         f.setBold(true);
         hdr->setFont(f);
@@ -592,9 +592,9 @@ void ApplyQtUpdateResult(QtUpdateUI* ui, const ReleaseManifest& manifest, bool o
       }
     }
   } else {
-    ui->title->setText(QString("已是最新版本 v%1").arg(PROJECTKEY_VERSION));
-    ui->subtitle->setText("目前沒有可用的更新");
-    auto* check = new QPushButton("檢查更新");
+    ui->title->setText(QString(Interface::Tr("已是最新版本 v")).append("%1").arg(PROJECTKEY_VERSION));
+    ui->subtitle->setText(Interface::Tr("目前沒有可用的更新"));
+    auto* check = new QPushButton(Interface::Tr("檢查更新"));
     QObject::connect(check, &QPushButton::clicked, ui->title, [ui] { CheckForUpdateQt(ui); });
     ui->actions->addWidget(check);
   }
@@ -621,21 +621,23 @@ void CheckForUpdateQt(QtUpdateUI* ui) {
   ui->checking = true;
   ClearLayout(ui->actions);
   ClearLayout(ui->whatsNewBox);
-  ui->title->setText("正在檢查更新…");
-  ui->subtitle->setText(QString("目前版本 v%1").arg(PROJECTKEY_VERSION));
+  ui->title->setText(Interface::Tr("正在檢查更新…"));
+  ui->subtitle->setText(QString(Interface::Tr("目前版本 v")).append("%1").arg(PROJECTKEY_VERSION));
   FetchQtUpdate(ui, kAllReleases, true);
 }
 
 void CheckForModels(QNetworkAccessManager& network, QLabel* label, const AddOn* addOn, std::function<void(bool)> showRemove, bool automatic);
 
 void ModelsFailure(QNetworkAccessManager& network, QLabel* label, const AddOn* addOn, std::function<void(bool)> showRemove, bool checking) {
-  if (!addOn) return label->setText("無法下載");
-  auto message = checking ? QString::fromStdString(AddOnRetry(*addOn)) : QString("下載失敗，<a href=\"#\">重試</a>");
+  if (!addOn) return label->setText(Interface::Tr("無法下載"));
+  QString message = checking ? QString::fromStdString(Interface::Label(InstalledAddOnText(*addOn))) + "<br>" + Interface::Tr("檢查失敗")
+                             : QString(Interface::Tr("下載失敗"));
+  message += QString(" <a href=\"#\">%1</a>").arg(Interface::Tr("重試"));
   label->setText(message.replace("\n", "<br>"));
   QObject::connect(label, &QLabel::linkActivated, label, [&network, label, addOn, showRemove] {
     auto callback = showRemove;
     QObject::disconnect(label, &QLabel::linkActivated, nullptr, nullptr);
-    label->setText("檢查中…");
+    label->setText(Interface::Tr("檢查中…"));
     CheckForModels(network, label, addOn, callback, false);
   });
 }
@@ -659,7 +661,7 @@ struct ModelsDownload : QObject {
     if (index == models.files.size()) {
       if (!stage.finish()) return fail();
       QDBusInterface(kFcitx, "/projectkey", "org.projectkey.Engine").call("ReloadModels");
-      label->setText(QString::fromStdString(addOn ? InstalledAddOnText(*addOn) : InstalledModelsText()));
+      label->setText(QString::fromStdString(addOn ? Interface::Label(InstalledAddOnText(*addOn)) : Interface::Label(InstalledModelsText())));
       if (showRemove) showRemove(true);
       deleteLater();
       return;
@@ -682,7 +684,7 @@ struct ModelsDownload : QObject {
     };
     QObject::connect(reply, &QNetworkReply::readyRead, this, save);
     QObject::connect(reply, &QNetworkReply::downloadProgress, this, [this](qint64 received, qint64) {
-      label->setText(QString("下載中 %1%").arg((done + received) * 100 / std::max(1LL, models.bytes())));
+      label->setText(QString(Interface::Tr("下載中 ")).append("%1%").arg((done + received) * 100 / std::max(1LL, models.bytes())));
     });
     QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, out, hash, save, file] {
       reply->deleteLater();
@@ -738,18 +740,18 @@ void CheckForModels(QNetworkAccessManager& network, QLabel* label, const AddOn* 
     NewerModels newer = addOn ? FindNewerAddOn(releases, *addOn) : FindNewerModels(releases);
     if (newer.date.empty()) {
       if (addOn && AddOnVersion(*addOn).empty()) ModelsFailure(network, label, addOn, showRemove, true);
-      else if (addOn) label->setText(QString::fromStdString(InstalledAddOnText(*addOn)));
+      else if (addOn) label->setText(QString::fromStdString(Interface::Label(InstalledAddOnText(*addOn))));
       return;
     }
     auto start = [&network, label, newer, addOn, showRemove] {
       auto stage = StartModels(newer.date, addOn ? addOn->downloaded() : DownloadedModels());
       if (!stage.lock) return ModelsFailure(network, label, addOn, showRemove, false);
       if (showRemove) showRemove(false);
-      label->setText("下載中 0%");
+      label->setText(Interface::Tr("下載中 0%"));
       (new ModelsDownload(network, label, newer, std::move(stage), addOn, showRemove))->next();
     };
     if (automatic) return start();
-    label->setText(QString("<a href=\"#\">%1 %2（%3 MB）</a>").arg(QString::fromStdString(DownloadAction(addOn)), QString::fromStdString(newer.date)).arg(newer.bytes() / 1000000));
+    label->setText(QString("<a href=\"#\">%1 %2（%3 MB）</a>").arg(QString::fromStdString(Interface::Label(DownloadAction(addOn))), QString::fromStdString(newer.date)).arg(newer.bytes() / 1000000));
     QObject::connect(label, &QLabel::linkActivated, label, [label, start] {
       QObject::disconnect(label, &QLabel::linkActivated, nullptr, nullptr);
       start();
@@ -763,8 +765,8 @@ QWidget* AddOnRow(QNetworkAccessManager& network, const AddOn& addOn) {
   auto* advanced = new QWidget;
   auto* advancedLayout = new QHBoxLayout(advanced);
   advancedLayout->setContentsMargins(0, 0, 0, 0);
-  auto* advancedText = new QLabel(QString::fromStdString(InstalledAddOnText(addOn)));
-  auto* remove = new QPushButton("移除");
+  auto* advancedText = new QLabel(QString::fromStdString(Interface::Label(InstalledAddOnText(addOn))));
+  auto* remove = new QPushButton(Interface::Tr("移除"));
   remove->setVisible(CanRemoveAddOn(addOn));
   advancedLayout->addWidget(advancedText);
   advancedLayout->addWidget(remove);
@@ -775,17 +777,17 @@ QWidget* AddOnRow(QNetworkAccessManager& network, const AddOn& addOn) {
   };
   offerAdvanced();
   QObject::connect(remove, &QPushButton::clicked, [&addOn, remove, advancedText, offerAdvanced] {
-    QMessageBox question(QMessageBox::Question, remove->window()->windowTitle(), addOn.removeTitle, QMessageBox::NoButton, remove->window());
-    question.setInformativeText(addOn.removeBody);
-    QPushButton* removeButton = question.addButton("移除", QMessageBox::DestructiveRole);
-    question.setDefaultButton(question.addButton("取消", QMessageBox::RejectRole));
+    QMessageBox question(QMessageBox::Question, remove->window()->windowTitle(), Interface::Tr(addOn.removeTitle), QMessageBox::NoButton, remove->window());
+    question.setInformativeText(Interface::Tr(addOn.removeBody));
+    QPushButton* removeButton = question.addButton(Interface::Tr("移除"), QMessageBox::DestructiveRole);
+    question.setDefaultButton(question.addButton(Interface::Tr("取消"), QMessageBox::RejectRole));
     question.exec();
     if (question.clickedButton() != removeButton) return;
     bool removed = RemoveAddOn(addOn);
     QDBusInterface(kFcitx, "/projectkey", "org.projectkey.Engine").call("ReloadModels");
-    if (!removed) return advancedText->setText("無法移除");
+    if (!removed) return advancedText->setText(Interface::Tr("無法移除"));
     remove->setVisible(false);
-    advancedText->setText(QString::fromStdString(InstalledAddOnText(addOn)));
+    advancedText->setText(QString::fromStdString(Interface::Label(InstalledAddOnText(addOn))));
     offerAdvanced();
   });
   return advanced;
@@ -956,6 +958,15 @@ void TranslateWindow(QWidget& window) {
   };
   for (auto* label : window.findChildren<QLabel*>()) if (!label->text().isEmpty()) update(label);
   for (auto* button : window.findChildren<QAbstractButton*>()) update(button);
+  for (auto* box : window.findChildren<QComboBox*>()) {
+    if (box->property("languagePicker").toBool()) continue;
+    QSignalBlocker block(box);
+    for (int i = 0; i < box->count(); ++i) {
+      constexpr int sourceRole = Qt::UserRole + 24;
+      if (!box->itemData(i, sourceRole).isValid()) box->setItemData(i, box->itemText(i), sourceRole);
+      box->setItemText(i, translate(box->itemData(i, sourceRole).toString()));
+    }
+  }
   for (auto* list : window.findChildren<QListWidget*>()) {
     for (int i = 0; i < list->count(); ++i) {
       auto* item = list->item(i);
@@ -967,6 +978,7 @@ void TranslateWindow(QWidget& window) {
 
 QComboBox* LanguageChoice(QWidget& window) {
   auto* choice = new QComboBox;
+  choice->setProperty("languagePicker", true);
   choice->addItems({Interface::Tr("跟隨系統"), "繁體中文", "简体中文", "English", "日本語"});
   choice->setCurrentIndex(Interface::selection);
   QObject::connect(choice, qOverload<int>(&QComboBox::currentIndexChanged), &window, [choice,&window](int i) {
@@ -1044,7 +1056,7 @@ int Welcome(QApplication& app, QDBusInterface& controller) {
   auto* modelsFrame = new QFrame;
   modelsFrame->setFrameShape(QFrame::StyledPanel);
   auto* modelsForm = new QFormLayout(modelsFrame);
-  auto* models = new QLabel(QString::fromStdString(InstalledModelsText()));
+  auto* models = new QLabel(QString::fromStdString(Interface::Label(InstalledModelsText())));
   modelsForm->addRow("選字模型：", models);
   CheckForModels(network, models, nullptr, nullptr, true);
   layout->addWidget(modelsFrame);
@@ -1361,7 +1373,10 @@ int main(int argc, char** argv) {
           method->setCurrentIndex(static_cast<int>(chosen));
           method->setProperty("saved", static_cast<int>(chosen));
           layout->clear();
-          for (const char* name : shown.shown.empty() ? shown.values : shown.shown) layout->addItem(name);
+          for (const char* name : shown.shown.empty() ? shown.values : shown.shown) {
+            layout->addItem(Interface::Tr(name));
+            layout->setItemData(layout->count() - 1, name, Qt::UserRole + 24);
+          }
           layout->setCurrentIndex(static_cast<int>(selected));
           layout->setProperty("saved", static_cast<int>(selected));
           layout->setAccessibleName(shown.layoutsTitle);
@@ -1447,7 +1462,7 @@ int main(int argc, char** argv) {
         QObject::connect(edit, &QPushButton::clicked, [edit, name = std::string(row.key)] {
           std::filesystem::path file = MadeUserFile(name);
           if (file.empty() || !QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdString(file.string())))) {
-            edit->setText("無法開啟");
+            edit->setText(Interface::Tr("無法開啟"));
           }
         });
         form->addRow(label(row.title), edit);
@@ -1472,7 +1487,7 @@ int main(int argc, char** argv) {
           if (choice) QObject::connect(choice, qOverload<int>(&QComboBox::currentIndexChanged), clear, [refresh] { refresh(false); });
         QObject::connect(reload, &QPushButton::clicked, clear, [refresh] { refresh(false); });
         QObject::connect(clear, &QPushButton::clicked, [clear, refresh] {
-          if (QMessageBox::question(clear, "打字統計", "清除所有打字統計？此操作無法復原。", QMessageBox::Yes | QMessageBox::No,
+          if (QMessageBox::question(clear, Interface::Tr("打字統計"), Interface::Tr("清除所有打字統計？此操作無法復原。"), QMessageBox::Yes | QMessageBox::No,
                                     QMessageBox::No) == QMessageBox::Yes) refresh(true);
         });
         form->addRow(bold(row.title), reload);
@@ -1484,7 +1499,7 @@ int main(int argc, char** argv) {
         QObject::connect(show, &QPushButton::clicked, [show] {
           std::filesystem::path folder = MadeUserFolder();
           if (folder.empty() || !QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdString(folder.string())))) {
-            show->setText("無法開啟");
+            show->setText(Interface::Tr("無法開啟"));
           }
         });
         form->addRow(label(row.title), show);
@@ -1492,11 +1507,11 @@ int main(int argc, char** argv) {
         auto* restore = new QPushButton("恢復…");
         restore->setEnabled(available);
         QObject::connect(restore, &QPushButton::clicked, [&controller, &showConfig, &clearChoices, restore] {
-          QMessageBox question(QMessageBox::Question, "Project Key 設定", kRestoreTitle, QMessageBox::NoButton, restore->window());
-          question.setInformativeText(kRestoreBody);
-          QPushButton* settings = question.addButton("恢復設定", QMessageBox::AcceptRole);
-          QPushButton* data = question.addButton("一併刪除資料", QMessageBox::DestructiveRole);
-          question.setDefaultButton(question.addButton("取消", QMessageBox::RejectRole));
+          QMessageBox question(QMessageBox::Question, "Project Key 設定", Interface::Tr(kRestoreTitle), QMessageBox::NoButton, restore->window());
+          question.setInformativeText(Interface::Tr(kRestoreBody));
+          QPushButton* settings = question.addButton(Interface::Tr("恢復設定"), QMessageBox::AcceptRole);
+          QPushButton* data = question.addButton(Interface::Tr(Interface::Tr("一併刪除資料")), QMessageBox::DestructiveRole);
+          question.setDefaultButton(question.addButton(Interface::Tr("取消"), QMessageBox::RejectRole));
           question.exec();
           if (question.clickedButton() != settings && question.clickedButton() != data) return;
           QDBusInterface engine(kFcitx, "/projectkey", "org.projectkey.Engine");
@@ -1504,7 +1519,7 @@ int main(int argc, char** argv) {
           QVariantMap config = ReadConfig(controller);
           for (const auto& show : showConfig) show(config);
           if (question.clickedButton() != data) return;
-          if (!RemoveUserData()) restore->setText("無法刪除資料");
+          if (!RemoveUserData()) restore->setText(Interface::Tr("無法刪除資料"));
           engine.call("ClearChoices");
           if (clearChoices) clearChoices->setEnabled(false);
         });
@@ -1542,7 +1557,7 @@ int main(int argc, char** argv) {
     auto* titleCol = new QVBoxLayout;
     titleCol->setSpacing(2);
     updateUI->title = bold("正在檢查更新…");
-    updateUI->subtitle = note(QString("目前版本 v%1").arg(PROJECTKEY_VERSION).toUtf8().constData());
+    updateUI->subtitle = note(QString(Interface::Tr("目前版本 v")).append("%1").arg(PROJECTKEY_VERSION).toUtf8().constData());
     titleCol->addWidget(updateUI->title);
     titleCol->addWidget(updateUI->subtitle);
     topRow->addLayout(titleCol, 1);
@@ -1558,7 +1573,7 @@ int main(int argc, char** argv) {
     prefsHeading->setContentsMargins(0, prefsHeading->fontMetrics().height(), 0, 0);
     updatePrefs->addRow(prefsHeading);
     addToggle(updatePrefs, kCheckForUpdatesRow);
-    auto* models = new QLabel(QString::fromStdString(InstalledModelsText()));
+    auto* models = new QLabel(QString::fromStdString(Interface::Label(InstalledModelsText())));
     updatePrefs->addRow("選字模型：", models);
     CheckForModels(network, models);
 

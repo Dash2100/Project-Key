@@ -169,10 +169,10 @@
           <TextBlock x:Name="Localized72" Margin="0,0,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="日文設定" />
           <tk:SettingsCard x:Name="Localized73" Header="日文輸入（Beta）" Description="多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 Tab 轉換">
             <ComboBox x:Name="Japanese" MinWidth="160">
-              <x:String>關閉</x:String>
-              <x:String>羅馬字（shi：し）</x:String>
-              <x:String>注音（ㄒㄧ：し）</x:String>
-              <x:String>JIS かな（d：し）</x:String>
+              <ComboBoxItem x:Name="Translated0" Content="關閉" />
+              <ComboBoxItem x:Name="Translated1" Content="羅馬字（shi：し）" />
+              <ComboBoxItem x:Name="Translated2" Content="注音（ㄒㄧ：し）" />
+              <ComboBoxItem x:Name="Translated3" Content="JIS かな（d：し）" />
             </ComboBox>
           </tk:SettingsCard>
           <tk:SettingsCard x:Name="JapanesePrivateCard" Header="日文隱私模式" Description="停用日文選字學習、打字統計和再變換">
@@ -237,7 +237,7 @@
           <TextBlock x:Name="Localized115" Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="辨識模型" />
           <tk:SettingsCard x:Name="Localized116" Header="語音模型" Description="語音輸入使用的模型；可兩個都下載，切換後立即改用">
             <ComboBox x:Name="SpeechModelChoice" MinWidth="160">
-              <x:String>台灣黑熊</x:String>
+              <ComboBoxItem x:Name="Translated8" Content="台灣黑熊" />
               <x:String>Qwen3-ASR</x:String>
             </ComboBox>
           </tk:SettingsCard>
@@ -251,8 +251,8 @@
           </tk:SettingsCard>
           <tk:SettingsCard x:Name="Localized121" Header="候選字排列" Description="直式一行一個候選字，↑↓ 選字，←→ 換頁">
             <ComboBox x:Name="Vertical" MinWidth="160">
-              <x:String>橫式</x:String>
-              <x:String>直式</x:String>
+              <ComboBoxItem x:Name="Translated12" Content="橫式" />
+              <ComboBoxItem x:Name="Translated13" Content="直式" />
             </ComboBox>
           </tk:SettingsCard>
           <tk:SettingsCard x:Name="Localized122" Header="每列欄數">
@@ -265,16 +265,16 @@
           </tk:SettingsCard>
           <tk:SettingsCard x:Name="RowWidthCard" Header="候選列寬度" Description="自動隨候選字長短排列；固定時每格等寬">
             <ComboBox x:Name="RowWidth" MinWidth="160">
-              <x:String>自動</x:String>
-              <x:String>固定</x:String>
+              <ComboBoxItem x:Name="Translated14" Content="自動" />
+              <ComboBoxItem x:Name="Translated15" Content="固定" />
             </ComboBox>
           </tk:SettingsCard>
           <TextBlock x:Name="Localized124" Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="顏色與效果" />
           <tk:SettingsCard x:Name="Localized125" Header="外觀" Description="Acrylic 透出後方視窗；Mica 與 Mica Alt 帶入桌布色調">
             <ComboBox x:Name="Appearance" MinWidth="160">
-              <x:String>自動</x:String>
-              <x:String>淺色</x:String>
-              <x:String>深色</x:String>
+              <ComboBoxItem x:Name="Translated17" Content="自動" />
+              <ComboBoxItem x:Name="Translated18" Content="淺色" />
+              <ComboBoxItem x:Name="Translated19" Content="深色" />
               <x:String>Acrylic</x:String>
               <x:String>Mica</x:String>
               <x:String>Mica Alt</x:String>
@@ -331,16 +331,16 @@
           <TextBlock x:Name="Localized134" Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="整句預覽" />
           <tk:SettingsCard x:Name="ProofPreviewCard" Header="輸入時" Description="候選視窗上方列出整句，標出可疑字">
             <ComboBox x:Name="ProofPreview" MinWidth="160">
-              <x:String>永遠</x:String>
-              <x:String>有可疑字時</x:String>
-              <x:String>關閉</x:String>
+              <ComboBoxItem x:Name="Translated20" Content="永遠" />
+              <ComboBoxItem x:Name="Translated21" Content="有可疑字時" />
+              <ComboBoxItem x:Name="Translated22" Content="關閉" />
             </ComboBox>
           </tk:SettingsCard>
           <tk:SettingsCard x:Name="ChoosingProofCard" Header="選字時">
             <ComboBox x:Name="ChoosingProof" MinWidth="160">
-              <x:String>永遠</x:String>
-              <x:String>有可疑字時</x:String>
-              <x:String>關閉</x:String>
+              <ComboBoxItem x:Name="Translated23" Content="永遠" />
+              <ComboBoxItem x:Name="Translated24" Content="有可疑字時" />
+              <ComboBoxItem x:Name="Translated25" Content="關閉" />
             </ComboBox>
           </tk:SettingsCard>
           <tk:SettingsCard x:Name="Localized137" Header="獨立輸入視窗" Description="整句只顯示在候選視窗，App 內先放一個空白">
@@ -351,8 +351,8 @@
           <TextBlock x:Name="Localized140" Margin="0,0,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="選字行為" />
           <tk:SettingsCard x:Name="CandidatePositionCard" Header="選字起點" Description="開啟選字時，先選游標前或游標後的詞">
             <ComboBox x:Name="CandidatePosition" MinWidth="160">
-              <x:String>游標後（Windows）</x:String>
-              <x:String>游標前（macOS）</x:String>
+              <ComboBoxItem x:Name="Translated26" Content="游標後（Windows）" />
+              <ComboBoxItem x:Name="Translated27" Content="游標前（macOS）" />
             </ComboBox>
           </tk:SettingsCard>
           <tk:SettingsCard x:Name="NextDoubtfulCard" Header="選完跳到下一個可疑處" Description="選字後移到下一個可能選錯的字">
@@ -367,7 +367,7 @@
               <x:String>123456789</x:String>
               <x:String>asdfghjkl</x:String>
               <x:String>asdfgzxcvb</x:String>
-              <x:String>自訂</x:String>
+              <ComboBoxItem x:Name="Translated28" Content="自訂" />
             </ComboBox>
           </tk:SettingsCard>
           <tk:SettingsCard x:Name="CustomSelectionKeysCard" Header="自訂選字鍵" Visibility="Collapsed">
@@ -382,23 +382,23 @@
           <TextBlock x:Name="Localized156" Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="組字與送出" />
           <tk:SettingsCard x:Name="SpaceActionCard" Header="空白鍵" Description="組字時按空白鍵的動作；注音還沒打完時一律當作一聲，選「無動作」時按 ↓ 選字">
             <ComboBox x:Name="SpaceAction" MinWidth="160">
-              <x:String>選字</x:String>
-              <x:String>輸入空白</x:String>
-              <x:String>送出整句</x:String>
-              <x:String>無動作</x:String>
+              <ComboBoxItem x:Name="Translated31" Content="選字" />
+              <ComboBoxItem x:Name="Translated32" Content="輸入空白" />
+              <ComboBoxItem x:Name="Translated33" Content="送出整句" />
+              <ComboBoxItem x:Name="Translated34" Content="無動作" />
             </ComboBox>
           </tk:SettingsCard>
           <tk:SettingsCard x:Name="ReturnActionCard" Header="Enter 鍵" Description="組字時按 Enter 的動作；送出整句會把沒加聲調的音節也換成字">
             <ComboBox x:Name="ReturnAction" MinWidth="160">
-              <x:String>原樣送出</x:String>
-              <x:String>送出整句</x:String>
+              <ComboBoxItem x:Name="Translated35" Content="原樣送出" />
+              <ComboBoxItem x:Name="Translated36" Content="送出整句" />
             </ComboBox>
           </tk:SettingsCard>
           <tk:SettingsCard x:Name="AddWordCursorCard" Header="加詞後游標" Description="組字時用 Shift+方向鍵加入自訂詞後的游標位置">
             <ComboBox x:Name="AddWordCursor" MinWidth="160">
-              <x:String>移到選取尾端</x:String>
-              <x:String>移到句尾</x:String>
-              <x:String>停在原地</x:String>
+              <ComboBoxItem x:Name="Translated37" Content="移到選取尾端" />
+              <ComboBoxItem x:Name="Translated38" Content="移到句尾" />
+              <ComboBoxItem x:Name="Translated39" Content="停在原地" />
             </ComboBox>
           </tk:SettingsCard>
         </StackPanel>
@@ -435,12 +435,12 @@
           </tk:SettingsCard>
           <tk:SettingsCard x:Name="SwitchLifeCard" Header="單鍵敲擊提醒" Description="各鍵累計達到指定次數時提醒，僅供估算">
             <ComboBox x:Name="SwitchLife" MinWidth="160">
-              <x:String>關閉</x:String>
-              <x:String>1,000 萬次</x:String>
-              <x:String>2,000 萬次</x:String>
-              <x:String>5,000 萬次</x:String>
-              <x:String>8,000 萬次</x:String>
-              <x:String>1 億次</x:String>
+              <ComboBoxItem x:Name="Translated48" Content="關閉" />
+              <ComboBoxItem x:Name="Translated49" Content="1,000 萬次" />
+              <ComboBoxItem x:Name="Translated50" Content="2,000 萬次" />
+              <ComboBoxItem x:Name="Translated51" Content="5,000 萬次" />
+              <ComboBoxItem x:Name="Translated52" Content="8,000 萬次" />
+              <ComboBoxItem x:Name="Translated53" Content="1 億次" />
             </ComboBox>
           </tk:SettingsCard>
           <tk:SettingsCard x:Name="Localized176" Header="鍵盤外形">
@@ -452,12 +452,12 @@
           </tk:SettingsCard>
           <tk:SettingsCard x:Name="Localized177" Header="鍵帽配置" Description="只影響統計顯示，不改變輸入方式">
             <ComboBox x:Name="StatsLegends" MinWidth="160">
-              <x:String>依鍵盤外形</x:String>
-              <x:String>美式 QWERTY</x:String>
-              <x:String>德文 QWERTZ</x:String>
-              <x:String>法文 AZERTY</x:String>
-              <x:String>日文 JIS</x:String>
-              <x:String>隱藏字母與符號</x:String>
+              <ComboBoxItem x:Name="Translated55" Content="依鍵盤外形" />
+              <ComboBoxItem x:Name="Translated56" Content="美式 QWERTY" />
+              <ComboBoxItem x:Name="Translated57" Content="德文 QWERTZ" />
+              <ComboBoxItem x:Name="Translated58" Content="法文 AZERTY" />
+              <ComboBoxItem x:Name="Translated59" Content="日文 JIS" />
+              <ComboBoxItem x:Name="Translated60" Content="隱藏字母與符號" />
             </ComboBox>
           </tk:SettingsCard>
           <Grid Margin="0,12,0,0">
@@ -469,7 +469,7 @@
         </StackPanel>
         <StackPanel x:Name="UpdatesPage" Spacing="4" Visibility="Collapsed">
           <tk:SettingsCard x:Name="Update" Header="正在檢查更新…">
-            <TextBlock Text="檢查中…" />
+            <TextBlock x:Name="Translated63" Text="檢查中…" />
           </tk:SettingsCard>
           <ProgressBar x:Name="UpdateProgress" Visibility="Collapsed" Minimum="0" Maximum="100" Margin="2,4,2,2" />
           <StackPanel x:Name="UpdateWhatsNew" Visibility="Collapsed" Spacing="6" Padding="16,14"
@@ -480,28 +480,28 @@
             <ToggleSwitch x:Name="CheckForUpdates" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
           <tk:SettingsCard x:Name="Models" Header="選字模型" />
-          <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="歷史更新紀錄" />
+          <TextBlock x:Name="Translated65" Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="歷史更新紀錄" />
           <StackPanel x:Name="ReleaseHistory" Spacing="4" />
         </StackPanel>
         <StackPanel x:Name="AboutPage" Spacing="4" Visibility="Collapsed">
-          <TextBlock Margin="0,0,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="專案資訊" />
-          <tk:SettingsCard Header="版本">
+          <TextBlock x:Name="Translated66" Margin="0,0,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="專案資訊" />
+          <tk:SettingsCard x:Name="Translated67" Header="版本">
             <TextBlock x:Name="Version" IsTextSelectionEnabled="True" />
           </tk:SettingsCard>
           <tk:SettingsCard Header="GitHub">
             <HyperlinkButton Content="KoukeNeko/Project-Key" NavigateUri="https://github.com/KoukeNeko/Project-Key" />
           </tk:SettingsCard>
-          <tk:SettingsCard Header="授權">
+          <tk:SettingsCard x:Name="Translated68" Header="授權">
             <TextBlock Text="MIT" />
           </tk:SettingsCard>
-          <tk:SettingsCard Header="引擎與詞庫">
+          <tk:SettingsCard x:Name="Translated69" Header="引擎與詞庫">
             <HyperlinkButton Content="McBopomofo" NavigateUri="https://github.com/openvanilla/McBopomofo" />
           </tk:SettingsCard>
 
           <StackPanel x:Name="ContributorSection" Visibility="Collapsed" Spacing="10">
-            <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="貢獻者" />
+            <TextBlock x:Name="Translated70" Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="貢獻者" />
             <StackPanel x:Name="CodeContributorGroup" Visibility="Collapsed" Spacing="6">
-              <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" Text="程式碼貢獻" />
+              <TextBlock x:Name="Translated71" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" Text="程式碼貢獻" />
               <Grid x:Name="ContributorGrid" ColumnSpacing="8" RowSpacing="8">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="*" />
@@ -510,7 +510,7 @@
               </Grid>
             </StackPanel>
             <StackPanel x:Name="IssueReporterGroup" Visibility="Collapsed" Spacing="6">
-              <TextBlock Margin="0,6,0,0" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" Text="問題回報與建議" />
+              <TextBlock x:Name="Translated72" Margin="0,6,0,0" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" Text="問題回報與建議" />
               <Grid x:Name="IssueReporterGrid" ColumnSpacing="8" RowSpacing="8">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="*" />
@@ -520,7 +520,7 @@
             </StackPanel>
           </StackPanel>
 
-          <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="重設" />
+          <TextBlock x:Name="Translated73" Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="重設" />
           <tk:SettingsCard x:Name="Localized185" Header="恢復原廠設定">
             <Button x:Name="Restore" Click="OnRestore" Content="恢復…" />
           </tk:SettingsCard>

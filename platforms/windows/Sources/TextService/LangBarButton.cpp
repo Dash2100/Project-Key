@@ -213,7 +213,7 @@ STDMETHODIMP LangBarButton::OnClick(TfLBIClick click, POINT point, const RECT*) 
     if (item.command == MenuCommand::kSeparator) {
       AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     } else {
-      AppendMenuW(menu, MF_STRING | (item.checked ? MF_CHECKED : 0), static_cast<UINT>(item.command), Widen(Interface::Translate(item.title.c_str(), language)).c_str());
+      AppendMenuW(menu, MF_STRING | (item.checked ? MF_CHECKED : 0), static_cast<UINT>(item.command), Widen(Interface::FormatLabel(item.title, language)).c_str());
     }
   }
   HWND owner = GetForegroundWindow();
@@ -231,7 +231,7 @@ STDMETHODIMP LangBarButton::InitMenu(ITfMenu* menu) {
       menu->AddMenuItem(0, TF_LBMENUF_SEPARATOR, nullptr, nullptr, nullptr, 0, nullptr);
       continue;
     }
-    std::wstring title = Widen(Interface::Translate(item.title.c_str(), language));
+    std::wstring title = Widen(Interface::FormatLabel(item.title, language));
     menu->AddMenuItem(static_cast<UINT>(item.command), item.checked ? TF_LBMENUF_CHECKED : 0, nullptr, nullptr, title.c_str(),
                       static_cast<ULONG>(title.size()), nullptr);
   }
