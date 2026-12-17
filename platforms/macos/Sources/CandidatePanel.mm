@@ -885,6 +885,13 @@ NSColor *PKThemePresetColor(NSInteger choice) {
   }];
 }
 
+// A caret/line rect from IMK has positive height and a real screen origin; apps with no
+// focused text field (e.g. Chrome right after window activation, or LINE before layout settles)
+// report NSZeroRect or (0, 0).
+static BOOL HasValidLineRect(NSRect lineRect) {
+  return NSHeight(lineRect) > 0 && !NSEqualPoints(lineRect.origin, NSZeroPoint);
+}
+
 // The visible frame of the screen the text is on.
 static NSRect VisibleFrame(NSRect lineRect) {
   NSScreen *screen = NSScreen.mainScreen;
@@ -943,8 +950,8 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
 // Include the separate proof window when checking available space.
 - (void)show:(PKPanelContent *)content below:(NSRect)lineRect reserving:(CGFloat)extra {
   [self useCurrentAppearanceFor:content];
-  // Animate changes in size and selection independently.
-  BOOL animate = self.isVisible && !_hiding && !ReducesMotion();
+  // Animate changes in size and selection independently; never glide from or to an invalid anchor.
+  BOOL animate = self.isVisible && !_hiding && HasValidLineRect(_anchorRect) && HasValidLineRect(lineRect) && !ReducesMotion();
   NSRect from = _panel.frame;
   PKPanelContent *old = _view.content;
   BOOL oldProofBelow = _view.proofBelow;
@@ -1216,12 +1223,6 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
     _panel.contentView = _labelHost;
   }
   return self;
-}
-
-// A caret/line rect from IMK has positive height and a real screen origin; apps with no
-// focused text field (e.g. Chrome right after window activation) report NSZeroRect or (0, 0).
-static BOOL HasValidLineRect(NSRect lineRect) {
-  return NSHeight(lineRect) > 0 && !NSEqualPoints(lineRect.origin, NSZeroPoint);
 }
 
 // The badge's frame moved beside `rect` when it overlaps it: right of it, or

@@ -860,6 +860,9 @@ class ClientAdapter : public ProjectKey::Client {
     lastLine_ = NSZeroRect;
     previousCharacter_ = 0;
     panelCaret_ = 0;
+    deferredPanel_.reset();
+    deferredHint_.reset();
+    deferredRetried_ = false;
   }
 
   void cacheBundleId(NSString *resolved) {
@@ -940,42 +943,50 @@ class ClientAdapter : public ProjectKey::Client {
     PKCandidatePanel.shared.scrolled = ^BOOL(NSInteger rows) {
       return [owner scrollCandidates:rows];
     };
-    CGFloat textSize;
+    CGFloat textSize = 0;
     NSRect line = lineRect(&textSize);
-    // Electron may finish laying out the marked text only after keyDown returns.
+    // Electron/Qt apps (e.g. LINE) may finish laying out the marked text only after keyDown returns.
     // Coalesce rapid edits and never move another client's shared windows.
     NSUInteger revision = ++revision_;
+    deferredRetried_ = false;
     if (markedLength_) {
-      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 24 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-        PKInputController *target = owner;
-        if (target && target == gFocused) [target refreshPanelAnchor:revision];
-      });
+      scheduleAnchorRefresh(revision);
     }
-    if (!panel.showsProof) {
-      PKPanelContent *content = Content(panel);
-      content.textSize = textSize;
-      [PKCandidatePanel.proof hide];
-      [PKCandidatePanel.shared show:content below:line];
+    // When inline candidates are off, lastLine_ is still NSZeroRect on the first lookup.
+    // Wait for the deferred anchor check instead of flashing at (0, 0) and gliding up.
+    if (!UsableLineRect(line) && markedLength_ && !PKCandidatePanel.shared.visible && !PKCandidatePanel.proof.visible) {
+      deferredPanel_ = panel;
       return;
     }
-    // Keep the proof window sized to its text in both candidate layouts.
-    ProjectKey::PanelContent sentence = panel, column = panel;
-    sentence.rows.clear();
-    sentence.pageLabel.clear();
-    column.showsProof = false;
-    PKPanelContent *proof = Content(sentence), *rows = panel.rows.empty() ? nil : Content(column);
-    proof.textSize = rows.textSize = textSize;
-    [PKCandidatePanel.shared show:rows proof:proof below:line];
+    deferredPanel_.reset();
+    presentPanel(panel, line, textSize);
+    flushDeferredHint();
   }
 
   void refreshPanelAnchor(NSUInteger revision) {
     if (revision != revision_ || !client || !markedLength_) return;
+    if (deferredPanel_) {
+      CGFloat textSize = 0;
+      NSRect rect = lineRect(&textSize, true);
+      if (revision != revision_ || controller_ != gFocused || !deferredPanel_) return;
+      if (!UsableLineRect(rect) && !deferredRetried_) {
+        deferredRetried_ = true;
+        scheduleAnchorRefresh(revision);
+        return;
+      }
+      auto panel = std::move(*deferredPanel_);
+      deferredPanel_.reset();
+      deferredRetried_ = false;
+      presentPanel(panel, rect, textSize);
+      flushDeferredHint();
+      return;
+    }
     PKCandidatePanel *grid = PKCandidatePanel.shared, *proof = PKCandidatePanel.proof;
     PKCandidatePanel *far = proof.visible ? proof : grid;
     if (!far.visible) return;
     NSRect rect = lineRect(nullptr, true);
-    if (revision != revision_ || controller_ != gFocused || !far.visible || NSHeight(rect) <= 0 ||
-        NSEqualPoints(rect.origin, NSZeroPoint) || NSEqualRects(rect, far.anchorRect)) return;
+    if (revision != revision_ || controller_ != gFocused || !far.visible || !UsableLineRect(rect) ||
+        NSEqualRects(rect, far.anchorRect)) return;
     if (proof.visible) [grid show:grid.visible ? grid.content : nil proof:proof.content below:rect];
     else [grid show:grid.content below:rect];
     if (PKCandidatePanel.hint.visible) [PKCandidatePanel.hint show:PKCandidatePanel.hint.content beside:far];
@@ -983,18 +994,28 @@ class ClientAdapter : public ProjectKey::Client {
 
   void hidePanel() override {
     ++revision_;
+    deferredPanel_.reset();
+    deferredHint_.reset();
+    deferredRetried_ = false;
     [PKCandidatePanel.shared hide];
     [PKCandidatePanel.proof hide];
   }
 
   void showHint(const ProjectKey::PanelContent &hint) override {
+    if (deferredPanel_) {
+      deferredHint_ = hint;
+      return;
+    }
     PKPanelContent *content = Content(hint);
     // Beside the window furthest from the text: the proof window whenever visible.
     PKCandidatePanel *far = PKCandidatePanel.proof.visible ? PKCandidatePanel.proof : PKCandidatePanel.shared;
     content.textSize = far.content.textSize;
     [PKCandidatePanel.hint show:content beside:far];
   }
-  void hideHint() override { [PKCandidatePanel.hint hide]; }
+  void hideHint() override {
+    deferredHint_.reset();
+    [PKCandidatePanel.hint hide];
+  }
 
   void showIndicator(const std::string &label) override {
     [PKModeIndicator.shared show:String(label) below:lineRect()];
@@ -1037,6 +1058,43 @@ class ClientAdapter : public ProjectKey::Client {
   }
 
  private:
+  static bool UsableLineRect(NSRect r) {
+    return NSHeight(r) > 0 && !NSEqualPoints(r.origin, NSZeroPoint);
+  }
+
+  void scheduleAnchorRefresh(NSUInteger revision) {
+    __weak PKInputController *owner = controller_;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 24 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+      PKInputController *target = owner;
+      if (target && target == gFocused) [target refreshPanelAnchor:revision];
+    });
+  }
+
+  void presentPanel(const ProjectKey::PanelContent &panel, NSRect line, CGFloat textSize) {
+    if (!panel.showsProof) {
+      PKPanelContent *content = Content(panel);
+      content.textSize = textSize;
+      [PKCandidatePanel.proof hide];
+      [PKCandidatePanel.shared show:content below:line];
+      return;
+    }
+    // Keep the proof window sized to its text in both candidate layouts.
+    ProjectKey::PanelContent sentence = panel, column = panel;
+    sentence.rows.clear();
+    sentence.pageLabel.clear();
+    column.showsProof = false;
+    PKPanelContent *proof = Content(sentence), *rows = panel.rows.empty() ? nil : Content(column);
+    proof.textSize = rows.textSize = textSize;
+    [PKCandidatePanel.shared show:rows proof:proof below:line];
+  }
+
+  void flushDeferredHint() {
+    if (!deferredHint_) return;
+    auto hint = std::move(*deferredHint_);
+    deferredHint_.reset();
+    showHint(hint);
+  }
+
   NSRect lineRect(CGFloat *textSize = nullptr, bool afterLayout = false) {
     NSRect rect = queryLineRect(textSize, afterLayout);
     if (!markedLength_) return rect;
@@ -1060,17 +1118,26 @@ class ClientAdapter : public ProjectKey::Client {
             NSRange caret = NSMakeRange(marked.location + panelCaret_, 0);
             NSRange actual = caret;
             NSRect rect = [client firstRectForCharacterRange:caret actualRange:&actual];
-            auto valid = [](NSRect r) { return NSHeight(r) > 0 && !NSEqualPoints(r.origin, NSZeroPoint); };
-            bool exact = NSEqualRanges(actual, caret) && valid(rect);
-            if (!exact && panelCaret_) {
-              // Some hosts expose only glyph bounds. Use the trailing edge of
-              // the preceding grapheme, including its full UTF-16 sequence.
-              NSRange previous = NSMakeRange(marked.location + previousCharacter_, panelCaret_ - previousCharacter_);
-              actual = previous;
-              rect = [client firstRectForCharacterRange:previous actualRange:&actual];
-              exact = NSEqualRanges(actual, previous) && valid(rect) && rect.size.width != 0;
-              rect.origin.x += rect.size.width;
-              rect.size.width = 0;
+            bool exact = NSEqualRanges(actual, caret) && UsableLineRect(rect);
+            if (!exact) {
+              if (panelCaret_) {
+                // Some hosts expose only glyph bounds. Use the trailing edge of
+                // the preceding grapheme, including its full UTF-16 sequence.
+                NSRange previous = NSMakeRange(marked.location + previousCharacter_, panelCaret_ - previousCharacter_);
+                actual = previous;
+                rect = [client firstRectForCharacterRange:previous actualRange:&actual];
+                exact = NSEqualRanges(actual, previous) && UsableLineRect(rect) && rect.size.width != 0;
+                rect.origin.x += rect.size.width;
+                rect.size.width = 0;
+              } else if (markedText_.length) {
+                // At the start of the composition, use the leading edge of the first grapheme.
+                NSRange first = [markedText_ rangeOfComposedCharacterSequenceAtIndex:0];
+                NSRange head = NSMakeRange(marked.location, first.length);
+                actual = head;
+                rect = [client firstRectForCharacterRange:head actualRange:&actual];
+                exact = NSEqualRanges(actual, head) && UsableLineRect(rect);
+                rect.size.width = 0;
+              }
             }
             if (exact) {
               if (textSize) *textSize = NSHeight(rect) / kDefaultLineHeightRatio;
@@ -1088,13 +1155,12 @@ class ClientAdapter : public ProjectKey::Client {
         // Some text clients implement only the inline character API.
       }
     }
-    auto usable = [](NSRect r) { return NSHeight(r) > 0 && !NSEqualPoints(r.origin, NSZeroPoint); };
     NSRect rect = SafeLineRect(client, panelCaret_, textSize);
-    if (!panelCaret_) return rect;
-    if (usable(rect)) {
+    if (UsableLineRect(rect)) {
       lastLine_ = rect;
       return rect;
     }
+    if (!panelCaret_) return rect;
 
     // IMK can cache only the prefix that was laid out before the key event.
     // In Electron even the pending Zhuyin syllable may have no rectangles.
@@ -1103,13 +1169,13 @@ class ClientAdapter : public ProjectKey::Client {
     for (int n = 0; n < 5 && index; ++n) {
       index = [markedText_ rangeOfComposedCharacterSequenceAtIndex:index - 1].location;
       rect = SafeLineRect(client, index, textSize);
-      if (!usable(rect)) continue;
+      if (!UsableLineRect(rect)) continue;
       CGFloat advance = NSHeight(rect);
       if (index) {
         NSUInteger before = [markedText_ rangeOfComposedCharacterSequenceAtIndex:index - 1].location;
         NSRect previous = SafeLineRect(client, before);
         CGFloat step = NSMinX(rect) - NSMinX(previous);
-        if (usable(previous) && fabs(NSMinY(rect) - NSMinY(previous)) < NSHeight(rect) / 2 &&
+        if (UsableLineRect(previous) && fabs(NSMinY(rect) - NSMinY(previous)) < NSHeight(rect) / 2 &&
             step > 0 && step < NSHeight(rect) * 2) advance = step;
       }
       // Normalize the fallback font to the measured advance of one full-width
@@ -1133,6 +1199,9 @@ class ClientAdapter : public ProjectKey::Client {
   NSRect lastLine_ = NSZeroRect;
   NSUInteger previousCharacter_ = 0;
   NSUInteger panelCaret_ = 0;
+  std::optional<ProjectKey::PanelContent> deferredPanel_;
+  std::optional<ProjectKey::PanelContent> deferredHint_;
+  bool deferredRetried_ = false;
 };
 
 // The key event as the shared Controller sees it.

@@ -711,6 +711,77 @@ int main() {
       [NSUserDefaults.standardUserDefaults removeObjectForKey:PKShowModeOnFocusKey];
     }
 
+    // Issue #65: with inline candidates off in an async-layout host (e.g. LINE), the first
+    // candidate lookup can receive NSZeroRect before layout settles. Wait for the deferred
+    // anchor check instead of flashing at (0, 0) and gliding up from the bottom-left corner.
+    {
+      [NSUserDefaults.standardUserDefaults setBool:NO forKey:PKTypingCandidatesKey];
+      [NSUserDefaults.standardUserDefaults setInteger:2 forKey:@"ProofPreview"];
+      [NSUserDefaults.standardUserDefaults setInteger:2 forKey:@"ChoosingProof"];
+      [PKCandidatePanel.shared hide];
+      [PKCandidatePanel.proof hide];
+      [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.25]];
+
+      __block NSRect asyncRect = NSZeroRect;
+      client.lineRectForIndex = ^NSRect(NSUInteger) { return asyncRect; };
+      Type(controller, client, @"su3");  // 你
+      assert(!PKCandidatePanel.shared.visible);
+      assert([controller handleEvent:Key(@"", kVK_DownArrow) client:client]);
+      assert(!PKCandidatePanel.shared.visible);  // deferred while anchor is NSZeroRect
+
+      asyncRect = NSMakeRect(620, 420, 0, 20);
+      for (NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:5];
+           !PKCandidatePanel.shared.visible && limit.timeIntervalSinceNow > 0;) {
+        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+      }
+      assert(PKCandidatePanel.shared.visible);
+      assert(NSEqualRects(PKCandidatePanel.shared.anchorRect, asyncRect));
+      assert([PKCandidatePanel.shared valueForKey:@"morphTimer"] == nil);
+      while (client.marked.length) assert([controller handleEvent:Key(@"\x1b", kVK_Escape) client:client]);
+      [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.25]];
+
+      // A host that never reports valid geometry still shows the panel after the retry,
+      // and a subsequent valid anchor snaps instead of gliding from (0, 0).
+      asyncRect = NSZeroRect;
+      Type(controller, client, @"su3");
+      assert([controller handleEvent:Key(@"", kVK_DownArrow) client:client]);
+      assert(!PKCandidatePanel.shared.visible);
+      for (NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:5];
+           !PKCandidatePanel.shared.visible && limit.timeIntervalSinceNow > 0;) {
+        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+      }
+      assert(PKCandidatePanel.shared.visible);
+      assert(NSEqualRects(PKCandidatePanel.shared.anchorRect, NSZeroRect));
+      [PKCandidatePanel.shared show:PKCandidatePanel.shared.content below:NSMakeRect(620, 420, 0, 20)];
+      assert([PKCandidatePanel.shared valueForKey:@"morphTimer"] == nil);
+      assert(NSEqualRects(PKCandidatePanel.shared.anchorRect, NSMakeRect(620, 420, 0, 20)));
+      while (client.marked.length) assert([controller handleEvent:Key(@"\x1b", kVK_Escape) client:client]);
+
+      // At the start of a composition (panelCaret == 0), fall back to the first grapheme's
+      // glyph bounds when zero-length firstRectForCharacterRange: returns NSZeroRect.
+      [PKCandidatePanel.shared hide];
+      [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.25]];
+      client.lineRectForIndex = ^NSRect(NSUInteger) { return NSZeroRect; };
+      client.layoutRange = NSMakeRange(10, 1);
+      client.documentRect = ^NSRect(NSRange range) {
+        if (!range.length) return NSZeroRect;
+        return NSMakeRect(500, 480, 16, 20);
+      };
+      Type(controller, client, @"su3");
+      assert([controller handleEvent:Key(@"", kVK_LeftArrow) client:client]);
+      assert(client.markedCaret == 0);
+      assert([controller handleEvent:Key(@"", kVK_DownArrow) client:client]);
+      assert(PKCandidatePanel.shared.visible);
+      assert(NSEqualRects(PKCandidatePanel.shared.anchorRect, NSMakeRect(500, 480, 0, 20)));
+      while (client.marked.length) assert([controller handleEvent:Key(@"\x1b", kVK_Escape) client:client]);
+
+      client.documentRect = nil;
+      client.lineRectForIndex = nil;
+      [NSUserDefaults.standardUserDefaults removeObjectForKey:PKTypingCandidatesKey];
+      [NSUserDefaults.standardUserDefaults removeObjectForKey:@"ProofPreview"];
+      [NSUserDefaults.standardUserDefaults removeObjectForKey:@"ChoosingProof"];
+    }
+
     // deactivateServer: drops the retained client proxy so a stale Tab intercept cannot touch it.
     Type(controller, client, @"hello");
     [controller deactivateServer:client];
