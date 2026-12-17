@@ -1033,12 +1033,15 @@ int main(int argc, char** argv) {
     assert(macro("THIS_YEAR_GANZHI") == "丙午年" && macro("LAST_YEAR_GANZHI") == "乙巳年");
     assert(macro("THIS_YEAR_CHINESE_ZODIAC") == "火馬年" && macro("NEXT_YEAR_CHINESE_ZODIAC") == "火羊年");
     assert(macro("TIME_NOW_SHORT") == "晚上8:06" && macro("TIME_NOW_MEDIUM") == "晚上8:06:21");
+    assert(macro("TIME_NOW_24") == "20:06" && macro("TIME_NOW_JAPANESE") == "20時6分" && macro("TIME_NOW_12_JAPANESE") == "午後8時6分");
     assert(macro("TIMEZONE_STANDARD") == "MACRO@TIMEZONE_STANDARD" && macro("NO_SUCH") == "MACRO@NO_SUCH");
     assert(ProjectKey::ConvertMacro("今天", now) == "今天");
     now.tm_hour = 0;
-    assert(macro("TIME_NOW_SHORT") == "凌晨12:06");
+    assert(macro("TIME_NOW_SHORT") == "凌晨12:06" && macro("TIME_NOW_12_JAPANESE") == "午前0時6分");
     now.tm_hour = 12;
-    assert(macro("TIME_NOW_SHORT") == "中午12:06");
+    assert(macro("TIME_NOW_SHORT") == "中午12:06" && macro("TIME_NOW_12_JAPANESE") == "午後0時6分");
+    now.tm_min = 0;  // on the hour, no 0分
+    assert(macro("TIME_NOW_JAPANESE") == "12時" && macro("TIME_NOW_24") == "12:00");
     now.tm_mon = 11;
     now.tm_mday = 31;
     assert(macro("DATE_TOMORROW_SHORT") == "2027/1/1");

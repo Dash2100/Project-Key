@@ -130,6 +130,14 @@ std::string Convert(std::string_view name, const std::tm& now) {
   year_month_day today{year{now.tm_year + 1900}, month{static_cast<unsigned>(now.tm_mon + 1)}, day{static_cast<unsigned>(now.tm_mday)}};
   if (!today.ok()) return "";
   if (name == "TIME_NOW_SHORT" || name == "TIME_NOW_MEDIUM") return Time(now, name == "TIME_NOW_MEDIUM");
+  // Not McBopomofo's: the times 日's いま offers (JapaneseComposer), 24-hour and in 午前・午後.
+  if (name == "TIME_NOW_24") return std::to_string(now.tm_hour) + ":" + TwoDigits(now.tm_min);
+  if (name == "TIME_NOW_JAPANESE" || name == "TIME_NOW_12_JAPANESE") {
+    bool twelve = name == "TIME_NOW_12_JAPANESE";
+    std::string text = twelve ? (now.tm_hour < 12 ? "午前" : "午後") : "";
+    text += std::to_string(twelve ? now.tm_hour % 12 : now.tm_hour) + "時";
+    return now.tm_min ? text + std::to_string(now.tm_min) + "分" : text;
+  }
 
   constexpr std::pair<std::string_view, int> kDays[] = {{"DATE_YESTERDAY", -1}, {"DATE_TODAY", 0}, {"DATE_TOMORROW", 1}};
   for (const auto& [prefix, offset] : kDays) {

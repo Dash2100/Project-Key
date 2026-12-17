@@ -176,6 +176,21 @@ const std::map<std::string, std::string>& CachedRomajiTable(const std::shared_pt
   return cachedTable;
 }
 
+// The dates and times a reading in kana stands for, as Mozc offers them: after its words in the candidates,
+// and in turn with Shift+Tab (nextCompletion).
+std::vector<std::string> DateTimeForms(std::string_view kana) {
+  std::vector<std::string> forms;
+  std::string day = kana == "きょう" ? "DATE_TODAY" : kana == "あした" ? "DATE_TOMORROW" : kana == "きのう" ? "DATE_YESTERDAY" : "";
+  if (!day.empty()) {
+    for (auto format : {"_MEDIUM_JAPANESE", "_MEDIUM", "_SHORT", "_WEEKDAY_JAPANESE"}) {
+      forms.push_back(ConvertMacro("MACRO@" + day + format));
+    }
+  } else if (kana == "いま") {
+    for (auto format : {"TIME_NOW_24", "TIME_NOW_JAPANESE", "TIME_NOW_12_JAPANESE"}) forms.push_back(ConvertMacro("MACRO@" + std::string(format)));
+  }
+  return forms;
+}
+
 }  // namespace
 
 JapaneseComposer::JapaneseComposer(std::shared_ptr<Lexicon> japaneseLm,
@@ -646,13 +661,8 @@ std::string JapaneseComposer::candidateNote(const Segment& segment, const std::s
 std::string JapaneseComposer::nextCompletion(const std::string& previous) const {
   if (!lm_) return {};
   auto input = convertKanaForm(Key::kF6);
-  std::vector<std::string> forms;
-  if (input == "きょう" || input == "あした" || input == "きのう") {
-    std::string date = input == "きょう" ? "DATE_TODAY" : input == "あした" ? "DATE_TOMORROW" : "DATE_YESTERDAY";
-    for (auto format : {"_MEDIUM_JAPANESE", "_SHORT", "_WEEKDAY_JAPANESE"}) {
-      forms.push_back(ConvertMacro("MACRO@" + date + format));
-    }
-  } else if (!input.empty() && input.find_first_not_of("0123456789-") == std::string::npos) {
+  std::vector<std::string> forms = DateTimeForms(input);
+  if (forms.empty() && !input.empty() && input.find_first_not_of("0123456789-") == std::string::npos) {
     if (input.size() == 8 && input[3] == '-') input.erase(3, 1);
     if (input.find('-') != std::string::npos) return {};
     forms = lm_->japaneseContext().addresses(input);
@@ -769,6 +779,10 @@ GridComposer::Choices JapaneseComposer::choices(const Segment& segment, bool) {
     found.emplace_back(segment.start, Candidate(node->reading(), word.value(), word.rawValue()));
   }
   for (const auto& entry : extra) found.push_back(entry);
+  // Not the lattice's words: choose() writes one in as it is.
+  std::string kana = segment.reading;
+  std::erase(kana, '-');
+  for (auto& form : DateTimeForms(kana)) found.emplace_back(segment.start, Candidate(segment.reading, std::move(form)));
   return found;
 }
 

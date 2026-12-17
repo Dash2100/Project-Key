@@ -39,6 +39,7 @@
 #include "common/CaretTracker.h"
 #include "common/InputMenu.h"
 #include "model/EnglishWords.h"
+#include "model/InputMacro.h"
 #include "model/Models.h"
 #include "common/PanelMetrics.h"
 #include "common/TypingStats.h"
@@ -1657,6 +1658,26 @@ int main(int argc, char** argv) {
     assert(controller.handleKey(Special(ProjectKey::Key::kDown)) && client.panel.rows.size() > 1);
     assert(controller.handleKey(Special(ProjectKey::Key::kUp)) && client.panelVisible && client.panel.rows.size() == 1);
     EscapeAll(controller, client);
+    // Dates and times after the words, as Mozc has them: picking one writes it as it is.
+    client.committed.clear();
+    Type(controller, "kyou ");
+    {
+      std::string today = ProjectKey::ConvertMacro("MACRO@DATE_TODAY_SHORT");
+      const auto& choices = controller.candidates();
+      auto it = std::find(choices.begin(), choices.end(), today);
+      assert(it != choices.end() && it != choices.begin());
+      controller.choose(static_cast<int>(it - choices.begin()));
+      assert(controller.handleKey(Special(ProjectKey::Key::kReturn)) && std::exchange(client.committed, "") == today);
+    }
+    {
+      std::string before = ProjectKey::ConvertMacro("MACRO@TIME_NOW_JAPANESE");
+      Type(controller, "ima ");
+      std::string after = ProjectKey::ConvertMacro("MACRO@TIME_NOW_JAPANESE");  // the minute may turn between
+      const auto& choices = controller.candidates();
+      assert(std::count(choices.begin(), choices.end(), before) + std::count(choices.begin(), choices.end(), after) > 0);
+      assert(choices.front() != before && choices.front() != after);
+      EscapeAll(controller, client);
+    }
     auto typed = [&](const std::string& keys) {
       Type(controller, keys);
       controller.handleKey(Special(ProjectKey::Key::kReturn));
