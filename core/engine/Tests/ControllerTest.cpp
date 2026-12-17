@@ -1651,6 +1651,12 @@ int main(int argc, char** argv) {
     Type(controller, "anji");
     assert(client.marked == "感じ" || client.marked == "漢字");  // a word of the lexicon, whichever the counts favour
     EscapeAll(controller, client);
+    // Down opens a conversion's candidates as a grid, and Up from its first row folds it back, as in 中.
+    Type(controller, "kyou ");
+    assert(client.panelVisible && client.panel.rows.size() == 1);
+    assert(controller.handleKey(Special(ProjectKey::Key::kDown)) && client.panel.rows.size() > 1);
+    assert(controller.handleKey(Special(ProjectKey::Key::kUp)) && client.panelVisible && client.panel.rows.size() == 1);
+    EscapeAll(controller, client);
     auto typed = [&](const std::string& keys) {
       Type(controller, keys);
       controller.handleKey(Special(ProjectKey::Key::kReturn));
