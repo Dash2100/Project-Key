@@ -944,7 +944,12 @@ class ClientAdapter : public ProjectKey::Client {
       return [owner scrollCandidates:rows];
     };
     CGFloat textSize = 0;
-    NSRect line = lineRect(&textSize);
+    // LINE can report a plausible but stale position for index zero during keyDown.
+    // On manual opening, let the host lay out the selection before even caching it.
+    const bool opening = markedLength_ && !PKCandidatePanel.shared.visible && !PKCandidatePanel.proof.visible;
+    const bool waitForLayout = opening && panelCaret_ == 0 &&
+                               !SharedEnvironment().settings->flag(ProjectKey::Setting::kTypingCandidates);
+    NSRect line = waitForLayout ? NSZeroRect : lineRect(&textSize);
     // Electron/Qt apps (e.g. LINE) may finish laying out the marked text only after keyDown returns.
     // Coalesce rapid edits and never move another client's shared windows.
     NSUInteger revision = ++revision_;
@@ -952,9 +957,7 @@ class ClientAdapter : public ProjectKey::Client {
     if (markedLength_) {
       scheduleAnchorRefresh(revision);
     }
-    // When inline candidates are off, lastLine_ is still NSZeroRect on the first lookup.
-    // Wait for the deferred anchor check instead of flashing at (0, 0) and gliding up.
-    if (!UsableLineRect(line) && markedLength_ && !PKCandidatePanel.shared.visible && !PKCandidatePanel.proof.visible) {
+    if (opening && !UsableLineRect(line)) {
       deferredPanel_ = panel;
       return;
     }

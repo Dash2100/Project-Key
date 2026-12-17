@@ -722,6 +722,13 @@ int main() {
       [PKCandidatePanel.proof hide];
       [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.25]];
 
+      auto waitForCandidates = [] {
+        for (NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:5];
+             !PKCandidatePanel.shared.visible && limit.timeIntervalSinceNow > 0;) {
+          [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+        }
+        assert(PKCandidatePanel.shared.visible);
+      };
       __block NSRect asyncRect = NSZeroRect;
       client.lineRectForIndex = ^NSRect(NSUInteger) { return asyncRect; };
       Type(controller, client, @"su3");  // 你
@@ -730,11 +737,7 @@ int main() {
       assert(!PKCandidatePanel.shared.visible);  // deferred while anchor is NSZeroRect
 
       asyncRect = NSMakeRect(620, 420, 0, 20);
-      for (NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:5];
-           !PKCandidatePanel.shared.visible && limit.timeIntervalSinceNow > 0;) {
-        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
-      }
-      assert(PKCandidatePanel.shared.visible);
+      waitForCandidates();
       assert(NSEqualRects(PKCandidatePanel.shared.anchorRect, asyncRect));
       assert([PKCandidatePanel.shared valueForKey:@"morphTimer"] == nil);
       while (client.marked.length) assert([controller handleEvent:Key(@"\x1b", kVK_Escape) client:client]);
@@ -746,15 +749,25 @@ int main() {
       Type(controller, client, @"su3");
       assert([controller handleEvent:Key(@"", kVK_DownArrow) client:client]);
       assert(!PKCandidatePanel.shared.visible);
-      for (NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:5];
-           !PKCandidatePanel.shared.visible && limit.timeIntervalSinceNow > 0;) {
-        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
-      }
-      assert(PKCandidatePanel.shared.visible);
+      waitForCandidates();
       assert(NSEqualRects(PKCandidatePanel.shared.anchorRect, NSZeroRect));
       [PKCandidatePanel.shared show:PKCandidatePanel.shared.content below:NSMakeRect(620, 420, 0, 20)];
       assert([PKCandidatePanel.shared valueForKey:@"morphTimer"] == nil);
       assert(NSEqualRects(PKCandidatePanel.shared.anchorRect, NSMakeRect(620, 420, 0, 20)));
+      while (client.marked.length) assert([controller handleEvent:Key(@"\x1b", kVK_Escape) client:client]);
+
+      // LINE can initially return nonzero screen coordinates for the first character.
+      asyncRect = NSMakeRect(8, 24, 0, 20);
+      Type(controller, client, @"su3cl3");
+      assert([controller handleEvent:Key(@"", kVK_Home) client:client]);
+      assert(client.markedCaret == 0);
+      assert([controller handleEvent:Key(@"", kVK_DownArrow) client:client]);
+      assert(!PKCandidatePanel.shared.visible);
+      asyncRect = NSMakeRect(620, 420, 0, 20);
+      waitForCandidates();
+      assert(NSEqualRects(PKCandidatePanel.shared.anchorRect, asyncRect));
+      [PKCandidatePanel.shared show:PKCandidatePanel.shared.content below:NSMakeRect(680, 450, 0, 20)];
+      assert([PKCandidatePanel.shared valueForKey:@"morphTimer"] == nil);
       while (client.marked.length) assert([controller handleEvent:Key(@"\x1b", kVK_Escape) client:client]);
 
       // At the start of a composition (panelCaret == 0), fall back to the first grapheme's
@@ -771,7 +784,7 @@ int main() {
       assert([controller handleEvent:Key(@"", kVK_LeftArrow) client:client]);
       assert(client.markedCaret == 0);
       assert([controller handleEvent:Key(@"", kVK_DownArrow) client:client]);
-      assert(PKCandidatePanel.shared.visible);
+      waitForCandidates();
       assert(NSEqualRects(PKCandidatePanel.shared.anchorRect, NSMakeRect(500, 480, 0, 20)));
       while (client.marked.length) assert([controller handleEvent:Key(@"\x1b", kVK_Escape) client:client]);
 

@@ -955,10 +955,12 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
 // Include the separate proof window when checking available space.
 - (void)show:(PKPanelContent *)content below:(NSRect)lineRect proofSize:(NSSize)proofSize {
   [self useCurrentAppearanceFor:content];
-  // Animate changes in size and selection independently; never glide from or to an invalid anchor.
-  BOOL animate = self.isVisible && !_hiding && HasValidLineRect(_anchorRect) && HasValidLineRect(lineRect) && !ReducesMotion();
-  NSRect from = _panel.frame;
+  // A deferred layout correction reuses the displayed content. Snap to the corrected
+  // caret even when both coordinates look valid. New edits still animate normally.
   PKPanelContent *old = _view.content;
+  BOOL animate = old != content && self.isVisible && HasValidLineRect(_anchorRect) &&
+                 HasValidLineRect(lineRect) && !ReducesMotion();
+  NSRect from = _panel.frame;
   BOOL oldProofBelow = _view.proofBelow;
   CGFloat oldRowTop = _view.shownRowTop;
   _view.content = content;
