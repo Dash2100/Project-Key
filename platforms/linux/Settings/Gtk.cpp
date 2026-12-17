@@ -1434,7 +1434,7 @@ struct LearningDialog {
   std::filesystem::path folder = UserData();
   std::vector<LearningRecords::Choice> choices;
   std::vector<LearningRecords::Typed> typed;
-  GtkWidget* pages;    // a GtkStack: "choices", "typed"
+  GtkWidget* pages;    // an AdwViewStack: "choices", "typed"
   GtkListBox* lists[2];
   GtkWidget* empty[2];  // shown for a list with no rows
   GtkEditable* search;
@@ -1455,7 +1455,7 @@ bool Matches(const LearningRecords::Choice& choice, const std::string& query) {
 }
 bool Matches(const LearningRecords::Typed& typed, const std::string& query) { return typed.text.find(query) != std::string::npos; }
 
-bool ShowingTyped(LearningDialog* ui) { return g_str_equal(gtk_stack_get_visible_child_name(GTK_STACK(ui->pages)), "typed"); }
+bool ShowingTyped(LearningDialog* ui) { return g_str_equal(adw_view_stack_get_visible_child_name(ADW_VIEW_STACK(ui->pages)), "typed"); }
 
 void ShowEmpty(LearningDialog* ui) {
   for (int i = 0; i < 2; i++) {
@@ -1594,9 +1594,10 @@ void ShowLearningRecords(GtkWidget* parent) {
   adw_dialog_set_content_height(dialog, 640);
   g_object_set_data_full(G_OBJECT(dialog), "learning", ui, +[](gpointer data) { delete static_cast<LearningDialog*>(data); });
 
-  ui->pages = gtk_stack_new();
+  ui->pages = adw_view_stack_new();
   const char* names[] = {"choices", "typed"};
   const char* titles[] = {Interface::Tr("選字紀錄"), Interface::Tr("常用字串")};
+  const char* icons[] = {"edit-select-symbolic", "format-text-plaintext-symbolic"};  // for AdwViewSwitcher
   for (int i = 0; i < 2; i++) {
     GtkWidget* list = gtk_list_box_new();
     gtk_list_box_set_selection_mode(GTK_LIST_BOX(list), GTK_SELECTION_NONE);
@@ -1616,12 +1617,18 @@ void ShowLearningRecords(GtkWidget* parent) {
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), clamp);
     gtk_widget_set_vexpand(scroll, true);
-    gtk_stack_add_titled(GTK_STACK(ui->pages), scroll, names[i], titles[i]);
+    adw_view_stack_add_titled_with_icon(ADW_VIEW_STACK(ui->pages), scroll, names[i], titles[i], icons[i]);
   }
 
   GtkWidget* header = adw_header_bar_new();
-  GtkWidget* switcher = gtk_stack_switcher_new();
-  gtk_stack_switcher_set_stack(GTK_STACK_SWITCHER(switcher), GTK_STACK(ui->pages));
+#if ADW_CHECK_VERSION(1, 7, 0)
+  GtkWidget* switcher = adw_inline_view_switcher_new();
+  adw_inline_view_switcher_set_stack(ADW_INLINE_VIEW_SWITCHER(switcher), ADW_VIEW_STACK(ui->pages));
+#else
+  GtkWidget* switcher = adw_view_switcher_new();
+  adw_view_switcher_set_stack(ADW_VIEW_SWITCHER(switcher), ADW_VIEW_STACK(ui->pages));
+  adw_view_switcher_set_policy(ADW_VIEW_SWITCHER(switcher), ADW_VIEW_SWITCHER_POLICY_WIDE);
+#endif
   adw_header_bar_set_title_widget(ADW_HEADER_BAR(header), switcher);
 
   GtkWidget* search = gtk_search_entry_new();
