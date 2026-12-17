@@ -109,6 +109,7 @@ struct ContentView: View {
         Section("日文") {
           Link("專名資料 © EDRDG · JMnedict", destination: URL(string: "https://www.edrdg.org/enamdict/enamdict_doc.html")!)
           Link("JMnedict 授權 · CC BY-SA 4.0", destination: URL(string: "https://www.edrdg.org/edrdg/licence.html")!)
+          Link("日文語言模型 · CC BY-SA 4.0（維基百科、青空文庫、維基新聞、Tatoeba）", destination: URL(string: "https://github.com/KoukeNeko/Project-Key/blob/main/core/data/JAPANESE-SENTENCE-NOTICE.txt")!)
           Toggle("日文隱私模式", isOn: $japanesePrivate)
           Toggle("日文傳統變換", isOn: $japaneseTraditional)
           Picker(selection: $japanese) {

@@ -119,6 +119,7 @@ void Controller::makeComposer() {
                                                    spec_.rememberChoices && personal_ ? env_.userModel : nullptr,
                                                    japanese_, KeyboardLayout(spec_.keyboardLayout));
     japaneseComposer()->setTraditional(spec_.japaneseTraditional);
+    if (env_.japaneseSentences) composer_->setSentenceModel(env_.japaneseSentences);
     return;
   }
   composer_ = makeMandarin();

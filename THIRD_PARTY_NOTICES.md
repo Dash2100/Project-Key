@@ -25,6 +25,7 @@ Project Key 本體以 **MIT License**（`SPDX: MIT`）授權發布，詳見 [`LI
 | **Windows App SDK / CommunityToolkit** | `2.6.5` / `8.2.251219` | `MIT` | Windows 設定視窗（NuGet 建置納入） | NuGet 套件中繼資料 |
 | **補充詞庫（`data.txt`）** | `models-*` 發行版 | `LGPL-2.1-or-later` | 執行期獨立讀取、可替換 | [`MODELS-NOTICE.txt`](tools/bigram-trainer/MODELS-NOTICE.txt)、[`LICENSE-LGPL-2.1.txt`](tools/bigram-trainer/LICENSE-LGPL-2.1.txt) |
 | **上下文語言模型（`bigram.bin`、`chars.bin`、`sentence.bin`）** | `models-*` 發行版 | `CC-BY-SA-4.0` | 執行期獨立讀取、可替換（僅含統計與權重，不含原文） | [`MODELS-NOTICE.txt`](tools/bigram-trainer/MODELS-NOTICE.txt) |
+| **日文語言模型（`japanese-sentence.bin`）** | 本專案訓練 | `CC-BY-SA-4.0` | 隨專案與發行版散布（`core/data/japanese-sentence.bin`），執行期獨立讀取、可替換（僅含權重，不含原文） | [`JAPANESE-SENTENCE-NOTICE.txt`](core/data/JAPANESE-SENTENCE-NOTICE.txt) |
 | **本機語音辨識模型（`speech.gguf`、`speech-encoder.gguf`）** | `blackbear-*`、`speech-*` 發行版 | `Apache-2.0` | 執行期選用、由設定視窗按需下載 | 發行版隨附 `Apache-2.0` 條文（`blackbear-*` 另附上游 `NOTICE`） |
 
 ---
@@ -287,3 +288,17 @@ Project Key uses [JMnedict](https://www.edrdg.org/enamdict/enamdict_doc.html) ©
 The offline index is adapted from the 2026-12-17 release under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 It preserves reading restrictions and name types, normalizes kana, merges duplicates and omits translations and entry identifiers.
 See [EDRDG's licence](https://www.edrdg.org/edrdg/licence.html) and [the bundled documentation](core/data/JMNEDICT-NOTICE.txt).
+
+## Japanese sentence model
+
+`core/data/japanese-sentence.bin` holds the weights of a 12.8-million-parameter character-level GPT-2
+(6 layers, width 384, 8-bit integers) that Project Key trained with [tools/lm-trainer](tools/lm-trainer/JAPANESE.md).
+It contains no training text. It is distributed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+and was trained on:
+
+- the first shard of the Japanese [wikimedia/wikipedia](https://huggingface.co/datasets/wikimedia/wikipedia) dataset
+  (Wikipedia contributors, CC BY-SA 4.0);
+- the public-domain works in modern kana of [Aozora Bunko](https://www.aozora.gr.jp/), as cleaned by
+  [globis-university/aozorabunko-clean](https://huggingface.co/datasets/globis-university/aozorabunko-clean) (CC BY 4.0);
+- the articles of [Japanese Wikinews](https://ja.wikinews.org/) (Wikinews contributors, CC BY 2.5);
+- the Japanese sentences of [Tatoeba](https://tatoeba.org) (Tatoeba contributors, CC BY 2.0 FR).

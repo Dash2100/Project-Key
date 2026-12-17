@@ -1,4 +1,4 @@
-// Usage: JapaneseEval <directory containing japanese.txt> < Mozc dictionary_oss/evaluation.tsv
+// Usage: JapaneseEval <directory containing japanese.txt> [japanese-sentence.bin] < Mozc dictionary_oss/evaluation.tsv
 #include <algorithm>
 #include <iostream>
 #include <sstream>
@@ -8,7 +8,7 @@
 #include "model/Bigram.h"
 
 int main(int argc, char** argv) {
-  if (argc != 2) return 2;
+  if (argc != 2 && argc != 3) return 2;
   using namespace ProjectKey;
   std::string base = std::string(argv[1]) + "/";
   auto lm = std::make_shared<Lexicon>();
@@ -16,6 +16,8 @@ int main(int argc, char** argv) {
   lm->setJapanese(base + "japanese-readings.tsv");
   auto pairs = std::make_shared<Bigram>();
   if (!lm->isDataModelLoaded() || !pairs->load(base + "japanese-bigram.bin")) return 2;
+  std::shared_ptr<SentenceModel> sentences;
+  if (argc == 3 && !(sentences = std::make_shared<SentenceModel>())->load(argv[2])) return 2;
   int required = 0, requiredHits = 0;
   int total = 0, first = 0, single = 0, found = 0, topTen = 0;
   for (std::string line; std::getline(std::cin, line);) {
@@ -24,6 +26,7 @@ int main(int argc, char** argv) {
     for (auto* field : {&status, &kana, &reference, &command, &expected}) std::getline(stream, *field, '\t');
     if (status != "OK:" || !command.starts_with("Conversion Expected") || kana.empty() || expected.empty()) continue;
     JapaneseComposer composer(lm, nullptr, pairs);
+    if (sentences) composer.setSentenceModel(sentences);
     JapaneseComposer::InsertKana(composer, kana);
     if (composer.isEmpty()) continue;
     ++total;

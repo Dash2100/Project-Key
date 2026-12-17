@@ -98,6 +98,8 @@ bool Controller::loadJapanese(bool pairs) {
   if (pairs && env_.japanese && !env_.japaneseBigram) {
     auto bigram = std::make_shared<Bigram>();
     if (bigram->load(Utf8(Path(env_.japanesePath).parent_path() / "japanese-bigram.bin"))) env_.japaneseBigram = bigram;
+    auto sentences = std::make_shared<SentenceModel>();
+    if (sentences->load(Utf8(Path(env_.japanesePath).parent_path() / "japanese-sentence.bin"))) env_.japaneseSentences = sentences;
   }
   return env_.japanese != nullptr;
 }

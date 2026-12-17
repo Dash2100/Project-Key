@@ -1,6 +1,7 @@
 #include "engines/japanese/JapaneseComposer.h"
 
 #include "engines/japanese/JapanesePath.h"
+#include "engines/japanese/JapaneseRerank.h"
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -542,6 +543,7 @@ void JapaneseComposer::clear() {
   typed_.clear();
   segments_.clear();
   segmentWords_.clear();
+  sentenceCache_.clear();
   releaseMemory();
 }
 
@@ -945,6 +947,12 @@ void JapaneseComposer::addNames(Lattice& lattice) const {
   }
 }
 
+void JapaneseComposer::setSentenceModel(std::shared_ptr<const SentenceModel> sentences) {
+  sentences_ = std::move(sentences);
+  sentenceCache_.clear();
+  walk();
+}
+
 void JapaneseComposer::walk() {
   if (lm_) lm_->releasePages();
   segments_.clear();
@@ -995,8 +1003,9 @@ void JapaneseComposer::walk() {
     lastWord = segment.text;
   }
   if (!protectedPath) {
-    auto path = JapanesePath(context, lattice, segments_);
-    if (!path.empty()) {
+    auto paths = JapanesePaths(context, lattice, segments_, sentences_ ? JapaneseRerank::kPaths : 1);
+    if (!paths.empty()) {
+      auto path = std::move(paths[sentences_ ? JapaneseRerank(*sentences_).choose(paths, sentenceCache_) : 0].segments);
       // Keep lexical context for a final homophone after a particle when
       // both models agree on all preceding words and boundaries.
       if (path.size() >= 3 && path.size() == segments_.size() &&

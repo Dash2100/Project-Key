@@ -73,9 +73,8 @@ class JapaneseComposer final : public GridComposer {
   void endOpenSyllable() override {}
 
   void clear() override;
-  void setSentenceModel(std::shared_ptr<const SentenceModel> sentences) override {
-    (void)sentences;
-  }
+  // Japanese's own model (japanese-sentence.bin), which reranks JapanesePaths' best paths.
+  void setSentenceModel(std::shared_ptr<const SentenceModel> sentences) override;
   void setOpenWord(bool openWord) override { (void)openWord; }
   bool refinePending() const override { return false; }
   bool refine() override { return false; }
@@ -134,6 +133,8 @@ class JapaneseComposer final : public GridComposer {
 
   void addNames(Lattice& lattice) const;
   void rankByContext(const Segment& segment, std::vector<std::string>& values) const;
+  std::shared_ptr<const SentenceModel> sentences_;
+  SentenceModel::Cache sentenceCache_;
   bool learning_ = true;
   bool traditional_ = false;
   bool converting_ = false;

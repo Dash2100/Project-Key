@@ -30,6 +30,7 @@
 #endif
 
 #include "controller/Controller.h"
+#include "engines/japanese/JapaneseComposer.h"
 #include "Mandarin/Mandarin.h"
 #include "controller/LearningStore.h"
 #include "model/LearningRecords.h"
@@ -1752,6 +1753,17 @@ int main(int argc, char** argv) {
         assert(typed("nidankaininshou") == "二段階認証");
         assert(typed("kouseiroudoushou") == "厚生労働省");
         assert(typed("keishishiteiru") == "軽視している");
+        // The sentence model picks among the cheapest paths: かんじをかく is 感じを書く by the costs alone,
+        // and 漢字を書く, a little dearer, with a model that favours 漢.
+        std::string sentencePath = (TestRoot() / "ControllerTest-japanese-sentence.bin").string();
+        WriteSentenceModel(sentencePath, {"感", "漢", "じ", "字", "を", "書", "く"}, "漢");
+        auto sentences = std::make_shared<ProjectKey::SentenceModel>();
+        assert(sentences->load(sentencePath));
+        ProjectKey::JapaneseComposer kanji(env.japanese, nullptr, env.japaneseBigram);
+        ProjectKey::JapaneseComposer::InsertKana(kanji, "かんじをかく");
+        assert(kanji.text() == "感じを書く");
+        kanji.setSentenceModel(sentences);
+        assert(kanji.text() == "漢字を書く");
       }
       assert(context.lookup("と-う-き-ょ-う", "東京").names & 2);
       assert(context.lookup("た-な-か", "田中").names & 1);

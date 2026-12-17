@@ -107,6 +107,7 @@ struct Environment {
   std::optional<std::pair<InputMode, InputMode>> shiftWalk;
   std::shared_ptr<Lexicon> japanese;
   std::shared_ptr<const Bigram> japaneseBigram;  // null without the file: words are then ranked alone
+  std::shared_ptr<const SentenceModel> japaneseSentences;  // japanese-sentence.bin beside it, optional like the pairs
   std::string japanesePath;
   bool fullWidth = false;    // Shift+Space: letters, digits, symbols and spaces typed outside a composition are full-width
   bool capsLock = false;     // system Caps Lock state: distinguishes Ａ (uppercase) from ａ (lowercase) in English mode

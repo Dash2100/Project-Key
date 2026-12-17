@@ -54,3 +54,9 @@ Files: usr/share/fcitx5/projectkey/jmnedict.tsv usr/share/fcitx5/projectkey/JMNE
 Copyright: Electronic Dictionary Research and Development Group
 License: CC-BY-SA-4.0
  See usr/share/fcitx5/projectkey/JMNEDICT-NOTICE.txt.
+
+Files: usr/share/fcitx5/projectkey/japanese-sentence.bin usr/share/fcitx5/projectkey/JAPANESE-SENTENCE-NOTICE.txt
+Copyright: Project Key; trained on text by Wikipedia contributors, Aozora Bunko (public domain works),
+ Wikinews contributors and Tatoeba contributors
+License: CC-BY-SA-4.0
+ See usr/share/fcitx5/projectkey/JAPANESE-SENTENCE-NOTICE.txt.
