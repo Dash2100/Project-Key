@@ -61,7 +61,7 @@ class Lexicon : public McBopomofo::McBopomofoLM {
   // The lexicon is 日's, its readings kana: each word's reading is offered after its words as hiragana and as
   // katakana, and the reading penalties are not Mandarin's but the file's (japanese.py).
   void setJapanese(const std::string& penaltiesPath = "");
-  bool hasNamePrefix(const std::string& kana) const { return names_.hasPrefix(kana); }
+  bool hasNamePrefix(const std::string& kana) const { return names_.hasPrefix(kana) || japaneseContext_.hasLongPrefix(kana); }
   std::vector<JapaneseNames::Name> japaneseNames(const std::string& reading);
   const JapaneseContext& japaneseContext() const { return japaneseContext_; }
   bool isJapanese() const { return japanese_; }

@@ -4,7 +4,17 @@ The live dictionary and bigrams still come from the model release. All extra loo
 The Japanese engine supplies optional labels and transition costs to the shared lattice.
 Other languages leave those callbacks empty. Missing metadata disables the extra scoring.
 The first 12 ordinary candidates can also be reranked by their neighbours. Explicit selections
-remain locked. A single POS pair per spelling is retained, so ambiguous words lose some analyses.
+remain locked. JPC2 preserves distinct left/right POS analyses per reading and spelling.
+The Japanese-only Viterbi pass minimizes lexical and connection costs, including sentence
+boundaries. A small per-kana preference retains support from the initial bigram path.
+The first-pass choice remains authoritative for explicit selections, user phrases and
+short standalone words. JPC1 remains readable without the second pass.
+
+After the cost matrix, each little-endian JPC2 record stores a 64-bit fingerprint,
+a packed 32-bit pair of POS IDs and category flags, and a signed 16-bit lexical cost.
+The remaining bytes are sorted UTF-8 reading and spelling rows for long compounds.
+The generator reads only the source dictionary, POS definitions, costs and corrections.
+It does not consume evaluation cases.
 
 ## Regenerating the shipped data
 
@@ -27,6 +37,11 @@ Build the Linux targets and use the directory containing the model files.
 platforms/linux/build/JapaneseEval platforms/linux/build/mcbopomofo/Source/Data \
   < "$MOZC/src/data/dictionary_oss/evaluation.tsv" > /tmp/project-key-japanese.tsv
 ```
+
+The summary separates `Required first` (unqualified Conversion Expected rows)
+from `all first` (also requires exact first place for rows allowing lower ranks).
+Neither is an estimate of production accuracy. These cases were used during development,
+so use a separate held-out set when estimating generalization.
 
 Each row reports input, expected text, first conversion and rank for a single selectable span
 (0 if unavailable). Use only upstream OK rows with Conversion Expected commands. Compare exact

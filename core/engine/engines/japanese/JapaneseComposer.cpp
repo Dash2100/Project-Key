@@ -1,5 +1,6 @@
 #include "engines/japanese/JapaneseComposer.h"
 
+#include "engines/japanese/JapanesePath.h"
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -894,8 +895,8 @@ bool JapaneseComposer::choose(const Segment& segment, const std::string& value, 
   return false;
 }
 
-// Long names can span more kana than a ReadingGrid node. Only inject
-// unambiguous matches, never a short surname or a replacement for a pick.
+// Long compounds have lexical costs. Admit names without cost data only
+// when unambiguous, and never cross a locked choice.
 void JapaneseComposer::addNames(Lattice& lattice) const {
   if (lattice.length < 9) return;
   std::vector<bool> locked(lattice.length);
@@ -915,12 +916,25 @@ void JapaneseComposer::addNames(Lattice& lattice) const {
       if (length < 9) continue;
       if (!lm_->hasNamePrefix(kana)) break;
       auto names = lm_->japaneseNames(reading);
-      if (names.size() != 1 || names.front().types.empty()) continue;
+      if (names.empty()) continue;
       LatticeNode node;
       node.start = start;
       node.unitCount = node.length = length;
       node.reading = reading;
-      node.unigramsOwned.emplace_back(names.front().text, -9.5);
+      for (const auto& name : names) {
+        // Pure script conversions remain available manually. They should
+        // not suppress a mixed-script sentence with the same reading.
+        std::string normalized;
+        for (size_t at = 0; at < name.text.size();) {
+          auto cp = NextCodePoint(name.text, at);
+          AppendUtf8(normalized, cp >= U'ァ' && cp <= U'ヶ' ? cp - 0x60 : cp);
+        }
+        if (normalized == kana && names.size() > 1) continue;
+        auto entry = lm_->japaneseContext().lookup(reading, name.text);
+        if (entry.known) node.unigramsOwned.emplace_back(name.text, -6.0 - entry.lexical / 3000.0);
+        else if (names.size() == 1 && !name.types.empty()) node.unigramsOwned.emplace_back(name.text, -9.5);
+      }
+      if (node.unigramsOwned.empty()) continue;
       lattice.nodes.push_back(std::move(node));
     }
   }
@@ -967,6 +981,47 @@ void JapaneseComposer::walk() {
   DecodeResult decoded = decoder_.decode(lattice);
   segments_ = std::move(decoded.segments);
   segmentWords_ = std::move(decoded.segmentWords);
+  // Short standalone readings depend heavily on sentence-initial usage.
+  bool protectedPath = lattice.length <= 3 && segments_.size() == 1;
+  std::string lastReading, lastWord;
+  for (const auto& segment : segments_) {
+    if (segment.chosen || (segment.length > 8 && !context.lookup(segment.reading, segment.text).known) ||
+        lm_->isUserPhrase(segment.reading, segment.text) ||
+        (userModel_ && userModel_->suggest(LatticeDecoder::UserKey(lastReading, lastWord, segment.reading), Now()).candidate == segment.text)) {
+      protectedPath = true;
+      break;
+    }
+    lastReading = segment.reading;
+    lastWord = segment.text;
+  }
+  if (!protectedPath) {
+    auto path = JapanesePath(context, lattice, segments_);
+    if (!path.empty()) {
+      // Keep lexical context for a final homophone after a particle when
+      // both models agree on all preceding words and boundaries.
+      if (path.size() >= 3 && path.size() == segments_.size() &&
+          path[path.size() - 2].text == "を" &&
+          std::equal(path.begin(), path.end() - 1, segments_.begin(), [](const auto& a, const auto& b) {
+            return a.text == b.text && a.length == b.length;
+          })) path = segments_;
+      std::vector<std::vector<std::string>> ranked;
+      size_t i = 0;
+      for (auto& word : path) {
+        while (i < segments_.size() && segments_[i].start < word.start) ++i;
+        if (i < segments_.size() && segments_[i].start == word.start && segments_[i].length == word.length) {
+          word.doubtful = segments_[i].doubtful || word.text != segments_[i].text;
+          auto& words = segmentWords_[i];
+          std::erase(words, word.text);
+          words.insert(words.begin(), word.text);
+          ranked.push_back(std::move(words));
+        } else {
+          ranked.push_back({word.text});
+        }
+      }
+      segments_ = std::move(path);
+      segmentWords_ = std::move(ranked);
+    }
+  }
   if (traditional_ && !converting_) {
     for (auto& segment : segments_) {
       if (segment.reading.empty() || segment.reading.front() == '_' || segment.chosen) continue;

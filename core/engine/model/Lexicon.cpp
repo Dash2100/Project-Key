@@ -582,6 +582,11 @@ void Lexicon::ensureReadingPriors() const {
 
 std::vector<JapaneseNames::Name> Lexicon::japaneseNames(const std::string& reading) {
   auto names = names_.lookup(reading);
+  for (auto& word : japaneseContext_.longWords(reading)) {
+    if (std::none_of(names.begin(), names.end(), [&](const auto& name) { return name.text == word; })) {
+      names.push_back({std::move(word), "複合詞"});
+    }
+  }
   if (!names.empty()) {
     for (const auto& excluded : excludedPhrases_.getUnigrams(reading)) {
       std::erase_if(names, [&](const auto& name) { return name.text == excluded.value(); });

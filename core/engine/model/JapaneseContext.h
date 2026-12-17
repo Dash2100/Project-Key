@@ -19,6 +19,7 @@ class JapaneseContext {
   struct Entry {
     uint32_t left = 0, right = 0, names = 0;
     bool known = false;
+    int lexical = 0;
   };
 
   bool loaded() const { return size_ != 0; }
@@ -28,11 +29,32 @@ class JapaneseContext {
     postal_.open(Utf8(Path(path).parent_path() / "japanese-postal.txt").c_str());
     file_.close();
     size_ = 0;
-    if (!file_.open(path.c_str()) || file_.length() < 12 || std::string_view(file_.data(), 4) != "JPC1") return;
+    if (!file_.open(path.c_str()) || file_.length() < 12) return;
+    auto magic = std::string_view(file_.data(), 4);
+    if (magic != "JPC1" && magic != "JPC2") return;
+    stride_ = magic == "JPC1" ? 12 : 14;
     uint64_t size = read(4, 4);
     count_ = read(8, 4);
-    if (size > 4096 || 12 + size * size + 12ULL * count_ != file_.length()) return;
+    uint64_t offset = 12 + size * size + stride_ * count_;
+    if (size > 4096 || offset > file_.length()) return;
+    longOffset_ = offset;
     size_ = size;
+  }
+
+  bool hasLongPrefix(const std::string& kana) const {
+    if (!loaded() || longOffset_ >= file_.length()) return false;
+    McBopomofo::ParselessPhraseDB rows(file_.data() + longOffset_, file_.length() - longOffset_);
+    return rows.findFirstMatchingLine(kana) != nullptr;
+  }
+
+  std::vector<std::string> longWords(std::string reading) const {
+    std::vector<std::string> result;
+    if (!loaded() || longOffset_ >= file_.length() || reading.size() < 9) return result;
+    std::erase(reading, '-');
+    reading += '\t';
+    McBopomofo::ParselessPhraseDB rows(file_.data() + longOffset_, file_.length() - longOffset_);
+    for (auto row : rows.findRows(reading)) result.emplace_back(row.substr(reading.size()));
+    return result;
   }
 
   std::vector<std::string> addresses(const std::string& digits) const {
@@ -43,8 +65,17 @@ class JapaneseContext {
     return results;
   }
 
+  bool hasLexicalCosts() const { return loaded() && stride_ == 14; }
+
   Entry lookup(std::string_view reading, std::string_view word) const {
-    if (!size_) return {};
+    Entry first;
+    visit(reading, word, [&](Entry e) { if (!first.known) first = e; });
+    return first;
+  }
+
+  template<class Visitor>
+  void visit(std::string_view reading, std::string_view word, Visitor visitor) const {
+    if (!size_) return;
     uint64_t hash = 14695981039346656037ULL;
     for (auto part : {reading, std::string_view(" "), word}) {
       for (unsigned char c : part) hash = (hash ^ c) * 1099511628211ULL;
@@ -53,17 +84,22 @@ class JapaneseContext {
     size_t lo = 0, hi = count_;
     while (lo < hi) {
       size_t mid = lo + (hi - lo) / 2;
-      uint64_t key = read(start + 12 * mid, 8);
-      if (key == hash) {
-        uint32_t data = read(start + 12 * mid + 8, 4);
-        Entry entry{data & 4095, (data >> 12) & 4095, data >> 24, true};
-        if (entry.left >= size_ || entry.right >= size_) return {};
-        return entry;
-      }
-      if (key < hash) lo = mid + 1;
+      if (read(start + stride_ * mid, 8) < hash) lo = mid + 1;
       else hi = mid;
     }
-    return {};
+    for (; lo < count_; ++lo) {
+      size_t offset = start + lo * stride_;
+      if (read(offset, 8) != hash) break;
+      uint32_t data = read(offset + 8, 4);
+      Entry entry{data & 4095, (data >> 12) & 4095, data >> 24, true};
+      if (entry.left >= size_ || entry.right >= size_) continue;
+      if (hasLexicalCosts()) entry.lexical = static_cast<int16_t>(read(offset + 12, 2));
+      visitor(entry);
+    }
+  }
+
+  int edge(uint32_t right, uint32_t left) const {
+    return cost({0, right, 0, true}, {left, 0, 0, true}) * 64 - 4096;
   }
 
   // Mozc dictionary_oss/id.def: noun prefixes and verbal nouns (サ変).
@@ -86,7 +122,7 @@ class JapaneseContext {
     return n;
   }
   McBopomofo::MemoryMappedFile file_, postal_;
-  size_t size_ = 0, count_ = 0;
+  size_t size_ = 0, count_ = 0, stride_ = 0, longOffset_ = 0;
 };
 
 }  // namespace ProjectKey

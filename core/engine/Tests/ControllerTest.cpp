@@ -1689,6 +1689,14 @@ int main(int argc, char** argv) {
     assert(std::exchange(client.committed, "") == "お土産");
     if (std::filesystem::exists(std::filesystem::path(env.japanesePath).parent_path() / "japanese-context.bin")) {
       auto& context = env.japanese->japaneseContext();
+      if (context.hasLexicalCosts()) {
+        int alternatives = 0;
+        context.visit("き-る", "切る", [&](const auto&) { ++alternatives; });
+        assert(alternatives >= 2);
+        assert(typed("nidankaininshou") == "二段階認証");
+        assert(typed("kouseiroudoushou") == "厚生労働省");
+        assert(typed("keishishiteiru") == "軽視している");
+      }
       assert(context.lookup("と-う-き-ょ-う", "東京").names & 2);
       assert(context.lookup("た-な-か", "田中").names & 1);
       assert(!context.lookup("り", "苦離").known);

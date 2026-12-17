@@ -16,6 +16,7 @@ int main(int argc, char** argv) {
   lm->setJapanese(base + "japanese-readings.tsv");
   auto pairs = std::make_shared<Bigram>();
   if (!lm->isDataModelLoaded() || !pairs->load(base + "japanese-bigram.bin")) return 2;
+  int required = 0, requiredHits = 0;
   int total = 0, first = 0, single = 0, found = 0, topTen = 0;
   for (std::string line; std::getline(std::cin, line);) {
     std::istringstream stream(line);
@@ -28,6 +29,10 @@ int main(int argc, char** argv) {
     ++total;
     std::string result = composer.text();
     if (result == expected) ++first;
+    if (command == "Conversion Expected") {
+      ++required;
+      if (result == expected) ++requiredHits;
+    }
     int rank = 0;
     if (auto span = composer.conversionSpan(0, composer.readingCount())) {
       ++single;
@@ -41,7 +46,7 @@ int main(int argc, char** argv) {
     }
     std::cout << kana << '\t' << expected << '\t' << result << '\t' << rank << '\n';
   }
-  std::cerr << "First conversion " << first << "/" << total << ", single-span candidates " << found << "/" << single
+  std::cerr << "Required first " << requiredHits << "/" << required << ", all first " << first << "/" << total << ", single-span candidates " << found << "/" << single
             << ", single-span top ten " << topTen << "/" << single << '\n';
   return total ? 0 : 1;
 }
