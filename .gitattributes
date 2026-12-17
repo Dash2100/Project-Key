@@ -8,3 +8,7 @@ tools/bigram-trainer/japanese.sha256 text eol=lf
 platforms/linux/debian/* text eol=lf
 platforms/linux/rpm/* text eol=lf
 platforms/linux/arch/PKGBUILD text eol=lf
+# The engine's data, some of it memory-mapped and read row by row (JapaneseContext, JapaneseNames):
+# a CR from a Windows checkout would end up in what is typed, and the installer ships these files.
+core/data/**/*.txt text eol=lf
+core/data/**/*.tsv text eol=lf
