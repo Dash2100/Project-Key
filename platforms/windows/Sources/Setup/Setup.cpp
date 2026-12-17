@@ -7,6 +7,9 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <utility>
+
+#include "Common/Process.h"
 
 namespace fs = std::filesystem;
 
@@ -33,15 +36,12 @@ std::streamoff PayloadOffset(std::ifstream& self) {
 
 // Runs a command line and returns its exit code, or -1 when it cannot start.
 long Run(std::wstring command, DWORD flags) {
-  STARTUPINFOW startup{};
-  startup.cb = sizeof startup;
-  PROCESS_INFORMATION process{};
-  if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, flags, nullptr, nullptr, &startup, &process)) return -1;
-  WaitForSingleObject(process.hProcess, INFINITE);
+  HANDLE process = ProjectKey::LaunchUnpackaged(nullptr, std::move(command), flags);
+  if (!process) return -1;
+  WaitForSingleObject(process, INFINITE);
   DWORD code = 0;
-  GetExitCodeProcess(process.hProcess, &code);
-  CloseHandle(process.hThread);
-  CloseHandle(process.hProcess);
+  GetExitCodeProcess(process, &code);
+  CloseHandle(process);
   return static_cast<long>(code);
 }
 

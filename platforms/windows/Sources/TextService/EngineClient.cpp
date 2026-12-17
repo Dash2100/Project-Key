@@ -1,5 +1,6 @@
 #include "TextService/EngineClient.h"
 
+#include "Common/Process.h"
 #include "Common/Win.h"
 #include "TextService/Globals.h"
 
@@ -38,20 +39,13 @@ bool PlainUser() {
 
 // Starts the server next to this DLL. Only from a process with the user's plain
 // token: from an app container it would inherit the sandbox, from an elevated or
-// low-integrity app that app's rights. The installer also starts it at sign-in.
-// The started process, for the caller to close; nullptr when none was started.
+// low-integrity app that app's rights. Full-trust MSIX apps pass this check and
+// break away from their package via LaunchUnpackaged. The installer also starts
+// it at sign-in. Returns the started process for the caller to close, or nullptr.
 HANDLE LaunchServer() {
   if (InAppContainer() || !PlainUser()) return nullptr;
   std::wstring path = ModuleDirectory(gInstance) + kServerExe;
-  STARTUPINFOW startup{sizeof(startup)};
-  PROCESS_INFORMATION process{};
-  std::wstring command = L"\"" + path + L"\"";
-  if (!CreateProcessW(path.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | DETACHED_PROCESS, nullptr,
-                      nullptr, &startup, &process)) {
-    return nullptr;
-  }
-  CloseHandle(process.hThread);
-  return process.hProcess;
+  return LaunchUnpackaged(path.c_str(), L"\"" + path + L"\"", CREATE_NO_WINDOW | DETACHED_PROCESS);
 }
 
 }  // namespace

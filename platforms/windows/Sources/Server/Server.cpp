@@ -27,6 +27,7 @@
 
 #include "Common/DictationKey.h"
 #include "Common/Layout.h"
+#include "Common/Process.h"
 #include "Common/Protocol.h"
 #include "Common/Win.h"
 #include "Server/Panels.h"
@@ -782,12 +783,48 @@ int SelfTest() {
   return failure.empty() ? 0 : 1;
 }
 
+constexpr std::wstring_view kNoBreakawayArg = L"--no-breakaway";
+
+// If an older DLL (still loaded in a running MSIX app across an upgrade) or another packaged
+// host started this server with its package identity, relaunch once outside that package so
+// settings, personal data, and registry writes do not inherit the host's MSIX container.
+bool RelaunchUnpackaged(std::wstring_view arguments, const std::wstring& mutexName) {
+  if (!HasPackageIdentity()) return false;
+  if (arguments.find(kNoBreakawayArg) != std::wstring_view::npos) return false;
+  if (HANDLE existing = OpenMutexW(SYNCHRONIZE, FALSE, mutexName.c_str())) {
+    CloseHandle(existing);
+    return true;
+  }
+  std::wstring self(32768, L'\0');
+  DWORD length = GetModuleFileNameW(nullptr, self.data(), static_cast<DWORD>(self.size()));
+  if (length == 0 || length >= self.size()) return false;
+  self.resize(length);
+  std::wstring command = L"\"" + self + L"\" " + std::wstring(kNoBreakawayArg);
+  if (!arguments.empty()) command += L" " + std::wstring(arguments);
+  HANDLE child = LaunchUnpackaged(self.c_str(), std::move(command), CREATE_NO_WINDOW | DETACHED_PROCESS);
+  if (!child) {
+    Log(L"cannot relaunch outside package");
+    return false;
+  }
+  // Wait briefly for the unpackaged server's pipe so a caller watching our process handle
+  // (EngineClient::connect) does not see us exit before the pipe is ready.
+  std::wstring pipe = PipeName();
+  for (DWORD waited = 0; waited < 2500; waited += 50) {
+    if (WaitNamedPipeW(pipe.c_str(), 1) || GetLastError() == ERROR_SEM_TIMEOUT) break;
+    if (WaitForSingleObject(child, 50) == WAIT_OBJECT_0) break;
+  }
+  CloseHandle(child);
+  return true;
+}
+
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR arguments, int) {
-  if (std::wstring_view(arguments) == L"--selftest") return SelfTest();
-  std::wstring sid = UserSid();
-  HANDLE instance = CreateMutexW(nullptr, TRUE, (L"Local\\ProjectKeyServer-" + sid).c_str());
+  std::wstring_view args = arguments ? arguments : L"";
+  if (args == L"--selftest") return SelfTest();
+  std::wstring mutexName = L"Local\\ProjectKeyServer-" + UserSid();
+  if (RelaunchUnpackaged(args, mutexName)) return 0;
+  HANDLE instance = CreateMutexW(nullptr, TRUE, mutexName.c_str());
   if (GetLastError() == ERROR_ALREADY_EXISTS) return 0;
 
   CoInitializeEx(nullptr, COINIT_MULTITHREADED);

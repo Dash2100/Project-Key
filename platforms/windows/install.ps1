@@ -48,11 +48,11 @@ if ($Elevated) {
     Get-ChildItem $Dest -Filter '*.old' | ForEach-Object { Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue }
     if (Test-Path "$Dest\ProjectKey.dll") { Move-Item "$Dest\ProjectKey.dll" "$Dest\ProjectKey.$([guid]::NewGuid()).old" }
     # robocopy, not Copy-Item, which flattens subfolders into odd names when they exist.
-    # The server goes last, so an app that starts it finds every model in place. A locked
-    # file fails the install: robocopy's default is a million retries, 30 seconds apart.
+    # The server goes last (after registration), so an app that starts it finds every model
+    # in place and a failed install restores the previous server. A locked file fails the
+    # install: robocopy's default is a million retries, 30 seconds apart.
     & robocopy $Source $Dest /E /R:3 /W:1 /XF *.lib *.exp ProjectKeyServer.exe /NJH /NJS /NFL /NDL /NP | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "robocopy failed with exit code $LASTEXITCODE" }
-    Copy-Item "$Source\ProjectKeyServer.exe" $serverExe -Force
     # The updater runs this copy, which only administrators can change; a release brings its own.
     if (-not (Test-Path "$Source\install.ps1") -and $PSCommandPath -ne "$Dest\install.ps1") { Copy-Item $PSCommandPath "$Dest\install.ps1" -Force }
     # Files an earlier Copy-Item flattened out of Settings\.
@@ -60,6 +60,7 @@ if ($Elevated) {
     # A GUI program: & would not wait for it, nor set its exit code.
     $register = Start-Process "$env:SystemRoot\System32\regsvr32.exe" -ArgumentList '/s', "`"$Dest\ProjectKey.dll`"" -Wait -PassThru
     if ($register.ExitCode) { throw "regsvr32 failed with exit code $($register.ExitCode)" }
+    Copy-Item "$Source\ProjectKeyServer.exe" $serverExe -Force
     # Apps & Features lists it, and removes it with the setup window (uninstall.ps1 deletes the entry).
     $entry = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ProjectKey'
     New-Item $entry -Force | Out-Null
