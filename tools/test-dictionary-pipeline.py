@@ -142,9 +142,21 @@ class DictionaryPipelineTests(unittest.TestCase):
         fn = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(fn)
 
-        for required in ("taiwan", "japan", "character", "tw_station", "tw_school", "tw_hospital", "tw_org", "work_acg", "work_game"):
+        for required in (
+            "taiwan", "japan", "character", "vtuber", "character_alias",
+            "tw_station", "tw_school", "tw_hospital", "tw_org", "work_acg", "work_game",
+        ):
             self.assertIn(required, fn.GROUPS)
             self.assertTrue(fn.GROUPS[required])
+        # place_readings fallback: > MAX_READING_VARIANTS emits top-scoring reading instead of [].
+        sys.path.insert(0, str(ROOT / "tools/bigram-trainer"))
+        import supplement
+        known = {
+            "長": {"ㄔㄤˊ": -3.0, "ㄓㄤˇ": -3.5},
+            "重": {"ㄓㄨㄥˋ": -3.1, "ㄔㄨㄥˊ": -3.6},
+            "樂": {"ㄌㄜˋ": -3.2, "ㄩㄝˋ": -3.7},
+        }
+        self.assertEqual(supplement.place_readings(known, "長重樂"), ["ㄔㄤˊ-ㄓㄨㄥˋ-ㄌㄜˋ"])
         # Taiwan variant normalization (臺->台, 佈->布, 賬->帳) and 2..8 Han char window.
         self.assertEqual(fn.normalize_label("國立臺灣大學", "zh-tw"), "國立台灣大學")
         self.assertEqual(fn.normalize_label("國立虎尾科技大學", "zh-tw"), "國立虎尾科技大學")
@@ -157,6 +169,42 @@ class DictionaryPipelineTests(unittest.TestCase):
         listed = proc.stdout.strip().splitlines()
         self.assertIn("tw_station", listed)
         self.assertIn("work_game", listed)
+
+    def test_fetch_companies_normalization_and_extraction(self):
+        fc_path = ROOT / "tools/bigram-trainer/fetch_companies.py"
+        spec = importlib.util.spec_from_file_location("fetch_companies", fc_path)
+        fc = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(fc)
+
+        self.assertEqual(fc.normalize_short("鮮活果汁-KY"), "鮮活果汁")
+        self.assertEqual(fc.normalize_short("仁新*"), "仁新")
+        self.assertEqual(fc.normalize_short("倚天酷碁-創"), "倚天酷碁")
+        self.assertEqual(fc.normalize_short("臺銀證券"), "台銀證券")
+        self.assertEqual(fc.normalize_short("91APP*-KY"), "")
+
+        self.assertEqual(fc.normalize_full("臺灣水泥股份有限公司"), "台灣水泥")
+        self.assertEqual(fc.normalize_full("英屬開曼群島商駿吉控股(股)公司"), "駿吉控股")
+        self.assertEqual(fc.normalize_full("晉鋒科技(開曼)股份有限公司"), "晉鋒科技")
+        self.assertEqual(fc.normalize_full("廣華控股有限公司"), "廣華控股")
+        self.assertEqual(fc.normalize_full("中國石油化學工業開發(股)公司"), "")  # > 8 Han chars
+
+        rows = [
+            {"公司代號": "1101", "公司簡稱": "台泥", "公司名稱": "臺灣水泥股份有限公司"},
+            {"公司代號": "1101", "公司簡稱": "台泥", "公司名稱": "台泥股份有限公司"},
+            {"公司代號": "9999", "公司簡稱": "ABC-KY", "公司名稱": "美商測試科技股份有限公司"},
+        ]
+        terms = list(fc.extract_terms(rows, "listed"))
+        self.assertEqual(
+            terms,
+            [
+                ("台泥", "mops:listed:1101"),
+                ("台灣水泥", "mops:listed:1101"),
+                ("測試科技", "mops:listed:9999"),
+            ],
+        )
+
+        proc = subprocess.run([sys.executable, str(fc_path), "--list"], capture_output=True, text=True, check=True)
+        self.assertEqual(proc.stdout.strip().splitlines(), ["listed", "otc", "emerging", "public"])
 
     def test_split_english_extra_and_mixed_words_dirs(self):
         # 1. build-english-words.py merges every *.txt inside an --extra directory.

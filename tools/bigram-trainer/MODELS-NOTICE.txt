@@ -129,8 +129,14 @@ data.txt
     (https://dumps.wikimedia.org/zhwiki/latest/zhwiki-latest-all-titles-in-ns0.gz)
     and the Taiwan wording of its conversion groups (Module:CGroup,
     Template:CGroup), by Wikipedia contributors, under CC BY-SA 4.0;
-  - names of people and fictional characters from Wikidata
+  - names of people, fictional characters, VTubers, anime/manga/game titles,
+    and Taiwan stations, schools, hospitals, and organizations from Wikidata
     (https://www.wikidata.org), under CC0 1.0;
+  - names and short names of Taiwan listed, OTC, emerging, and public companies
+    from MOPS Open Data (t187ap03_L/O/R/P.csv,
+    https://mopsfin.twse.com.tw/opendata/), 資料提供者：金融監督管理委員會證券期貨局
+    (Securities and Futures Bureau, FSC), under the Open Government Data
+    License, version 1.0 (https://data.gov.tw/license);
   - words people reported as missing
     (tools/bigram-trainer/reported-terms.tsv);
   - road and district names from 全國路名資料 (national road names, year 115
@@ -253,7 +259,12 @@ data.txt
     （https://dumps.wikimedia.org/zhwiki/latest/zhwiki-latest-all-titles-in-ns0.gz）
     與字詞轉換組（Module:CGroup、Template:CGroup）的臺灣用詞，維基百科貢獻者，
     採 CC BY-SA 4.0 授權；
-  - Wikidata（https://www.wikidata.org）的人物與虛構角色名稱，採 CC0 1.0；
+  - Wikidata（https://www.wikidata.org）的人物、虛構角色、VTuber、動漫與遊戲作
+    品名稱，以及臺灣車站、學校、醫院與機構名稱，採 CC0 1.0；
+  - 臺灣上市、上櫃、興櫃與公開發行公司名稱及簡稱，取自公開資訊觀測站開放資料
+    （t187ap03_L/O/R/P.csv，https://mopsfin.twse.com.tw/opendata/），
+    資料提供者：金融監督管理委員會證券期貨局，政府資料開放授權條款第 1 版
+    （https://data.gov.tw/license）；
   - 使用者回報缺少的詞（tools/bigram-trainer/reported-terms.tsv）；
   - 全國路名資料（115 年版）的路名與鄉鎮市區名，資料提供者：內政部戶政司
     （https://data.gov.tw/dataset/35321），政府資料開放授權條款第 1 版

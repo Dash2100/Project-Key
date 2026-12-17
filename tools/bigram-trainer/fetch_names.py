@@ -16,6 +16,7 @@ import urllib.request
 HAN = re.compile(r"[一-鿿]{2,8}")
 ORDER = ("zh-tw", "zh-hant", "zh-hk", "zh")
 TRAD_ONLY = ("zh-tw", "zh-hant", "zh-hk")
+TW_HANT_ONLY = ("zh-tw", "zh-hant")
 # Match train.sh: everyday Taiwanese text and McBopomofo's dictionary use 布 台 帳.
 TW_NORM = str.maketrans({"佈": "布", "臺": "台", "賬": "帳"})
 
@@ -24,7 +25,15 @@ GROUPS = {
     "taiwan": ["?p wdt:P27 wd:Q865 ; wdt:P31 wd:Q5 ."],
     "japan": [f'?p wdt:P27 wd:Q17 ; wdt:P31 wd:Q5 ; wdt:P21 wd:{sex} . FILTER(STRENDS(STR(?p), "{digit}"))'
               for sex in ("Q6581097", "Q6581072") for digit in "0123456789"],
-    "character": [f"?p wdt:P31 wd:{kind} ." for kind in ("Q80447738", "Q87576284", "Q1569167", "Q15632617", "Q15773347")],
+    "character": [f"?p wdt:P31 wd:{kind} ." for kind in (
+        "Q80447738", "Q87576284", "Q1569167", "Q15632617", "Q15773347",
+        "Q1114461", "Q15711870", "Q3658341", "Q25917105",
+    )],
+    "vtuber": ["{ ?p wdt:P106 wd:Q55155641 } UNION { ?p wdt:P31 wd:Q55155641 }"],
+    "character_alias": [
+        "?p wdt:P31 ?t . VALUES ?t { wd:Q80447738 wd:Q87576284 wd:Q1569167 wd:Q55155641 }",
+        "?p wdt:P106 wd:Q55155641 .",
+    ],
     "tw_station": ["?p wdt:P17 wd:Q865 ; wdt:P31 ?t . VALUES ?t { wd:Q55488 wd:Q928830 wd:Q1339195 }"],
     "tw_school": ["?p wdt:P17 wd:Q865 ; wdt:P31 ?t . VALUES ?t { wd:Q3918 wd:Q1365560 wd:Q38723 wd:Q9826 }"],
     "tw_hospital": ["?p wdt:P17 wd:Q865 ; wdt:P31 wd:Q16917 ."],
@@ -32,7 +41,8 @@ GROUPS = {
     "work_acg": ["?p wdt:P31 ?t . VALUES ?t { wd:Q1107 wd:Q63952888 wd:Q8274 wd:Q21198342 wd:Q747381 }"],
     "work_game": [f'?p wdt:P31 wd:Q7889 . FILTER(STRENDS(STR(?p), "{digit}"))' for digit in "0123456789"],
 }
-GROUP_LANGS = {"work_game": TRAD_ONLY}
+GROUP_LANGS = {"work_game": TRAD_ONLY, "character_alias": TW_HANT_ONLY}
+GROUP_PREDICATE = {"character_alias": "skos:altLabel"}
 
 
 def normalize_label(label, lang, to_trad=None):
@@ -42,10 +52,10 @@ def normalize_label(label, lang, to_trad=None):
     return label if HAN.fullmatch(label) else ""
 
 
-def ask(where, langs=ORDER):
+def ask(where, langs=ORDER, predicate="rdfs:label"):
     lang_list = ", ".join(f'"{code}"' for code in langs)
     query = ("SELECT ?p ?lang ?l WHERE { " + where +
-             f' ?p rdfs:label ?l . BIND(lang(?l) AS ?lang) FILTER(?lang IN ({lang_list})) }}')
+             f' ?p {predicate} ?l . BIND(lang(?l) AS ?lang) FILTER(?lang IN ({lang_list})) }}')
     url = "https://query.wikidata.org/sparql?format=json&query=" + urllib.parse.quote(query)
     for attempt in range(4):
         try:
@@ -77,9 +87,21 @@ def main(argv=None):
     to_trad = opencc.OpenCC("s2t")
     for group in selected:
         langs = GROUP_LANGS.get(group, ORDER)
+        predicate = GROUP_PREDICATE.get(group, "rdfs:label")
+        if predicate == "skos:altLabel":
+            seen = set()
+            for where in GROUPS[group]:
+                for row in ask(where, langs=langs, predicate=predicate):
+                    item, lang, label = row["p"]["value"].rsplit("/", 1)[1], row["lang"]["value"], row["l"]["value"]
+                    clean = normalize_label(label, lang, to_trad=to_trad)
+                    if clean and (clean, item) not in seen:
+                        seen.add((clean, item))
+                        print(f"{clean}\twikidata:{item}:{group}")
+            print(group, len(seen), file=sys.stderr)
+            continue
         best = {}
         for where in GROUPS[group]:
-            for row in ask(where, langs=langs):
+            for row in ask(where, langs=langs, predicate=predicate):
                 item, lang, label = row["p"]["value"].rsplit("/", 1)[1], row["lang"]["value"], row["l"]["value"]
                 if item not in best or langs.index(lang) < langs.index(best[item][0]):
                     best[item] = (lang, label)

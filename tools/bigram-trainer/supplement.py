@@ -133,8 +133,8 @@ def mined(data_path, candidates_path):
 
 
 def place_readings(known, name):
-    """Readings of a name from its longest dictionary parts; none when a part is unknown or too ambiguous."""
-    readings, i = [""], 0
+    """Readings of a name from its longest dictionary parts; falls back to top-scoring reading per part when > MAX_READING_VARIANTS."""
+    parts, i = [], 0
     while i < len(name):
         j = next(j for j in range(min(len(name), i + 4), i, -1) if name[i:j] in known or j == i + 1)
         part = name[i:j]
@@ -145,10 +145,14 @@ def place_readings(known, name):
             options = [r for r, s in known[part].items() if s > FLOOR or top <= FLOOR]
         else:
             options = [max(known[part], key=known[part].get)]
+        parts.append((part, options))
+        i = j
+    readings = [""]
+    for _, options in parts:
         readings = [f"{r}-{o}" if r else o for r in readings for o in options]
         if len(readings) > MAX_READING_VARIANTS:
-            return []
-        i = j
+            # Too many polyphone combinations: emit the single highest-scoring reading per part instead of dropping.
+            return ["-".join(max(known[p], key=known[p].get) for p, _ in parts)]
     return readings
 
 
