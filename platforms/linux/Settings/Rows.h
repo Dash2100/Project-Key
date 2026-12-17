@@ -664,11 +664,11 @@ struct Row {
   // kHeading begins another group on the page, under its title; an empty title for none.
   // kInputMethod shares a line with the preceding language toggle.
   enum Kind {
-    kToggle, kChoice, kStats, kKey, kShortcut, kClearChoices, kEditPhrases, kShowFolder, kRestore, kSpeechModel, kHeading, kInputMethod,
+    kToggle, kChoice, kStats, kKey, kShortcut, kLearningRecords, kEditPhrases, kShowFolder, kRestore, kSpeechModel, kHeading, kInputMethod,
     kThemeColor,  // a swatch for each of values, then the color CustomThemeColor keeps (ThemeSwatches)
     kSelectionKeys,  // 自訂選字鍵's field: saved once SelectionKeysError finds nothing wrong, which it shows otherwise
   } kind;
-  const char* key;  // empty for kClearChoices, kShowFolder, kRestore and kHeading; the file's name for kEditPhrases
+  const char* key;  // empty for kLearningRecords, kShowFolder, kRestore and kHeading; the file's name for kEditPhrases
   const char* title;
   const char* detail = nullptr;              // a line under the row
   std::vector<const char*> values = {};      // kChoice: the config's names for its options
@@ -998,7 +998,7 @@ inline const std::vector<Group>& Groups() {
        {
            {Row::kHeading, "", "個人化學習"},
            {Row::kToggle, "RememberChoices", "記住選過的字", "選過的字之後排在前面"},
-           {Row::kClearChoices, "", "選字紀錄"},
+           {Row::kLearningRecords, "", "學習紀錄"},
            {Row::kHeading, "", "中文詞庫"},
            {Row::kEditPhrases, "phrases.txt", "自訂詞", "每行一個詞，可只寫詞或附注音／拼音，如 小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ"},
            {Row::kEditPhrases, "exclude-phrases.txt", "排除詞", "選字時按 Delete 也會加入"},

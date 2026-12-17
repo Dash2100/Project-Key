@@ -170,6 +170,133 @@ private struct TypingChart: View {
   }
 }
 
+private struct LearnedChoice: Decodable, Hashable {
+  let word: String
+  let reading: String
+  let pinyin: Bool
+  let newWord: Bool
+}
+
+private struct LearnedTyped: Decodable, Hashable {
+  let triple: String
+  let text: String
+  let start: Bool
+  let end: Bool
+  let count: Int
+}
+
+private struct LearningReport: Decodable {
+  var choices: [LearnedChoice] = []
+  var typed: [LearnedTyped] = []
+}
+
+// 學習紀錄: what the input method learned, listed from its files and deleted from them
+// (core/engine/model/LearningRecords.h); the input method reads a changed file again on its own.
+private struct LearningRecordsView: View {
+  @AppStorage("InterfaceLanguage") private var interfaceLanguage = 0
+  private func ui(_ source: String) -> String { interfaceText(source, interfaceLanguage) }
+  @Environment(\.dismiss) private var dismiss
+  @State private var report = LearningReport()
+  @State private var tab = 0
+  @State private var query = ""
+  @State private var confirmingMatches = false
+  @State private var confirmingClear = false
+  @State private var failed = false
+  // Of the most typed, only so many are listed; the search finds the rest.
+  private let typedListed = 200
+
+  private func readingText(_ reading: String) -> String { reading.replacingOccurrences(of: "-", with: " ") }
+  private var choices: [LearnedChoice] {
+    query.isEmpty ? report.choices : report.choices.filter { $0.word.contains(query) || readingText($0.reading).contains(query) }
+  }
+  private var typed: [LearnedTyped] { query.isEmpty ? report.typed : report.typed.filter { $0.text.contains(query) } }
+  private var matches: Int { tab == 0 ? choices.count : typed.count }
+
+  private func reload() {
+    guard let json = PKLearningReport(), let read = try? JSONDecoder().decode(LearningReport.self, from: json) else { return }
+    report = read
+  }
+  private func forget(_ items: [LearnedChoice]) {
+    failed = !PKForgetChoices(items.map(\.word), items.map(\.reading), items.map { NSNumber(value: $0.pinyin) })
+    reload()
+  }
+  private func forget(_ items: [LearnedTyped]) {
+    failed = !PKForgetTyped(items.map(\.triple))
+    reload()
+  }
+
+  private func row(_ title: String, _ subtitle: String, _ tag: String?, forget: @escaping () -> Void) -> some View {
+    HStack {
+      VStack(alignment: .leading) {
+        Text(verbatim: title)  // what was typed, not a message
+        Text(verbatim: subtitle).font(.caption).foregroundStyle(.secondary)
+      }
+      Spacer()
+      if let tag { Text(tag).font(.caption).foregroundStyle(.secondary) }
+      Button(action: forget) { Image(systemName: "trash") }
+        .buttonStyle(.borderless)
+        .help(ui("刪除"))
+        .accessibilityLabel(ui("刪除"))
+    }
+  }
+
+  var body: some View {
+    VStack(spacing: 12) {
+      Picker("", selection: $tab) {
+        Text(ui("選字紀錄")).tag(0)
+        Text(ui("常用字串")).tag(1)
+      }
+      .pickerStyle(.segmented).labelsHidden().fixedSize()
+      TextField(ui("搜尋"), text: $query).textFieldStyle(.roundedBorder)
+      if matches == 0 {
+        Text(ui("沒有紀錄")).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+      } else {
+        List {
+          if tab == 0 {
+            ForEach(choices, id: \.self) { choice in
+              row(choice.word, readingText(choice.reading), choice.newWord ? ui("新詞") : nil) { forget([choice]) }
+            }
+          } else {
+            ForEach(typed.prefix(typedListed), id: \.triple) { item in
+              row(item.text, ui("%s 次").replacingOccurrences(of: "%s", with: String(item.count)),
+                  item.start ? ui("句首") : item.end ? ui("句尾") : nil) { forget([item]) }
+            }
+          }
+        }
+      }
+      HStack {
+        Button(ui("刪除符合項目…")) { confirmingMatches = true }.disabled(query.isEmpty || matches == 0)
+        Spacer()
+        Button(ui("全部清除…"), role: .destructive) { confirmingClear = true }
+        Button(ui("完成")) { dismiss() }.keyboardShortcut(.defaultAction)
+      }
+    }
+    .padding()
+    .frame(width: 520, height: 600)
+    .onAppear(perform: reload)
+    .alert(ui("刪除 %s 筆項目？").replacingOccurrences(of: "%s", with: String(matches)), isPresented: $confirmingMatches) {
+      Button(ui("刪除"), role: .destructive) {
+        if tab == 0 { forget(choices) } else { forget(typed) }
+      }
+      Button(ui("取消"), role: .cancel) {}
+    } message: {
+      Text(ui("此操作無法復原。"))
+    }
+    .alert(ui("清除所有學習紀錄？"), isPresented: $confirmingClear) {
+      Button(ui("清除"), role: .destructive) {
+        failed = !PKClearLearning()
+        reload()
+      }
+      Button(ui("取消"), role: .cancel) {}
+    } message: {
+      Text(ui("此操作無法復原。"))
+    }
+    .alert(ui("無法刪除"), isPresented: $failed) {
+      Button(ui("好")) {}
+    }
+  }
+}
+
 private struct TypingStatsView: View {
   @AppStorage("InterfaceLanguage") private var interfaceLanguage = 0
   private func ui(_ source: String) -> String { interfaceText(source, interfaceLanguage) }
@@ -333,7 +460,7 @@ struct SettingsForm: View {
   @AppStorage(PKCandidateSizeKey) private var candidateSize = 0
   @AppStorage(PKKeyboardLayoutKey) private var keyboardLayout = 0
   @AppStorage(PKSimplifiedKeyboardLayoutKey) private var simplifiedKeyboardLayout = -1
-  @State private var cleared = false
+  @State private var managingLearning = false
   @State private var restoring = false
   @State private var removeFailed = false
   @State private var recordingTarget: String?
@@ -930,19 +1057,14 @@ struct SettingsForm: View {
       }
     case .words:
       Section(ui("個人化學習")) {
-        LabeledContent {
-          HStack {
-            Button(ui("清除紀錄")) {
-              clearChoices()
-              cleared = true
-            }
-            .disabled(cleared)
-            Toggle(ui("記住選過的字"), isOn: $rememberChoices).labelsHidden().toggleStyle(.switch)
-          }
-        } label: {
+        Toggle(isOn: $rememberChoices) {
           Text(ui("記住選過的字"))
           Text(ui("選過的字之後排在前面"))
         }
+        LabeledContent(ui("學習紀錄")) {
+          Button(ui("管理…")) { managingLearning = true }
+        }
+        .sheet(isPresented: $managingLearning) { LearningRecordsView() }
       }
       Section(ui("中文詞庫")) {
         LabeledContent {
@@ -1169,7 +1291,6 @@ struct SettingsForm: View {
             PKRestoreSettings()
             removeFailed = !PKRemoveUserWords()
             clearChoices()  // personal.txt, and the choices the input method holds in memory
-            cleared = true
           }
           Button(ui("取消"), role: .cancel) {}
         } message: {
@@ -2981,5 +3102,21 @@ private let interfaceMessages: [String: [String]] = [
   "結束 Project Key 設定": ["结束 Project Key 设置", "Quit Project Key Settings", "Project Key 設定を終了"],
   "半形": ["半角", "Half width", "半角"],
   "按 Shift 切換": ["按 Shift 切换", "Press Shift to switch", "Shift で切り替え"],
+  "學習紀錄": ["学习记录", "Learning History", "学習履歴"],
+  "管理…": ["管理…", "Manage…", "管理…"],
+  "常用字串": ["常用字符串", "Frequent Sequences", "よく使う文字列"],
+  "搜尋": ["搜索", "Search", "検索"],
+  "新詞": ["新词", "New word", "新語"],
+  "句首": ["句首", "Sentence start", "文頭"],
+  "句尾": ["句尾", "Sentence end", "文末"],
+  "%s 次": ["%s 次", "%s times", "%s 回"],
+  "刪除": ["删除", "Delete", "削除"],
+  "刪除符合項目…": ["删除匹配项…", "Delete Matches…", "一致する項目を削除…"],
+  "刪除 %s 筆項目？": ["删除 %s 项？", "Delete %s items?", "%s 件の項目を削除しますか？"],
+  "全部清除…": ["全部清除…", "Clear All…", "すべて消去…"],
+  "清除所有學習紀錄？": ["清除所有学习记录？", "Clear all learning history?", "学習履歴をすべて消去しますか？"],
+  "沒有紀錄": ["没有记录", "No history", "履歴はありません"],
+  "無法刪除": ["无法删除", "Couldn't delete", "削除できません"],
+  "無法讀取紀錄": ["无法读取记录", "Couldn't read history", "履歴を読み込めません"],
 // End generated messages
 ]

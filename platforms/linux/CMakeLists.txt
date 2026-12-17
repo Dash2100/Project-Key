@@ -42,11 +42,14 @@ add_subdirectory("${MCBOPOMOFO}/Source/Engine" mcbopomofo EXCLUDE_FROM_ALL)
 # See: https://github.com/openvanilla/McBopomofo/pull/932
 target_compile_options(McBopomofoLMLib PRIVATE "SHELL:-include iterator")
 
+# What it learns, which the settings windows also list and delete (core/engine/model/LearningRecords.h).
+add_library(learning STATIC "${CORE}/model/PersonalModel.cpp" "${CORE}/model/UserChoices.cpp" "${CORE}/model/LearningRecords.cpp")
+target_include_directories(learning PUBLIC "${CORE}" PRIVATE "${MCBOPOMOFO}/Source/Engine")  # CharModel.h includes MemoryMappedFile.h
 # The engine shared with macOS, Windows and iOS.
-add_library(engine STATIC "${CORE}/model/Lexicon.cpp" "${CORE}/model/LatticeDecoder.cpp" "${CORE}/engines/Composer.cpp" "${CORE}/engines/GridComposer.cpp" "${CORE}/engines/zhuyin/ZhuyinComposer.cpp" "${CORE}/engines/pinyin/Reading.cpp" "${CORE}/engines/pinyin/PinyinIndex.cpp" "${CORE}/engines/pinyin/PinyinComposer.cpp" "${CORE}/engines/japanese/JapaneseComposer.cpp" "${CORE}/model/Bigram.cpp" "${CORE}/model/CharModel.cpp" "${CORE}/model/SentenceModel.cpp" "${CORE}/model/PersonalModel.cpp" "${CORE}/model/UserChoices.cpp" "${CORE}/model/MixedWords.cpp" "${CORE}/model/EnglishWords.cpp" "${CORE}/controller/Controller.cpp" "${CORE}/controller/Environment.cpp" "${CORE}/controller/DictationController.cpp" "${CORE}/controller/ModeSwitch.cpp" "${CORE}/controller/CandidateGrid.cpp" "${CORE}/controller/Display.cpp" "${CORE}/common/Settings.cpp" "${CORE}/model/InputMacro.cpp")
+add_library(engine STATIC "${CORE}/model/Lexicon.cpp" "${CORE}/model/LatticeDecoder.cpp" "${CORE}/model/CharModel.cpp" "${CORE}/engines/Composer.cpp" "${CORE}/engines/GridComposer.cpp" "${CORE}/engines/zhuyin/ZhuyinComposer.cpp" "${CORE}/engines/pinyin/Reading.cpp" "${CORE}/engines/pinyin/PinyinIndex.cpp" "${CORE}/engines/pinyin/PinyinComposer.cpp" "${CORE}/engines/japanese/JapaneseComposer.cpp" "${CORE}/model/Bigram.cpp" "${CORE}/model/SentenceModel.cpp" "${CORE}/model/MixedWords.cpp" "${CORE}/model/EnglishWords.cpp" "${CORE}/controller/Controller.cpp" "${CORE}/controller/Environment.cpp" "${CORE}/controller/DictationController.cpp" "${CORE}/controller/ModeSwitch.cpp" "${CORE}/controller/CandidateGrid.cpp" "${CORE}/controller/Display.cpp" "${CORE}/common/Settings.cpp" "${CORE}/model/InputMacro.cpp")
 target_include_directories(engine PUBLIC "${CORE}" "${MCBOPOMOFO}/Source/Engine")
 find_package(Threads REQUIRED)  # SentenceModel's matrix products
-target_link_libraries(engine PUBLIC McBopomofoLMLib MandarinLib gramambular2_lib Threads::Threads)
+target_link_libraries(engine PUBLIC learning McBopomofoLMLib MandarinLib gramambular2_lib Threads::Threads)
 # The advanced model the settings windows download (core/engine/AdvancedModel.h) runs on llama.cpp
 # (MIT), built in from a checkout when one is given; without it the addon never asks for one.
 set(PROJECTKEY_LLAMA "" CACHE PATH "llama.cpp checkout, for the advanced model (optional)")
@@ -121,14 +124,14 @@ set_target_properties(projectkey PROPERTIES PREFIX "")
 # projectkey-settings script: Qt on KDE, GTK (libadwaita) on GNOME when it is built.
 add_executable(projectkey-settings-qt Settings/Qt.cpp)
 # Fcitx5's key names, for the key the 語音輸入鍵 row records.
-target_link_libraries(projectkey-settings-qt PRIVATE Qt${PROJECTKEY_QT}::Widgets Qt${PROJECTKEY_QT}::DBus Qt${PROJECTKEY_QT}::Network Fcitx5::Utils)
+target_link_libraries(projectkey-settings-qt PRIVATE learning Qt${PROJECTKEY_QT}::Widgets Qt${PROJECTKEY_QT}::DBus Qt${PROJECTKEY_QT}::Network Fcitx5::Utils)
 target_include_directories(projectkey-settings-qt PRIVATE "${CORE}")  # Models.h
 target_compile_definitions(projectkey-settings-qt PRIVATE PROJECTKEY_VERSION="${PROJECT_VERSION}" PROJECTKEY_DATA_DIR="${DATA_DIR}")
 # libadwaita 1.5 for its dialogs; older ones (Ubuntu 22.04's 1.1) get the Qt window.
 pkg_check_modules(ADWAITA IMPORTED_TARGET libadwaita-1>=1.5 libsoup-3.0 json-glib-1.0)
 if(ADWAITA_FOUND)
   add_executable(projectkey-settings-gtk Settings/Gtk.cpp)
-  target_link_libraries(projectkey-settings-gtk PRIVATE PkgConfig::ADWAITA)
+  target_link_libraries(projectkey-settings-gtk PRIVATE learning PkgConfig::ADWAITA)
   target_include_directories(projectkey-settings-gtk PRIVATE "${CORE}")  # Models.h
   target_compile_definitions(projectkey-settings-gtk PRIVATE PROJECTKEY_VERSION="${PROJECT_VERSION}" PROJECTKEY_DATA_DIR="${DATA_DIR}")
   install(TARGETS projectkey-settings-gtk DESTINATION "${CMAKE_INSTALL_BINDIR}")

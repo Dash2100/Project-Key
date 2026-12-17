@@ -74,6 +74,9 @@ struct Environment {
   std::string pinyinUserChoicesPath;
   bool pinyinUserChoicesDirty = false;
   std::chrono::steady_clock::time_point pinyinUserChoicesSaved;
+  // When the learning files were last read or written here: one the settings window changed since
+  // is read again (ReloadLearning), its edit winning over what was learned since.
+  std::optional<std::pair<std::filesystem::file_time_type, std::uintmax_t>> personalStamp, userChoicesStamp, pinyinUserChoicesStamp;
   // Taiwan mixed English+Chinese words and official brand/technical casing.
   std::shared_ptr<MixedWords> mixedWords;
   // The user's own words (Lexicon::loadUserPhrases), edited by the user in any text editor and
@@ -222,6 +225,11 @@ std::string ExcludedPhrasesPath(const Environment& env);
 // 日's own words and those it excludes, beside them too, with kana readings ("漢字 か-ん-じ").
 std::string JapanesePhrasesPath(const Environment& env);
 std::string JapaneseExcludedPath(const Environment& env);
+// When a file was written and how long it is; none when it is missing.
+std::optional<std::pair<std::filesystem::file_time_type, std::uintmax_t>> FileStamp(const std::string& utf8Path);
+// Reads choices.txt, pinyin-choices.txt and personal.txt again when another program (the settings
+// window, LearningRecords) changed them, dropping what was learned here since the last save.
+void ReloadLearning(Environment& env);
 // Loads Environment::userPhrasesPath into the lexicon when it was written since the last load,
 // or was removed, and likewise 日's (JapanesePhrasesPath) into Environment::japanese once that is read.
 void ReloadUserPhrases(Environment& env);

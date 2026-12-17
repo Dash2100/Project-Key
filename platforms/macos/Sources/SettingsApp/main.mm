@@ -10,6 +10,7 @@
 #import "SettingsWindow.h"
 #include "model/Models.h"
 #include "common/TypingStats.h"
+#include "model/LearningRecords.h"
 
 NSData *PKTypingReport(NSInteger shape, NSInteger legends) {
   NSURL *file = [PKSupportDirectory() URLByAppendingPathComponent:@"typing-stats.txt"];
@@ -17,6 +18,29 @@ NSData *PKTypingReport(NSInteger shape, NSInteger legends) {
   if (!stats.saved()) return nil;
   auto json = stats.report(static_cast<int>(shape), static_cast<int>(legends));
   return [NSData dataWithBytes:json.data() length:json.size()];
+}
+
+NSData *PKLearningReport(void) {
+  auto json = ProjectKey::LearningRecords::Report(PKSupportDirectory().fileSystemRepresentation);
+  return [NSData dataWithBytes:json.data() length:json.size()];
+}
+
+BOOL PKForgetChoices(NSArray<NSString *> *words, NSArray<NSString *> *readings, NSArray<NSNumber *> *pinyin) {
+  std::vector<ProjectKey::LearningRecords::Choice> choices;
+  for (NSUInteger i = 0; i < words.count; i++) {
+    ProjectKey::LearningRecords::Choice choice;
+    choice.word = words[i].UTF8String;
+    choice.reading = readings[i].UTF8String;
+    choice.pinyin = pinyin[i].boolValue;
+    choices.push_back(choice);
+  }
+  return ProjectKey::LearningRecords::ForgetChoices(PKSupportDirectory().fileSystemRepresentation, choices);
+}
+
+BOOL PKForgetTyped(NSArray<NSString *> *triples) {
+  std::vector<std::string> list;
+  for (NSString *triple in triples) list.push_back(triple.UTF8String);
+  return ProjectKey::LearningRecords::ForgetTyped(PKSupportDirectory().fileSystemRepresentation, list);
 }
 
 namespace {
@@ -31,6 +55,12 @@ void Post(NSString *name) {
 }
 
 }  // namespace
+
+BOOL PKClearLearning(void) {
+  BOOL cleared = ProjectKey::LearningRecords::Clear(PKSupportDirectory().fileSystemRepresentation);
+  Post(PKClearChoicesNotification);  // the input method also forgets the choices it holds in memory
+  return cleared;
+}
 
 // The models the input method loads: the newest of its own and the downloaded ones.
 @interface PKInstalledModels : NSObject <PKModels>

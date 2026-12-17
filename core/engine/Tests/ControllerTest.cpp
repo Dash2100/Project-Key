@@ -32,6 +32,7 @@
 #include "controller/Controller.h"
 #include "Mandarin/Mandarin.h"
 #include "controller/LearningStore.h"
+#include "model/LearningRecords.h"
 #include "common/PhraseFile.h"
 #include "common/Utf8.h"
 #include "common/CaretTracker.h"
@@ -226,24 +227,79 @@ int main(int argc, char** argv) {
     auto choices = std::make_shared<UserChoices>();
     std::string path = (TestRoot() / "throttle.txt").string();
     steady_clock::time_point saved;
+    std::optional<std::pair<std::filesystem::file_time_type, std::uintmax_t>> known;
     bool dirty = true;
     auto start = steady_clock::time_point{} + seconds(1);
-    SaveLearning(choices, path, dirty, saved, false, start);
+    SaveLearning(choices, path, dirty, saved, false, known, start);
     assert(!dirty);
     dirty = true;
-    SaveLearning(choices, path, dirty, saved, false, start + seconds(4));
+    SaveLearning(choices, path, dirty, saved, false, known, start + seconds(4));
     assert(dirty);
-    SaveLearning(choices, path, dirty, saved, false, start + seconds(5));
+    SaveLearning(choices, path, dirty, saved, false, known, start + seconds(5));
     assert(!dirty);
     dirty = true;
-    SaveLearning(choices, path, dirty, saved, true, start + seconds(6));
+    SaveLearning(choices, path, dirty, saved, true, known, start + seconds(6));
     assert(!dirty);
     dirty = true;
-    SaveLearning(choices, TestRoot().string(), dirty, saved, true, start + seconds(7));
+    known.reset();  // another file's
+    SaveLearning(choices, TestRoot().string(), dirty, saved, true, known, start + seconds(7));
     assert(dirty);
     assert(AppendLine(path, "longword\n"));
     assert(!RemoveLastLine(path, "word\n"));
     assert(RemoveLastLine(path, "longword\n"));
+  }
+  {
+    // What the settings window deletes (LearningRecords) the input method reads again, over what it learned since.
+    std::filesystem::path folder = TestRoot() / "learning";
+    std::filesystem::create_directories(folder);
+    Environment env;
+    env.userModel = NewUserModel();
+    env.userChoices = std::make_shared<UserChoices>();
+    env.userChoicesPath = (folder / "choices.txt").string();
+    env.personal = std::make_shared<PersonalModel>();
+    env.personalPath = (folder / "personal.txt").string();
+    env.userChoices->observe("", "", "ㄨㄟˊ-ㄐㄧ", "維基");
+    env.userChoices->observe("", "", "ㄇㄤˊ-ㄘㄜˋ", "盲測");
+    env.personal->learn("王小明說");
+    env.userChoicesDirty = env.personalDirty = true;
+    SaveUserChoices(env, true);
+    SavePersonal(env, true);
+    auto choices = LearningRecords::Choices(folder);
+    assert(choices.size() == 2);
+    auto typed = LearningRecords::TypedText(folder);
+    assert(typed.size() == 5);  // ^^王 ^王小 王小明 小明說 明說^
+    assert(std::any_of(typed.begin(), typed.end(), [](const auto& t) { return t.triple == "^^王" && t.text == "王" && t.start && !t.end; }));
+    assert(std::any_of(typed.begin(), typed.end(), [](const auto& t) { return t.triple == "明說^" && t.text == "明說" && t.end; }));
+    auto wiki = std::find_if(choices.begin(), choices.end(), [](const auto& c) { return c.word == "維基"; });
+    assert(wiki != choices.end() && wiki->reading == "ㄨㄟˊ-ㄐㄧ" && !wiki->pinyin);
+    assert(LearningRecords::ForgetChoices(folder, {*wiki}));
+    assert(LearningRecords::ForgetTyped(folder, {"王小明"}));
+    assert(LearningRecords::Report(folder).find("\"小明說\"") != std::string::npos);
+    auto has = [&](const std::string& triple) {
+      auto counts = env.personal->counts();
+      return std::any_of(counts.begin(), counts.end(), [&](const auto& c) { return c.first == triple; });
+    };
+    env.personal->learn("你好");
+    env.personalDirty = true;
+    ReloadLearning(env);
+    assert(env.userChoices->boost("", "", "ㄨㄟˊ-ㄐㄧ", "維基") == 0);
+    assert(env.userChoices->boost("", "", "ㄇㄤˊ-ㄘㄜˋ", "盲測") > 0);
+    assert(!has("王小明") && has("小明說") && !has("^你好") && !env.personalDirty);
+    // A save after another edit reads the file instead of writing over it; a save of its own is not read back.
+    assert(LearningRecords::ForgetTyped(folder, {"小明說"}));
+    env.personal->learn("再見");
+    env.personalDirty = true;
+    SavePersonal(env, true);
+    assert(!has("小明說") && !has("^再見"));
+    env.personal->learn("再見");
+    env.personalDirty = true;
+    SavePersonal(env, true);
+    uint64_t version = env.personal->version();
+    ReloadLearning(env);
+    assert(env.personal->version() == version && has("^再見"));
+    assert(LearningRecords::Clear(folder));
+    ReloadLearning(env);
+    assert(env.userChoices->empty() && env.personal->empty() && LearningRecords::Choices(folder).empty());
   }
 #ifdef __linux__
   // Force the buffered write to fail on close without filling a real disk.

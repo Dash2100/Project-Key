@@ -116,17 +116,30 @@ std::string JapaneseExcludedPath(const Environment& env) {
   return Utf8(Path(env.userPhrasesPath).parent_path() / "japanese-exclude-phrases.txt");
 }
 
+std::optional<std::pair<std::filesystem::file_time_type, std::uintmax_t>> FileStamp(const std::string& utf8Path) {
+  std::error_code error;
+  auto written = std::filesystem::last_write_time(Path(utf8Path), error);
+  if (error) return std::nullopt;
+  auto size = std::filesystem::file_size(Path(utf8Path), error);
+  if (error) return std::nullopt;
+  return std::pair(written, size);
+}
+
+void ReloadLearning(Environment& env) {
+  if (ReloadLearningFile(env.userChoices, env.userChoicesPath, env.userChoicesStamp, env.userChoicesDirty) && env.userModel) {
+    *env.userModel = *NewUserModel();  // it may hold a deleted choice too
+  }
+  if (ReloadLearningFile(env.pinyinUserChoices, PinyinUserChoicesPath(env), env.pinyinUserChoicesStamp, env.pinyinUserChoicesDirty) &&
+      env.pinyinUserModel) {
+    *env.pinyinUserModel = *NewUserModel();
+  }
+  ReloadLearningFile(env.personal, env.personalPath, env.personalStamp, env.personalDirty);
+}
+
 void ReloadUserPhrases(Environment& env) {
   if (env.userPhrasesPath.empty()) return;
   using Stamp = decltype(env.userPhrasesStamp);
-  auto stampOf = [](const std::string& utf8Path) -> Stamp {
-    std::error_code error;
-    auto written = std::filesystem::last_write_time(Path(utf8Path), error);
-    if (error) return std::nullopt;
-    auto size = std::filesystem::file_size(Path(utf8Path), error);
-    if (error) return std::nullopt;
-    return std::pair(written, size);
-  };
+  auto stampOf = FileStamp;
   Romanization romanization = RomanizationOf(KeyboardLayoutInUse(env));
   auto reload = [&](Lexicon& lexicon, const std::string& path, const std::string& excludedPath, Stamp& known, Stamp& excludedKnown) {
     Stamp stamp = stampOf(path), excludedStamp = stampOf(excludedPath);

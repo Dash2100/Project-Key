@@ -290,6 +290,13 @@ std::vector<std::string> UserChoices::preferredWordsFor(const std::string& readi
   return result;
 }
 
+std::vector<UserChoices::Entry> UserChoices::entries() const {
+  std::vector<Entry> result;
+  result.reserve(entries_.size());
+  for (const auto& [key, entry] : entries_) result.push_back(entry);
+  return result;
+}
+
 bool UserChoices::forget(const std::string& reading, const std::string& word) {
   size_t before = entries_.size();
   std::erase_if(entries_, [&](const auto& kv) {

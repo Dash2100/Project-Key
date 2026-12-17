@@ -223,8 +223,9 @@ if (-not (Test-Path $dotnet)) { throw 'the .NET SDK is required for the settings
 Invoke-Native $dotnet build "$PSScriptRoot\Settings\ProjectKeySettings.csproj" -c Release -nologo -v q -o "$Out\Settings" "-p:ApplicationIcon=$Icon" `
   "-p:Platform=$Arch" "-p:RuntimeIdentifier=win-$Arch" `
   "-p:AdvancedModel=$([bool]$Llama)"
-# The settings window's C++, the engine's own: typing stats and 自訂選字鍵's check.
-$reportObjects = @(Compile 'typingreport' @("$PSScriptRoot\Settings\TypingReport.cpp", "$PSScriptRoot\Settings\SelectionKeys.cpp"))
+# The settings window's C++, the engine's own: typing stats, 自訂選字鍵's check and 學習紀錄.
+$reportObjects = @(Compile 'typingreport' @("$PSScriptRoot\Settings\TypingReport.cpp", "$PSScriptRoot\Settings\SelectionKeys.cpp",
+  "$PSScriptRoot\Settings\LearningReport.cpp", "$Core\model\LearningRecords.cpp", "$Core\model\UserChoices.cpp", "$Core\model\PersonalModel.cpp"))
 Invoke-Native link.exe @LinkFlags /DLL "/OUT:$Out\Settings\ProjectKeyStats.dll" "/IMPLIB:$Obj\ProjectKeyStats.lib" @reportObjects ole32.lib
 Copy-Item $Icon "$Out\Settings"
 Copy-Item "$PSScriptRoot\..\..\core\data\contributors" "$Out\Settings" -Recurse -Force

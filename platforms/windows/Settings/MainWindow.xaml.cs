@@ -105,7 +105,8 @@ public sealed partial class MainWindow : Window {
       Translated37.Content = tr("移到選取尾端");
       Translated38.Content = tr("移到句尾");
       Translated39.Content = tr("停在原地");
-      ClearChoices.Content = tr("清除紀錄");
+      LearningCard.Header = tr("學習紀錄");
+      ManageLearning.Content = tr("管理…");
       EditPhrases.Content = tr("編輯…");
       EditExcluded.Content = tr("編輯…");
       EditJapanesePhrases.Content = tr("編輯…");
@@ -1617,7 +1618,6 @@ public sealed partial class MainWindow : Window {
       Restore.Content = InterfaceLanguage.Text("無法刪除資料");
     }
     await SendToServer(7);  // Protocol.h: Request::kClearChoices
-    ClearChoices.IsEnabled = false;
   }
 
   private record ChangelogSection(string Title, List<string> Items);
@@ -1928,10 +1928,196 @@ public sealed partial class MainWindow : Window {
     }
   }
 
-  // Asks the engine server to forget the choices; it keeps them in memory only.
-  private async void OnClearChoices(object sender, RoutedEventArgs e) {
-    ClearChoices.IsEnabled = false;
-    await SendToServer(7);  // Protocol.h: Request::kClearChoices
+  [DllImport("ProjectKeyStats.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+  [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
+  [return: MarshalAs(UnmanagedType.LPUTF8Str)]
+  private static extern string? LearningReport(string folder);
+
+  [DllImport("ProjectKeyStats.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+  [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
+  private static extern int ForgetChoices(string folder, [MarshalAs(UnmanagedType.LPUTF8Str)] string lines);
+
+  [DllImport("ProjectKeyStats.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+  [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
+  private static extern int ForgetTyped(string folder, [MarshalAs(UnmanagedType.LPUTF8Str)] string lines);
+
+  [DllImport("ProjectKeyStats.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+  [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
+  private static extern int ClearLearning(string folder);
+
+  private record LearnedChoice(string Word, string Reading, bool Pinyin, bool NewWord);
+  private record LearnedTyped(string Triple, string Text, bool Start, bool End, int Count);
+
+  // Of the most typed, only so many are listed; the search finds the rest.
+  private const int TypedListed = 200;
+
+  // 學習紀錄: what the engine learned, listed from its files and deleted from them by the engine's
+  // own code (LearningReport.cpp); the engine reads a changed file again on its own.
+  private async void OnManageLearning(object sender, RoutedEventArgs e) {
+    string folder = UserDataFolder();
+    var choices = new List<LearnedChoice>();
+    var typed = new List<LearnedTyped>();
+    var tabs = new SelectorBar();
+    tabs.Items.Add(new SelectorBarItem { Text = InterfaceLanguage.Text("選字紀錄"), IsSelected = true });
+    tabs.Items.Add(new SelectorBarItem { Text = InterfaceLanguage.Text("常用字串") });
+    var search = new TextBox { PlaceholderText = InterfaceLanguage.Text("搜尋") };
+    var list = new StackPanel { Spacing = 2 };
+    var scroll = new ScrollViewer { Content = list, Height = 380 };
+    var message = new TextBlock { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 24, 0, 24) };
+    var deleteMatches = new Button { Content = InterfaceLanguage.Text("刪除符合項目…") };
+    var clear = new Button { Content = InterfaceLanguage.Text("全部清除…") };
+    var actions = new Grid();
+    actions.Children.Add(deleteMatches);
+    clear.HorizontalAlignment = HorizontalAlignment.Right;
+    actions.Children.Add(clear);
+    var secondary = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
+
+    bool showingTyped() => tabs.SelectedItem == tabs.Items[1];
+    string readingText(string reading) => reading.Replace('-', ' ');
+    bool choiceMatches(LearnedChoice choice, string query) => choice.Word.Contains(query) || readingText(choice.Reading).Contains(query);
+    bool typedMatches(LearnedTyped item, string query) => item.Text.Contains(query);
+    void showMessage(string text) {
+      message.Text = text;
+      bool rows = list.Children.Count > 0;
+      scroll.Visibility = rows ? Visibility.Visible : Visibility.Collapsed;
+      message.Visibility = rows ? Visibility.Collapsed : Visibility.Visible;
+    }
+    bool reload() {
+      try {
+        using var json = JsonDocument.Parse(LearningReport(folder) ?? throw new InvalidDataException());
+        choices = json.RootElement.GetProperty("choices").EnumerateArray().Select(c => new LearnedChoice(
+            c.GetProperty("word").GetString()!, c.GetProperty("reading").GetString()!, c.GetProperty("pinyin").GetBoolean(), c.GetProperty("newWord").GetBoolean())).ToList();
+        typed = json.RootElement.GetProperty("typed").EnumerateArray().Select(t => new LearnedTyped(
+            t.GetProperty("triple").GetString()!, t.GetProperty("text").GetString()!, t.GetProperty("start").GetBoolean(),
+            t.GetProperty("end").GetBoolean(), t.GetProperty("count").GetInt32())).ToList();
+        return true;
+      } catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or JsonException or InvalidDataException
+                                   or InvalidOperationException or KeyNotFoundException) {
+        choices = [];
+        typed = [];
+        return false;
+      }
+    }
+    // Deletions go through the engine's code; false, with the message shown, when a file could not be written.
+    bool forget(IEnumerable<LearnedChoice> forgotten, IEnumerable<LearnedTyped> forgottenTyped) {
+      string choiceLines = string.Join("\n", forgotten.Select(c => $"{(c.Pinyin ? 1 : 0)}\t{c.Reading}\t{c.Word}"));
+      string typedLines = string.Join("\n", forgottenTyped.Select(t => t.Triple));
+      bool done;
+      try {
+        done = (choiceLines.Length == 0 || ForgetChoices(folder, choiceLines) != 0) && (typedLines.Length == 0 || ForgetTyped(folder, typedLines) != 0);
+      } catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) {
+        done = false;
+      }
+      reload();
+      return done;
+    }
+    UIElement row(string title, string subtitle, string? tag, Func<bool> forgetRow) {
+      var grid = new Grid {
+        Padding = new Thickness(12, 6, 4, 6), CornerRadius = new CornerRadius(4),
+        Background = (Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"]
+      };
+      grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+      grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+      grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+      var text = new StackPanel();
+      text.Children.Add(new TextBlock { Text = title });
+      text.Children.Add(new TextBlock { Text = subtitle, Foreground = secondary, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] });
+      grid.Children.Add(text);
+      if (tag != null) {
+        var label = new TextBlock { Text = tag, Foreground = secondary, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0) };
+        Grid.SetColumn(label, 1);
+        grid.Children.Add(label);
+      }
+      var remove = new Button { Content = new SymbolIcon(Symbol.Delete), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0) };
+      ToolTipService.SetToolTip(remove, InterfaceLanguage.Text("刪除"));
+      AutomationProperties.SetName(remove, InterfaceLanguage.Text("刪除"));
+      // Only the row goes, so the list keeps its scroll position.
+      remove.Click += (_, _) => {
+        if (!forgetRow()) {
+          showMessage(InterfaceLanguage.Text("無法刪除"));
+          message.Visibility = Visibility.Visible;
+          return;
+        }
+        list.Children.Remove(grid);
+        showMessage(InterfaceLanguage.Text("沒有紀錄"));
+      };
+      Grid.SetColumn(remove, 2);
+      grid.Children.Add(remove);
+      return grid;
+    }
+    void fill() {
+      string query = search.Text;
+      list.Children.Clear();
+      int matches = 0;
+      if (!showingTyped()) {
+        foreach (var choice in choices.Where(c => choiceMatches(c, query))) {
+          matches++;
+          list.Children.Add(row(choice.Word, readingText(choice.Reading), choice.NewWord ? InterfaceLanguage.Text("新詞") : null, () => forget([choice], [])));
+        }
+      } else {
+        foreach (var item in typed.Where(t => typedMatches(t, query))) {
+          if (matches++ >= TypedListed) continue;
+          string? tag = item.Start ? InterfaceLanguage.Text("句首") : item.End ? InterfaceLanguage.Text("句尾") : null;
+          list.Children.Add(row(item.Text, InterfaceLanguage.Text("%s 次").Replace("%s", item.Count.ToString()), tag, () => forget([], [item])));
+        }
+      }
+      showMessage(InterfaceLanguage.Text("沒有紀錄"));
+      deleteMatches.IsEnabled = query.Length > 0 && matches > 0;
+    }
+    // A dialog cannot open over this one, so the confirmations are flyouts on their buttons.
+    void confirm(Button button, string title, string action, Action confirmed) {
+      var flyout = new Flyout();
+      var panel = new StackPanel { Spacing = 12, MaxWidth = 280 };
+      panel.Children.Add(new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
+      panel.Children.Add(new TextBlock { Text = InterfaceLanguage.Text("此操作無法復原。"), TextWrapping = TextWrapping.Wrap });
+      var go = new Button { Content = action };
+      go.Click += (_, _) => {
+        flyout.Hide();
+        confirmed();
+      };
+      panel.Children.Add(go);
+      flyout.Content = panel;
+      flyout.ShowAt(button);
+    }
+    deleteMatches.Click += (_, _) => {
+      string query = search.Text;
+      List<LearnedChoice> matchedChoices = showingTyped() ? [] : choices.Where(c => choiceMatches(c, query)).ToList();
+      List<LearnedTyped> matchedTyped = showingTyped() ? typed.Where(t => typedMatches(t, query)).ToList() : [];
+      string title = InterfaceLanguage.Text("刪除 %s 筆項目？").Replace("%s", (matchedChoices.Count + matchedTyped.Count).ToString());
+      confirm(deleteMatches, title, InterfaceLanguage.Text("刪除"), () => {
+        bool done = forget(matchedChoices, matchedTyped);
+        fill();
+        if (!done) showMessage(InterfaceLanguage.Text("無法刪除"));
+      });
+    };
+    clear.Click += (_, _) => confirm(clear, InterfaceLanguage.Text("清除所有學習紀錄？"), InterfaceLanguage.Text("清除"), () => {
+      bool done;
+      try {
+        done = ClearLearning(folder) != 0;
+      } catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) {
+        done = false;
+      }
+      reload();
+      fill();
+      if (!done) showMessage(InterfaceLanguage.Text("無法刪除"));
+    });
+    search.TextChanged += (_, _) => fill();
+    tabs.SelectionChanged += (_, _) => fill();
+
+    var content = new StackPanel { Spacing = 12, Width = 480 };
+    content.Children.Add(tabs);
+    content.Children.Add(search);
+    content.Children.Add(scroll);
+    content.Children.Add(message);
+    content.Children.Add(actions);
+    bool read = reload();
+    fill();
+    if (!read) showMessage(InterfaceLanguage.Text("無法讀取紀錄"));
+    var dialog = new ContentDialog {
+      XamlRoot = Root.XamlRoot, Title = InterfaceLanguage.Text("學習紀錄"), Content = content,
+      CloseButtonText = InterfaceLanguage.Text("完成"), DefaultButton = ContentDialogButton.Close
+    };
+    await dialog.ShowAsync();
   }
 
   // Opens the user's words (core/engine Lexicon::loadUserPhrases) in their text editor, made first
@@ -2546,6 +2732,22 @@ internal static class InterfaceLanguage {
     ["結束 Project Key 設定"] = new[] { "结束 Project Key 设置", "Quit Project Key Settings", "Project Key 設定を終了" },
     ["半形"] = new[] { "半角", "Half width", "半角" },
     ["按 Shift 切換"] = new[] { "按 Shift 切换", "Press Shift to switch", "Shift で切り替え" },
+    ["學習紀錄"] = new[] { "学习记录", "Learning History", "学習履歴" },
+    ["管理…"] = new[] { "管理…", "Manage…", "管理…" },
+    ["常用字串"] = new[] { "常用字符串", "Frequent Sequences", "よく使う文字列" },
+    ["搜尋"] = new[] { "搜索", "Search", "検索" },
+    ["新詞"] = new[] { "新词", "New word", "新語" },
+    ["句首"] = new[] { "句首", "Sentence start", "文頭" },
+    ["句尾"] = new[] { "句尾", "Sentence end", "文末" },
+    ["%s 次"] = new[] { "%s 次", "%s times", "%s 回" },
+    ["刪除"] = new[] { "删除", "Delete", "削除" },
+    ["刪除符合項目…"] = new[] { "删除匹配项…", "Delete Matches…", "一致する項目を削除…" },
+    ["刪除 %s 筆項目？"] = new[] { "删除 %s 项？", "Delete %s items?", "%s 件の項目を削除しますか？" },
+    ["全部清除…"] = new[] { "全部清除…", "Clear All…", "すべて消去…" },
+    ["清除所有學習紀錄？"] = new[] { "清除所有学习记录？", "Clear all learning history?", "学習履歴をすべて消去しますか？" },
+    ["沒有紀錄"] = new[] { "没有记录", "No history", "履歴はありません" },
+    ["無法刪除"] = new[] { "无法删除", "Couldn't delete", "削除できません" },
+    ["無法讀取紀錄"] = new[] { "无法读取记录", "Couldn't read history", "履歴を読み込めません" },
 // End generated messages
   };
 }

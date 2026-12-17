@@ -446,6 +446,22 @@ inline constexpr const char* messages[][4] = {
     {"結束 Project Key 設定", "结束 Project Key 设置", "Quit Project Key Settings", "Project Key 設定を終了"},
     {"半形", "半角", "Half width", "半角"},
     {"按 Shift 切換", "按 Shift 切换", "Press Shift to switch", "Shift で切り替え"},
+    {"學習紀錄", "学习记录", "Learning History", "学習履歴"},
+    {"管理…", "管理…", "Manage…", "管理…"},
+    {"常用字串", "常用字符串", "Frequent Sequences", "よく使う文字列"},
+    {"搜尋", "搜索", "Search", "検索"},
+    {"新詞", "新词", "New word", "新語"},
+    {"句首", "句首", "Sentence start", "文頭"},
+    {"句尾", "句尾", "Sentence end", "文末"},
+    {"%s 次", "%s 次", "%s times", "%s 回"},
+    {"刪除", "删除", "Delete", "削除"},
+    {"刪除符合項目…", "删除匹配项…", "Delete Matches…", "一致する項目を削除…"},
+    {"刪除 %s 筆項目？", "删除 %s 项？", "Delete %s items?", "%s 件の項目を削除しますか？"},
+    {"全部清除…", "全部清除…", "Clear All…", "すべて消去…"},
+    {"清除所有學習紀錄？", "清除所有学习记录？", "Clear all learning history?", "学習履歴をすべて消去しますか？"},
+    {"沒有紀錄", "没有记录", "No history", "履歴はありません"},
+    {"無法刪除", "无法删除", "Couldn't delete", "削除できません"},
+    {"無法讀取紀錄", "无法读取记录", "Couldn't read history", "履歴を読み込めません"},
 // End generated messages
 };
 inline const char* Translate(const char* source, int index) {

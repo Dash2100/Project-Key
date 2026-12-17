@@ -196,10 +196,4 @@ double CharModel::probability(uint32_t first, uint32_t second, uint32_t next) co
   return kept + *backoff * probability(second, next);
 }
 
-std::vector<uint32_t> CharModel::CodePoints(const std::string& utf8) {
-  std::vector<uint32_t> result;
-  for (size_t i = 0; i < utf8.size();) result.push_back(NextCodePoint(utf8, i));
-  return result;
-}
-
 }  // namespace ProjectKey

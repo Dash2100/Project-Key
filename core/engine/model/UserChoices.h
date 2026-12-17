@@ -62,6 +62,9 @@ class UserChoices {
   // so LatticeDecoder can admit learned homophones ranked past kWordsPerNode into the Viterbi lattice.
   std::vector<std::string> preferredWordsFor(const std::string& reading, int64_t day = Today()) const;
 
+  // Every stored record, in no order.
+  std::vector<Entry> entries() const;
+
   // Removes every stored record for `(reading, word)` across all context keys. Returns true if any removed.
   bool forget(const std::string& reading, const std::string& word);
 

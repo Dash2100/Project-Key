@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <string>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace ProjectKey {
 
@@ -28,6 +30,11 @@ class PersonalModel {
   bool load(const std::string& path);
   // Written to a temporary file and renamed over the old one; missing folders are made.
   bool save(const std::string& path) const;
+
+  // Each triple as the file writes it, '^' for the boundary, with its count; the most counted first.
+  std::vector<std::pair<std::string, uint32_t>> counts() const;
+  // Drops the triples written as in counts(); false when none was there.
+  bool forget(const std::vector<std::string>& triples);
 
   // How many times the user typed a context before what they typed after it counts as much
   // as the model. Tuned on held-out personal text against everyday text by others

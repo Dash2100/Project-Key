@@ -1,5 +1,6 @@
 #include "model/PersonalModel.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <vector>
@@ -17,6 +18,27 @@ constexpr uint64_t kMask = (uint64_t{1} << kBits) - 1;
 constexpr char kBoundaryMark = '^';
 
 uint64_t Key(uint64_t a, uint64_t b) { return a << kBits | b; }
+
+std::string TripleText(uint64_t triple) {
+  std::string text;
+  for (uint64_t c : {triple >> (2 * kBits), triple >> kBits & kMask, triple & kMask}) {
+    if (c == CharModel::kBoundary) {
+      text += kBoundaryMark;
+    } else {
+      AppendUtf8(text, static_cast<uint32_t>(c));
+    }
+  }
+  return text;
+}
+
+// False for text that is not three characters.
+bool ParseTriple(const std::string& text, uint64_t& triple) {
+  std::vector<uint32_t> chars;
+  for (uint32_t c : CharModel::CodePoints(text)) chars.push_back(c == static_cast<uint32_t>(kBoundaryMark) ? CharModel::kBoundary : c);
+  if (chars.size() != 3) return false;
+  triple = Key(Key(chars[0], chars[1]), chars[2]);
+  return true;
+}
 
 }  // namespace
 
@@ -112,11 +134,9 @@ bool PersonalModel::load(const std::string& path) {
       continue;
     }
     unsigned long count = std::strtoul(line.c_str(), nullptr, 10);
-    std::vector<uint32_t> chars;
-    std::string text = line.substr(tab + 1);
-    for (uint32_t c : CharModel::CodePoints(text)) chars.push_back(c == static_cast<uint32_t>(kBoundaryMark) ? CharModel::kBoundary : c);
-    if (count == 0 || chars.size() != 3) continue;
-    triples_[Key(Key(chars[0], chars[1]), chars[2])] += static_cast<uint32_t>(count);
+    uint64_t triple = 0;
+    if (count == 0 || !ParseTriple(line.substr(tab + 1), triple)) continue;
+    triples_[triple] += static_cast<uint32_t>(count);
   }
   rebuild();
   version_++;
@@ -128,18 +148,32 @@ bool PersonalModel::save(const std::string& path) const {
   for (const auto& [triple, count] : triples_) {
     text += std::to_string(count);
     text += '\t';
-    for (uint64_t c : {triple >> (2 * kBits), triple >> kBits & kMask, triple & kMask}) {
-      if (c == CharModel::kBoundary) {
-        text += kBoundaryMark;
-      } else {
-        AppendUtf8(text, static_cast<uint32_t>(c));
-      }
-    }
+    text += TripleText(triple);
     text += '\n';
   }
   return SavePrivateFile(path, [&](std::ostream& out) {
     out << text;
   });
+}
+
+std::vector<std::pair<std::string, uint32_t>> PersonalModel::counts() const {
+  std::vector<std::pair<std::string, uint32_t>> result;
+  result.reserve(triples_.size());
+  for (const auto& [triple, count] : triples_) result.emplace_back(TripleText(triple), count);
+  std::sort(result.begin(), result.end(), [](const auto& a, const auto& b) { return a.second != b.second ? a.second > b.second : a.first < b.first; });
+  return result;
+}
+
+bool PersonalModel::forget(const std::vector<std::string>& triples) {
+  bool forgot = false;
+  for (const std::string& text : triples) {
+    uint64_t triple = 0;
+    if (ParseTriple(text, triple)) forgot |= triples_.erase(triple) > 0;
+  }
+  if (!forgot) return false;
+  rebuild();
+  version_++;
+  return true;
 }
 
 }  // namespace ProjectKey

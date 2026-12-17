@@ -440,3 +440,19 @@ macOS 27.3 不支援直接拖進清單；請先在系統設定按「+」，再�
 結束 Project Key 設定|Quit Project Key Settings|Project Key 設定を終了
 半形|Half width|半角
 按 Shift 切換|Press Shift to switch|Shift で切り替え
+學習紀錄|Learning History|学習履歴
+管理…|Manage…|管理…
+常用字串|Frequent Sequences|よく使う文字列
+搜尋|Search|検索
+新詞|New word|新語
+句首|Sentence start|文頭
+句尾|Sentence end|文末
+%s 次|%s times|%s 回
+刪除|Delete|削除
+刪除符合項目…|Delete Matches…|一致する項目を削除…
+刪除 %s 筆項目？|Delete %s items?|%s 件の項目を削除しますか？
+全部清除…|Clear All…|すべて消去…
+清除所有學習紀錄？|Clear all learning history?|学習履歴をすべて消去しますか？
+沒有紀錄|No history|履歴はありません
+無法刪除|Couldn't delete|削除できません
+無法讀取紀錄|Couldn't read history|履歴を読み込めません
