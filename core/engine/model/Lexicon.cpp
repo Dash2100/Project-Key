@@ -617,6 +617,8 @@ void Lexicon::setJapanese(const std::string& penaltiesPath) {
 
 void Lexicon::releasePages() const {
   pages_.release(0, file_.length());
+  japaneseContext_.releasePages();
+  names_.releasePages();
 }
 
 std::shared_ptr<const TonelessIndex> Lexicon::tonelessIndex() const {

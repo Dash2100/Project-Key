@@ -7,6 +7,8 @@
 #include <vector>
 
 #include "MemoryMappedFile.h"
+#include "common/FileReads.h"
+#include "model/SortedLines.h"
 #include "ParselessPhraseDB.h"
 #include "common/Utf8.h"
 
@@ -14,6 +16,8 @@ namespace ProjectKey {
 
 // Read-only Mozc metadata. The file contains a square byte-cost matrix
 // followed by sorted (64-bit fingerprint, packed POS and category) records.
+// The records are read a group at a time (as Bigram's): a binary search through the mapping put
+// nearly all of their 17 MB in the process, since a page fault maps the 2 MB of file around it.
 class JapaneseContext {
  public:
   struct Entry {
@@ -27,33 +31,41 @@ class JapaneseContext {
   void load(const std::string& path) {
     postal_.close();
     postal_.open(Utf8(Path(path).parent_path() / "japanese-postal.txt").c_str());
+    reads_.close();
     file_.close();
+    groups_.clear();
     size_ = 0;
     if (!file_.open(path.c_str()) || file_.length() < 12) return;
     auto magic = std::string_view(file_.data(), 4);
     if (magic != "JPC1" && magic != "JPC2") return;
     stride_ = magic == "JPC1" ? 12 : 14;
-    uint64_t size = read(4, 4);
-    count_ = read(8, 4);
+    uint64_t size = Read(file_.data() + 4, 4);
+    count_ = Read(file_.data() + 8, 4);
     uint64_t offset = 12 + size * size + stride_ * count_;
     if (size > 4096 || offset > file_.length()) return;
-    longOffset_ = offset;
-    size_ = size;
+    size_ = size;  // record() needs it
+    reads_.open(path.c_str(), file_.data());
+    groupSize_ = kGroupBytes / stride_;
+    groups_.reserve((count_ + groupSize_ - 1) / groupSize_);
+    char key[8];
+    for (size_t i = 0; i < count_; i += groupSize_) groups_.push_back(Read(reads_.at(record(i), 8, key), 8));
+    longWords_.open(reads_, file_.data(), file_.data() + offset, file_.data() + file_.length());
+    releasePages();
   }
 
+  // Gives back the pages lookups read through the mapping (the cost matrix), as a composition ends.
+  void releasePages() const { reads_.release(0, file_.length()); }
+
   bool hasLongPrefix(const std::string& kana) const {
-    if (!loaded() || longOffset_ >= file_.length()) return false;
-    McBopomofo::ParselessPhraseDB rows(file_.data() + longOffset_, file_.length() - longOffset_);
-    return rows.findFirstMatchingLine(kana) != nullptr;
+    return loaded() && longWords_.hasPrefix(kana);
   }
 
   std::vector<std::string> longWords(std::string reading) const {
     std::vector<std::string> result;
-    if (!loaded() || longOffset_ >= file_.length() || reading.size() < 9) return result;
+    if (!loaded() || reading.size() < 9) return result;
     std::erase(reading, '-');
     reading += '\t';
-    McBopomofo::ParselessPhraseDB rows(file_.data() + longOffset_, file_.length() - longOffset_);
-    for (auto row : rows.findRows(reading)) result.emplace_back(row.substr(reading.size()));
+    for (const auto& row : longWords_.findRows(reading)) result.emplace_back(row.substr(reading.size()));
     return result;
   }
 
@@ -80,21 +92,27 @@ class JapaneseContext {
     for (auto part : {reading, std::string_view(" "), word}) {
       for (unsigned char c : part) hash = (hash ^ c) * 1099511628211ULL;
     }
-    size_t start = 12 + size_ * size_;
-    size_t lo = 0, hi = count_;
-    while (lo < hi) {
-      size_t mid = lo + (hi - lo) / 2;
-      if (read(start + stride_ * mid, 8) < hash) lo = mid + 1;
-      else hi = mid;
-    }
-    for (; lo < count_; ++lo) {
-      size_t offset = start + lo * stride_;
-      if (read(offset, 8) != hash) break;
-      uint32_t data = read(offset + 8, 4);
-      Entry entry{data & 4095, (data >> 12) & 4095, data >> 24, true};
-      if (entry.left >= size_ || entry.right >= size_) continue;
-      if (hasLexicalCosts()) entry.lexical = static_cast<int16_t>(read(offset + 12, 2));
-      visitor(entry);
+    // From the last group that starts below the hash: its records equal to it may begin in that one.
+    size_t group = std::lower_bound(groups_.begin(), groups_.end(), hash) - groups_.begin();
+    for (group = group ? group - 1 : 0; group < groups_.size(); ++group) {
+      size_t first = group * groupSize_, count = std::min(groupSize_, count_ - first);
+      char buffer[kGroupBytes];
+      const char* records = reads_.at(record(first), count * stride_, buffer);
+      size_t lo = 0, hi = count;
+      while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        if (Read(records + stride_ * mid, 8) < hash) lo = mid + 1;
+        else hi = mid;
+      }
+      for (; lo < count; ++lo) {
+        const char* at = records + lo * stride_;
+        if (Read(at, 8) != hash) return;
+        uint32_t data = Read(at + 8, 4);
+        Entry entry{data & 4095, (data >> 12) & 4095, data >> 24, true};
+        if (entry.left >= size_ || entry.right >= size_) continue;
+        if (hasLexicalCosts()) entry.lexical = static_cast<int16_t>(Read(at + 12, 2));
+        visitor(entry);
+      }
     }
   }
 
@@ -116,13 +134,19 @@ class JapaneseContext {
   }
 
  private:
-  uint64_t read(size_t offset, unsigned length) const {
+  // Each lookup copies its group out: 4 KB groups made the blind set 7% slower than the mapping, 512 bytes did not.
+  static constexpr size_t kGroupBytes = 512;
+  static uint64_t Read(const char* at, unsigned length) {
     uint64_t n = 0;
-    while (length) n = (n << 8) | static_cast<unsigned char>(file_.data()[offset + --length]);
+    while (length) n = (n << 8) | static_cast<unsigned char>(at[--length]);
     return n;
   }
+  const char* record(size_t index) const { return file_.data() + 12 + size_ * size_ + index * stride_; }
   McBopomofo::MemoryMappedFile file_, postal_;
-  size_t size_ = 0, count_ = 0, stride_ = 0, longOffset_ = 0;
+  FileReads reads_;
+  SortedLines longWords_;
+  std::vector<uint64_t> groups_;  // the hash each group of groupSize_ records starts with
+  size_t size_ = 0, count_ = 0, stride_ = 0, groupSize_ = 0;
 };
 
 }  // namespace ProjectKey
