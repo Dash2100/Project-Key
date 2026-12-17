@@ -23,6 +23,20 @@ public sealed partial class WelcomeWindow : Window {
 
   public WelcomeWindow() {
     InitializeComponent();
+    InterfaceLanguage.Bind(InterfacePicker, tr => {
+      AddCard.Header = tr("加入鍵盤");
+      Add.Content = tr("加入");
+      Added.Text = tr("已加入");
+      SwitchCard.Header = tr("切換到 Project Key");
+      InUse.Text = tr("使用中");
+      Localized5.Text = tr("試打");
+      Localized6.Text = tr("選字");
+      Localized7.Text = tr("送出");
+      Localized8.Text = tr("單按切換語言");
+      Models.Header = tr("選字模型");
+      Localized10.Content = tr("設定…");
+      Done.Content = tr("完成");
+    });
     AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "ProjectKey.ico"));
     ExtendsContentIntoTitleBar = true;
     SetTitleBar(TitleBar);

@@ -31,7 +31,7 @@ namespace ProjectKey.Settings;
 // Changes are written at once, as on macOS; there is no Apply button.
 public sealed partial class MainWindow : Window {
   private const string Key = @"Software\ProjectKey";
-  private const double Width = 700;  // macOS's: the pane's 190 and the page's 510
+  private const double Width = 940;
 
   private void LoadContributors() {
     string list = Path.Combine(AppContext.BaseDirectory, "contributors", "people.tsv");
@@ -63,6 +63,231 @@ public sealed partial class MainWindow : Window {
 
   public MainWindow() {
     InitializeComponent();
+    InterfaceLanguage.Bind(InterfacePicker, tr => {
+      Localized0.Text = tr("Project Key 設定");
+      Localized1.Content = tr("語言");
+      Localized2.Content = tr("中文");
+      Localized3.Content = tr("英文");
+      Localized4.Content = tr("日文");
+      Localized5.Content = tr("共用設定");
+      Localized6.Content = tr("一般設定");
+      Localized7.Content = tr("快捷鍵");
+      VoiceItem.Content = tr("語音輸入");
+      Localized9.Content = tr("組字與選字");
+      Localized10.Content = tr("外觀與顯示");
+      Localized11.Content = tr("個人化");
+      Localized12.Content = tr("詞庫與學習");
+      Localized13.Content = tr("打字統計");
+      Localized14.Content = tr("系統");
+      Localized15.Content = tr("更新");
+      Localized16.Content = tr("關於");
+      Localized17.Header = tr("介面語言");
+      Localized17.Description = tr("設定、選單和提示的顯示語言，不影響輸入方式。");
+      Localized19.Text = tr("應用程式");
+      ModePerAppCard.Header = tr("記住各 App 的輸入狀態");
+      ModePerAppCard.Description = tr("切回 App 時恢復輸入語言、繁簡及全半形狀態");
+      ModePerApp.OffContent = tr("關閉");
+      ModePerApp.OnContent = tr("開啟");
+      ShowModeOnFocusCard.Header = tr("聚焦時顯示輸入模式");
+      ShowModeOnFocusCard.Description = tr("切換視窗或點入輸入框時，顯示目前的輸入模式");
+      ShowModeOnFocus.OffContent = tr("關閉");
+      ShowModeOnFocus.OnContent = tr("開啟");
+      Localized28.Text = tr("日期");
+      Localized29.Header = tr("主體紀元");
+      Localized29.Description = tr("今天、今年等日期也列出北韓紀年，如 主體115年");
+      Juche.OffContent = tr("關閉");
+      Juche.OnContent = tr("開啟");
+      Localized33.Text = tr("中文鍵盤");
+      Localized34.Header = tr("繁體中文");
+      Localized35.Header = tr("簡體中文");
+      Localized36.Text = tr("注音");
+      BoBanCard.Header = tr("ㄅ半模式");
+      BoBanCard.Description = tr("輸入聲調後用方向鍵選字，空白鍵翻頁");
+      OmitTonesCard.Header = tr("省略聲調");
+      OmitTonesCard.Description = tr("ㄕㄉㄜ 直接成「是的」");
+      Localized41.Text = tr("拼音與雙拼");
+      DigitPicksCard.Header = tr("數字鍵選字");
+      DigitPicksCard.Description = tr("開啟後無法用數字標聲調");
+      CompositionLimitCard.Header = tr("組字音節上限");
+      CompositionLimitCard.Description = tr("超過上限時，自動送出前面的完整詞，保留後面的音節供修改");
+      ShuangpinKeysCard.Header = tr("雙拼顯示按鍵");
+      ShuangpinKeysCard.Description = tr("組字區顯示按下的雙拼鍵，不展開為漢語拼音");
+      Localized48.Text = tr("中文共用");
+      AbbreviatedCard.Header = tr("簡拼");
+      AbbreviatedCard.Description = tr("ㄨㄇ 成「我們」");
+      Abbreviated.OffContent = tr("關閉");
+      Abbreviated.OnContent = tr("開啟");
+      FuzzySoundsCard.Header = tr("近似音");
+      FuzzySoundsCard.Description = tr("ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出");
+      FuzzySounds.OffContent = tr("關閉");
+      FuzzySounds.OnContent = tr("開啟");
+      MixedInputCard.Header = tr("中英混打");
+      MixedInputCard.Description = tr("中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub");
+      MixedInput.OffContent = tr("關閉");
+      MixedInput.OnContent = tr("開啟");
+      Localized61.Text = tr("英文設定");
+      Localized62.Header = tr("啟用");
+      Localized62.Description = tr("關閉後，切換語言時會略過英文");
+      EnglishMode.OffContent = tr("關閉");
+      EnglishMode.OnContent = tr("開啟");
+      CapsLockToggleCard.Description = tr("切換英文與上次使用的語言。關閉 Shift 切換時可輪流切換所有語言");
+      CapsLockToggleCard.Header = tr("Caps Lock 切換英文");
+      CapsLockToggle.OffContent = tr("關閉");
+      CapsLockToggle.OnContent = tr("開啟");
+      EnglishPhraseFirstCard.Description = tr("開頭可當注音時，「up next」列在「next」前");
+      EnglishPhraseFirstCard.Header = tr("整段英文優先");
+      EnglishPhraseFirst.OffContent = tr("關閉");
+      EnglishPhraseFirst.OnContent = tr("開啟");
+      Localized72.Text = tr("日文設定");
+      Localized73.Description = tr("多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 Tab 轉換");
+      Localized73.Header = tr("日文輸入（Beta）");
+      JapanesePrivateCard.Description = tr("停用日文選字學習、打字統計和再變換");
+      JapanesePrivateCard.Header = tr("日文隱私模式");
+      JapanesePrivate.OffContent = tr("關閉");
+      JapanesePrivate.OnContent = tr("開啟");
+      JapaneseTraditionalCard.Description = tr("先顯示假名，按空白鍵才轉換漢字");
+      JapaneseTraditionalCard.Header = tr("日文傳統變換");
+      JapaneseTraditional.OffContent = tr("關閉");
+      JapaneseTraditional.OnContent = tr("開啟");
+      Localized80.Text = tr("切換語言");
+      ShiftToggleCard.Description = tr("單按回到上次使用的語言，連按可輪流切換已啟用的語言");
+      ShiftToggleCard.Header = tr("單按 Shift 切換語言");
+      ShiftToggle.OffContent = tr("關閉");
+      ShiftToggle.OnContent = tr("開啟");
+      Localized84.Text = tr("繁簡切換");
+      SimplifiedToggleCard.Description = tr("繁體中文與簡體中文都啟用時可用");
+      SimplifiedToggleCard.Header = tr("快捷鍵切換繁簡");
+      SimplifiedToggle.OffContent = tr("關閉");
+      SimplifiedToggle.OnContent = tr("開啟");
+      SimplifiedKeyCard.Header = tr("繁簡切換鍵");
+      Localized89.Text = tr("全半形");
+      Localized90.Description = tr("全形時英數與符號打成全形");
+      Localized90.Header = tr("Shift+Space 切換全形");
+      FullWidthToggle.OffContent = tr("關閉");
+      FullWidthToggle.OnContent = tr("開啟");
+      Localized93.Text = tr("標點符號");
+      Localized94.Description = tr("中文模式下搭配標點鍵輸入全形標點；選 Ctrl 時，Shift+標點鍵輸入半形");
+      Localized94.Header = tr("標點組合鍵");
+      Localized95.Text = tr("表情符號");
+      EmojiListCard.Header = tr("表情符號表");
+      EmojiList.OffContent = tr("關閉");
+      EmojiList.OnContent = tr("開啟");
+      EmojiKeyCard.Header = tr("表情符號表鍵");
+      Localized100.Text = tr("跨語言轉換（Tab）");
+      EnglishToZhuyinCard.Description = tr("用英文輸入 ji3，按 Tab 成「我」，開日文時 kitte 成「切手」");
+      EnglishToZhuyinCard.Header = tr("英文轉中文或日文");
+      EnglishToZhuyin.OffContent = tr("關閉");
+      EnglishToZhuyin.OnContent = tr("開啟");
+      Localized104.Description = tr("中文或日文（羅馬字）模式打的 hello 按 Tab 成英文，注音也列入候選");
+      Localized104.Header = tr("中文或日文轉英文");
+      ZhuyinToEnglish.OffContent = tr("關閉");
+      ZhuyinToEnglish.OnContent = tr("開啟");
+      TabSwitchesModeCard.Header = tr("轉換後切換語言");
+      TabSwitchesMode.OffContent = tr("關閉");
+      TabSwitchesMode.OnContent = tr("開啟");
+      Localized110.Text = tr("錄音");
+      DictationCard.Description = tr("按住語音輸入鍵說話，放開後輸入；連按兩下則持續錄音");
+      DictationCard.Header = tr("語音輸入（Beta）");
+      Dictation.OffContent = tr("關閉");
+      Dictation.OnContent = tr("開啟");
+      DictationKeyCard.Header = tr("語音輸入鍵");
+      Localized115.Text = tr("辨識模型");
+      Localized116.Description = tr("語音輸入使用的模型；可兩個都下載，切換後立即改用");
+      Localized116.Header = tr("語音模型");
+      Localized117.Text = tr("顯示與排列");
+      TypingCandidatesCard.Description = tr("關閉後可按 ↓ 選字，整句預覽仍依下方設定顯示");
+      TypingCandidatesCard.Header = tr("輸入時顯示候選字");
+      TypingCandidates.OffContent = tr("關閉");
+      TypingCandidates.OnContent = tr("開啟");
+      Localized121.Description = tr("直式一行一個候選字，↑↓ 選字，←→ 換頁");
+      Localized121.Header = tr("候選字排列");
+      Localized122.Header = tr("每列欄數");
+      RowWidthCard.Description = tr("自動隨候選字長短排列；固定時每格等寬");
+      RowWidthCard.Header = tr("候選列寬度");
+      Localized124.Text = tr("顏色與效果");
+      Localized125.Header = tr("外觀");
+      Localized126.Header = tr("主題色");
+      Localized127.Description = tr("切換語言、全半形或繁簡時，在游標旁顯示目前的模式");
+      Localized127.Header = tr("顯示切換提示");
+      ShowModeBadge.OffContent = tr("關閉");
+      ShowModeBadge.OnContent = tr("開啟");
+      BadgeColorCard.Description = tr("切換語言或全形時的浮動提示顏色");
+      BadgeColorCard.Header = tr("切換提示色");
+      ShowWidthFillCard.Description = tr("關閉後，浮動提示只顯示語言圖示，仍可切換全半形");
+      ShowWidthFillCard.Header = tr("顯示全半形底色");
+      ShowWidthFill.OffContent = tr("關閉");
+      ShowWidthFill.OnContent = tr("開啟");
+      Localized134.Text = tr("整句預覽");
+      ProofPreviewCard.Description = tr("候選視窗上方列出整句，標出可疑字");
+      ProofPreviewCard.Header = tr("輸入時");
+      ChoosingProofCard.Header = tr("選字時");
+      Localized137.Description = tr("整句只顯示在候選視窗，App 內先放一個空白");
+      Localized137.Header = tr("獨立輸入視窗");
+      InputWindow.OffContent = tr("關閉");
+      InputWindow.OnContent = tr("開啟");
+      Localized140.Text = tr("選字行為");
+      CandidatePositionCard.Description = tr("開啟選字時，先選游標前或游標後的詞");
+      CandidatePositionCard.Header = tr("選字起點");
+      NextDoubtfulCard.Description = tr("選字後移到下一個可能選錯的字");
+      NextDoubtfulCard.Header = tr("選完跳到下一個可疑處");
+      NextDoubtful.OffContent = tr("關閉");
+      NextDoubtful.OnContent = tr("開啟");
+      AssociatedPhrasesCard.Description = tr("送出後列出常接的詞，Shift 加數字選取");
+      AssociatedPhrasesCard.Header = tr("聯想詞");
+      AssociatedPhrases.OffContent = tr("關閉");
+      AssociatedPhrases.OnContent = tr("開啟");
+      Localized148.Text = tr("操作方式");
+      Localized149.Description = tr("選字時用這些鍵選取；設為字母時，選字中按這些字母不會接著打字");
+      Localized149.Header = tr("選字鍵");
+      KeypadPicksCard.Description = tr("打字時用數字鍵盤選候選列的字");
+      KeypadPicksCard.Header = tr("數字鍵盤選字");
+      KeypadPicks.OffContent = tr("關閉");
+      KeypadPicks.OnContent = tr("開啟");
+      Localized153.Header = tr("滾輪捲動候選列");
+      Localized154.OffContent = tr("關閉");
+      Localized154.OnContent = tr("開啟");
+      Localized156.Text = tr("組字與送出");
+      SpaceActionCard.Description = tr("組字時按空白鍵的動作；注音還沒打完時一律當作一聲，選「無動作」時按 ↓ 選字");
+      SpaceActionCard.Header = tr("空白鍵");
+      ReturnActionCard.Description = tr("組字時按 Enter 的動作；送出整句會把沒加聲調的音節也換成字");
+      ReturnActionCard.Header = tr("Enter 鍵");
+      AddWordCursorCard.Description = tr("組字時用 Shift+方向鍵加入自訂詞後的游標位置");
+      AddWordCursorCard.Header = tr("加詞後游標");
+      Localized160.Text = tr("個人化學習");
+      Localized161.Description = tr("選過的字之後排在前面");
+      Localized161.Header = tr("記住選過的字");
+      RememberChoices.OffContent = tr("關閉");
+      RememberChoices.OnContent = tr("開啟");
+      Localized164.Text = tr("中文詞庫");
+      Localized165.Description = tr("每行一個詞，可只寫詞或附注音／拼音，如 小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ");
+      Localized165.Header = tr("自訂詞");
+      Localized166.Description = tr("選字時按 Delete 也會加入");
+      Localized166.Header = tr("排除詞");
+      Localized167.Text = tr("日文詞庫");
+      Localized168.Description = tr("每行一個詞和讀音，如 漢字 か-ん-じ");
+      Localized168.Header = tr("日文自訂詞");
+      Localized169.Description = tr("選字時按 Delete 也會加入");
+      Localized169.Header = tr("日文排除詞");
+      Localized170.Text = tr("資料位置");
+      Localized171.Description = tr("自訂詞、排除詞與選字紀錄存放處");
+      Localized171.Header = tr("資料夾");
+      Localized172.Header = tr("本機打字統計");
+      TypingStats.OffContent = tr("關閉");
+      TypingStats.OnContent = tr("開啟");
+      SwitchLifeCard.Header = tr("單鍵敲擊提醒");
+      Localized176.Header = tr("鍵盤外形");
+      Localized177.Header = tr("鍵帽配置");
+      Localized178.Text = tr("使用概況");
+      Localized179.Content = tr("更新");
+      Localized180.Text = tr("更新設定");
+      Localized181.Header = tr("自動檢查更新");
+      CheckForUpdates.OffContent = tr("關閉");
+      CheckForUpdates.OnContent = tr("開啟");
+      Models.Header = tr("選字模型");
+      Localized185.Header = tr("恢復原廠設定");
+      Title = tr("Project Key 設定");
+      if (Pages.SelectedItem is NavigationViewItem selected) Pages.Header = selected.Content;
+    });
     LoadContributors();
     AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "ProjectKey.ico"));
     ExtendsContentIntoTitleBar = true;
@@ -166,8 +391,8 @@ public sealed partial class MainWindow : Window {
     Bind(Vertical, "Vertical", 0);
     Bind(GridColumns, "GridColumns", 0);
     Bind(RowWidth, "RowWidth", 0);
-    BindLayout(InputMethod, KeyboardLayoutCard, KeyboardLayout, "KeyboardLayout", 0, InputMethods);
-    BindLayout(SimplifiedInputMethod, SimplifiedKeyboardLayoutCard, SimplifiedKeyboardLayout, "SimplifiedKeyboardLayout", -1,
+    BindLayout(InputMethod, KeyboardLayout, "KeyboardLayout", 0, InputMethods);
+    BindLayout(SimplifiedInputMethod, SimplifiedKeyboardLayout, "SimplifiedKeyboardLayout", -1,
                [new("與繁體相同", "", -1, ["與繁體相同"]), .. InputMethods]);
     void UpdateAvailability() {
       bool traditionalZhuyin = InputMethod.SelectedIndex == 0;
@@ -201,7 +426,8 @@ public sealed partial class MainWindow : Window {
       JapanesePrivateCard.Visibility = JapaneseTraditionalCard.Visibility = japaneseOn ? Visibility.Visible : Visibility.Collapsed;
       CapsLockToggleCard.Visibility = englishMode ? Visibility.Visible : Visibility.Collapsed;
       EnglishToZhuyinCard.IsEnabled = englishMode;
-      SimplifiedInputMethodCard.IsEnabled = SimplifiedKeyboardLayoutCard.IsEnabled = Simplified.IsOn;
+      Selectors.Visibility = traditional ? Visibility.Visible : Visibility.Collapsed;
+      SimplifiedSelectors.Visibility = simplified ? Visibility.Visible : Visibility.Collapsed;
       SimplifiedToggleCard.IsEnabled = canSwitchScript;
       SimplifiedKeyCard.IsEnabled = SimplifiedToggleCard.IsEnabled && SimplifiedToggle.IsOn;
       ModePerAppCard.IsEnabled = canRemember;
@@ -252,36 +478,28 @@ public sealed partial class MainWindow : Window {
       if (args.WindowActivationState == WindowActivationState.Deactivated) StopKeyRecording();
     };
     Closed += (_, _) => StopKeyRecording();
-    WindowFit.Follow(this, Root, Width);
+    WindowFit.Follow(this, Root, Width, fitWorkArea: true);
   }
 
   private void StopKeyRecording() {
     stopRecording?.Invoke();
   }
 
-  private void OpenInput(object sender, RoutedEventArgs args) {
-    if (sender is CommunityToolkit.WinUI.Controls.SettingsCard card && card.Tag is string target)
-      ShowPage(target, card.Header, true);
+  private void ArrangeInputGroups(object sender, SizeChangedEventArgs args) {
+    bool narrow = args.NewSize.Width < 650;
+    Grid.SetColumnSpan(ZhuyinSettings, narrow ? 2 : 1);
+    Grid.SetColumnSpan(PinyinSettings, narrow ? 2 : 1);
+    Grid.SetColumn(PinyinSettings, narrow ? 0 : 1);
+    Grid.SetRow(PinyinSettings, narrow ? 1 : 0);
   }
-
-  private void BackToInputs(NavigationView sender, NavigationViewBackRequestedEventArgs args) =>
-      ShowPage(nameof(InputsPage), "輸入方式", false);
-
-  private void OpenWords(object sender, RoutedEventArgs args) => Pages.SelectedItem = WordsItem;
 
   private void OnPage(NavigationView sender, NavigationViewSelectionChangedEventArgs args) {
-    if (args.SelectedItem is NavigationViewItem item && item.Tag is string target)
-      ShowPage(target, item.Content, false);
-  }
-
-  private void ShowPage(string target, object title, bool child) {
+    if (args.SelectedItem is not NavigationViewItem item || item.Tag is not string target) return;
     StopKeyRecording();
     if (PageHost == null) return;
     foreach (StackPanel panel in PageHost.Children.OfType<StackPanel>())
       panel.Visibility = panel.Name == target ? Visibility.Visible : Visibility.Collapsed;
-    Pages.Header = title;
-    Pages.IsBackButtonVisible = child ? NavigationViewBackButtonVisible.Visible : NavigationViewBackButtonVisible.Collapsed;
-    Pages.IsBackEnabled = child;
+    sender.Header = item.Content;
     PageScroll.ChangeView(null, 0, null, true);
     if (target == nameof(StatsPage)) LoadStats();
   }
@@ -1251,7 +1469,7 @@ public sealed partial class MainWindow : Window {
 
   // The setting as a method and its layout; another method saves its first layout. A method with one
   // layout, as 與繁體相同, collapses the card under it.
-  private void BindLayout(ComboBox method, CommunityToolkit.WinUI.Controls.SettingsCard layoutCard, ComboBox layout, string name,
+  private void BindLayout(ComboBox method, ComboBox layout, string name,
                           int fallback, InputMethodChoice[] methods) {
     bool showing = false;
     void Show(int value) {
@@ -1261,8 +1479,8 @@ public sealed partial class MainWindow : Window {
       layout.ItemsSource = chosen.Layouts;
       layout.SelectedIndex = Math.Clamp(value - chosen.First, 0, chosen.Layouts.Length - 1);
       showing = false;
-      layoutCard.Header = chosen.LayoutsTitle;
-      layoutCard.Visibility = chosen.Layouts.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
+      AutomationProperties.SetName(layout, chosen.LayoutsTitle);
+      layout.Visibility = chosen.Layouts.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
     }
     foreach (InputMethodChoice choice in methods) method.Items.Add(choice.Name);
     Show(Read(name, fallback));
@@ -1756,4 +1974,227 @@ public sealed partial class MainWindow : Window {
       }
     });
   }
+}
+
+internal static class InterfaceLanguage {
+  private const string Path = @"Software\ProjectKey";
+  internal static void Bind(ComboBox picker, Action<Func<string, string>> apply) {
+    using var key = Registry.CurrentUser.CreateSubKey(Path);
+    int selected = key.GetValue("InterfaceLanguage") is int value && value is >= 0 and <= 4 ? value : 0;
+    void Refresh(int index) {
+      string locale = System.Globalization.CultureInfo.CurrentUICulture.Name;
+      int system = locale.StartsWith("ja") ? 4 : !locale.StartsWith("zh") ? 3 :
+        locale.Contains("Hans") || locale.Contains("CN") || locale.Contains("SG") ? 2 : 1;
+      int language = index == 0 ? system : index;
+      string Tr(string text) => language > 1 && Messages.TryGetValue(text, out var translations)
+        ? translations[language - 2] : text;
+      ((ComboBoxItem)picker.Items[0]).Content = Tr("跟隨系統");
+      AutomationProperties.SetName(picker, Tr("介面語言"));
+      apply(Tr);
+    }
+    foreach (string label in new[] { "跟隨系統", "繁體中文", "简体中文", "English", "日本語" })
+      picker.Items.Add(new ComboBoxItem { Content = label });
+    picker.SelectedIndex = selected;
+    Refresh(selected);
+    picker.SelectionChanged += (_, _) => {
+      if (picker.SelectedIndex < 0) return;
+      using var settings = Registry.CurrentUser.CreateSubKey(Path);
+      settings.SetValue("InterfaceLanguage", picker.SelectedIndex, RegistryValueKind.DWord);
+      Refresh(picker.SelectedIndex);
+    };
+  }
+  private static readonly Dictionary<string, string[]> Messages = new() {
+// Generated by tools/ui/generate.py
+    ["介面語言"] = new[] { "介面语言", "Interface language", "表示言語" },
+    ["跟隨系統"] = new[] { "跟随系统", "System default", "システムに合わせる" },
+    ["設定、選單和提示的顯示語言，不影響輸入方式。"] = new[] { "设定、选单和提示的显示语言，不影响输入方式。", "Changes the interface language, leaving your input method unchanged.", "入力方式を変えずに表示言語だけを変更します。" },
+    ["Project Key 設定"] = new[] { "Project Key 设定", "Project Key Settings", "Project Key 設定" },
+    ["語言"] = new[] { "语言", "Input Languages", "入力言語" },
+    ["中文"] = new[] { "中文", "Chinese", "中国語" },
+    ["英文"] = new[] { "英文", "English", "英語" },
+    ["日文"] = new[] { "日文", "Japanese", "日本語" },
+    ["共用設定"] = new[] { "共用设定", "Shared Settings", "共通設定" },
+    ["一般設定"] = new[] { "一般设定", "General", "一般設定" },
+    ["快捷鍵"] = new[] { "快捷键", "Shortcuts", "ショートカット" },
+    ["語音輸入"] = new[] { "语音输入", "Voice Input", "音声入力" },
+    ["組字與選字"] = new[] { "组字与选字", "Composition", "変換と候補" },
+    ["外觀與顯示"] = new[] { "外观与显示", "Appearance", "外観と表示" },
+    ["個人化"] = new[] { "个人化", "Personalization", "個人設定" },
+    ["詞庫與學習"] = new[] { "词库与学习", "Dictionary", "辞書と学習" },
+    ["打字統計"] = new[] { "打字统计", "Typing Statistics", "入力統計" },
+    ["系統"] = new[] { "系统", "System", "システム" },
+    ["更新"] = new[] { "更新", "Updates", "更新" },
+    ["關於"] = new[] { "关于", "About", "このアプリについて" },
+    ["加入鍵盤"] = new[] { "加入键盘", "Add keyboard", "キーボードを追加" },
+    ["加入輸入方式"] = new[] { "加入输入方式", "Add input source", "入力ソースを追加" },
+    ["加入輸入法"] = new[] { "加入输入法", "Add input method", "入力メソッドを追加" },
+    ["加入"] = new[] { "加入", "Add", "追加" },
+    ["已加入"] = new[] { "已加入", "Added", "追加済み" },
+    ["切換到 Project Key"] = new[] { "切换到 Project Key", "Switch to Project Key", "Project Key に切り替える" },
+    ["使用中"] = new[] { "使用中", "Active", "使用中" },
+    ["試打"] = new[] { "试打", "Try typing", "入力テスト" },
+    ["選字"] = new[] { "选字", "Choose", "候補選択" },
+    ["送出"] = new[] { "送出", "Commit", "確定" },
+    ["單按切換語言"] = new[] { "单按切换语言", "Tap to switch languages", "押して言語を切り替え" },
+    ["選字模型"] = new[] { "选字模型", "Candidate model", "変換モデル" },
+    ["設定…"] = new[] { "设定…", "Settings…", "設定…" },
+    ["完成"] = new[] { "完成", "Done", "完了" },
+    ["Fcitx5 沒有執行"] = new[] { "Fcitx5 没有执行", "Fcitx5 is not running", "Fcitx5 が起動していません" },
+    ["請重新啟動 Fcitx5"] = new[] { "请重新启动 Fcitx5", "Restart Fcitx5", "Fcitx5 を再起動してください" },
+    ["應用程式"] = new[] { "应用程式", "Applications", "アプリ" },
+    ["記住各 App 的輸入狀態"] = new[] { "记住各 App 的输入状态", "Remember input settings per app", "アプリごとに入力状態を記憶" },
+    ["切回 App 時恢復輸入語言、繁簡及全半形狀態"] = new[] { "切回 App 时恢复输入语言、繁简及全半形状态", "Restore language, Chinese script and character width when returning to an app", "アプリに戻ると入力言語、繁体字・簡体字、全角・半角を復元します" },
+    ["聚焦時顯示輸入模式"] = new[] { "聚焦时显示输入模式", "Show input mode on focus", "フォーカス時に入力モードを表示" },
+    ["切換視窗或點入輸入框時，顯示目前的輸入模式"] = new[] { "切换视窗或点入输入框时，显示目前的输入模式", "Show the current mode when switching windows or entering a text field", "ウィンドウや入力欄を切り替えるときに現在のモードを表示します" },
+    ["日期"] = new[] { "日期", "Dates", "日付" },
+    ["主體紀元"] = new[] { "主体纪元", "Juche calendar", "主体暦" },
+    ["今天、今年等日期也列出北韓紀年，如 主體115年"] = new[] { "今天、今年等日期也列出北韩纪年，如 主体115年", "Include Juche years in date suggestions, such as Juche 115", "日付の候補に主体暦も表示します（例：主体115年）" },
+    ["開啟"] = new[] { "开启", "On", "オン" },
+    ["關閉"] = new[] { "关闭", "Off", "オフ" },
+    ["中文鍵盤"] = new[] { "中文键盘", "Chinese keyboards", "中国語キーボード" },
+    ["中文共用"] = new[] { "中文共用", "Shared Chinese settings", "中国語の共通設定" },
+    ["繁體中文"] = new[] { "繁体中文", "Traditional Chinese", "繁体字中国語" },
+    ["簡體中文"] = new[] { "简体中文", "Simplified Chinese", "簡体字中国語" },
+    ["輸入方式"] = new[] { "输入方式", "Input method", "入力方式" },
+    ["注音"] = new[] { "注音", "Zhuyin", "注音" },
+    ["拼音"] = new[] { "拼音", "Pinyin", "ピンイン" },
+    ["雙拼"] = new[] { "双拼", "Shuangpin", "双拼" },
+    ["省略聲調"] = new[] { "省略声调", "Omit tones", "声調を省略" },
+    ["數字鍵選字"] = new[] { "数字键选字", "Select with number keys", "数字キーで候補を選択" },
+    ["組字音節上限"] = new[] { "组字音节上限", "Syllable limit", "音節数の上限" },
+    ["雙拼顯示按鍵"] = new[] { "双拼显示按键", "Show Shuangpin keys", "双拼のキーを表示" },
+    ["簡拼"] = new[] { "简拼", "Initials", "簡拼" },
+    ["近似音"] = new[] { "近似音", "Fuzzy matching", "あいまい入力" },
+    ["中英混打"] = new[] { "中英混打", "Mixed Chinese and English", "中国語と英語の混在入力" },
+    ["英文設定"] = new[] { "英文设定", "English settings", "英語設定" },
+    ["啟用"] = new[] { "启用", "Enable", "有効にする" },
+    ["Caps Lock 切換英文"] = new[] { "Caps Lock 切换英文", "Switch to English with Caps Lock", "Caps Lock で英語に切り替え" },
+    ["整段英文優先"] = new[] { "整段英文优先", "Prefer English phrases", "英語フレーズを優先" },
+    ["日文設定"] = new[] { "日文设定", "Japanese settings", "日本語設定" },
+    ["日文輸入（Beta）"] = new[] { "日文输入（Beta）", "Japanese input (Beta)", "日本語入力（ベータ）" },
+    ["日文隱私模式"] = new[] { "日文隐私模式", "Private mode", "プライベートモード" },
+    ["日文傳統變換"] = new[] { "日文传统变换", "Traditional conversion", "従来の変換" },
+    ["切換語言"] = new[] { "切换语言", "Switch languages", "言語切り替え" },
+    ["單按 Shift 切換語言"] = new[] { "单按 Shift 切换语言", "Tap Shift to switch languages", "Shift で言語を切り替え" },
+    ["繁簡切換"] = new[] { "繁简切换", "Chinese script", "繁体字・簡体字" },
+    ["快捷鍵切換繁簡"] = new[] { "快捷键切换繁简", "Switch scripts with a shortcut", "ショートカットで字体を切り替え" },
+    ["繁簡切換鍵"] = new[] { "繁简切换键", "Script shortcut", "字体切り替えキー" },
+    ["全半形"] = new[] { "全半形", "Character width", "全角・半角" },
+    ["Shift+Space 切換全形"] = new[] { "Shift+Space 切换全形", "Toggle width with Shift+Space", "Shift+Space で全角・半角を切り替え" },
+    ["標點符號"] = new[] { "标点符号", "Punctuation", "句読点" },
+    ["標點組合鍵"] = new[] { "标点组合键", "Punctuation modifier", "句読点の修飾キー" },
+    ["表情符號"] = new[] { "表情符号", "Emoji", "絵文字" },
+    ["表情符號表"] = new[] { "表情符号表", "Emoji picker", "絵文字一覧" },
+    ["表情符號表鍵"] = new[] { "表情符号表键", "Emoji shortcut", "絵文字キー" },
+    ["跨語言轉換（Tab）"] = new[] { "跨语言转换（Tab）", "Language conversion (Tab)", "言語変換（Tab）" },
+    ["英文轉中文或日文"] = new[] { "英文转中文或日文", "English to Chinese or Japanese", "英語から中国語・日本語へ" },
+    ["中文或日文轉英文"] = new[] { "中文或日文转英文", "Chinese or Japanese to English", "中国語・日本語から英語へ" },
+    ["轉換後切換語言"] = new[] { "转换后切换语言", "Switch language after conversion", "変換後に言語を切り替え" },
+    ["錄音"] = new[] { "录音", "Recording", "録音" },
+    ["語音輸入（Beta）"] = new[] { "语音输入（Beta）", "Voice input (Beta)", "音声入力（ベータ）" },
+    ["語音輸入鍵"] = new[] { "语音输入键", "Voice input shortcut", "音声入力キー" },
+    ["辨識模型"] = new[] { "辨识模型", "Recognition model", "認識モデル" },
+    ["語音模型"] = new[] { "语音模型", "Speech model", "音声モデル" },
+    ["選字行為"] = new[] { "选字行为", "Candidate selection", "候補選択" },
+    ["選字起點"] = new[] { "选字起点", "Selection starts at", "選択開始位置" },
+    ["選完跳到下一個可疑處"] = new[] { "选完跳到下一个可疑处", "Jump to next possible error", "次の誤り候補へ移動" },
+    ["聯想詞"] = new[] { "联想词", "Predictions", "予測候補" },
+    ["操作方式"] = new[] { "操作方式", "Controls", "操作" },
+    ["選字鍵"] = new[] { "选字键", "Selection keys", "選択キー" },
+    ["數字鍵盤選字"] = new[] { "数字键盘选字", "Select with keypad", "テンキーで選択" },
+    ["滾輪捲動候選列"] = new[] { "滚轮卷动候选列", "Scroll candidates with mouse wheel", "ホイールで候補をスクロール" },
+    ["組字與送出"] = new[] { "组字与送出", "Composition and commit", "入力と確定" },
+    ["空白鍵"] = new[] { "空白键", "Space", "スペースキー" },
+    ["Enter 鍵"] = new[] { "Enter 键", "Enter", "Enter キー" },
+    ["加詞後游標"] = new[] { "加词后游标", "Cursor after adding a word", "単語追加後のカーソル" },
+    ["顯示與排列"] = new[] { "显示与排列", "Layout", "表示と配置" },
+    ["輸入時顯示候選字"] = new[] { "输入时显示候选字", "Show candidates while typing", "入力中に候補を表示" },
+    ["候選字排列"] = new[] { "候选字排列", "Candidate layout", "候補の配置" },
+    ["每列欄數"] = new[] { "每列栏数", "Columns per row", "列数" },
+    ["候選列寬度"] = new[] { "候选列宽度", "Candidate width", "候補の幅" },
+    ["顏色與效果"] = new[] { "颜色与效果", "Colors and effects", "色と効果" },
+    ["外觀"] = new[] { "外观", "Appearance", "外観" },
+    ["主題色"] = new[] { "主题色", "Theme color", "テーマ色" },
+    ["顯示切換提示"] = new[] { "显示切换提示", "Show mode indicator", "切り替え通知を表示" },
+    ["切換提示色"] = new[] { "切换提示色", "Indicator color", "通知の色" },
+    ["顯示全半形底色"] = new[] { "显示全半形底色", "Show width background", "全角・半角の背景色を表示" },
+    ["整句預覽"] = new[] { "整句预览", "Sentence preview", "文のプレビュー" },
+    ["輸入時"] = new[] { "输入时", "While typing", "入力時" },
+    ["選字時"] = new[] { "选字时", "While selecting", "選択時" },
+    ["獨立輸入視窗"] = new[] { "独立输入视窗", "Separate input window", "独立した入力ウィンドウ" },
+    ["個人化學習"] = new[] { "个人化学习", "Personalized learning", "個人学習" },
+    ["記住選過的字"] = new[] { "记住选过的字", "Remember selections", "選択を記憶" },
+    ["選字紀錄"] = new[] { "选字纪录", "Selection history", "選択履歴" },
+    ["中文詞庫"] = new[] { "中文词库", "Chinese dictionary", "中国語辞書" },
+    ["自訂詞"] = new[] { "自订词", "Custom words", "ユーザー単語" },
+    ["排除詞"] = new[] { "排除词", "Excluded words", "除外単語" },
+    ["日文詞庫"] = new[] { "日文词库", "Japanese dictionary", "日本語辞書" },
+    ["日文自訂詞"] = new[] { "日文自订词", "Custom Japanese words", "日本語の登録単語" },
+    ["日文排除詞"] = new[] { "日文排除词", "Excluded Japanese words", "日本語の除外単語" },
+    ["資料位置"] = new[] { "资料位置", "Data location", "保存場所" },
+    ["資料夾"] = new[] { "资料夹", "Folder", "フォルダ" },
+    ["本機打字統計"] = new[] { "本机打字统计", "Local typing statistics", "ローカル入力統計" },
+    ["單鍵敲擊提醒"] = new[] { "单键敲击提醒", "Keystroke reminder", "打鍵数の通知" },
+    ["鍵盤外形"] = new[] { "键盘外形", "Keyboard shape", "キーボード形状" },
+    ["鍵帽配置"] = new[] { "键帽配置", "Key layout", "キー配列" },
+    ["使用概況"] = new[] { "使用概况", "Usage", "使用状況" },
+    ["恢復原廠設定"] = new[] { "恢复原厂设定", "Restore defaults", "初期設定に戻す" },
+    ["自動檢查更新"] = new[] { "自动检查更新", "Check automatically", "自動で更新を確認" },
+    ["更新設定"] = new[] { "更新设定", "Update settings", "更新設定" },
+    ["Space 選字　　Enter 送出　　單按 Shift 切換語言"] = new[] { "Space 选字　　Enter 送出　　单按 Shift 切换语言", "Space: choose    Enter: commit    Shift: switch language", "Space で選択　Enter で確定　Shift で言語切替" },
+    ["全形"] = new[] { "全形", "Full width", "全角" },
+    ["編輯自訂詞…"] = new[] { "编辑自订词…", "Edit custom words…", "ユーザー単語を編集…" },
+    ["編輯排除詞…"] = new[] { "编辑排除词…", "Edit excluded words…", "除外単語を編集…" },
+    ["檢查 Project Key 安裝"] = new[] { "检查 Project Key 安装", "Check Project Key installation", "Project Key のインストールを確認" },
+    ["更新到 "] = new[] { "更新到 ", "Update to ", "更新先：" },
+    ["拼音與雙拼"] = new[] { "拼音与双拼", "Pinyin and Shuangpin", "ピンインと双拼" },
+    ["ㄅ半模式"] = new[] { "ㄅ半模式", "BoBan mode", "ㄅ半モード" },
+    ["輸入聲調後用方向鍵選字，空白鍵翻頁"] = new[] { "输入声调后用方向键选字，空白键翻页", "After a tone, use arrows to select and Space to page", "声調入力後、矢印で選択、スペースでページ移動" },
+    ["ㄕㄉㄜ 直接成「是的」"] = new[] { "ㄕㄉㄜ 直接成「是的」", "Type ㄕㄉㄜ for 是的", "ㄕㄉㄜ で「是的」を入力" },
+    ["開啟後無法用數字標聲調"] = new[] { "开启后无法用数字标声调", "Disables tone numbers", "数字による声調入力は無効になります" },
+    ["超過上限時，自動送出前面的完整詞，保留後面的音節供修改"] = new[] { "超过上限时，自动送出前面的完整词，保留后面的音节供修改", "Commit earlier words and keep the latest syllables editable", "先頭の単語を確定し、末尾の音節を編集可能にします" },
+    ["組字區顯示按下的雙拼鍵，不展開為漢語拼音"] = new[] { "组字区显示按下的双拼键，不展开为汉语拼音", "Show typed keys instead of expanded Pinyin", "ピンインに展開せず、押したキーを表示します" },
+    ["ㄨㄇ 成「我們」"] = new[] { "ㄨㄇ 成「我们」", "Type ㄨㄇ for 我們", "ㄨㄇ で「我們」を入力" },
+    ["ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出"] = new[] { "ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出", "Include similar sounds such as ㄓ/ㄗ and ㄣ/ㄥ", "ㄓ/ㄗ、ㄣ/ㄥ などの類似音も表示します" },
+    ["中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub"] = new[] { "中文模式直接输入英文与中英混合词，如 USB线、CP值、GitHub", "Type English and mixed terms such as USB線, CP值 and GitHub in Chinese mode", "中国語モードで英語や USB線、CP值、GitHub などを入力できます" },
+    ["關閉後，切換語言時會略過英文"] = new[] { "关闭后，切换语言时会略过英文", "Skip English when disabled", "オフの場合は英語をスキップします" },
+    ["切換英文與上次使用的語言。關閉 Shift 切換時可輪流切換所有語言"] = new[] { "切换英文与上次使用的语言。关闭 Shift 切换时可轮流切换所有语言", "Switch between English and the previous language. Cycle through all languages if Shift switching is off.", "英語と前の言語を切り替えます。Shift 切り替えがオフの場合は全言語を順番に切り替えます" },
+    ["開頭可當注音時，「up next」列在「next」前"] = new[] { "开头可当注音时，「up next」列在「next」前", "Rank “up next” before “next” when the first letters also match Zhuyin.", "先頭が注音としても読める場合に「next」より「up next」を優先します" },
+    ["多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 Tab 轉換"] = new[] { "多一个「あ」模式：打罗马字、注音或かな成假名与汉字，打错中、日模式时按 Tab 转换", "Use Romaji, Zhuyin or kana to enter Japanese. Press Tab to correct the input mode.", "ローマ字、注音、かなで日本語を入力。入力モードを間違えたら Tab で変換します" },
+    ["停用日文選字學習、打字統計和再變換"] = new[] { "停用日文选字学习、打字统计和再变换", "Disable Japanese learning, statistics and reconversion.", "日本語の学習、統計、再変換を無効にします" },
+    ["先顯示假名，按空白鍵才轉換漢字"] = new[] { "先显示假名，按空白键才转换汉字", "Show kana first and press Space to convert to kanji.", "かなを表示してからスペースで漢字に変換します" },
+    ["單按回到上次使用的語言，連按可輪流切換已啟用的語言"] = new[] { "单按回到上次使用的语言，连按可轮流切换已启用的语言", "Tap to return to the previous language. Tap repeatedly to cycle through enabled languages.", "一度押すと前の言語に戻り、連打すると有効な言語を順に切り替えます" },
+    ["繁體中文與簡體中文都啟用時可用"] = new[] { "繁体中文与简体中文都启用时可用", "Requires both Traditional and Simplified Chinese.", "繁体字と簡体字の両方を有効にしてください" },
+    ["全形時英數與符號打成全形"] = new[] { "全形时英数与符号打成全形", "Use full-width letters, numbers and symbols.", "英数字と記号を全角で入力します" },
+    ["中文模式下搭配標點鍵輸入全形標點；選 Ctrl 時，Shift+標點鍵輸入半形"] = new[] { "中文模式下搭配标点键输入全形标点；选 Ctrl 时，Shift+标点键输入半形", "Hold this key for full-width punctuation. With Ctrl selected, Shift produces half-width punctuation.", "このキーで全角の句読点を入力します。Ctrl 選択時は Shift で半角になります" },
+    ["用英文輸入 ji3，按 Tab 成「我」，開日文時 kitte 成「切手」"] = new[] { "用英文输入 ji3，按 Tab 成「我」，开日文时 kitte 成「切手」", "Type ji3 in English and press Tab for 我, or kitte for 切手 with Japanese enabled.", "英語で ji3 と入力し Tab で「我」に変換。日本語が有効なら kitte で「切手」に変換します" },
+    ["中文或日文（羅馬字）模式打的 hello 按 Tab 成英文，注音也列入候選"] = new[] { "中文或日文（罗马字）模式打的 hello 按 Tab 成英文，注音也列入候选", "Press Tab to convert hello to English in Chinese or Romaji mode. Zhuyin is also offered.", "中国語・ローマ字モードで hello を Tab で英語に変換。注音も候補に表示します" },
+    ["按住語音輸入鍵說話，放開後輸入；連按兩下則持續錄音"] = new[] { "按住语音输入键说话，放开后输入；连按两下则持续录音", "Hold to speak and release to insert. Double-tap for continuous recording.", "押しながら話し、離すと入力します。連続録音は二度押しします" },
+    ["開啟語音輸入時只用來錄音，App 收不到"] = new[] { "开启语音输入时只用来录音，App 收不到", "While enabled, this key is reserved for recording.", "有効時は録音専用キーになり、アプリには送信されません" },
+    ["語音輸入使用的模型；可兩個都下載，切換後立即改用"] = new[] { "语音输入使用的模型；可两个都下载，切换后立即改用", "Download both models and switch between them instantly.", "両方のモデルをダウンロードしてすぐに切り替えられます" },
+    ["開啟選字時，先選游標前或游標後的詞"] = new[] { "开启选字时，先选游标前或游标后的词", "Select the word before or after the cursor first.", "カーソルの前後どちらの単語から選択するかを指定します" },
+    ["選字後移到下一個可能選錯的字"] = new[] { "选字后移到下一个可能选错的字", "Jump to the next possible error after selecting a candidate.", "選択後に次の誤変換候補へ移動します" },
+    ["送出後列出常接的詞，Shift 加數字選取"] = new[] { "送出后列出常接的词，Shift 加数字选取", "Show likely next words after committing. Select with Shift and a number.", "確定後に予測候補を表示します。Shift と数字で選択します" },
+    ["選字時用這些鍵選取；設為字母時，選字中按這些字母不會接著打字"] = new[] { "选字时用这些键选取；设为字母时，选字中按这些字母不会接着打字", "These keys select candidates. Letter keys will not enter text during selection.", "候補選択に使うキーです。選択中は指定した文字キーで入力できません" },
+    ["打字時用數字鍵盤選候選列的字"] = new[] { "打字时用数字键盘选候选列的字", "Use the numeric keypad to select candidates while typing.", "入力中はテンキーで候補を選択します" },
+    ["在候選視窗上捲動時逐列移動"] = new[] { "在候选视窗上卷动时逐列移动", "Scroll one row at a time in the candidate window.", "候補ウィンドウで一行ずつスクロールします" },
+    ["組字時按空白鍵的動作；注音還沒打完時一律當作一聲，選「無動作」時按 ↓ 選字"] = new[] { "组字时按空白键的动作；注音还没打完时一律当作一声，选「无动作」时按 ↓ 选字", "Space marks the first tone in incomplete Zhuyin. With no action assigned, use ↓ to select.", "注音の入力途中では第一声になります。動作なしの場合は ↓ で候補を選択します" },
+    ["組字時按 Enter 的動作；送出整句會把沒加聲調的音節也換成字"] = new[] { "组字时按 Enter 的动作；送出整句会把没加声调的音节也换成字", "Committing the sentence also converts syllables without tones.", "文全体を確定すると声調のない音節も変換します" },
+    ["組字時用 Shift+方向鍵加入自訂詞後的游標位置"] = new[] { "组字时用 Shift+方向键加入自订词后的游标位置", "Cursor position after adding a word with Shift and arrow keys.", "Shift と矢印で単語を追加した後のカーソル位置です" },
+    ["關閉後可按 ↓ 選字，整句預覽仍依下方設定顯示"] = new[] { "关闭后可按 ↓ 选字，整句预览仍依下方设定显示", "When off, press ↓ to select. Sentence preview follows the settings below.", "オフの場合は ↓ で選択します。文のプレビューは下の設定に従います" },
+    ["直式一行一個候選字，↑↓ 選字，←→ 換頁"] = new[] { "直式一行一个候选字，↑↓ 选字，←→ 换页", "In vertical layout, use ↑↓ to select and ←→ to change pages.", "縦表示では ↑↓ で選択し、←→ でページを移動します" },
+    ["自動隨候選字長短排列；固定時每格等寬"] = new[] { "自动随候选字长短排列；固定时每格等宽", "Automatic fits each candidate. Fixed uses equal widths.", "自動では候補の長さに合わせ、固定では幅を揃えます" },
+    ["模糊需要 KDE、GNOME、niri，或開了輸入法模糊的 Hyprland。"] = new[] { "模糊需要 KDE、GNOME、niri，或开了输入法模糊的 Hyprland。", "Blur requires KDE, GNOME, niri or Hyprland with input method blur enabled.", "ぼかしには KDE、GNOME、niri または入力メソッドのぼかしを有効にした Hyprland が必要です。" },
+    ["切換語言、全半形或繁簡時，在游標旁顯示目前的模式"] = new[] { "切换语言、全半形或繁简时，在游标旁显示目前的模式", "Show the current mode by the cursor when switching language, width or script.", "言語、文字幅、字体を切り替えたときにカーソル付近にモードを表示します" },
+    ["切換語言或全形時的浮動提示顏色"] = new[] { "切换语言或全形时的浮动提示颜色", "Color of the language and width indicator.", "言語や全角・半角の切り替え表示の色です" },
+    ["關閉後，浮動提示只顯示語言圖示，仍可切換全半形"] = new[] { "关闭后，浮动提示只显示语言图示，仍可切换全半形", "When off, show only the language icon. Width switching remains available.", "オフの場合は言語アイコンのみ表示します。文字幅は引き続き切り替えられます" },
+    ["候選視窗上方列出整句，標出可疑字"] = new[] { "候选视窗上方列出整句，标出可疑字", "Show the sentence above candidates and highlight possible errors.", "候補の上に文を表示し、誤変換の可能性がある文字を強調します" },
+    ["整句只顯示在候選視窗，App 內先放一個空白"] = new[] { "整句只显示在候选视窗，App 内先放一个空白", "Show composition in the candidate window and insert a temporary space in the app.", "文は候補ウィンドウだけに表示し、アプリには一時的に空白を挿入します" },
+    ["選過的字之後排在前面"] = new[] { "选过的字之后排在前面", "Rank previously selected words higher.", "以前選択した単語を優先します" },
+    ["每行一個詞，可只寫詞或附注音／拼音，如 小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ"] = new[] { "每行一个词，可只写词或附注音／拼音，如 小键 ㄒㄧㄠˇ-ㄐㄧㄢˋ", "One word per line, optionally followed by Zhuyin or Pinyin, e.g. 小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ", "一行に一語。注音やピンインを追加できます。例：小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ" },
+    ["選字時按 Delete 也會加入"] = new[] { "选字时按 Delete 也会加入", "Press Delete during selection to add a word here.", "候補選択中に Delete でも追加できます" },
+    ["每行一個詞和讀音，如 漢字 か-ん-じ"] = new[] { "每行一个词和读音，如 汉字 か-ん-じ", "One word and reading per line, e.g. 漢字 か-ん-じ", "一行に単語と読みを入力します。例：漢字 か-ん-じ" },
+    ["自訂詞、排除詞與選字紀錄存放處"] = new[] { "自订词、排除词与选字纪录存放处", "Stores custom words, exclusions and selection history.", "登録単語、除外単語、選択履歴の保存場所です" },
+// End generated messages
+  };
 }

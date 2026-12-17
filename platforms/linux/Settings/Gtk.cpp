@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "Rows.h"
+#include "Messages.h"
 
 using namespace ProjectKey::SettingsRows;
 
@@ -85,12 +86,13 @@ std::string ConfigText(const std::string& key) {
   return found == config.end() ? std::string() : found->second;
 }
 
-void ToggleChanged(AdwSwitchRow* toggle, GParamSpec*, gpointer key) {
-  bool on = adw_switch_row_get_active(toggle);
+void ToggleChanged(GtkWidget* toggle, GParamSpec*, gpointer key) {
+  gboolean on;
+  g_object_get(toggle, "active", &on, nullptr);
   bool refused = TurnsOffLastLanguage(static_cast<const char*>(key), on ? "True" : "False", ConfigText);
   if (!refused && WriteConfig(static_cast<const char*>(key), on ? "True" : "False")) return;
   g_signal_handlers_block_by_func(toggle, reinterpret_cast<gpointer>(ToggleChanged), key);
-  adw_switch_row_set_active(toggle, !on);
+  g_object_set(toggle, "active", !on, nullptr);
   g_signal_handlers_unblock_by_func(toggle, reinterpret_cast<gpointer>(ToggleChanged), key);
   if (!refused) Unsaved(GTK_WIDGET(toggle));
 }
@@ -111,7 +113,7 @@ void ChoiceChanged(AdwComboRow* combo, GParamSpec*, gpointer data) {
   if (!refused) Unsaved(GTK_WIDGET(combo));
 }
 
-void LayoutChanged(AdwComboRow* layout, GParamSpec*, gpointer data);
+void LayoutChanged(GtkDropDown* layout, GParamSpec*, gpointer data);
 
 // 自訂選字鍵: saved once they can pick; until then the row says what is wrong.
 void SelectionKeysChanged(GtkEditable* entry, AdwActionRow* row) {
@@ -142,47 +144,47 @@ void RefreshEnabled(Gated* gated) {
 
 // A kInputMethod's layout row, with the method's layouts and the given one selected, both saved;
 // hidden when the method has only one.
-void ShowLayouts(AdwComboRow* method, guint chosen, guint selected, const Row* row) {
+void ShowLayouts(GtkDropDown* method, guint chosen, guint selected, const Row* row) {
   const InputMethod& shown = row->methods->at(chosen);
-  auto* layout = ADW_COMBO_ROW(g_object_get_data(G_OBJECT(method), "layout"));
+  auto* layout = GTK_DROP_DOWN(g_object_get_data(G_OBJECT(method), "layout"));
   std::vector<const char*> names = shown.shown.empty() ? shown.values : shown.shown;
   names.push_back(nullptr);
   GtkStringList* model = gtk_string_list_new(names.data());
   g_signal_handlers_block_by_func(layout, reinterpret_cast<gpointer>(LayoutChanged), const_cast<Row*>(row));
-  adw_combo_row_set_model(layout, G_LIST_MODEL(model));
-  adw_combo_row_set_selected(layout, selected);
+  gtk_drop_down_set_model(layout, G_LIST_MODEL(model));
+  gtk_drop_down_set_selected(layout, selected);
   g_signal_handlers_unblock_by_func(layout, reinterpret_cast<gpointer>(LayoutChanged), const_cast<Row*>(row));
   g_object_unref(model);
-  adw_preferences_row_set_title(ADW_PREFERENCES_ROW(layout), shown.layoutsTitle);
+  gtk_accessible_update_property(GTK_ACCESSIBLE(layout), GTK_ACCESSIBLE_PROPERTY_LABEL, shown.layoutsTitle, -1);
   gtk_widget_set_visible(GTK_WIDGET(layout), shown.values.size() > 1);
   g_object_set_data(G_OBJECT(method), "saved", GUINT_TO_POINTER(chosen));
   g_object_set_data(G_OBJECT(layout), "saved", GUINT_TO_POINTER(selected));
 }
 
 // Another method saves its first layout.
-void MethodChanged(AdwComboRow* method, GParamSpec*, gpointer data) {
+void MethodChanged(GtkDropDown* method, GParamSpec*, gpointer data) {
   const Row* row = static_cast<const Row*>(data);
-  guint chosen = adw_combo_row_get_selected(method);
+  guint chosen = gtk_drop_down_get_selected(method);
   if (chosen >= row->methods->size()) return;
   if (WriteConfig(row->key, row->methods->at(chosen).values.front())) return ShowLayouts(method, chosen, 0, row);
   g_signal_handlers_block_by_func(method, reinterpret_cast<gpointer>(MethodChanged), data);
-  adw_combo_row_set_selected(method, GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(method), "saved")));
+  gtk_drop_down_set_selected(method, GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(method), "saved")));
   g_signal_handlers_unblock_by_func(method, reinterpret_cast<gpointer>(MethodChanged), data);
   Unsaved(GTK_WIDGET(method));
 }
 
-void LayoutChanged(AdwComboRow* layout, GParamSpec*, gpointer data) {
+void LayoutChanged(GtkDropDown* layout, GParamSpec*, gpointer data) {
   const Row* row = static_cast<const Row*>(data);
-  auto* method = ADW_COMBO_ROW(g_object_get_data(G_OBJECT(layout), "method"));
-  const std::vector<const char*>& values = row->methods->at(adw_combo_row_get_selected(method)).values;
-  guint selected = adw_combo_row_get_selected(layout);
+  auto* method = GTK_DROP_DOWN(g_object_get_data(G_OBJECT(layout), "method"));
+  const std::vector<const char*>& values = row->methods->at(gtk_drop_down_get_selected(method)).values;
+  guint selected = gtk_drop_down_get_selected(layout);
   if (selected >= values.size()) return;
   if (WriteConfig(row->key, values[selected])) {
     g_object_set_data(G_OBJECT(layout), "saved", GUINT_TO_POINTER(selected));
     return;
   }
   g_signal_handlers_block_by_func(layout, reinterpret_cast<gpointer>(LayoutChanged), data);
-  adw_combo_row_set_selected(layout, GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(layout), "saved")));
+  gtk_drop_down_set_selected(layout, GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(layout), "saved")));
   g_signal_handlers_unblock_by_func(layout, reinterpret_cast<gpointer>(LayoutChanged), data);
   Unsaved(GTK_WIDGET(layout));
 }
@@ -1341,6 +1343,49 @@ void StatsStyles() {
   g_object_unref(provider);
 }
 
+// Keep source strings separate from translated labels and configuration values.
+void TranslateWidgets(GtkWidget* widget) {
+  if (GTK_IS_DROP_DOWN(widget) || GTK_IS_EDITABLE(widget) || GTK_IS_TEXT_VIEW(widget)) return;
+  auto property = [widget](const char* key) {
+    auto* object = G_OBJECT(widget);
+    std::string id = std::string("source-") + key;
+    auto* source = static_cast<char*>(g_object_get_data(object, id.c_str()));
+    if (!source) {
+      g_object_get(object, key, &source, nullptr);
+      if (!source) return;
+      if (Interface::Translate(source, 2) == source) { g_free(source); return; }
+      g_object_set_data_full(object, id.c_str(), source, g_free);
+    }
+    g_object_set(object, key, Interface::Tr(source), nullptr);
+  };
+  if (GTK_IS_LABEL(widget)) property("label");
+  if (ADW_IS_PREFERENCES_ROW(widget) || ADW_IS_PREFERENCES_GROUP(widget) || ADW_IS_WINDOW_TITLE(widget) ||
+      GTK_IS_WINDOW(widget)) property("title");
+  if (ADW_IS_ACTION_ROW(widget)) property("subtitle");
+  for (auto* child = gtk_widget_get_first_child(widget); child; child = gtk_widget_get_next_sibling(child))
+    TranslateWidgets(child);
+}
+
+GtkWidget* LanguageChoice() {
+  const char* names[] = {Interface::Tr("跟隨系統"), "繁體中文", "简体中文", "English", "日本語", nullptr};
+  auto* choice = gtk_drop_down_new_from_strings(names);
+  gtk_widget_set_valign(choice, GTK_ALIGN_CENTER);
+  gtk_drop_down_set_selected(GTK_DROP_DOWN(choice), Interface::selection);
+  g_signal_connect(choice, "notify::selected", G_CALLBACK((+[](GtkDropDown* d, GParamSpec*, gpointer) {
+    int index = gtk_drop_down_get_selected(d);
+    if (index < 0 || index > 4 || index == Interface::selection) return;
+    Interface::Set(index);
+    auto* root = GTK_WIDGET(gtk_widget_get_root(GTK_WIDGET(d)));
+    TranslateWidgets(root);
+    if (auto* stack = GTK_STACK(g_object_get_data(G_OBJECT(root), "settings-stack")))
+      g_object_notify(G_OBJECT(stack), "visible-child-name");
+    const char* system[] = {Interface::Tr("跟隨系統"), nullptr};
+    gtk_string_list_splice(GTK_STRING_LIST(gtk_drop_down_get_model(d)), 0, 1, system);
+    gtk_drop_down_set_selected(d, Interface::selection);
+  })), nullptr);
+  return choice;
+}
+
 void Activate(GtkApplication* app) {
   const std::map<std::string, std::string> config = ReadConfig();
   const bool available = !config.empty();
@@ -1353,7 +1398,7 @@ void Activate(GtkApplication* app) {
   struct Listed {
     const char* title;
     const char* icon;
-    bool startsRun;
+    const char* category = nullptr;
   };
   std::vector<Listed> listed;
   GtkWidget* list = gtk_list_box_new();
@@ -1361,29 +1406,7 @@ void Activate(GtkApplication* app) {
   GtkWidget* reset = nullptr;  // 重設, which goes under 關於
   const Group* resetSection = nullptr;
   auto* gated = new Gated;  // owned by the stack, below
-  auto* inputs = ADW_PREFERENCES_PAGE(adw_preferences_page_new());
-  gtk_stack_add_named(GTK_STACK(stack), GTK_WIDGET(inputs), kInputSettings);
-  AdwPreferencesGroup* inputGroup = nullptr;
-  GtkSizeGroup* glyphs = gtk_size_group_new(GTK_SIZE_GROUP_HORIZONTAL);
-  auto destination = [stack, list](const char* title) {
-    auto* link = ADW_ACTION_ROW(adw_action_row_new());
-    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(link), title);
-    adw_action_row_add_suffix(link, gtk_image_new_from_icon_name("go-next-symbolic"));
-    gtk_list_box_row_set_activatable(GTK_LIST_BOX_ROW(link), true);
-    g_object_set_data(G_OBJECT(link), "sidebar", list);
-    g_signal_connect(link, "activated", G_CALLBACK(+[](AdwActionRow* row, gpointer data) {
-      const char* target = adw_preferences_row_get_title(ADW_PREFERENCES_ROW(row));
-      auto* sidebar = GTK_LIST_BOX(g_object_get_data(G_OBJECT(row), "sidebar"));
-      for (int i = 0; auto* item = gtk_list_box_get_row_at_index(sidebar, i); ++i) {
-        if (g_strcmp0(static_cast<const char*>(g_object_get_data(G_OBJECT(item), "page")), target) == 0) {
-          gtk_list_box_select_row(sidebar, item);
-          return;
-        }
-      }
-      gtk_stack_set_visible_child_name(GTK_STACK(data), target);
-    }), stack);
-    return link;
-  };
+  GtkWidget* pair = nullptr;
   for (const Group& section : Groups()) {
     std::vector<GtkWidget*> groups;  // the page's, from its headings (Row::kHeading)
     bool filled = false;             // the last group has rows
@@ -1394,6 +1417,20 @@ void Activate(GtkApplication* app) {
       filled = false;
     };
     begin("");
+    if (!strcmp(section.title, "一般設定")) {
+      gtk_widget_set_sensitive(groups.back(), true);
+      auto* language = adw_action_row_new();
+      adw_preferences_row_set_title(ADW_PREFERENCES_ROW(language), "介面語言");
+      adw_action_row_set_subtitle(ADW_ACTION_ROW(language), "設定、選單和提示的顯示語言，不影響輸入方式。");
+      auto* picker = LanguageChoice();
+      adw_action_row_add_suffix(ADW_ACTION_ROW(language), picker);
+      adw_action_row_set_activatable_widget(ADW_ACTION_ROW(language), picker);
+      adw_preferences_group_add(ADW_PREFERENCES_GROUP(groups.back()), language);
+      filled = true;
+    }
+    std::map<Row::Section, GtkWidget*> inputGroups;
+    GtkWidget* keyboard = nullptr;
+    GtkWidget* toggle = nullptr;
     auto add = [&groups, &filled, gated](GtkWidget* widget, const Row& row) {
       if (row.detail && row.kind != Row::kThemeColor) adw_action_row_set_subtitle(ADW_ACTION_ROW(widget), row.detail);  // ShowTheme shows it
       if (row.key && *row.key) gated->rows.emplace_back(&row, widget);
@@ -1409,8 +1446,22 @@ void Activate(GtkApplication* app) {
         } else if (*row.title) {
           adw_preferences_group_set_title(ADW_PREFERENCES_GROUP(groups.back()), row.title);
         }
+        if (row.section != Row::Section::Plain) inputGroups.emplace(row.section, groups.back());
         continue;
       } else if (row.kind == Row::kToggle) {
+        if (!strcmp(row.key, "TraditionalChinese") || !strcmp(row.key, "Simplified")) {
+          keyboard = adw_action_row_new();
+          adw_preferences_row_set_title(ADW_PREFERENCES_ROW(keyboard), row.title);
+          if (row.detail) gtk_widget_set_tooltip_text(keyboard, row.detail);
+          toggle = gtk_switch_new();
+          gtk_switch_set_active(GTK_SWITCH(toggle), text(row.key) == "True");
+          gtk_widget_set_valign(toggle, GTK_ALIGN_CENTER);
+          gtk_accessible_update_property(GTK_ACCESSIBLE(toggle), GTK_ACCESSIBLE_PROPERTY_LABEL, row.title, -1);
+          g_signal_connect(toggle, "notify::active", G_CALLBACK(ToggleChanged), const_cast<char*>(row.key));
+          g_signal_connect_swapped(toggle, "notify::active", G_CALLBACK(RefreshEnabled), gated);
+          gated->rows.emplace_back(&row, toggle);
+          continue;
+        }
         widget = adw_switch_row_new();
         adw_switch_row_set_active(ADW_SWITCH_ROW(widget), text(row.key) == "True");
         g_signal_connect(widget, "notify::active", G_CALLBACK(ToggleChanged), const_cast<char*>(row.key));
@@ -1430,25 +1481,33 @@ void Activate(GtkApplication* app) {
         g_signal_connect(widget, "notify::selected", G_CALLBACK(ChoiceChanged), const_cast<Row*>(&row));
         g_signal_connect_swapped(widget, "notify::selected", G_CALLBACK(RefreshEnabled), gated);
       } else if (row.kind == Row::kInputMethod) {
-        widget = adw_combo_row_new();
+        widget = gtk_drop_down_new(nullptr, nullptr);
         std::vector<const char*> names;
         for (const InputMethod& method : *row.methods) names.push_back(method.name);
         names.push_back(nullptr);
         GtkStringList* model = gtk_string_list_new(names.data());
-        adw_combo_row_set_model(ADW_COMBO_ROW(widget), G_LIST_MODEL(model));
+        gtk_drop_down_set_model(GTK_DROP_DOWN(widget), G_LIST_MODEL(model));
         g_object_unref(model);
-        GtkWidget* layout = adw_combo_row_new();
+        GtkWidget* layout = gtk_drop_down_new(nullptr, nullptr);
         g_object_set_data(G_OBJECT(widget), "layout", layout);
         g_object_set_data(G_OBJECT(layout), "method", widget);
         auto [method, selected] = FindLayout(*row.methods, text(row.key));
-        adw_combo_row_set_selected(ADW_COMBO_ROW(widget), static_cast<guint>(method));
+        gtk_drop_down_set_selected(GTK_DROP_DOWN(widget), static_cast<guint>(method));
         g_signal_connect(layout, "notify::selected", G_CALLBACK(LayoutChanged), const_cast<Row*>(&row));
-        ShowLayouts(ADW_COMBO_ROW(widget), static_cast<guint>(method), static_cast<guint>(selected), &row);
+        ShowLayouts(GTK_DROP_DOWN(widget), static_cast<guint>(method), static_cast<guint>(selected), &row);
         g_signal_connect(widget, "notify::selected", G_CALLBACK(MethodChanged), const_cast<Row*>(&row));
         g_signal_connect_swapped(widget, "notify::selected", G_CALLBACK(RefreshEnabled), gated);
-        adw_preferences_row_set_title(ADW_PREFERENCES_ROW(widget), row.title);
-        add(widget, row);
-        widget = layout;
+        auto* selectors = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+        gtk_widget_set_valign(selectors, GTK_ALIGN_CENTER);
+        gtk_accessible_update_property(GTK_ACCESSIBLE(widget), GTK_ACCESSIBLE_PROPERTY_LABEL, row.title, -1);
+        gtk_box_append(GTK_BOX(selectors), widget);
+        gtk_box_append(GTK_BOX(selectors), layout);
+        g_object_bind_property(toggle, "active", selectors, "visible", G_BINDING_SYNC_CREATE);
+        adw_action_row_add_suffix(ADW_ACTION_ROW(keyboard), selectors);
+        adw_action_row_add_suffix(ADW_ACTION_ROW(keyboard), toggle);
+        adw_preferences_group_add(ADW_PREFERENCES_GROUP(groups.back()), keyboard);
+        filled = true;
+        continue;
       } else if (row.kind == Row::kThemeColor) {
         widget = ThemeColorRow(row, text(row.key), text(CustomColorKey(row).c_str()));
       } else if (row.kind == Row::kSelectionKeys) {
@@ -1577,7 +1636,7 @@ void Activate(GtkApplication* app) {
                          nullptr);
         adw_action_row_add_suffix(ADW_ACTION_ROW(widget), clear);
       }
-      if (row.kind != Row::kInputMethod) adw_preferences_row_set_title(ADW_PREFERENCES_ROW(widget), row.title);
+      adw_preferences_row_set_title(ADW_PREFERENCES_ROW(widget), row.title);
       add(widget, row);
     }
     if (section.rows.front().kind == Row::kRestore) {
@@ -1586,34 +1645,34 @@ void Activate(GtkApplication* app) {
       resetSection = &section;
       continue;
     }
-    GtkWidget* page = adw_preferences_page_new();
-    if (section.inputSection) {
-      if (!inputGroup) listed.push_back({kInputSettings, "input-keyboard-symbolic", true});
-      if (!inputGroup || g_strcmp0(adw_preferences_group_get_title(inputGroup), section.inputSection)) {
-        inputGroup = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
-        adw_preferences_group_set_title(inputGroup, section.inputSection);
-        adw_preferences_page_add(inputs, inputGroup);
+    listed.push_back({section.title, section.icon, section.category});
+    GtkWidget* page;
+    if (!strcmp(section.title, kInputSettings)) {
+      auto* column = gtk_box_new(GTK_ORIENTATION_VERTICAL, 20);
+      for (auto margin : {gtk_widget_set_margin_start, gtk_widget_set_margin_end, gtk_widget_set_margin_bottom}) margin(column, 24);
+      gtk_widget_set_margin_top(column, 8);
+      pair = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 16);
+      gtk_box_set_homogeneous(GTK_BOX(pair), true);
+      gtk_box_append(GTK_BOX(column), inputGroups.at(Row::Section::Keyboards));
+      gtk_box_append(GTK_BOX(column), pair);
+      for (auto i : {Row::Section::Zhuyin, Row::Section::Pinyin}) {
+        gtk_widget_set_valign(inputGroups.at(i), GTK_ALIGN_START);
+        gtk_box_append(GTK_BOX(pair), inputGroups.at(i));
       }
-      auto* link = destination(section.title);
-      if (section.glyph) {
-        auto* glyph = gtk_label_new(section.glyph);
-        gtk_size_group_add_widget(glyphs, glyph);
-        adw_action_row_add_prefix(link, glyph);
-      }
-      adw_preferences_group_add(inputGroup, GTK_WIDGET(link));
-      if (section.related) {
-        auto* related = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
-        adw_preferences_group_set_title(related, section.related);
-        for (auto target : section.targets) adw_preferences_group_add(related, GTK_WIDGET(destination(target)));
-        groups.push_back(GTK_WIDGET(related));
-      }
+      gtk_box_append(GTK_BOX(column), inputGroups.at(Row::Section::Shared));
+      auto* clamp = adw_clamp_new();
+      adw_clamp_set_maximum_size(ADW_CLAMP(clamp), 690);
+      adw_clamp_set_tightening_threshold(ADW_CLAMP(clamp), 640);
+      adw_clamp_set_child(ADW_CLAMP(clamp), column);
+      page = gtk_scrolled_window_new();
+      gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(page), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+      gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(page), clamp);
     } else {
-      listed.push_back({section.title, section.icon, section.startsRun});
+      page = adw_preferences_page_new();
+      for (GtkWidget* group : groups) adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), ADW_PREFERENCES_GROUP(group));
     }
-    for (GtkWidget* group : groups) adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), ADW_PREFERENCES_GROUP(group));
     gtk_stack_add_named(GTK_STACK(stack), page, section.title);
   }
-  g_object_unref(glyphs);
   g_object_set_data_full(G_OBJECT(stack), "gated", gated, +[](gpointer data) { delete static_cast<Gated*>(data); });
   if (available) RefreshEnabled(gated);
 
@@ -1662,7 +1721,7 @@ void Activate(GtkApplication* app) {
   CheckForUpdate(updateState);
 
   gtk_stack_add_named(GTK_STACK(stack), updatesPage, "更新");
-  listed.push_back({"更新", "software-update-available-symbolic", true});
+  listed.push_back({"更新", "software-update-available-symbolic", "系統"});
 
   GtkWidget* credits = adw_preferences_group_new();
   adw_preferences_group_set_title(ADW_PREFERENCES_GROUP(credits), "專案資訊");
@@ -1728,19 +1787,11 @@ void Activate(GtkApplication* app) {
   }
   if (reset) adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), ADW_PREFERENCES_GROUP(reset));
   gtk_stack_add_named(GTK_STACK(stack), page, "關於");
-  listed.push_back({"關於", resetSection ? resetSection->icon : "help-about-symbolic", false});
+  listed.push_back({"關於", resetSection ? resetSection->icon : "help-about-symbolic", nullptr});
 
   // The page, under a header bar that names it.
   GtkWidget* view = adw_toolbar_view_new();
-  auto* header = ADW_HEADER_BAR(adw_header_bar_new());
-  auto* back = gtk_button_new_from_icon_name("go-previous-symbolic");
-  gtk_widget_set_tooltip_text(back, "返回輸入方式");
-  gtk_widget_set_visible(back, false);
-  adw_header_bar_pack_start(header, back);
-  adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(view), GTK_WIDGET(header));
-  g_signal_connect(back, "clicked", G_CALLBACK(+[](GtkButton*, gpointer data) {
-    gtk_stack_set_visible_child_name(GTK_STACK(data), kInputSettings);
-  }), stack);
+  adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(view), adw_header_bar_new());
   if (!available) {
     GtkWidget* missing = adw_banner_new("讀不到設定：Fcitx5 沒有在執行，或沒有安裝 Project Key。");
     adw_banner_set_revealed(ADW_BANNER(missing), true);
@@ -1749,40 +1800,40 @@ void Activate(GtkApplication* app) {
   adw_toolbar_view_set_content(ADW_TOOLBAR_VIEW(view), stack);
   AdwNavigationPage* content = adw_navigation_page_new(view, listed.front().title);
 
-  // The sidebar: a row for each page, a line above each run but the first.
+  // The sidebar uses the same category headings as the Qt window.
   gtk_widget_add_css_class(list, "navigation-sidebar");
   GtkSizeGroup* icons = gtk_size_group_new(GTK_SIZE_GROUP_HORIZONTAL);
   for (const Listed& item : listed) {
     GtkWidget* box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
-    GtkWidget* icon = gtk_image_new_from_icon_name(item.icon);
+    GtkWidget* icon = g_utf8_strlen(item.icon, -1) == 1 ? gtk_label_new(item.icon) : gtk_image_new_from_icon_name(item.icon);
     gtk_size_group_add_widget(icons, icon);
     gtk_box_append(GTK_BOX(box), icon);
     gtk_box_append(GTK_BOX(box), gtk_label_new(item.title));
     GtkWidget* row = gtk_list_box_row_new();
     gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), box);
     g_object_set_data(G_OBJECT(row), "page", const_cast<char*>(item.title));
-    g_object_set_data(G_OBJECT(row), "startsRun", GINT_TO_POINTER(item.startsRun));
+    g_object_set_data(G_OBJECT(row), "category", const_cast<char*>(item.category));
     gtk_list_box_append(GTK_LIST_BOX(list), row);
   }
   g_object_unref(icons);
   // A list box keeps only the headers its header function sets.
   gtk_list_box_set_header_func(GTK_LIST_BOX(list), +[](GtkListBoxRow* row, GtkListBoxRow*, gpointer) {
-    if (!g_object_get_data(G_OBJECT(row), "startsRun") || gtk_list_box_row_get_header(row)) return;
-    GtkWidget* line = gtk_separator_new(GTK_ORIENTATION_HORIZONTAL);
-    for (auto margin : {gtk_widget_set_margin_top, gtk_widget_set_margin_bottom}) margin(line, 6);
-    gtk_list_box_row_set_header(row, line);
+    auto* category = static_cast<const char*>(g_object_get_data(G_OBJECT(row), "category"));
+    if (!category || gtk_list_box_row_get_header(row)) return;
+    auto* label = gtk_label_new(category);
+    gtk_label_set_xalign(GTK_LABEL(label), 0);
+    gtk_widget_add_css_class(label, "heading");
+    gtk_widget_add_css_class(label, "dim-label");
+    gtk_widget_set_margin_start(label, 12);
+    gtk_widget_set_margin_top(label, 12);
+    gtk_widget_set_margin_bottom(label, 5);
+    gtk_list_box_row_set_header(row, label);
   }, nullptr, nullptr);
   g_object_set_data(G_OBJECT(list), "stack", stack);
-  g_object_set_data(G_OBJECT(stack), "back", back);
   g_signal_connect(stack, "notify::visible-child-name", G_CALLBACK(+[](GtkStack* stack, GParamSpec*, gpointer data) {
     const char* title = gtk_stack_get_visible_child_name(stack);
     if (!title) return;
-    adw_navigation_page_set_title(ADW_NAVIGATION_PAGE(data), title);
-    bool child = false;
-    for (const Group& group : Groups()) {
-      if (group.inputSection && !strcmp(title, group.title)) child = true;
-    }
-    gtk_widget_set_visible(GTK_WIDGET(g_object_get_data(G_OBJECT(stack), "back")), child);
+    adw_navigation_page_set_title(ADW_NAVIGATION_PAGE(data), Interface::Tr(title));
   }), content);
   g_signal_connect(list, "row-selected", G_CALLBACK((+[](GtkListBox* list, GtkListBoxRow* row, gpointer) {
                      if (!row) return;
@@ -1808,22 +1859,25 @@ void Activate(GtkApplication* app) {
   GtkWidget* window = adw_application_window_new(app);
   gtk_window_set_title(GTK_WINDOW(window), "Project Key 設定");
   gtk_window_set_icon_name(GTK_WINDOW(window), "fcitx-projectkey");
-  // As tall as the tallest page and the bar, but no taller than the screen (a 768-pixel laptop
-  // with GNOME's top bar): then the page scrolls.
-  // Do not let the scrollable Updates history page stretch the whole window vertically.
   gtk_stack_set_vhomogeneous(GTK_STACK(stack), false);
-  int height = 680;
-  gtk_widget_measure(view, GTK_ORIENTATION_VERTICAL, 680, nullptr, &height, nullptr, nullptr);
-  height = std::clamp(height, 680, 740);
+  int width = 940, height = 740;
   GListModel* monitors = gdk_display_get_monitors(gdk_display_get_default());
   if (auto* monitor = static_cast<GdkMonitor*>(g_list_model_get_item(monitors, 0))) {
     GdkRectangle area;
     gdk_monitor_get_geometry(monitor, &area);
     height = std::min(height, area.height - 100);
+    width = std::min(width, area.width - 32);
     g_object_unref(monitor);
   }
-  gtk_window_set_default_size(GTK_WINDOW(window), 880, height);
+  gtk_window_set_default_size(GTK_WINDOW(window), width, height);
+  gtk_widget_set_size_request(window, 660, 440);
+  auto* narrow = adw_breakpoint_new(adw_breakpoint_condition_parse("max-width: 880px"));
+  adw_breakpoint_add_setters(narrow, G_OBJECT(pair), "orientation", GTK_ORIENTATION_VERTICAL,
+                             G_OBJECT(pair), "homogeneous", FALSE, nullptr);
+  adw_application_window_add_breakpoint(ADW_APPLICATION_WINDOW(window), narrow);
   adw_application_window_set_content(ADW_APPLICATION_WINDOW(window), split);
+  g_object_set_data(G_OBJECT(window), "settings-stack", stack);
+  TranslateWidgets(window);
   gtk_window_present(GTK_WINDOW(window));
 }
 
@@ -1904,7 +1958,7 @@ void RefreshWelcome(Welcome* welcome) {
   bool added = InputMethodAdded(group), tried = !gtk_text_iter_equal(&start, &end);
   int step = WelcomeStep(added, added && InputMethodInUse(), tried);
   // Fcitx5 not running, or running without the addon it would add.
-  gtk_label_set_text(GTK_LABEL(welcome->added), added ? "已加入" : !group ? "Fcitx5 沒有執行" : "請重新啟動 Fcitx5");
+  gtk_label_set_text(GTK_LABEL(welcome->added), Interface::Tr(added ? "已加入" : !group ? "Fcitx5 沒有執行" : "請重新啟動 Fcitx5"));
   gtk_widget_set_visible(welcome->added, step > 0 || !group || welcome->addFailed);
   gtk_widget_set_visible(welcome->add, step == 0 && group && !welcome->addFailed);
   if (step == welcome->step) return;
@@ -1964,6 +2018,9 @@ void ActivateWelcome(GtkApplication* app) {
   GtkWidget* title = gtk_label_new("Project Key");
   gtk_widget_add_css_class(title, "title-2");
   gtk_box_append(GTK_BOX(header), title);
+  gtk_widget_set_hexpand(title, true);
+  gtk_widget_set_halign(title, GTK_ALIGN_START);
+  gtk_box_append(GTK_BOX(header), LanguageChoice());
   gtk_box_append(GTK_BOX(content), header);
 
   GtkWidget* steps = adw_preferences_group_new();
@@ -2063,6 +2120,7 @@ void ActivateWelcome(GtkApplication* app) {
   g_signal_connect(window, "destroy", G_CALLBACK((+[](GtkWidget*, gpointer poll) { g_source_remove(GPOINTER_TO_UINT(poll)); })),
                    GUINT_TO_POINTER(poll));
   RefreshWelcome(welcome);
+  TranslateWidgets(window);
   gtk_window_present(GTK_WINDOW(window));
 }
 

@@ -263,6 +263,9 @@ private struct TypingStatsView: View {
 }
 
 struct SettingsForm: View {
+  @AppStorage("InterfaceLanguage") private var interfaceLanguage = 0
+  private func ui(_ source: String) -> String { interfaceText(source, interfaceLanguage) }
+
   @AppStorage(PKDigitPicksKey) private var digitPicks = false
   @AppStorage(PKJucheKey) private var juche = false
   @AppStorage(PKCompositionLimitKey) private var compositionLimit = 0
@@ -342,23 +345,17 @@ struct SettingsForm: View {
 
   // The pages, listed in a sidebar as on the other platforms; 語音輸入 only where it is supported.
   private enum Page: String, CaseIterable {
-    case general = "一般設定", mode = "快捷鍵", inputs = "輸入方式", voice = "語音輸入"
+    case general = "一般設定", mode = "快捷鍵", inputs = "中文", english = "英文", japanese = "日文", voice = "語音輸入"
     case choose = "組字與選字", window = "外觀與顯示", words = "詞庫與學習", stats = "打字統計"
     case updates = "更新", about = "關於"
-    case zhuyin = "注音", pinyin = "拼音與雙拼", english = "英文", japanese = "日文"
-    case traditional = "繁體中文", simplified = "簡體中文", common = "中文共用", languages = "Tab 轉換"
-    static let runs: [[Page]] = [[.general, .mode], [.inputs, .voice], [.choose, .window], [.words, .stats], [.updates, .about]]
+    static let runs: [[Page]] = [[.inputs, .english, .japanese], [.general, .mode, .voice, .choose, .window], [.words, .stats], [.updates, .about]]
 
     @ViewBuilder var icon: some View {
       switch self {
-      case .zhuyin: Text("ㄅ")
-      case .pinyin: Text("拼")
+      case .inputs: Text("中")
       case .english: Text("Ａ")
       case .japanese: Text("あ")
-      case .inputs: Image(systemName: "keyboard.fill")
-      case .traditional, .simplified, .common: Image(systemName: "character.book.closed")
       case .mode: Image(systemName: "command")
-      case .languages: Image(systemName: "globe")
       case .voice: Image(systemName: "mic.fill")
       case .window: Image(systemName: "rectangle.split.3x1.fill")
       case .choose: Image(systemName: "checklist")
@@ -370,8 +367,7 @@ struct SettingsForm: View {
       }
     }
   }
-  @State private var page = Page.general
-  @State private var inputPath: [Page] = []
+  @State private var page = Page.inputs
 
   // 輸入方式's 輸入方式 and the 鍵盤排列 or 方案 under it, which make up Setting::kKeyboardLayout (#12):
   // a method's layouts are the values from its first on.
@@ -390,24 +386,24 @@ struct SettingsForm: View {
   // Nil for 簡體中文's -1, 與繁體相同.
   private static func method(of layout: Int) -> InputMethod? { inputMethods.last { $0.first <= layout } }
 
-  // Another method saves its first layout; 與繁體相同 shows no row under it.
-  @ViewBuilder private func inputMethodRows(_ layout: Binding<Int>, label: Color = .primary, sameAsTraditional: Bool = false) -> some View {
+  // Another method saves its first layout. 與繁體相同 needs no layout picker.
+  @ViewBuilder private func inputMethodRows(_ layout: Binding<Int>, sameAsTraditional: Bool = false) -> some View {
     Picker(selection: Binding(get: { Self.method(of: layout.wrappedValue)?.first ?? -1 }, set: { layout.wrappedValue = $0 })) {
       if sameAsTraditional { Text("與繁體相同").tag(-1) }
       ForEach(Self.inputMethods, id: \.first) { Text($0.name).tag($0.first) }
     } label: {
-      Text("輸入方式").foregroundStyle(label)
+      Text(ui("輸入方式"))
     }
     if let method = Self.method(of: layout.wrappedValue) {
       Picker(selection: layout) {
         ForEach(method.layouts.indices, id: \.self) { Text(method.layouts[$0]).tag(method.first + $0) }
       } label: {
-        Text(method.layoutsTitle).foregroundStyle(label)
+        Text(method.layoutsTitle)
       }
     }
   }
 
-  private var simplifiedLabel: Color { simplified ? .primary : Color(nsColor: .disabledControlTextColor) }
+
   private var scriptSwitchLabel: Color { canSwitchScript ? .primary : Color(nsColor: .disabledControlTextColor) }
   private var simplifiedLayout: Int { simplifiedKeyboardLayout < 0 ? keyboardLayout : simplifiedKeyboardLayout }
   private var japaneseOn: Bool { japanese != 0 }
@@ -455,13 +451,14 @@ struct SettingsForm: View {
 
   var body: some View {
     NavigationSplitView {
-      List(selection: Binding<Page?>(get: { page }, set: { if let chosen = $0 { inputPath.removeAll(); page = chosen } })) {
+      List(selection: Binding<Page?>(get: { page }, set: { if let chosen = $0 { page = chosen } })) {
         // The pages fall in groups, set apart as System Settings sets its own.
-        ForEach(Page.runs, id: \.self) { run in
-          Section {
+        ForEach(Page.runs.indices, id: \.self) { index in
+          let run = Page.runs[index]
+          Section(ui(["語言", "共用設定", "個人化", "系統"][index])) {
             ForEach(run.filter { $0 != .voice || blackBear.supported }, id: \.self) { page in
               Label {
-                Text(page.rawValue)
+                Text(ui(page.rawValue))
               } icon: {
                 page.icon
               }
@@ -473,18 +470,12 @@ struct SettingsForm: View {
       .navigationSplitViewColumnWidth(190)
       .modifier(FixedSidebar())
     } detail: {
-      NavigationStack(path: $inputPath) {
-        Form { pageContent(page) }
-          .formStyle(.grouped)
-          .navigationTitle(page.rawValue)
-          .navigationDestination(for: Page.self) { child in
-            Form { pageContent(child) }
-              .formStyle(.grouped)
-              .navigationTitle(child.rawValue)
-          }
-      }
+      Form { pageContent(page) }
+        .formStyle(.grouped)
+        .navigationTitle(ui(page.rawValue))
     }
-    .frame(width: 700, height: 580)
+    .frame(width: min(940, (NSScreen.main?.visibleFrame.width ?? 972) - 32),
+           height: min(740, (NSScreen.main?.visibleFrame.height ?? 788) - 48))
     .task { await runUpdateCheck() }
     .task { await models.check() }
     .task {
@@ -495,51 +486,46 @@ struct SettingsForm: View {
     }
   }
 
-  private func layoutLinks(_ title: String) -> some View {
-    Section(title) {
-      ForEach([Page.traditional, .simplified], id: \.self) { target in
-        Button(target.rawValue) { inputPath = [target] }
+  private func keyboard(_ title: String, enabled: Binding<Bool>, layout: Binding<Int>, locked: Bool, inherit: Bool = false) -> some View {
+    LabeledContent {
+      HStack {
+        if enabled.wrappedValue {
+          inputMethodRows(layout, sameAsTraditional: inherit)
+            .labelsHidden()
+            .fixedSize()
+        }
+        Toggle(title, isOn: enabled).labelsHidden().toggleStyle(.switch).disabled(locked)
       }
+    } label: {
+      Text(title)
     }
   }
 
-  @ViewBuilder private func pageContent(_ selected: Page) -> some View {
-    switch selected {
-    case .inputs:
-      Section("輸入方式") {
-        ForEach([Page.zhuyin, .pinyin, .english, .japanese], id: \.self) { child in
-          NavigationLink(value: child) {
-            Label { Text(child.rawValue) } icon: { child.icon }
-          }
-        }
-      }
-      Section("中文設定") {
-        ForEach([Page.traditional, .simplified, .common], id: \.self) { child in
-          NavigationLink(child.rawValue, value: child)
-        }
-      }
-      Section("跨語言") {
-        NavigationLink(Page.languages.rawValue, value: Page.languages)
-      }
-    case .zhuyin:
-      Section("注音輸入") {
+  private var zhuyinOptions: some View {
+    GroupBox("注音") {
+      VStack(alignment: .leading, spacing: 12) {
         Toggle(isOn: $boBan) {
-          Text("ㄅ半模式")
-          Text("輸入聲調後用方向鍵選字，接著打注音就送出反白字。數字鍵直接選字，空白鍵翻頁")
+          Text(ui("ㄅ半模式"))
+          Text(ui("輸入聲調後用方向鍵選字，空白鍵翻頁"))
         }
         .disabled(!hasZhuyin)
         Toggle(isOn: $omitTones) {
-          Text("省略聲調").foregroundStyle(sentenceLabel)
-          Text("ㄕㄉㄜ 直接成「是的」")
+          Text(ui("省略聲調")).foregroundStyle(sentenceLabel)
+          Text(ui("ㄕㄉㄜ 直接成「是的」"))
         }
         .disabled(!canOmitTones)
       }
-      layoutLinks("鍵盤排列")
-    case .pinyin:
-      Section("拼音與雙拼") {
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(6)
+    }
+  }
+
+  private var pinyinOptions: some View {
+    GroupBox("拼音與雙拼") {
+      VStack(alignment: .leading, spacing: 12) {
         Toggle(isOn: $digitPicks) {
-          Text("拼音數字鍵選字")
-          Text("顯示候選列時，數字鍵選字，空白鍵逐詞確認。此時無法用數字標聲調")
+          Text(ui("數字鍵選字"))
+          Text(ui("開啟後無法用數字標聲調"))
         }
         .disabled(!hasPinyin || !typingCandidates)
         Picker(selection: $compositionLimit) {
@@ -548,22 +534,61 @@ struct SettingsForm: View {
             Text("\(count) 個音節").tag(count)
           }
         } label: {
-          Text("拼音組字音節上限")
-          Text("超過上限時，自動送出前面的完整詞，保留後面的音節供修改")
+          Text(ui("組字音節上限"))
+          Text(ui("超過上限時，自動送出前面的完整詞，保留後面的音節供修改"))
         }
         .disabled(!hasPinyin)
         Toggle(isOn: $shuangpinKeys) {
-          Text("雙拼顯示按鍵")
-          Text("組字區顯示按下的雙拼鍵，不展開為漢語拼音")
+          Text(ui("雙拼顯示按鍵"))
+          Text(ui("組字區顯示按下的雙拼鍵，不展開為漢語拼音"))
         }
         .disabled(!hasPinyin)
       }
-      layoutLinks("拼音與雙拼方案")
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(6)
+    }
+  }
+
+  @ViewBuilder private func pageContent(_ selected: Page) -> some View {
+    switch selected {
+    case .inputs:
+      Section(ui("中文鍵盤")) {
+        keyboard("繁體中文", enabled: $traditional, layout: $keyboardLayout, locked: onlyTraditional)
+        keyboard("簡體中文", enabled: $simplified, layout: $simplifiedKeyboardLayout, locked: onlySimplified, inherit: true)
+          .help("與繁體中文都開啟時預設輸出簡體，可用選單或快捷鍵切回繁體")
+      }
+      ViewThatFits(in: .horizontal) {
+        HStack(alignment: .top, spacing: 16) {
+          zhuyinOptions.frame(minWidth: 280)
+          pinyinOptions.frame(minWidth: 280)
+        }
+        VStack(spacing: 16) {
+          zhuyinOptions
+          pinyinOptions
+        }
+      }
+      Section(ui("中文共用")) {
+        Toggle(isOn: $abbreviated) {
+          Text(ui("簡拼")).foregroundStyle(sentenceLabel)
+          Text(ui("ㄨㄇ 成「我們」"))
+        }
+        .disabled(!chineseSentence)
+        Toggle(isOn: $fuzzySounds) {
+          Text(ui("近似音"))
+          Text(ui("ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出"))
+        }
+        .disabled(!chinese)
+        Toggle(isOn: $mixedInput) {
+          Text(ui("中英混打")).foregroundStyle(sentenceLabel)
+          Text(ui("中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub"))
+        }
+        .disabled(!chineseSentence)
+      }
     case .english:
-      Section("英文") {
+      Section(ui("英文")) {
         Toggle(isOn: $englishMode) {
-          Text("啟用")
-          Text("關閉後，切換語言時會略過英文")
+          Text(ui("啟用"))
+          Text(ui("關閉後，切換語言時會略過英文"))
         }
         if englishMode {
           Toggle(isOn: $capsLockToggle) {
@@ -573,84 +598,89 @@ struct SettingsForm: View {
         }
         if zhuyinToEnglish {
           Toggle(isOn: $englishPhraseFirst) {
-            Text("整段英文優先").foregroundStyle(phraseFirstLabel)
-            Text("開頭可當注音時，「up next」列在「next」前")
+            Text(ui("整段英文優先")).foregroundStyle(phraseFirstLabel)
+            Text(ui("開頭可當注音時，「up next」列在「next」前"))
           }
         }
       }
     case .japanese:
-      Section("日文") {
+      Section(ui("日文")) {
         Picker(selection: Binding(get: { japanese }, set: { if $0 != 0 || chinese { japanese = $0 } })) {
-          Text("關閉").tag(0)
+          Text(ui("關閉")).tag(0)
           Text("羅馬字（shi：し）").tag(1)
           Text("注音（ㄒㄧ：し）").tag(2)
           Text("JIS かな（d：し）").tag(3)
         } label: {
-          Text("日文輸入（Beta）")
+          Text(ui("日文輸入（Beta）"))
           Text("多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 ⇥ 轉換")
         }
         if japaneseOn {
-          Toggle("日文隱私模式", isOn: $japanesePrivate)
+          Toggle(ui("日文隱私模式"), isOn: $japanesePrivate)
           Toggle(isOn: $japaneseTraditional) {
-            Text("日文傳統變換")
-            Text("先顯示假名，按空白鍵才轉換漢字")
+            Text(ui("日文傳統變換"))
+            Text(ui("先顯示假名，按空白鍵才轉換漢字"))
           }
         }
       }
-      Section("日文詞庫") {
-        Button(Page.words.rawValue) {
-          inputPath.removeAll()
-          page = .words
+    case .mode:
+      Section(ui("切換語言")) {
+        Toggle(isOn: $shiftToggle) {
+          Text("單按 ⇧ 切換語言").foregroundStyle(shiftLabel)
+          Text(ui("單按回到上次使用的語言，連按可輪流切換已啟用的語言"))
+        }
+        .disabled(!canShift)
+      }
+      Section(ui("繁簡切換")) {
+        Toggle(isOn: $simplifiedToggle) {
+          Text(ui("快捷鍵切換繁簡")).foregroundStyle(scriptSwitchLabel)
+          Text(ui("繁體中文與簡體中文都啟用時可用"))
+        }
+        .disabled(!canSwitchScript)
+        HotkeyRecorderRow(id: "simplified", title: ui("繁簡切換鍵"), keyCode: $simplifiedKeyCode, modifiers: $simplifiedModifiers,
+                          allowLoneModifier: false, activeRecorder: $recordingTarget, labelColor: scriptKeyLabel)
+          .disabled(!canSwitchScript || !simplifiedToggle)
+      }
+      Section(ui("全半形")) {
+        Toggle(isOn: $fullWidthToggle) {
+          Text("⇧ Space 切換全形")
+          Text(ui("全形時英數與符號打成全形"))
         }
       }
-    case .traditional:
-      Section("繁體中文") {
-        Toggle("啟用", isOn: $traditional)
-          .disabled(onlyTraditional)
-        inputMethodRows($keyboardLayout)
+      Section(ui("標點符號")) {
+        Picker(selection: $controlPunctuation) {
+          Text("⇧").tag(0)
+          Text("⌃").tag(1)
+        } label: {
+          Text(ui("標點組合鍵"))
+          Text("中文模式下搭配標點鍵輸入全形標點；選 ⌃ 時，⇧ 加標點鍵輸入半形")
+        }
       }
-    case .simplified:
-      // A Form's label keeps its color when disabled; these grey like their controls.
-      Section("簡體中文") {
-        Toggle(isOn: $simplified) {
-          Text("啟用")
-          Text("與繁體中文都開啟時預設輸出簡體，可用選單或快捷鍵切回繁體")
+      Section(ui("表情符號")) {
+        Toggle(isOn: $emojiList) {
+          Text(ui("表情符號表"))
+          if emojiKeyCode == Int(kVK_ANSI_Grave) &&
+             (NSEvent.ModifierFlags(rawValue: UInt(emojiModifiers)).intersection(hotkeyModifierMask) == .shift) {
+            Text("按 ~ 開啟；關閉時直接打出～")
+          } else {
+            Text("按 \(formatHotkey(keyCode: emojiKeyCode, modifiers: emojiModifiers)) 開啟；~ 直接打出～")
+          }
         }
-        .disabled(onlySimplified)
-        inputMethodRows($simplifiedKeyboardLayout, label: simplifiedLabel, sameAsTraditional: true)
-          .disabled(!simplified)
+        HotkeyRecorderRow(id: "emoji", title: ui("表情符號表鍵"), keyCode: $emojiKeyCode, modifiers: $emojiModifiers,
+                          allowLoneModifier: false, activeRecorder: $recordingTarget)
+          .disabled(!emojiList)
       }
-    case .common:
-      Section("中文共用") {
-        Toggle(isOn: $abbreviated) {
-          Text("簡拼").foregroundStyle(sentenceLabel)
-          Text("ㄨㄇ 成「我們」")
-        }
-        .disabled(!chineseSentence)
-        Toggle(isOn: $fuzzySounds) {
-          Text("近似音")
-          Text("ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出")
-        }
-        .disabled(!chinese)
-        Toggle(isOn: $mixedInput) {
-          Text("中英混打").foregroundStyle(sentenceLabel)
-          Text("中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub")
-        }
-        .disabled(!chineseSentence)
-      }
-    case .languages:
       Section("跨語言轉換（⇥）") {
         Toggle(isOn: $englishToZhuyin) {
-          Text("英文轉中文或日文").foregroundStyle(englishLabel)
+          Text(ui("英文轉中文或日文")).foregroundStyle(englishLabel)
           Text("用英文輸入 ji3，按 ⇥ 成「我」，開日文時 kitte 成「切手」")
         }
         .disabled(!englishMode)
         Toggle(isOn: $zhuyinToEnglish) {
-          Text("中文或日文轉英文")
+          Text(ui("中文或日文轉英文"))
           Text("中文或日文（羅馬字）模式打的 hello 按 ⇥ 成英文，注音也列入候選")
         }
         Toggle(isOn: $tabSwitchesMode) {
-          Text("轉換後切換語言").foregroundStyle(tabSwitchLabel)
+          Text(ui("轉換後切換語言")).foregroundStyle(tabSwitchLabel)
         }
         .disabled(!tabConverts)
         Toggle(isOn: $tabIntercept) {
@@ -708,72 +738,25 @@ struct SettingsForm: View {
           if tabPermissions.isWindowVisible { tabPermissions.refresh() }
         }
       }
-    case .mode:
-      Section("切換語言") {
-        Toggle(isOn: $shiftToggle) {
-          Text("單按 ⇧ 切換語言").foregroundStyle(shiftLabel)
-          Text("單按回到上次使用的語言，連按可輪流切換已啟用的語言")
-        }
-        .disabled(!canShift)
-      }
-      Section("繁簡切換") {
-        Toggle(isOn: $simplifiedToggle) {
-          Text("快捷鍵切換繁簡").foregroundStyle(scriptSwitchLabel)
-          Text("繁體中文與簡體中文都啟用時可用")
-        }
-        .disabled(!canSwitchScript)
-        HotkeyRecorderRow(id: "simplified", title: "繁簡切換鍵", keyCode: $simplifiedKeyCode, modifiers: $simplifiedModifiers,
-                          allowLoneModifier: false, activeRecorder: $recordingTarget, labelColor: scriptKeyLabel)
-          .disabled(!canSwitchScript || !simplifiedToggle)
-      }
-      Section("全半形") {
-        Toggle(isOn: $fullWidthToggle) {
-          Text("⇧ Space 切換全形")
-          Text("全形時英數與符號打成全形")
-        }
-      }
-      Section("標點符號") {
-        Picker(selection: $controlPunctuation) {
-          Text("⇧").tag(0)
-          Text("⌃").tag(1)
-        } label: {
-          Text("標點組合鍵")
-          Text("中文模式下搭配標點鍵輸入全形標點；選 ⌃ 時，⇧ 加標點鍵輸入半形")
-        }
-      }
-      Section("表情符號") {
-        Toggle(isOn: $emojiList) {
-          Text("表情符號表")
-          if emojiKeyCode == Int(kVK_ANSI_Grave) &&
-             (NSEvent.ModifierFlags(rawValue: UInt(emojiModifiers)).intersection(hotkeyModifierMask) == .shift) {
-            Text("按 ~ 開啟；關閉時直接打出～")
-          } else {
-            Text("按 \(formatHotkey(keyCode: emojiKeyCode, modifiers: emojiModifiers)) 開啟；~ 直接打出～")
-          }
-        }
-        HotkeyRecorderRow(id: "emoji", title: "表情符號表鍵", keyCode: $emojiKeyCode, modifiers: $emojiModifiers,
-                          allowLoneModifier: false, activeRecorder: $recordingTarget)
-          .disabled(!emojiList)
-      }
     case .voice:
-      Section("錄音") {
+      Section(ui("錄音")) {
         Toggle(isOn: $dictation) {
-          Text("語音輸入（Beta）")
-          Text("按住語音輸入鍵說話，放開後輸入；連按兩下則持續錄音")
+          Text(ui("語音輸入（Beta）"))
+          Text(ui("按住語音輸入鍵說話，放開後輸入；連按兩下則持續錄音"))
         }
         .onChange(of: dictation) { _ in blackBear.reloadChosen() }
-        HotkeyRecorderRow(id: "dictation", title: "語音輸入鍵", detail: "開啟語音輸入時只用來錄音，App 收不到",
+        HotkeyRecorderRow(id: "dictation", title: ui("語音輸入鍵"), detail: "開啟語音輸入時只用來錄音，App 收不到",
                           keyCode: $dictationKeyCode, modifiers: $dictationModifiers,
                           allowLoneModifier: true, activeRecorder: $recordingTarget)
           .disabled(!dictation)
       }
-      Section("辨識模型") {
+      Section(ui("辨識模型")) {
         Picker(selection: $speechModel) {
           Text("台灣黑熊").tag(0)
           Text("Qwen3-ASR").tag(1)
         } label: {
-          Text("語音模型")
-          Text("語音輸入使用的模型；可兩個都下載，切換後立即改用")
+          Text(ui("語音模型"))
+          Text(ui("語音輸入使用的模型；可兩個都下載，切換後立即改用"))
         }
         .onChange(of: speechModel) { _ in blackBear.reloadChosen() }
         SpeechModelRow(updater: blackBear, title: "台灣黑熊 BlackBear-ASR", detail: "OpenFormosa 開發，聽得懂臺灣國語；約 1.5 GB",
@@ -781,30 +764,30 @@ struct SettingsForm: View {
         SpeechModelRow(updater: qwen, title: "Qwen3-ASR 0.6B", detail: "約 1 GB", removeTitle: "移除 Qwen3-ASR？")
       }
     case .window:
-      Section("顯示與排列") {
+      Section(ui("顯示與排列")) {
         Toggle(isOn: $typingCandidates) {
-          Text("輸入時顯示候選字").foregroundStyle(sentenceLabel)
-          Text("關閉後可按 ↓ 選字，整句預覽仍依下方設定顯示")
+          Text(ui("輸入時顯示候選字")).foregroundStyle(sentenceLabel)
+          Text(ui("關閉後可按 ↓ 選字，整句預覽仍依下方設定顯示"))
         }
         .disabled(!sentenceInput)
-        Picker("候選字排列", selection: $vertical) {
+        Picker(ui("候選字排列"), selection: $vertical) {
           Text("橫式").tag(0)
           Text("直式").tag(1)
         }
         .help("直式一行一個候選字，↑↓ 選字，←→ 換頁")
-        Picker("每列欄數", selection: $gridColumns) {
+        Picker(ui("每列欄數"), selection: $gridColumns) {
           ForEach(0..<4) { Text("\($0 + 6)").tag($0) }
         }
         Picker(selection: $rowWidth) {
           Text("自動").tag(0)
           Text("固定").tag(1)
         } label: {
-          Text("候選列寬度")
-          Text("自動隨候選字長短排列；固定時每格等寬")
+          Text(ui("候選列寬度"))
+          Text(ui("自動隨候選字長短排列；固定時每格等寬"))
         }
         .disabled(vertical != 0)
       }
-      Section("顏色與效果") {
+      Section(ui("顏色與效果")) {
         Picker("大小", selection: Binding(get: { candidateSize > 0 }, set: { candidateSize = $0 ? 100 : 0 })) {
           Text("自動").tag(false)
           Text("自訂").tag(true)
@@ -817,76 +800,76 @@ struct SettingsForm: View {
             }
           }
         }
-        Picker("外觀", selection: $appearance) {
+        Picker(ui("外觀"), selection: $appearance) {
           Text("自動").tag(3)
           Text("淺色").tag(2)
           Text("深色").tag(0)
           if PKGlassAvailable() { Text("Liquid Glass").tag(1) }
         }
-        ThemeColors(title: "主題色", choiceKey: PKThemeColorKey, customKey: PKCustomThemeColorKey)
+        ThemeColors(title: ui("主題色"), choiceKey: PKThemeColorKey, customKey: PKCustomThemeColorKey)
         Toggle(isOn: $showModeBadge) {
-          Text("顯示切換提示")
-          Text("切換語言、全半形或繁簡時，在游標旁顯示目前的模式")
+          Text(ui("顯示切換提示"))
+          Text(ui("切換語言、全半形或繁簡時，在游標旁顯示目前的模式"))
         }
-        ThemeColors(title: "切換提示色", detail: "切換語言或全形時的浮動提示顏色", choiceKey: PKBadgeColorKey, customKey: PKCustomBadgeColorKey, badge: true)
+        ThemeColors(title: ui("切換提示色"), detail: "切換語言或全形時的浮動提示顏色", choiceKey: PKBadgeColorKey, customKey: PKCustomBadgeColorKey, badge: true)
           .disabled(!showModeBadge)
         Toggle(isOn: $showWidthFill) {
-          Text("顯示全半形底色")
-          Text("關閉後，浮動提示只顯示語言圖示，仍可切換全半形")
+          Text(ui("顯示全半形底色"))
+          Text(ui("關閉後，浮動提示只顯示語言圖示，仍可切換全半形"))
         }
         .disabled(!fullWidthToggle || !showModeBadge)
       }
-      Section("整句預覽") {
+      Section(ui("整句預覽")) {
         Picker(selection: $proofPreview) {
           Text("永遠").tag(0)
           Text("有可疑字時").tag(1)
-          Text("關閉").tag(2)
+          Text(ui("關閉")).tag(2)
         } label: {
-          Text("輸入時")
-          Text("候選視窗上方列出整句，標出可疑字")
+          Text(ui("輸入時"))
+          Text(ui("候選視窗上方列出整句，標出可疑字"))
         }
         .disabled(inputWindow || !doubtfulInput)
-        Picker("選字時", selection: $choosingProof) {
+        Picker(ui("選字時"), selection: $choosingProof) {
           Text("永遠").tag(0)
           Text("有可疑字時").tag(1)
-          Text("關閉").tag(2)
+          Text(ui("關閉")).tag(2)
         }
         .disabled(inputWindow || !doubtfulInput)
         Toggle(isOn: $inputWindow) {
-          Text("獨立輸入視窗")
-          Text("整句只顯示在候選視窗，App 內先放一個空白")
+          Text(ui("獨立輸入視窗"))
+          Text(ui("整句只顯示在候選視窗，App 內先放一個空白"))
         }
       }
     case .choose:
-      Section("選字行為") {
+      Section(ui("選字行為")) {
         Picker(selection: $candidatePosition) {
           Text("游標後（Windows）").tag(0)
           Text("游標前（macOS）").tag(1)
         } label: {
-          Text("選字起點")
-          Text("開啟選字時，先選游標前或游標後的詞")
+          Text(ui("選字起點"))
+          Text(ui("開啟選字時，先選游標前或游標後的詞"))
         }
         .disabled(!sentenceInput)
         Toggle(isOn: $nextDoubtful) {
-          Text("選完跳到下一個可疑處")
-          Text("選字後移到下一個可能選錯的字")
+          Text(ui("選完跳到下一個可疑處"))
+          Text(ui("選字後移到下一個可能選錯的字"))
         }
         .disabled(!doubtfulInput)
         Toggle(isOn: $associatedPhrases) {
-          Text("聯想詞").foregroundStyle(sentenceLabel)
+          Text(ui("聯想詞")).foregroundStyle(sentenceLabel)
           Text("送出後列出常接的詞，⇧ 加數字選取")
         }
         .disabled(!chineseSentence)
       }
-      Section("操作方式") {
+      Section(ui("操作方式")) {
         Picker(selection: $selectionKeys) {
           Text("123456789").tag(0)
           Text("asdfghjkl").tag(1)
           Text("asdfgzxcvb").tag(2)
           Text("自訂").tag(3)
         } label: {
-          Text("選字鍵")
-          Text("選字時用這些鍵選取；設為字母時，選字中按這些字母不會接著打字")
+          Text(ui("選字鍵"))
+          Text(ui("選字時用這些鍵選取；設為字母時，選字中按這些字母不會接著打字"))
         }
         if selectionKeys == 3 {
           LabeledContent {
@@ -903,32 +886,32 @@ struct SettingsForm: View {
           }
         }
         Toggle(isOn: $keypadPicks) {
-          Text("數字鍵盤選字")
-          Text("打字時用數字鍵盤選候選列的字")
+          Text(ui("數字鍵盤選字"))
+          Text(ui("打字時用數字鍵盤選候選列的字"))
         }
         .disabled(!canPickByKeypad)
         Toggle(isOn: $wheelScroll) {
-          Text("滾輪捲動候選列")
-          Text("在候選視窗上捲動時逐列移動")
+          Text(ui("滾輪捲動候選列"))
+          Text(ui("在候選視窗上捲動時逐列移動"))
         }
       }
-      Section("組字與送出") {
+      Section(ui("組字與送出")) {
         Picker(selection: $spaceAction) {
-          Text("選字").tag(0)
+          Text(ui("選字")).tag(0)
           Text("輸入空白").tag(1)
           Text("送出整句").tag(2)
           Text("無動作").tag(3)
         } label: {
-          Text("空白鍵").foregroundStyle(sentenceLabel)
-          Text("組字時按空白鍵的動作；注音還沒打完時一律當作一聲，選「無動作」時按 ↓ 選字")
+          Text(ui("空白鍵")).foregroundStyle(sentenceLabel)
+          Text(ui("組字時按空白鍵的動作；注音還沒打完時一律當作一聲，選「無動作」時按 ↓ 選字"))
         }
         .disabled(!zhuyinSentence)
         Picker(selection: $returnAction) {
           Text("原樣送出").tag(0)
           Text("送出整句").tag(1)
         } label: {
-          Text("Enter 鍵").foregroundStyle(sentenceLabel)
-          Text("組字時按 Enter 的動作；送出整句會把沒加聲調的音節也換成字")
+          Text(ui("Enter 鍵")).foregroundStyle(sentenceLabel)
+          Text(ui("組字時按 Enter 的動作；送出整句會把沒加聲調的音節也換成字"))
         }
         .disabled(!sentenceInput)
         Picker(selection: $addWordCursor) {
@@ -936,13 +919,13 @@ struct SettingsForm: View {
           Text("移到句尾").tag(1)
           Text("停在原地").tag(2)
         } label: {
-          Text("加詞後游標").foregroundStyle(sentenceLabel)
+          Text(ui("加詞後游標")).foregroundStyle(sentenceLabel)
           Text("組字時用 ⇧+方向鍵加入自訂詞後的游標位置")
         }
         .disabled(!sentenceInput)
       }
     case .words:
-      Section("個人化學習") {
+      Section(ui("個人化學習")) {
         LabeledContent {
           HStack {
             Button("清除紀錄") {
@@ -950,70 +933,74 @@ struct SettingsForm: View {
               cleared = true
             }
             .disabled(cleared)
-            Toggle("記住選過的字", isOn: $rememberChoices).labelsHidden().toggleStyle(.switch)
+            Toggle(ui("記住選過的字"), isOn: $rememberChoices).labelsHidden().toggleStyle(.switch)
           }
         } label: {
-          Text("記住選過的字")
-          Text("選過的字之後排在前面")
+          Text(ui("記住選過的字"))
+          Text(ui("選過的字之後排在前面"))
         }
       }
-      Section("中文詞庫") {
+      Section(ui("中文詞庫")) {
         LabeledContent {
           Button("編輯…") { PKEditUserPhrases() }
         } label: {
-          Text("自訂詞")
-          Text("每行一個詞，可只寫詞或附注音／拼音，如 小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ")
+          Text(ui("自訂詞"))
+          Text(ui("每行一個詞，可只寫詞或附注音／拼音，如 小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ"))
         }
         LabeledContent {
           Button("編輯…") { PKEditExcludedPhrases() }
         } label: {
-          Text("排除詞")
+          Text(ui("排除詞"))
           Text("選字時按 ⌦ 也會加入")
         }
       }
       if japanese != 0 {
-        Section("日文詞庫") {
+        Section(ui("日文詞庫")) {
           LabeledContent {
             Button("編輯…") { PKEditJapanesePhrases() }
           } label: {
-            Text("日文自訂詞")
-            Text("每行一個詞和讀音，如 漢字 か-ん-じ")
+            Text(ui("日文自訂詞"))
+            Text(ui("每行一個詞和讀音，如 漢字 か-ん-じ"))
           }
           LabeledContent {
             Button("編輯…") { PKEditJapaneseExcludedPhrases() }
           } label: {
-            Text("日文排除詞")
+            Text(ui("日文排除詞"))
             Text("選字時按 ⌦ 也會加入")
           }
         }
       }
-      Section("資料位置") {
+      Section(ui("資料位置")) {
         LabeledContent {
           Button("顯示") { PKShowDataFolder() }
         } label: {
-          Text("資料夾")
-          Text("自訂詞、排除詞與選字紀錄存放處")
+          Text(ui("資料夾"))
+          Text(ui("自訂詞、排除詞與選字紀錄存放處"))
         }
       }
     case .stats:
       TypingStatsView()
     case .general:
-      Section("應用程式") {
+      Section {
+        InterfacePicker(language: $interfaceLanguage)
+        Text(ui("設定、選單和提示的顯示語言，不影響輸入方式。")).font(.caption).foregroundStyle(.secondary)
+      }
+      Section(ui("應用程式")) {
         Toggle(isOn: $modePerApp) {
-          Text("記住各 App 的輸入狀態")
-          Text("切回 App 時恢復輸入語言、繁簡及全半形狀態")
+          Text(ui("記住各 App 的輸入狀態"))
+          Text(ui("切回 App 時恢復輸入語言、繁簡及全半形狀態"))
         }
         .disabled(!canRemember)
         Toggle(isOn: $showModeOnFocus) {
-          Text("聚焦時顯示輸入模式")
-          Text("切換視窗或點入輸入框時，顯示目前的輸入模式")
+          Text(ui("聚焦時顯示輸入模式"))
+          Text(ui("切換視窗或點入輸入框時，顯示目前的輸入模式"))
         }
         .disabled(!showModeBadge)
       }
-      Section("日期") {
+      Section(ui("日期")) {
         Toggle(isOn: $juche) {
-          Text("主體紀元")
-          Text("今天、今年等日期也列出北韓紀年，如 主體115年")
+          Text(ui("主體紀元"))
+          Text(ui("今天、今年等日期也列出北韓紀年，如 主體115年"))
         }
       }
     case .updates:
@@ -1087,12 +1074,12 @@ struct SettingsForm: View {
           }
         }
       }
-      Section("更新設定") {
+      Section(ui("更新設定")) {
         Toggle(isOn: $checkForUpdates) {
-          Text("自動檢查更新")
+          Text(ui("自動檢查更新"))
           Text("每日在背景檢查新版本，有更新時於輸入法選單提示")
         }
-        LabeledContent("選字模型") { ModelsState(updater: models) }
+        LabeledContent(ui("選字模型")) { ModelsState(updater: models) }
       }
       if !releases.isEmpty {
         Section("歷史更新紀錄") {
@@ -1127,7 +1114,7 @@ struct SettingsForm: View {
       Section("專案資訊") {
         LabeledContent("版本", value: currentVersion)
         LabeledContent("歡迎視窗") {
-          Button("開啟") { WelcomeWindow.show(models: models) }
+          Button(ui("開啟")) { WelcomeWindow.show(models: models) }
         }
         LabeledContent("GitHub") {
           Link("KoukeNeko/Project-Key", destination: URL(string: "https://github.com/KoukeNeko/Project-Key")!)
@@ -1165,7 +1152,7 @@ struct SettingsForm: View {
         }
       }
       Section("重設") {
-        LabeledContent("恢復原廠設定") {
+        LabeledContent(ui("恢復原廠設定")) {
           if removeFailed {
             Text("無法刪除資料")
           } else {
@@ -2504,3 +2491,219 @@ final class SettingsFormFactory: NSObject {
     return view
   }
 }
+
+func interfaceText(_ source: String, _ selection: Int) -> String {
+  let locale = Locale.preferredLanguages.first ?? "en"
+  let system = locale.hasPrefix("ja") ? 4 : locale.hasPrefix("zh") ? (locale.contains("Hans") ? 2 : 1) : 3
+  let language = selection == 0 ? system : selection
+  guard (2...4).contains(language), let translations = interfaceMessages[source] else { return source }
+  return translations[language - 2]
+}
+
+struct InterfacePicker: View {
+  @Binding var language: Int
+  var body: some View {
+    Picker(interfaceText("介面語言", language), selection: $language) {
+      Text(interfaceText("跟隨系統", language)).tag(0)
+      Text(verbatim: "繁體中文").tag(1)
+      Text(verbatim: "简体中文").tag(2)
+      Text(verbatim: "English").tag(3)
+      Text(verbatim: "日本語").tag(4)
+    }
+  }
+}
+
+private let interfaceMessages: [String: [String]] = [
+// Generated by tools/ui/generate.py
+  "介面語言": ["介面语言", "Interface language", "表示言語"],
+  "跟隨系統": ["跟随系统", "System default", "システムに合わせる"],
+  "設定、選單和提示的顯示語言，不影響輸入方式。": ["设定、选单和提示的显示语言，不影响输入方式。", "Changes the interface language, leaving your input method unchanged.", "入力方式を変えずに表示言語だけを変更します。"],
+  "Project Key 設定": ["Project Key 设定", "Project Key Settings", "Project Key 設定"],
+  "語言": ["语言", "Input Languages", "入力言語"],
+  "中文": ["中文", "Chinese", "中国語"],
+  "英文": ["英文", "English", "英語"],
+  "日文": ["日文", "Japanese", "日本語"],
+  "共用設定": ["共用设定", "Shared Settings", "共通設定"],
+  "一般設定": ["一般设定", "General", "一般設定"],
+  "快捷鍵": ["快捷键", "Shortcuts", "ショートカット"],
+  "語音輸入": ["语音输入", "Voice Input", "音声入力"],
+  "組字與選字": ["组字与选字", "Composition", "変換と候補"],
+  "外觀與顯示": ["外观与显示", "Appearance", "外観と表示"],
+  "個人化": ["个人化", "Personalization", "個人設定"],
+  "詞庫與學習": ["词库与学习", "Dictionary", "辞書と学習"],
+  "打字統計": ["打字统计", "Typing Statistics", "入力統計"],
+  "系統": ["系统", "System", "システム"],
+  "更新": ["更新", "Updates", "更新"],
+  "關於": ["关于", "About", "このアプリについて"],
+  "加入鍵盤": ["加入键盘", "Add keyboard", "キーボードを追加"],
+  "加入輸入方式": ["加入输入方式", "Add input source", "入力ソースを追加"],
+  "加入輸入法": ["加入输入法", "Add input method", "入力メソッドを追加"],
+  "加入": ["加入", "Add", "追加"],
+  "已加入": ["已加入", "Added", "追加済み"],
+  "切換到 Project Key": ["切换到 Project Key", "Switch to Project Key", "Project Key に切り替える"],
+  "使用中": ["使用中", "Active", "使用中"],
+  "試打": ["试打", "Try typing", "入力テスト"],
+  "選字": ["选字", "Choose", "候補選択"],
+  "送出": ["送出", "Commit", "確定"],
+  "單按切換語言": ["单按切换语言", "Tap to switch languages", "押して言語を切り替え"],
+  "選字模型": ["选字模型", "Candidate model", "変換モデル"],
+  "設定…": ["设定…", "Settings…", "設定…"],
+  "完成": ["完成", "Done", "完了"],
+  "Fcitx5 沒有執行": ["Fcitx5 没有执行", "Fcitx5 is not running", "Fcitx5 が起動していません"],
+  "請重新啟動 Fcitx5": ["请重新启动 Fcitx5", "Restart Fcitx5", "Fcitx5 を再起動してください"],
+  "應用程式": ["应用程式", "Applications", "アプリ"],
+  "記住各 App 的輸入狀態": ["记住各 App 的输入状态", "Remember input settings per app", "アプリごとに入力状態を記憶"],
+  "切回 App 時恢復輸入語言、繁簡及全半形狀態": ["切回 App 时恢复输入语言、繁简及全半形状态", "Restore language, Chinese script and character width when returning to an app", "アプリに戻ると入力言語、繁体字・簡体字、全角・半角を復元します"],
+  "聚焦時顯示輸入模式": ["聚焦时显示输入模式", "Show input mode on focus", "フォーカス時に入力モードを表示"],
+  "切換視窗或點入輸入框時，顯示目前的輸入模式": ["切换视窗或点入输入框时，显示目前的输入模式", "Show the current mode when switching windows or entering a text field", "ウィンドウや入力欄を切り替えるときに現在のモードを表示します"],
+  "日期": ["日期", "Dates", "日付"],
+  "主體紀元": ["主体纪元", "Juche calendar", "主体暦"],
+  "今天、今年等日期也列出北韓紀年，如 主體115年": ["今天、今年等日期也列出北韩纪年，如 主体115年", "Include Juche years in date suggestions, such as Juche 115", "日付の候補に主体暦も表示します（例：主体115年）"],
+  "開啟": ["开启", "On", "オン"],
+  "關閉": ["关闭", "Off", "オフ"],
+  "中文鍵盤": ["中文键盘", "Chinese keyboards", "中国語キーボード"],
+  "中文共用": ["中文共用", "Shared Chinese settings", "中国語の共通設定"],
+  "繁體中文": ["繁体中文", "Traditional Chinese", "繁体字中国語"],
+  "簡體中文": ["简体中文", "Simplified Chinese", "簡体字中国語"],
+  "輸入方式": ["输入方式", "Input method", "入力方式"],
+  "注音": ["注音", "Zhuyin", "注音"],
+  "拼音": ["拼音", "Pinyin", "ピンイン"],
+  "雙拼": ["双拼", "Shuangpin", "双拼"],
+  "省略聲調": ["省略声调", "Omit tones", "声調を省略"],
+  "數字鍵選字": ["数字键选字", "Select with number keys", "数字キーで候補を選択"],
+  "組字音節上限": ["组字音节上限", "Syllable limit", "音節数の上限"],
+  "雙拼顯示按鍵": ["双拼显示按键", "Show Shuangpin keys", "双拼のキーを表示"],
+  "簡拼": ["简拼", "Initials", "簡拼"],
+  "近似音": ["近似音", "Fuzzy matching", "あいまい入力"],
+  "中英混打": ["中英混打", "Mixed Chinese and English", "中国語と英語の混在入力"],
+  "英文設定": ["英文设定", "English settings", "英語設定"],
+  "啟用": ["启用", "Enable", "有効にする"],
+  "Caps Lock 切換英文": ["Caps Lock 切换英文", "Switch to English with Caps Lock", "Caps Lock で英語に切り替え"],
+  "整段英文優先": ["整段英文优先", "Prefer English phrases", "英語フレーズを優先"],
+  "日文設定": ["日文设定", "Japanese settings", "日本語設定"],
+  "日文輸入（Beta）": ["日文输入（Beta）", "Japanese input (Beta)", "日本語入力（ベータ）"],
+  "日文隱私模式": ["日文隐私模式", "Private mode", "プライベートモード"],
+  "日文傳統變換": ["日文传统变换", "Traditional conversion", "従来の変換"],
+  "切換語言": ["切换语言", "Switch languages", "言語切り替え"],
+  "單按 Shift 切換語言": ["单按 Shift 切换语言", "Tap Shift to switch languages", "Shift で言語を切り替え"],
+  "繁簡切換": ["繁简切换", "Chinese script", "繁体字・簡体字"],
+  "快捷鍵切換繁簡": ["快捷键切换繁简", "Switch scripts with a shortcut", "ショートカットで字体を切り替え"],
+  "繁簡切換鍵": ["繁简切换键", "Script shortcut", "字体切り替えキー"],
+  "全半形": ["全半形", "Character width", "全角・半角"],
+  "Shift+Space 切換全形": ["Shift+Space 切换全形", "Toggle width with Shift+Space", "Shift+Space で全角・半角を切り替え"],
+  "標點符號": ["标点符号", "Punctuation", "句読点"],
+  "標點組合鍵": ["标点组合键", "Punctuation modifier", "句読点の修飾キー"],
+  "表情符號": ["表情符号", "Emoji", "絵文字"],
+  "表情符號表": ["表情符号表", "Emoji picker", "絵文字一覧"],
+  "表情符號表鍵": ["表情符号表键", "Emoji shortcut", "絵文字キー"],
+  "跨語言轉換（Tab）": ["跨语言转换（Tab）", "Language conversion (Tab)", "言語変換（Tab）"],
+  "英文轉中文或日文": ["英文转中文或日文", "English to Chinese or Japanese", "英語から中国語・日本語へ"],
+  "中文或日文轉英文": ["中文或日文转英文", "Chinese or Japanese to English", "中国語・日本語から英語へ"],
+  "轉換後切換語言": ["转换后切换语言", "Switch language after conversion", "変換後に言語を切り替え"],
+  "錄音": ["录音", "Recording", "録音"],
+  "語音輸入（Beta）": ["语音输入（Beta）", "Voice input (Beta)", "音声入力（ベータ）"],
+  "語音輸入鍵": ["语音输入键", "Voice input shortcut", "音声入力キー"],
+  "辨識模型": ["辨识模型", "Recognition model", "認識モデル"],
+  "語音模型": ["语音模型", "Speech model", "音声モデル"],
+  "選字行為": ["选字行为", "Candidate selection", "候補選択"],
+  "選字起點": ["选字起点", "Selection starts at", "選択開始位置"],
+  "選完跳到下一個可疑處": ["选完跳到下一个可疑处", "Jump to next possible error", "次の誤り候補へ移動"],
+  "聯想詞": ["联想词", "Predictions", "予測候補"],
+  "操作方式": ["操作方式", "Controls", "操作"],
+  "選字鍵": ["选字键", "Selection keys", "選択キー"],
+  "數字鍵盤選字": ["数字键盘选字", "Select with keypad", "テンキーで選択"],
+  "滾輪捲動候選列": ["滚轮卷动候选列", "Scroll candidates with mouse wheel", "ホイールで候補をスクロール"],
+  "組字與送出": ["组字与送出", "Composition and commit", "入力と確定"],
+  "空白鍵": ["空白键", "Space", "スペースキー"],
+  "Enter 鍵": ["Enter 键", "Enter", "Enter キー"],
+  "加詞後游標": ["加词后游标", "Cursor after adding a word", "単語追加後のカーソル"],
+  "顯示與排列": ["显示与排列", "Layout", "表示と配置"],
+  "輸入時顯示候選字": ["输入时显示候选字", "Show candidates while typing", "入力中に候補を表示"],
+  "候選字排列": ["候选字排列", "Candidate layout", "候補の配置"],
+  "每列欄數": ["每列栏数", "Columns per row", "列数"],
+  "候選列寬度": ["候选列宽度", "Candidate width", "候補の幅"],
+  "顏色與效果": ["颜色与效果", "Colors and effects", "色と効果"],
+  "外觀": ["外观", "Appearance", "外観"],
+  "主題色": ["主题色", "Theme color", "テーマ色"],
+  "顯示切換提示": ["显示切换提示", "Show mode indicator", "切り替え通知を表示"],
+  "切換提示色": ["切换提示色", "Indicator color", "通知の色"],
+  "顯示全半形底色": ["显示全半形底色", "Show width background", "全角・半角の背景色を表示"],
+  "整句預覽": ["整句预览", "Sentence preview", "文のプレビュー"],
+  "輸入時": ["输入时", "While typing", "入力時"],
+  "選字時": ["选字时", "While selecting", "選択時"],
+  "獨立輸入視窗": ["独立输入视窗", "Separate input window", "独立した入力ウィンドウ"],
+  "個人化學習": ["个人化学习", "Personalized learning", "個人学習"],
+  "記住選過的字": ["记住选过的字", "Remember selections", "選択を記憶"],
+  "選字紀錄": ["选字纪录", "Selection history", "選択履歴"],
+  "中文詞庫": ["中文词库", "Chinese dictionary", "中国語辞書"],
+  "自訂詞": ["自订词", "Custom words", "ユーザー単語"],
+  "排除詞": ["排除词", "Excluded words", "除外単語"],
+  "日文詞庫": ["日文词库", "Japanese dictionary", "日本語辞書"],
+  "日文自訂詞": ["日文自订词", "Custom Japanese words", "日本語の登録単語"],
+  "日文排除詞": ["日文排除词", "Excluded Japanese words", "日本語の除外単語"],
+  "資料位置": ["资料位置", "Data location", "保存場所"],
+  "資料夾": ["资料夹", "Folder", "フォルダ"],
+  "本機打字統計": ["本机打字统计", "Local typing statistics", "ローカル入力統計"],
+  "單鍵敲擊提醒": ["单键敲击提醒", "Keystroke reminder", "打鍵数の通知"],
+  "鍵盤外形": ["键盘外形", "Keyboard shape", "キーボード形状"],
+  "鍵帽配置": ["键帽配置", "Key layout", "キー配列"],
+  "使用概況": ["使用概况", "Usage", "使用状況"],
+  "恢復原廠設定": ["恢复原厂设定", "Restore defaults", "初期設定に戻す"],
+  "自動檢查更新": ["自动检查更新", "Check automatically", "自動で更新を確認"],
+  "更新設定": ["更新设定", "Update settings", "更新設定"],
+  "Space 選字　　Enter 送出　　單按 Shift 切換語言": ["Space 选字　　Enter 送出　　单按 Shift 切换语言", "Space: choose    Enter: commit    Shift: switch language", "Space で選択　Enter で確定　Shift で言語切替"],
+  "全形": ["全形", "Full width", "全角"],
+  "編輯自訂詞…": ["编辑自订词…", "Edit custom words…", "ユーザー単語を編集…"],
+  "編輯排除詞…": ["编辑排除词…", "Edit excluded words…", "除外単語を編集…"],
+  "檢查 Project Key 安裝": ["检查 Project Key 安装", "Check Project Key installation", "Project Key のインストールを確認"],
+  "更新到 ": ["更新到 ", "Update to ", "更新先："],
+  "拼音與雙拼": ["拼音与双拼", "Pinyin and Shuangpin", "ピンインと双拼"],
+  "ㄅ半模式": ["ㄅ半模式", "BoBan mode", "ㄅ半モード"],
+  "輸入聲調後用方向鍵選字，空白鍵翻頁": ["输入声调后用方向键选字，空白键翻页", "After a tone, use arrows to select and Space to page", "声調入力後、矢印で選択、スペースでページ移動"],
+  "ㄕㄉㄜ 直接成「是的」": ["ㄕㄉㄜ 直接成「是的」", "Type ㄕㄉㄜ for 是的", "ㄕㄉㄜ で「是的」を入力"],
+  "開啟後無法用數字標聲調": ["开启后无法用数字标声调", "Disables tone numbers", "数字による声調入力は無効になります"],
+  "超過上限時，自動送出前面的完整詞，保留後面的音節供修改": ["超过上限时，自动送出前面的完整词，保留后面的音节供修改", "Commit earlier words and keep the latest syllables editable", "先頭の単語を確定し、末尾の音節を編集可能にします"],
+  "組字區顯示按下的雙拼鍵，不展開為漢語拼音": ["组字区显示按下的双拼键，不展开为汉语拼音", "Show typed keys instead of expanded Pinyin", "ピンインに展開せず、押したキーを表示します"],
+  "ㄨㄇ 成「我們」": ["ㄨㄇ 成「我们」", "Type ㄨㄇ for 我們", "ㄨㄇ で「我們」を入力"],
+  "ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出": ["ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出", "Include similar sounds such as ㄓ/ㄗ and ㄣ/ㄥ", "ㄓ/ㄗ、ㄣ/ㄥ などの類似音も表示します"],
+  "中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub": ["中文模式直接输入英文与中英混合词，如 USB线、CP值、GitHub", "Type English and mixed terms such as USB線, CP值 and GitHub in Chinese mode", "中国語モードで英語や USB線、CP值、GitHub などを入力できます"],
+  "關閉後，切換語言時會略過英文": ["关闭后，切换语言时会略过英文", "Skip English when disabled", "オフの場合は英語をスキップします"],
+  "切換英文與上次使用的語言。關閉 Shift 切換時可輪流切換所有語言": ["切换英文与上次使用的语言。关闭 Shift 切换时可轮流切换所有语言", "Switch between English and the previous language. Cycle through all languages if Shift switching is off.", "英語と前の言語を切り替えます。Shift 切り替えがオフの場合は全言語を順番に切り替えます"],
+  "開頭可當注音時，「up next」列在「next」前": ["开头可当注音时，「up next」列在「next」前", "Rank “up next” before “next” when the first letters also match Zhuyin.", "先頭が注音としても読める場合に「next」より「up next」を優先します"],
+  "多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 Tab 轉換": ["多一个「あ」模式：打罗马字、注音或かな成假名与汉字，打错中、日模式时按 Tab 转换", "Use Romaji, Zhuyin or kana to enter Japanese. Press Tab to correct the input mode.", "ローマ字、注音、かなで日本語を入力。入力モードを間違えたら Tab で変換します"],
+  "停用日文選字學習、打字統計和再變換": ["停用日文选字学习、打字统计和再变换", "Disable Japanese learning, statistics and reconversion.", "日本語の学習、統計、再変換を無効にします"],
+  "先顯示假名，按空白鍵才轉換漢字": ["先显示假名，按空白键才转换汉字", "Show kana first and press Space to convert to kanji.", "かなを表示してからスペースで漢字に変換します"],
+  "單按回到上次使用的語言，連按可輪流切換已啟用的語言": ["单按回到上次使用的语言，连按可轮流切换已启用的语言", "Tap to return to the previous language. Tap repeatedly to cycle through enabled languages.", "一度押すと前の言語に戻り、連打すると有効な言語を順に切り替えます"],
+  "繁體中文與簡體中文都啟用時可用": ["繁体中文与简体中文都启用时可用", "Requires both Traditional and Simplified Chinese.", "繁体字と簡体字の両方を有効にしてください"],
+  "全形時英數與符號打成全形": ["全形时英数与符号打成全形", "Use full-width letters, numbers and symbols.", "英数字と記号を全角で入力します"],
+  "中文模式下搭配標點鍵輸入全形標點；選 Ctrl 時，Shift+標點鍵輸入半形": ["中文模式下搭配标点键输入全形标点；选 Ctrl 时，Shift+标点键输入半形", "Hold this key for full-width punctuation. With Ctrl selected, Shift produces half-width punctuation.", "このキーで全角の句読点を入力します。Ctrl 選択時は Shift で半角になります"],
+  "用英文輸入 ji3，按 Tab 成「我」，開日文時 kitte 成「切手」": ["用英文输入 ji3，按 Tab 成「我」，开日文时 kitte 成「切手」", "Type ji3 in English and press Tab for 我, or kitte for 切手 with Japanese enabled.", "英語で ji3 と入力し Tab で「我」に変換。日本語が有効なら kitte で「切手」に変換します"],
+  "中文或日文（羅馬字）模式打的 hello 按 Tab 成英文，注音也列入候選": ["中文或日文（罗马字）模式打的 hello 按 Tab 成英文，注音也列入候选", "Press Tab to convert hello to English in Chinese or Romaji mode. Zhuyin is also offered.", "中国語・ローマ字モードで hello を Tab で英語に変換。注音も候補に表示します"],
+  "按住語音輸入鍵說話，放開後輸入；連按兩下則持續錄音": ["按住语音输入键说话，放开后输入；连按两下则持续录音", "Hold to speak and release to insert. Double-tap for continuous recording.", "押しながら話し、離すと入力します。連続録音は二度押しします"],
+  "開啟語音輸入時只用來錄音，App 收不到": ["开启语音输入时只用来录音，App 收不到", "While enabled, this key is reserved for recording.", "有効時は録音専用キーになり、アプリには送信されません"],
+  "語音輸入使用的模型；可兩個都下載，切換後立即改用": ["语音输入使用的模型；可两个都下载，切换后立即改用", "Download both models and switch between them instantly.", "両方のモデルをダウンロードしてすぐに切り替えられます"],
+  "開啟選字時，先選游標前或游標後的詞": ["开启选字时，先选游标前或游标后的词", "Select the word before or after the cursor first.", "カーソルの前後どちらの単語から選択するかを指定します"],
+  "選字後移到下一個可能選錯的字": ["选字后移到下一个可能选错的字", "Jump to the next possible error after selecting a candidate.", "選択後に次の誤変換候補へ移動します"],
+  "送出後列出常接的詞，Shift 加數字選取": ["送出后列出常接的词，Shift 加数字选取", "Show likely next words after committing. Select with Shift and a number.", "確定後に予測候補を表示します。Shift と数字で選択します"],
+  "選字時用這些鍵選取；設為字母時，選字中按這些字母不會接著打字": ["选字时用这些键选取；设为字母时，选字中按这些字母不会接着打字", "These keys select candidates. Letter keys will not enter text during selection.", "候補選択に使うキーです。選択中は指定した文字キーで入力できません"],
+  "打字時用數字鍵盤選候選列的字": ["打字时用数字键盘选候选列的字", "Use the numeric keypad to select candidates while typing.", "入力中はテンキーで候補を選択します"],
+  "在候選視窗上捲動時逐列移動": ["在候选视窗上卷动时逐列移动", "Scroll one row at a time in the candidate window.", "候補ウィンドウで一行ずつスクロールします"],
+  "組字時按空白鍵的動作；注音還沒打完時一律當作一聲，選「無動作」時按 ↓ 選字": ["组字时按空白键的动作；注音还没打完时一律当作一声，选「无动作」时按 ↓ 选字", "Space marks the first tone in incomplete Zhuyin. With no action assigned, use ↓ to select.", "注音の入力途中では第一声になります。動作なしの場合は ↓ で候補を選択します"],
+  "組字時按 Enter 的動作；送出整句會把沒加聲調的音節也換成字": ["组字时按 Enter 的动作；送出整句会把没加声调的音节也换成字", "Committing the sentence also converts syllables without tones.", "文全体を確定すると声調のない音節も変換します"],
+  "組字時用 Shift+方向鍵加入自訂詞後的游標位置": ["组字时用 Shift+方向键加入自订词后的游标位置", "Cursor position after adding a word with Shift and arrow keys.", "Shift と矢印で単語を追加した後のカーソル位置です"],
+  "關閉後可按 ↓ 選字，整句預覽仍依下方設定顯示": ["关闭后可按 ↓ 选字，整句预览仍依下方设定显示", "When off, press ↓ to select. Sentence preview follows the settings below.", "オフの場合は ↓ で選択します。文のプレビューは下の設定に従います"],
+  "直式一行一個候選字，↑↓ 選字，←→ 換頁": ["直式一行一个候选字，↑↓ 选字，←→ 换页", "In vertical layout, use ↑↓ to select and ←→ to change pages.", "縦表示では ↑↓ で選択し、←→ でページを移動します"],
+  "自動隨候選字長短排列；固定時每格等寬": ["自动随候选字长短排列；固定时每格等宽", "Automatic fits each candidate. Fixed uses equal widths.", "自動では候補の長さに合わせ、固定では幅を揃えます"],
+  "模糊需要 KDE、GNOME、niri，或開了輸入法模糊的 Hyprland。": ["模糊需要 KDE、GNOME、niri，或开了输入法模糊的 Hyprland。", "Blur requires KDE, GNOME, niri or Hyprland with input method blur enabled.", "ぼかしには KDE、GNOME、niri または入力メソッドのぼかしを有効にした Hyprland が必要です。"],
+  "切換語言、全半形或繁簡時，在游標旁顯示目前的模式": ["切换语言、全半形或繁简时，在游标旁显示目前的模式", "Show the current mode by the cursor when switching language, width or script.", "言語、文字幅、字体を切り替えたときにカーソル付近にモードを表示します"],
+  "切換語言或全形時的浮動提示顏色": ["切换语言或全形时的浮动提示颜色", "Color of the language and width indicator.", "言語や全角・半角の切り替え表示の色です"],
+  "關閉後，浮動提示只顯示語言圖示，仍可切換全半形": ["关闭后，浮动提示只显示语言图示，仍可切换全半形", "When off, show only the language icon. Width switching remains available.", "オフの場合は言語アイコンのみ表示します。文字幅は引き続き切り替えられます"],
+  "候選視窗上方列出整句，標出可疑字": ["候选视窗上方列出整句，标出可疑字", "Show the sentence above candidates and highlight possible errors.", "候補の上に文を表示し、誤変換の可能性がある文字を強調します"],
+  "整句只顯示在候選視窗，App 內先放一個空白": ["整句只显示在候选视窗，App 内先放一个空白", "Show composition in the candidate window and insert a temporary space in the app.", "文は候補ウィンドウだけに表示し、アプリには一時的に空白を挿入します"],
+  "選過的字之後排在前面": ["选过的字之后排在前面", "Rank previously selected words higher.", "以前選択した単語を優先します"],
+  "每行一個詞，可只寫詞或附注音／拼音，如 小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ": ["每行一个词，可只写词或附注音／拼音，如 小键 ㄒㄧㄠˇ-ㄐㄧㄢˋ", "One word per line, optionally followed by Zhuyin or Pinyin, e.g. 小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ", "一行に一語。注音やピンインを追加できます。例：小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ"],
+  "選字時按 Delete 也會加入": ["选字时按 Delete 也会加入", "Press Delete during selection to add a word here.", "候補選択中に Delete でも追加できます"],
+  "每行一個詞和讀音，如 漢字 か-ん-じ": ["每行一个词和读音，如 汉字 か-ん-じ", "One word and reading per line, e.g. 漢字 か-ん-じ", "一行に単語と読みを入力します。例：漢字 か-ん-じ"],
+  "自訂詞、排除詞與選字紀錄存放處": ["自订词、排除词与选字纪录存放处", "Stores custom words, exclusions and selection history.", "登録単語、除外単語、選択履歴の保存場所です"],
+// End generated messages
+]

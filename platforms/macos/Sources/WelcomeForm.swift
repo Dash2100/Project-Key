@@ -63,6 +63,9 @@ private func Property<T>(of source: TISInputSource, _ key: CFString) -> T? {
 }
 
 struct WelcomeForm: View {
+  @AppStorage("InterfaceLanguage") private var interfaceLanguage = 0
+  private func ui(_ source: String) -> String { interfaceText(source, interfaceLanguage) }
+
   @ObservedObject var inputSource: InputSourceState
   @ObservedObject var models: ModelsUpdater
   @State var tried = ""
@@ -84,22 +87,24 @@ struct WelcomeForm: View {
       HStack(spacing: 12) {
         Logo().frame(width: 48, height: 48)
         Text("Project Key").font(.system(size: 22, weight: .semibold))
+        Spacer()
+        InterfacePicker(language: $interfaceLanguage).labelsHidden().fixedSize()
       }
 
       VStack(spacing: 0) {
-        StepRow(mark: mark(.add), title: "加入輸入方式") {
+        StepRow(mark: mark(.add), title: ui("加入輸入方式")) {
           if step == .add {
-            Button("加入") { withAnimation(.easeOut(duration: 0.2)) { inputSource.enable() } }
+            Button(ui("加入")) { withAnimation(.easeOut(duration: 0.2)) { inputSource.enable() } }
               .buttonStyle(.borderedProminent)
               .keyboardShortcut(.defaultAction)
           } else {
-            Text("已加入").foregroundStyle(.secondary)
+            Text(ui("已加入")).foregroundStyle(.secondary)
           }
         }
         Divider().padding(.leading, 46)
-        StepRow(mark: mark(.switchTo), title: "切換到 Project Key") {
+        StepRow(mark: mark(.switchTo), title: ui("切換到 Project Key")) {
           if step.rawValue > Step.switchTo.rawValue {
-            Text("使用中").foregroundStyle(.secondary)
+            Text(ui("使用中")).foregroundStyle(.secondary)
           } else {
             HStack(spacing: 4) { Keycap("⌃"); Keycap("Space") }
               .opacity(step == .switchTo ? 1 : 0.55)
@@ -107,12 +112,12 @@ struct WelcomeForm: View {
         }
         Divider().padding(.leading, 46)
         VStack(alignment: .leading, spacing: 10) {
-          StepRow(mark: mark(.tryIt), title: "試打") { EmptyView() }
+          StepRow(mark: mark(.tryIt), title: ui("試打")) { EmptyView() }
             .padding(.bottom, -14)
           HStack(spacing: 14) {
-            Hint(key: "Space", label: "選字")
-            Hint(key: "Enter", label: "送出")
-            Hint(key: "⇧", label: "單按切換語言")
+            Hint(key: "Space", label: ui("選字"))
+            Hint(key: "Enter", label: ui("送出"))
+            Hint(key: "⇧", label: ui("單按切換語言"))
           }
           .padding(.leading, 46)
           TextEditor(text: $tried)
@@ -137,7 +142,7 @@ struct WelcomeForm: View {
       // The newest 選字模型 is downloaded.
       VStack(spacing: 0) {
         HStack {
-          Text("選字模型").font(.system(size: 14))
+          Text(ui("選字模型")).font(.system(size: 14))
           Spacer()
           ModelsState(updater: models).foregroundStyle(.secondary)
         }
@@ -148,12 +153,12 @@ struct WelcomeForm: View {
       .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color(nsColor: .separatorColor).opacity(0.6)))
 
       HStack {
-        Button("設定…", action: showSettings).buttonStyle(.link)
+        Button(ui("設定…"), action: showSettings).buttonStyle(.link)
         Spacer()
         if step == .done {
-          Button("完成", action: close).buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+          Button(ui("完成"), action: close).buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
         } else {
-          Button("完成", action: close).buttonStyle(.bordered)
+          Button(ui("完成"), action: close).buttonStyle(.bordered)
         }
       }
     }

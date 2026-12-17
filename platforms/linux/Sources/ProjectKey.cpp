@@ -1,3 +1,4 @@
+#include "../Settings/Messages.h"
 // The Fcitx5 addon: each input context gets a Controller (core/engine), whose
 // composition becomes the preedit. Its candidates, proof row and 中／英 badge go
 // into Project Key's own windows (Panel.cpp), which look like the macOS and
@@ -1393,6 +1394,8 @@ class Engine : public fcitx::InputMethodEngineV2 {
   void syncMenu(fcitx::InputContext* ic) {
     fcitx::StatusArea& menu = ic->statusArea();
     menu.clearGroup(fcitx::StatusGroup::InputMethod);
+    Interface::selection = Interface::Read();
+    checkAction_.setShortText(Interface::Tr("檢查 Project Key 安裝"));
     std::string release = settings_.flag(Setting::kCheckForUpdates) ? newerRelease_ : "";
     for (const MenuItem& item : InputMenu(SwitchesScript(settings_), WritesSimplified(environment_), environment_.fullWidth, release, settings_.flag(Setting::kFullWidthToggle))) {
       auto [at, made] = menuActions_.try_emplace(item.command);
@@ -1402,7 +1405,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
         action.connect<fcitx::SimpleAction::Activated>([this, command = item.command](fcitx::InputContext* ic) { runMenuCommand(command, ic); });
         instance_->userInterfaceManager().registerAction("projectkey-menu-" + std::to_string(static_cast<unsigned>(item.command)), &action);
       }
-      action.setShortText(item.title);
+      action.setShortText(Interface::Tr(item.title.c_str()));
       action.setCheckable(item.checkable);
       action.setChecked(item.checked);
       menu.addAction(fcitx::StatusGroup::InputMethod, &action);

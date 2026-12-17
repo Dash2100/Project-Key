@@ -14,6 +14,7 @@
 #include "Common/Layout.h"
 #include "Common/Win.h"
 #include "common/InputMenu.h"
+#include "common/InterfaceMessages.h"
 #include "TextService/Globals.h"
 #include "TextService/TextService.h"
 
@@ -22,6 +23,17 @@ using Microsoft::WRL::ComPtr;
 namespace ProjectKey {
 
 namespace {
+int MenuLanguage() {
+  DWORD value = 0, size = sizeof(value);
+  if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\ProjectKey", L"InterfaceLanguage", RRF_RT_REG_DWORD,
+                   nullptr, &value, &size) == ERROR_SUCCESS && value >= 1 && value <= 4)
+    return static_cast<int>(value - 1);
+  LANGID id = GetUserDefaultUILanguage();
+  if (PRIMARYLANGID(id) == LANG_JAPANESE) return 3;
+  if (PRIMARYLANGID(id) != LANG_CHINESE) return 2;
+  return SUBLANGID(id) == SUBLANG_CHINESE_SIMPLIFIED || SUBLANGID(id) == SUBLANG_CHINESE_SINGAPORE;
+}
+
 
 constexpr DWORD kSinkCookie = 1;
 // The taskbar's input mode item; the SDK documents it but declares it in no header.
@@ -196,11 +208,12 @@ STDMETHODIMP LangBarButton::OnClick(TfLBIClick click, POINT point, const RECT*) 
     return S_OK;
   }
   HMENU menu = CreatePopupMenu();
+  const int language = MenuLanguage();
   for (const MenuItem& item : InputMenu(simplifiedOffered_, simplified_, fullWidth_, release_, widthOffered_)) {
     if (item.command == MenuCommand::kSeparator) {
       AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     } else {
-      AppendMenuW(menu, MF_STRING | (item.checked ? MF_CHECKED : 0), static_cast<UINT>(item.command), Widen(item.title).c_str());
+      AppendMenuW(menu, MF_STRING | (item.checked ? MF_CHECKED : 0), static_cast<UINT>(item.command), Widen(Interface::Translate(item.title.c_str(), language)).c_str());
     }
   }
   HWND owner = GetForegroundWindow();
@@ -212,12 +225,13 @@ STDMETHODIMP LangBarButton::OnClick(TfLBIClick click, POINT point, const RECT*) 
 
 STDMETHODIMP LangBarButton::InitMenu(ITfMenu* menu) {
   if (!menu) return E_INVALIDARG;
+  const int language = MenuLanguage();
   for (const MenuItem& item : InputMenu(simplifiedOffered_, simplified_, fullWidth_, release_, widthOffered_)) {
     if (item.command == MenuCommand::kSeparator) {
       menu->AddMenuItem(0, TF_LBMENUF_SEPARATOR, nullptr, nullptr, nullptr, 0, nullptr);
       continue;
     }
-    std::wstring title = Widen(item.title);
+    std::wstring title = Widen(Interface::Translate(item.title.c_str(), language));
     menu->AddMenuItem(static_cast<UINT>(item.command), item.checked ? TF_LBMENUF_CHECKED : 0, nullptr, nullptr, title.c_str(),
                       static_cast<ULONG>(title.size()), nullptr);
   }

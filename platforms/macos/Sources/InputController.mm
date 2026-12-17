@@ -33,6 +33,7 @@
 #include "DiagLog.h"
 #include "common/CaretTracker.h"
 #include "common/InputMenu.h"
+#include "common/InterfaceMessages.h"
 #include "model/Models.h"
 #include "common/Update.h"
 
@@ -1453,6 +1454,9 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
   NSMenu *menu = [[NSMenu alloc] init];
   const ProjectKey::Settings &settings = *SharedEnvironment().settings;
   std::string release = gNewerRelease && settings.flag(ProjectKey::Setting::kCheckForUpdates) ? gNewerRelease.UTF8String : "";
+  NSInteger choice = [NSUserDefaults.standardUserDefaults integerForKey:@"InterfaceLanguage"];
+  NSString *locale = NSLocale.preferredLanguages.firstObject;
+  int language = choice ? (int)choice - 1 : [locale hasPrefix:@"ja"] ? 3 : ![locale hasPrefix:@"zh"] ? 2 : [locale containsString:@"Hans"] ? 1 : 0;
   for (const ProjectKey::MenuItem &item : ProjectKey::InputMenu(ProjectKey::SwitchesScript(settings),
                                                                 ProjectKey::WritesSimplified(SharedEnvironment()), SharedEnvironment().fullWidth, release,
                                                                 settings.flag(ProjectKey::Setting::kFullWidthToggle))) {
@@ -1460,7 +1464,7 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
       [menu addItem:NSMenuItem.separatorItem];
       continue;
     }
-    NSMenuItem *added = [menu addItemWithTitle:@(item.title.c_str()) action:MenuAction(item.command) keyEquivalent:@""];
+    NSMenuItem *added = [menu addItemWithTitle:@(Interface::Translate(item.title.c_str(), language)) action:MenuAction(item.command) keyEquivalent:@""];
     added.state = item.checked ? NSControlStateValueOn : NSControlStateValueOff;
   }
   return menu;

@@ -38,6 +38,7 @@
 #include <QScreen>
 #include <QScrollArea>
 #include <QStackedWidget>
+#include <QResizeEvent>
 #include <QListWidget>
 #include <QScrollBar>
 #include <QMessageBox>
@@ -57,6 +58,7 @@
 #include <fcitx-utils/key.h>
 
 #include "Rows.h"
+#include "Messages.h"
 
 // One input method in a Fcitx5 group, as its controller sends it: (ss), the name and layout.
 struct GroupEntry {
@@ -934,6 +936,47 @@ InputMethodGroup CurrentGroup(QDBusInterface& controller) {
 }
 
 // The window after installing (--welcome); see kInputMethod in Rows.h.
+void TranslateWindow(QWidget& window) {
+  auto translate = [](QString text) {
+    int start = text.indexOf("　");
+    QString prefix = start == 1 ? text.left(2) : QString();
+    QString suffix = text.endsWith("：") ? "：" : "";
+    auto source = text.mid(prefix.size(), text.size()-prefix.size()-suffix.size()).toUtf8();
+    return prefix + QString::fromUtf8(Interface::Tr(source.constData())) + suffix;
+  };
+  if (window.windowTitle() != "Project Key") window.setWindowTitle(Interface::Tr("Project Key 設定"));
+  auto update = [&](auto* item) {
+    if (!item->property("sourceText").isValid()) item->setProperty("sourceText", item->text());
+    auto source = item->property("sourceText").toString();
+    if (item->text() == source || item->property("translated").toBool()) {
+      auto result = translate(source);
+      if (result != source) item->setProperty("translated", true);
+      if (result != item->text()) item->setText(result);
+    }
+  };
+  for (auto* label : window.findChildren<QLabel*>()) if (!label->text().isEmpty()) update(label);
+  for (auto* button : window.findChildren<QAbstractButton*>()) update(button);
+  for (auto* list : window.findChildren<QListWidget*>()) {
+    for (int i = 0; i < list->count(); ++i) {
+      auto* item = list->item(i);
+      if (!item->data(Qt::UserRole+1).isValid()) item->setData(Qt::UserRole+1,item->text());
+      item->setText(translate(item->data(Qt::UserRole+1).toString()));
+    }
+  }
+}
+
+QComboBox* LanguageChoice(QWidget& window) {
+  auto* choice = new QComboBox;
+  choice->addItems({Interface::Tr("跟隨系統"), "繁體中文", "简体中文", "English", "日本語"});
+  choice->setCurrentIndex(Interface::selection);
+  QObject::connect(choice, qOverload<int>(&QComboBox::currentIndexChanged), &window, [choice,&window](int i) {
+    Interface::Set(i);
+    choice->setItemText(0, Interface::Tr("跟隨系統"));
+    TranslateWindow(window);
+  });
+  return choice;
+}
+
 int Welcome(QApplication& app, QDBusInterface& controller) {
   qDBusRegisterMetaType<GroupEntry>();
   qDBusRegisterMetaType<QList<GroupEntry>>();
@@ -954,6 +997,7 @@ int Welcome(QApplication& app, QDBusInterface& controller) {
   title->setFont(titleFont);
   header->addWidget(title);
   header->addStretch();
+  header->addWidget(LanguageChoice(window));
   layout->addLayout(header);
 
   auto* steps = new QFrame;
@@ -1022,7 +1066,7 @@ int Welcome(QApplication& app, QDBusInterface& controller) {
     QDBusReply<QString> current = controller.call("CurrentInputMethod");
     int now = WelcomeStep(isAdded, isAdded && current.isValid() && current.value() == kInputMethod, tried);
     // Fcitx5 not running, or running without the addon it would add.
-    added->setText(isAdded ? "已加入" : group.name.isEmpty() ? "Fcitx5 沒有執行" : "請重新啟動 Fcitx5");
+    added->setText(Interface::Tr(isAdded ? "已加入" : group.name.isEmpty() ? "Fcitx5 沒有執行" : "請重新啟動 Fcitx5"));
     added->setVisible(now > 0 || group.name.isEmpty() || addFailed);
     add->setVisible(now == 0 && !group.name.isEmpty() && !addFailed);
     if (now == step) return;
@@ -1061,9 +1105,21 @@ int Welcome(QApplication& app, QDBusInterface& controller) {
   poll.start(500);
   refresh();
   window.setFixedWidth(520);
+  TranslateWindow(window);
   window.show();
   return app.exec();
 }
+
+// Keep the two input forms readable on small displays and with large fonts.
+class InputColumns : public QWidget {
+ public:
+  QBoxLayout* columns = new QBoxLayout(QBoxLayout::LeftToRight, this);
+ protected:
+  void resizeEvent(QResizeEvent* event) override {
+    QWidget::resizeEvent(event);
+    columns->setDirection(width() < 650 ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+  }
+};
 
 }  // namespace
 
@@ -1098,21 +1154,19 @@ int main(int argc, char** argv) {
   auto* stack = new QStackedWidget;
   split->addWidget(stack);
   std::vector<QScrollArea*> pages;
-  auto page = [sidebar, stack, &pages](const char* title, const char* icon, bool startsRun) {
-    if (startsRun) {
-      // A gap above each run but the first, as on the other platforms.
-      auto* gap = new QListWidgetItem(sidebar);
-      gap->setFlags(Qt::NoItemFlags);
-      gap->setSizeHint(QSize(0, 10));
+  auto page = [sidebar, stack, &pages](const char* title, const char* icon, const char* category) {
+    if (category) {
+      auto* heading = new QListWidgetItem(category, sidebar);
+      heading->setFlags(Qt::NoItemFlags);
+      QFont font = sidebar->font();
+      font.setBold(true);
+      heading->setFont(font);
     }
-    if (icon) {
-      auto* item = new QListWidgetItem(title, sidebar);
-      QString name = QString::fromUtf8(icon);
-      item->setIcon(QIcon::fromTheme(name, QIcon::fromTheme(name.section("-symbolic", 0, 0))));
-      item->setData(Qt::UserRole, stack->count());
-    }
+    QString name = QString::fromUtf8(icon);
+    auto* item = new QListWidgetItem(name.size() == 1 ? name + "　" + title : QString(title), sidebar);
+    if (name.size() > 1) item->setIcon(QIcon::fromTheme(name, QIcon::fromTheme(name.section("-symbolic", 0, 0))));
+    item->setData(Qt::UserRole, stack->count());
     auto* scroll = new QScrollArea;
-    scroll->setObjectName(title);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setWidgetResizable(true);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -1177,7 +1231,7 @@ int main(int argc, char** argv) {
     QVariantMap saved = ReadConfig(controller);
     if (!saved.isEmpty()) refreshEnabled(saved);
   };
-  auto addToggle = [&](QFormLayout* target, const Row& row) {
+  auto addToggle = [&](QFormLayout* target, const Row& row, bool inlineControl = false) {
     QString key = row.key;
     auto* box = new QCheckBox(row.title);
     box->setChecked(Text(config.value(key)) == "True");
@@ -1196,29 +1250,21 @@ int main(int argc, char** argv) {
       QSignalBlocker quiet(box);
       box->setChecked(Text(config.value(key)) == "True");
     });
-    target->addRow(QString(), box);
+    if (!inlineControl) target->addRow(QString(), box);
     toggles[key] = box;
   };
   // A row enabled only while the toggle it is enabled with is on: its field and label alike.
   auto enableWith = [&](QFormLayout* target, const Row& row, QWidget* field) { gated.push_back({target, &row, field}); };
   QVBoxLayout* updatesColumn = nullptr;
-  QVBoxLayout* inputs = nullptr;
-  QString category;
-  auto destination = [stack, sidebar](QString title, QString text) {
-    auto* button = new QPushButton(text);
-    QObject::connect(button, &QPushButton::clicked, [stack, sidebar, title] {
-      const auto matches = sidebar->findItems(title, Qt::MatchExactly);
-      if (!matches.isEmpty()) sidebar->setCurrentItem(matches.first());
-      if (auto* target = stack->findChild<QScrollArea*>(title, Qt::FindDirectChildrenOnly)) stack->setCurrentWidget(target);
-    });
-    return button;
-  };
   for (const Group& section : Groups()) {
+    QVBoxLayout* pageColumn = nullptr;
+    InputColumns* pair = nullptr;
+    QCheckBox* language = nullptr;
     if (section.rows.front().kind == Row::kRestore) {
       // Updates page sits right above 關於 in the final sidebar run.
-      updatesColumn = page("更新", "software-update-available", section.startsRun);
+      updatesColumn = page("更新", "software-update-available", "系統");
       // 重設 goes under 關於, below a line and a bold heading.
-      QVBoxLayout* column = page("關於", section.icon, false);
+      QVBoxLayout* column = page("關於", section.icon, nullptr);
       about = newForm(column);
       auto* line = new QFrame;
       line->setFrameShape(QFrame::HLine);
@@ -1227,32 +1273,41 @@ int main(int argc, char** argv) {
       form = newForm(column);
       form->addRow(bold(section.title));
     } else {
-      if (section.inputSection) {
-        if (!inputs) inputs = page(kInputSettings, "input-keyboard-symbolic", true);
-        if (category != section.inputSection) {
-          category = section.inputSection;
-          inputs->addWidget(bold(section.inputSection));
-        }
-        QString text = section.title;
-        if (section.glyph) text.prepend(QString(section.glyph) + "　");
-        inputs->addWidget(destination(section.title, text));
-      }
-      auto* column = page(section.title, section.icon, section.startsRun);
-      if (section.inputSection) column->addWidget(destination(kInputSettings, "返回輸入方式"), 0, Qt::AlignLeft);
-      form = newForm(column);
+      pageColumn = page(section.title, section.icon, section.category);
+      form = newForm(pageColumn);
     }
+    if (QString(section.title) == "一般設定") form->addRow("介面語言", LanguageChoice(window));
     QComboBox* shape = nullptr;
     QComboBox* legends = nullptr;
     for (const Row& row : section.rows) {
       QString key = row.key;
       if (row.kind == Row::kHeading) {
+        if (row.section == Row::Section::Zhuyin || row.section == Row::Section::Pinyin) {
+          if (!pair) {
+            pair = new InputColumns;
+            pageColumn->addWidget(pair);
+          }
+          auto* column = new QVBoxLayout;
+          pair->columns->addLayout(column, 1);
+          form = newForm(column);
+          form->setRowWrapPolicy(QFormLayout::WrapLongRows);
+        } else if (row.section == Row::Section::Shared) {
+          form = newForm(pageColumn);
+        }
         // One form keeps the page's controls in one column: the heading is a row of it, a line's
         // height below the rows before it.
         QLabel* heading = bold(row.title);
         if (form->rowCount() > 0) heading->setContentsMargins(0, heading->fontMetrics().height(), 0, 0);
         form->addRow(heading);
       } else if (row.kind == Row::kToggle) {
-        addToggle(form, row);
+        bool keyboard = key == "TraditionalChinese" || key == "Simplified";
+        addToggle(form, row, keyboard);
+        if (keyboard) {
+          language = toggles.at(key);
+          if (row.detail) language->setToolTip(row.detail);
+          enableWith(form, row, language);
+          continue;
+        }
         enableWith(form, row, toggles.at(key));
       } else if (row.kind == Row::kChoice) {
         QStringList values, shown;
@@ -1294,11 +1349,13 @@ int main(int argc, char** argv) {
         auto* method = new QComboBox;
         for (const InputMethod& choice : methods) method->addItem(choice.name);
         auto* layout = new QComboBox;
-        form->addRow(label(row.title), method);
-        auto* layoutLabel = new QLabel;
-        form->addRow(layoutLabel, layout);
-        // The method and its layout, as saved; no layout row when the method has only one.
-        auto show = [&methods, method, layout, layoutLabel, label](size_t chosen, size_t selected) {
+        auto* line = new QHBoxLayout;
+        line->addWidget(language);
+        line->addWidget(method);
+        line->addWidget(layout);
+        form->addRow(line);
+        method->setAccessibleName(row.title);
+        auto show = [&methods, method, layout, language](size_t chosen, size_t selected) {
           const InputMethod& shown = methods[chosen];
           QSignalBlocker quietMethod(method), quietLayout(layout);
           method->setCurrentIndex(static_cast<int>(chosen));
@@ -1307,10 +1364,14 @@ int main(int argc, char** argv) {
           for (const char* name : shown.shown.empty() ? shown.values : shown.shown) layout->addItem(name);
           layout->setCurrentIndex(static_cast<int>(selected));
           layout->setProperty("saved", static_cast<int>(selected));
-          layoutLabel->setText(label(shown.layoutsTitle));
-          layoutLabel->setVisible(shown.values.size() > 1);
-          layout->setVisible(shown.values.size() > 1);
+          layout->setAccessibleName(shown.layoutsTitle);
+          method->setVisible(language->isChecked());
+          layout->setVisible(language->isChecked() && shown.values.size() > 1);
         };
+        QObject::connect(language, &QCheckBox::toggled, method, [language, method, layout] {
+          method->setVisible(language->isChecked());
+          layout->setVisible(language->isChecked() && layout->count() > 1);
+        });
         auto showSaved = [&methods, key, show](const QVariantMap& config) {
           auto [chosen, selected] = FindLayout(methods, Text(config.value(key)).toStdString());
           show(chosen, selected);
@@ -1461,13 +1522,10 @@ int main(int argc, char** argv) {
       }
       if (row.detail) {
         auto* detail = note(row.detail);
+        if (pair) detail->setWordWrap(true);
         form->addRow(QString(), detail);
         if (row.kind == Row::kToggle) gated.back().detail = detail;
       }
-    }
-    if (section.related) {
-      form->addRow(bold(section.related));
-      for (auto target : section.targets) form->addRow(destination(target, target));
     }
   }
   refreshEnabled(config);
@@ -1570,15 +1628,16 @@ int main(int argc, char** argv) {
   }
   // Each tab as tall as its rows, capped so the scrollable Updates history never stretches the window.
   QScreen* screen = window.screen() ? window.screen() : QGuiApplication::primaryScreen();
-  int room = screen ? std::min(720, screen->availableGeometry().height() - 120) : 720;  // the title bar and the margins
+  int room = screen ? std::min(740, screen->availableGeometry().height() - 100) : 740;  // the title bar and the margins
   for (QScrollArea* scroll : pages) {
     scroll->widget()->setMinimumWidth(460);
     QSize size = scroll->widget()->sizeHint();
     int bar = size.height() > room ? scroll->verticalScrollBar()->sizeHint().width() : 0;
-    scroll->setMinimumSize(size.width() + bar, std::min(size.height(), room));
+    scroll->setMinimumSize(scroll == pages.front() ? 480 : size.width() + bar, std::min(size.height(), room));
   }
-  sidebar->setCurrentRow(0);
-  window.adjustSize();
+  sidebar->setCurrentRow(1);  // First item after the language heading.
+  window.resize(screen ? std::min(940, screen->availableGeometry().width() - 32) : 940, room);
+  TranslateWindow(window);
   window.show();
   return QApplication::exec();
 }

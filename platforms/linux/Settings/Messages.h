@@ -1,0 +1,40 @@
+#pragma once
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <string_view>
+
+#include "../../../core/engine/common/InterfaceMessages.h"
+namespace Interface {
+inline auto Path() {
+  auto dir = std::getenv("XDG_CONFIG_HOME");
+  auto home = std::getenv("HOME");
+  return (dir && *dir ? std::filesystem::path(dir) : std::filesystem::path(home ? home : "/") / ".config") / "projectkey/interface-language";
+}
+inline int Read() {
+  int value;
+  return std::ifstream(Path()) >> value && value >= 0 && value <= 4 ? value : 0;
+}
+inline int selection = Read();
+inline void Set(int value) {
+  std::error_code error;
+  std::filesystem::create_directories(Path().parent_path(), error);
+  if (!error && std::ofstream(Path()) << value) selection = value;
+}
+inline int Language() {
+  if (selection) return selection - 1;
+  for (auto key : {"LC_ALL", "LC_MESSAGES", "LANG"}) {
+    auto env = std::getenv(key);
+    if (!env || !*env) continue;
+    std::string_view locale(env);
+    if (locale.substr(0,2) == "ja") return 3;
+    if (locale.substr(0,2) != "zh") return 2;
+    return locale.find("CN") != locale.npos || locale.find("SG") != locale.npos || locale.find("Hans") != locale.npos;
+  }
+  return 2;
+}
+inline const char* Tr(const char* source) {
+  return Translate(source, Language());
+}
+}

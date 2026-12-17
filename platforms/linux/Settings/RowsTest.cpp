@@ -100,13 +100,31 @@ int main() {
       {"TraditionalChinese", "True"}, {"Japanese", "關閉"}, {"KeyboardLayout", "大千"}, {"SimplifiedKeyboardLayout", "與繁體相同"}};
   std::map<std::string, const Row*> rows;
   std::map<std::string, std::string> pages;
+  std::map<std::string, std::string> sections;
+  std::vector<std::string> languages;
+  std::vector<Row::Section> chineseGroups;
   for (const Group& group : Groups()) {
+    if (languages.size() < 3) languages.emplace_back(group.title);
+    std::string heading;
     for (const Row& row : group.rows) {
+      if (row.kind == Row::kHeading) {
+        heading = row.title;
+        if (std::string(group.title) == kInputSettings) chineseGroups.push_back(row.section);
+      }
       if (!*row.key) continue;
+      if (group.title == std::string(kInputSettings)) sections[row.key] = heading;
       assert(rows.emplace(row.key, &row).second);
       pages[row.key] = group.title;
     }
   }
+  assert((languages == std::vector<std::string>{"中文", "英文", "日文"}));
+  assert((chineseGroups == std::vector<Row::Section>{Row::Section::Keyboards, Row::Section::Zhuyin,
+                                                     Row::Section::Pinyin, Row::Section::Shared}));
+  auto readLanguage = [&](const std::string& key) { return config[key]; };
+  assert(TurnsOffLastLanguage("TraditionalChinese", "False", readLanguage));
+  config["Simplified"] = "True";
+  assert(!TurnsOffLastLanguage("TraditionalChinese", "False", readLanguage));
+  config.erase("Simplified");
   auto enabled = [&](const char* key) {
     return RowEnabled(*rows.at(key), [&](const std::string& name) { return config[name]; });
   };
@@ -121,13 +139,13 @@ int main() {
   assert(pages.at("ModePerApp") == "一般設定" && pages.at("Juche") == "一般設定");
   assert(pages.at("CapsLockToggle") == "英文" && pages.at("EnglishPhraseFirst") == "英文");
   assert(pages.at("RememberChoices") == kLearning);
-  assert(pages.at("BoBan") == "注音" && pages.at("OmitTones") == "注音");
-  assert(pages.at("DigitPicks") == "拼音與雙拼" && pages.at("ShuangpinKeys") == "拼音與雙拼");
+  assert(sections.at("BoBan") == "注音" && sections.at("OmitTones") == "注音");
+  assert(sections.at("DigitPicks") == "拼音與雙拼" && sections.at("ShuangpinKeys") == "拼音與雙拼");
   assert(pages.at("Japanese") == "日文" && pages.at("JapaneseTraditional") == "日文");
-  assert(pages.at("KeyboardLayout") == "繁體中文" && pages.at("SimplifiedKeyboardLayout") == "簡體中文");
-  assert(pages.at("TabSwitchesMode") == "Tab 轉換");
+  assert(sections.at("KeyboardLayout") == "中文鍵盤" && sections.at("SimplifiedKeyboardLayout") == "中文鍵盤");
+  assert(pages.at("TabSwitchesMode") == "快捷鍵");
   assert(pages.at("TypingStats") == "打字統計" && !enabled("SwitchLife"));
-  assert(pages.at("MixedInput") == "中文共用" && enabled("MixedInput"));
+  assert(sections.at("MixedInput") == "中文共用" && enabled("MixedInput"));
   config["BoBan"] = "True";
   assert(!enabled("MixedInput"));
   config.erase("BoBan");
