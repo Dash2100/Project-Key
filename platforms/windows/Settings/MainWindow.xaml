@@ -170,6 +170,9 @@
           <tk:SettingsCard x:Name="FuzzySoundsCard" Header="近似音" Description="ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出">
             <ToggleSwitch x:Name="FuzzySounds" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
+          <tk:SettingsCard x:Name="MixedInputCard" Header="中英混打" Description="中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub">
+            <ToggleSwitch x:Name="MixedInput" OffContent="關閉" OnContent="開啟" />
+          </tk:SettingsCard>
           <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="Tab 轉換" />
           <!-- Enabled while 英文 is on. -->
           <tk:SettingsCard x:Name="EnglishToZhuyinCard" Header="英文轉中文或日文" Description="用英文輸入 ji3，按 Tab 成「我」，開日文時 kitte 成「切手」">

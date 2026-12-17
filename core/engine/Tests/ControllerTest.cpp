@@ -4413,6 +4413,42 @@ int main(int argc, char** argv) {
     assert(typeAndReturn("vm ul4") == "需要");
     assert(typeAndReturn("vm,6g/ ") == "學生");
     assert(typeAndReturn("cp3cl3") == "很好");
+
+    // Setting::kMixedInput (中英混打): ON by default; turning it OFF disables inline English & mixed words
+    // in both Zhuyin and Pinyin while keeping explicit Tab conversion intact.
+    assert(settings.flag(Setting::kMixedInput));
+    assert(typeAndReturn("cp56") == "CP值");
+    settings.set(Setting::kMixedInput, 0);
+    assert(typeAndReturn("open json") != "open JSON");
+    assert(typeAndReturn("cp56") != "CP值");
+    // Explicit Tab still converts English when ZhuyinToEnglish is ON.
+    engClient.committed.clear();
+    engClient.marked.clear();
+    engCtrl.reset();
+    Type(engCtrl, "hello");
+    assert(engCtrl.handleKey(Special(ProjectKey::Key::kTab)));
+    assert(engClient.committed == "hello");
+    engEnv.englishMode = false;
+    // Pinyin mode also stops offering mixed/English candidates when MixedInput is OFF.
+    settings.set(Setting::kKeyboardLayout, 5);
+    engClient.committed.clear();
+    engCtrl.reset();
+    Type(engCtrl, "cpzhi");
+    assert(engClient.panel.rows.empty() || engClient.panel.rows.front().front() != "CP值");
+    assert(engCtrl.handleKey(Special(ProjectKey::Key::kSpace)));
+    assert(engClient.committed != "CP值");
+    settings.set(Setting::kMixedInput, 1);
+    engClient.committed.clear();
+    engCtrl.reset();
+    Type(engCtrl, "cpzhi");
+    assert(!engClient.panel.rows.empty() && engClient.panel.rows.front().front() == "CP值");
+    assert(engCtrl.handleKey(Special(ProjectKey::Key::kSpace)));
+    assert(engClient.committed == "CP值");
+    settings.remove(Setting::kKeyboardLayout);
+    settings.remove(Setting::kMixedInput);
+    // Turning MixedInput back ON immediately restores Zhuyin mixed input.
+    assert(typeAndReturn("open json") == "open JSON");
+    assert(typeAndReturn("cp56") == "CP值");
   }
 
   std::printf("ControllerTest passed\n");

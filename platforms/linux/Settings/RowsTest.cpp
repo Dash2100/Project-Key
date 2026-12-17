@@ -111,6 +111,10 @@ int main() {
     return RowEnabled(*rows.at(key), [&](const std::string& name) { return config[name]; });
   };
   assert(pages.at("TypingStats") == "打字統計" && !enabled("SwitchLife"));
+  assert(pages.at("MixedInput") == "打字" && enabled("MixedInput"));
+  config["BoBan"] = "True";
+  assert(!enabled("MixedInput"));
+  config.erase("BoBan");
   // 自訂選字鍵 (#56): its field only with 自訂 chosen, and nine different letters or digits.
   assert(!enabled(kCustomSelectionKeys));
   config["SelectionKeys"] = "自訂";

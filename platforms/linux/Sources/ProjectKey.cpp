@@ -198,6 +198,7 @@ FCITX_CONFIGURATION(
     fcitx::Option<bool> omitTones{this, "OmitTones", "省略聲調", DefaultFlag(Setting::kOmitTones)};
     fcitx::Option<bool> abbreviated{this, "Abbreviated", "簡拼", DefaultFlag(Setting::kAbbreviated)};
     fcitx::Option<bool> fuzzySounds{this, "FuzzySounds", "近似音", DefaultFlag(Setting::kFuzzySounds)};
+    fcitx::Option<bool> mixedInput{this, "MixedInput", "中英混打", DefaultFlag(Setting::kMixedInput)};
     fcitx::Option<bool> emojiList{this, "EmojiList", "表情符號表", DefaultFlag(Setting::kEmojiList)};
     // ~, the engine's own (Setting::kEmojiList), or any other the settings record (Settings/Rows.h's RecordedKey).
     fcitx::Option<fcitx::Key, fcitx::KeyConstrain> emojiKey{
@@ -283,6 +284,7 @@ class ConfigSettings : public Settings {
       case Setting::kBoBan: return *config_.boBan;
       case Setting::kOmitTones: return *config_.omitTones;
       case Setting::kFuzzySounds: return *config_.fuzzySounds;
+      case Setting::kMixedInput: return *config_.mixedInput;
       // The engine opens the list on ~ itself; another key is KeyEvent::emojiList.
       case Setting::kEmojiList: return *config_.emojiList && *config_.emojiKey == fcitx::Key(FcitxKey_asciitilde);
       case Setting::kAssociatedPhrases: return *config_.associatedPhrases;

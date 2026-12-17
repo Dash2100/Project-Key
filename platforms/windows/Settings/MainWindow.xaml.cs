@@ -143,6 +143,7 @@ public sealed partial class MainWindow : Window {
     Bind(EnglishToZhuyin, "EnglishToZhuyin");
     Bind(ZhuyinToEnglish, "ZhuyinToEnglish");
     Bind(EnglishPhraseFirst, "EnglishPhraseFirst", false);
+    Bind(MixedInput, "MixedInput", true);
     Bind(TabSwitchesMode, "TabSwitchesMode");
     Bind(Dictation, "Dictation", false);
     Bind(TraditionalChinese, "TraditionalChinese");
@@ -210,7 +211,7 @@ public sealed partial class MainWindow : Window {
       CompositionLimitCard.IsEnabled = ShuangpinKeysCard.IsEnabled = hasPinyin;
       BoBanCard.IsEnabled = hasZhuyin;
       OmitTonesCard.IsEnabled = canOmitTones;
-      AbbreviatedCard.IsEnabled = AssociatedPhrasesCard.IsEnabled = chineseSentence;
+      AbbreviatedCard.IsEnabled = AssociatedPhrasesCard.IsEnabled = MixedInputCard.IsEnabled = chineseSentence;
       SpaceActionCard.IsEnabled = zhuyinSentence;
       CandidatePositionCard.IsEnabled = ReturnActionCard.IsEnabled = AddWordCursorCard.IsEnabled = TypingCandidatesCard.IsEnabled = sentenceInput;
       KeypadPicksCard.IsEnabled = canPickByKeypad;

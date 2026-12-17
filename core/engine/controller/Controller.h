@@ -325,6 +325,7 @@ class Controller {
     bool openWord = false;
     bool zhuyinToEnglish = false;
     bool englishPhraseFirst = false;
+    bool mixedInput = true;
     bool boBan = false;
     int keyboardLayout = 0;
     int japanese = 0;

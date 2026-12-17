@@ -89,6 +89,7 @@ void Controller::makeComposer() {
   bool openWord = !single && env_.settings->get(Setting::kReturnAction) == 1;
   bool zhuyinToEnglish = !single && env_.settings->flag(Setting::kZhuyinToEnglish);
   bool englishPhraseFirst = zhuyinToEnglish && env_.settings->flag(Setting::kEnglishPhraseFirst);
+  bool mixedInput = !single && env_.settings->flag(Setting::kMixedInput);
   if (!ChineseOn(*env_.settings)) loadJapanese(/*pairs=*/true);  // 日 alone: what is typed from the start
   int japanese = JapaneseModeActive(env_) ? env_.settings->get(Setting::kJapanese) : 0;
   if (!env_.settings->flag(Setting::kFullWidthToggle)) env_.fullWidth = false;  // turned off while it was on
@@ -96,7 +97,7 @@ void Controller::makeComposer() {
   if (env_.lm) env_.lm->setJuche(env_.settings->flag(Setting::kJuche));  // a new composition looks dates up again
   // The composer keeps the words it looked up, so new user phrases need a new one.
   ComposerSpec next{personal_, abbreviated, omitTones, fuzzy, rememberChoices, openWord,
-                    zhuyinToEnglish, englishPhraseFirst, single, keyboardLayout, japanese,
+                    zhuyinToEnglish, englishPhraseFirst, mixedInput, single, keyboardLayout, japanese,
                     env_.models, env_.userPhrasesVersion};
   if (composer_ && next == spec_) return;
   spec_ = next;
@@ -143,7 +144,7 @@ std::unique_ptr<IComposer> Controller::makeMandarin() const {
                                                    env_.chars, LatticeDecoder::kCharWeight,
                                                    learns ? env_.personal : nullptr, spec_.abbreviated,
                                                    spec_.omitTones, spec_.fuzzy, KeyboardLayout(spec_.keyboardLayout));
-    if (!spec_.boBan) {
+    if (!spec_.boBan && spec_.mixedInput) {
       zhuyin->setMixedConfig(ZhuyinMixedConfig{env_.mixedWords, env_.isEnglish,
                                                spec_.zhuyinToEnglish, spec_.englishPhraseFirst});
     }
@@ -434,6 +435,7 @@ void Controller::updateRomanOffers() {
     return;
   }
   if (keys.size() == 1 && !roman_.literal) return;
+  if (!spec_.mixedInput && !roman_.literal) return;
   static const MixedWords defaults;
   const MixedWords& words = env_.mixedWords ? *env_.mixedWords : defaults;
   bool mixed = false;

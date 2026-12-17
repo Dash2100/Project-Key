@@ -728,7 +728,7 @@ bool RowEnabled(const Row& row, Value value) {
   if (key == "SpaceAction") return zhuyinSentence;
   if (key == "OmitTones") return canOmitTones;
   if (key == "FuzzySounds") return chinese;
-  if (key == "Abbreviated" || key == "AssociatedPhrases") return chineseSentence;
+  if (key == "Abbreviated" || key == "AssociatedPhrases" || key == "MixedInput") return chineseSentence;
   if (key == "KeypadPicks") return canPickByKeypad;
   if (key == kCustomSelectionKeys) return value("SelectionKeys") == "自訂";
   if (key == "CandidatePosition" || key == "TypingCandidates" || key == "ReturnAction" || key == "AddWordCursor") return sentenceInput;
@@ -900,6 +900,7 @@ inline const std::vector<Group>& Groups() {
            {Row::kToggle, "OmitTones", "省略聲調", "ㄕㄉㄜ 直接成「是的」"},
            {Row::kToggle, "Abbreviated", "簡拼", "ㄨㄇ 成「我們」"},
            {Row::kToggle, "FuzzySounds", "近似音", "ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出"},
+           {Row::kToggle, "MixedInput", "中英混打", "中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub"},
            {Row::kHeading, "", "Tab 轉換"},
            {Row::kToggle, "EnglishToZhuyin", "英文轉中文或日文", "用英文輸入 ji3，按 Tab 成「我」，開日文時 kitte 成「切手」", {}, {}, "EnglishMode"},
            {Row::kToggle, "ZhuyinToEnglish", "中文或日文轉英文", "中文或日文（羅馬字）模式打的 hello 按 Tab 成英文，注音也列入候選"},

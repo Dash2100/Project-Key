@@ -26,6 +26,7 @@ struct ContentView: View {
   @AppStorage("OmitTones", store: sharedDefaults) private var omitTones = false
   @AppStorage("Abbreviated", store: sharedDefaults) private var abbreviated = true
   @AppStorage("FuzzySounds", store: sharedDefaults) private var fuzzySounds = false
+  @AppStorage("MixedInput", store: sharedDefaults) private var mixedInput = true
   @AppStorage("AssociatedPhrases", store: sharedDefaults) private var associatedPhrases = true
   @AppStorage("RememberChoices", store: sharedDefaults) private var rememberChoices = true
   @AppStorage("Japanese", store: sharedDefaults) private var japanese = 0  // Setting::kJapanese: 1 romaji, 2 Zhuyin
@@ -86,6 +87,10 @@ struct ContentView: View {
           Toggle(isOn: $fuzzySounds) {
             Text("近似音")
             Text("開啟時，ㄓ/ㄗ、ㄔ/ㄘ、ㄕ/ㄙ、ㄣ/ㄥ、ㄢ/ㄤ 的字也會列出，排在原音之後")
+          }
+          Toggle(isOn: $mixedInput) {
+            Text("中英混打")
+            Text("中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub")
           }
           Toggle(isOn: $associatedPhrases) {
             Text("聯想詞")

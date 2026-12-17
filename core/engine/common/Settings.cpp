@@ -138,6 +138,7 @@ const char* Settings::Name(Setting setting) {
     case Setting::kSelectionKeys: return "SelectionKeys";
     case Setting::kShowModeBadge: return "ShowModeBadge";
     case Setting::kTabSwitchesMode: return "TabSwitchesMode";
+    case Setting::kMixedInput: return "MixedInput";
     case Setting::kCount: break;
   }
   return "";

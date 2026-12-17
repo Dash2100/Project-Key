@@ -271,6 +271,7 @@ struct SettingsForm: View {
   @AppStorage(PKOmitTonesKey) private var omitTones = false
   @AppStorage(PKAbbreviatedKey) private var abbreviated = false
   @AppStorage(PKFuzzySoundsKey) private var fuzzySounds = false
+  @AppStorage(PKMixedInputKey) private var mixedInput = true
   @AppStorage(PKEmojiListKey) private var emojiList = false
   @AppStorage(PKEmojiKeyCodeKey) private var emojiKeyCode = Int(kVK_ANSI_Grave)
   @AppStorage(PKEmojiModifiersKey) private var emojiModifiers = Int(NSEvent.ModifierFlags.shift.rawValue)
@@ -639,6 +640,11 @@ struct SettingsForm: View {
           Text("ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出")
         }
         .disabled(!chinese)
+        Toggle(isOn: $mixedInput) {
+          Text("中英混打").foregroundStyle(sentenceLabel)
+          Text("中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub")
+        }
+        .disabled(!chineseSentence)
       }
       Section("⇥ 轉換") {
         Toggle(isOn: $englishToZhuyin) {

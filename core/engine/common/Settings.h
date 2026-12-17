@@ -87,6 +87,7 @@ enum class Setting {
   kTabSwitchesMode,     // 轉換後切換語言: Tab turning 中 or 日 into English (kZhuyinToEnglish) switches to 英, and
                         // English into 中 or 日 (kEnglishToZhuyin) to that; off, 中 or 日 stays after the English, and
                         // 英 returns once the composition Tab made of English is sent or dropped
+  kMixedInput,          // 中英混打: inline English and mixed Chinese+English words (USB線, CP值, GitHub) while typing Chinese
   kCount,               // not a setting: how many there are, for a platform that registers every default
 };
 
