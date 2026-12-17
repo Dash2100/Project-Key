@@ -988,7 +988,7 @@ GtkWidget* AddOnRow(const AddOn& addOn) {
                      return g_object_get_data(G_OBJECT(label), "models") ? Later<StartModelsDownload>(label, uri, data)
                                                                          : Later<RetryModels>(label, uri, data);
                    })), nullptr);
-  GtkWidget* remove = gtk_button_new_with_label(Interface::Tr("移除"));
+  GtkWidget* remove = gtk_button_new_with_label("移除");
   gtk_widget_set_valign(remove, GTK_ALIGN_CENTER);
   gtk_widget_set_visible(remove, CanRemoveAddOn(addOn));
   g_object_set_data(G_OBJECT(value), "remove", remove);
@@ -1378,24 +1378,46 @@ void TranslateWidgets(GtkWidget* widget) {
     TranslateWidgets(child);
 }
 
+void RefreshLanguage(GtkDropDown* picker) {
+  auto* root = GTK_WIDGET(gtk_widget_get_root(GTK_WIDGET(picker)));
+  if (!root) return;
+  TranslateWidgets(root);
+  if (auto* stack = GTK_STACK(g_object_get_data(G_OBJECT(root), "settings-stack")))
+    g_object_notify(G_OBJECT(stack), "visible-child-name");
+  g_object_set_data(G_OBJECT(picker), "refreshing", GINT_TO_POINTER(1));
+  const char* system[] = {Interface::Tr("跟隨系統"), nullptr};
+  gtk_string_list_splice(GTK_STRING_LIST(gtk_drop_down_get_model(picker)), 0, 1, system);
+  gtk_drop_down_set_selected(picker, Interface::selection);
+  g_object_set_data(G_OBJECT(picker), "refreshing", nullptr);
+}
+
 GtkWidget* LanguageChoice() {
   const char* names[] = {Interface::Tr("跟隨系統"), "繁體中文", "简体中文", "English", "日本語", nullptr};
   auto* choice = gtk_drop_down_new_from_strings(names);
   g_object_set_data(G_OBJECT(choice), "language-picker", GINT_TO_POINTER(1));
   gtk_widget_set_valign(choice, GTK_ALIGN_CENTER);
   gtk_drop_down_set_selected(GTK_DROP_DOWN(choice), Interface::selection);
-  g_signal_connect(choice, "notify::selected", G_CALLBACK((+[](GtkDropDown* d, GParamSpec*, gpointer) {
-    int index = gtk_drop_down_get_selected(d);
-    if (index < 0 || index > 4 || index == Interface::selection) return;
+  g_signal_connect(choice, "notify::selected", G_CALLBACK(+[](GtkDropDown* d, GParamSpec*, gpointer data) {
+    guint index = gtk_drop_down_get_selected(d);
+    if (g_object_get_data(G_OBJECT(d), "refreshing") || index > 4 || index == static_cast<guint>(Interface::selection)) return;
     Interface::Set(index);
-    auto* root = GTK_WIDGET(gtk_widget_get_root(GTK_WIDGET(d)));
-    TranslateWidgets(root);
-    if (auto* stack = GTK_STACK(g_object_get_data(G_OBJECT(root), "settings-stack")))
-      g_object_notify(G_OBJECT(stack), "visible-child-name");
-    const char* system[] = {Interface::Tr("跟隨系統"), nullptr};
-    gtk_string_list_splice(GTK_STRING_LIST(gtk_drop_down_get_model(d)), 0, 1, system);
-    gtk_drop_down_set_selected(d, Interface::selection);
-  })), nullptr);
+    RefreshLanguage(d);
+    if (auto* bus = Bus())
+      g_dbus_connection_call(bus, kFcitx, "/projectkey", "org.projectkey.Engine", "RefreshLanguage", nullptr, nullptr,
+                             G_DBUS_CALL_FLAGS_NO_AUTO_START, 2000, nullptr, nullptr, nullptr);
+  }), nullptr);
+  auto* dir = g_file_new_for_path(Interface::Directory().c_str());
+  auto* monitor = g_file_monitor_directory(dir, G_FILE_MONITOR_NONE, nullptr, nullptr);
+  g_object_unref(dir);
+  if (monitor) {
+    g_object_set_data_full(G_OBJECT(choice), "language-monitor", monitor, g_object_unref);
+    g_signal_connect_object(monitor, "changed", G_CALLBACK(+[](GFileMonitor*, GFile*, GFile*, GFileMonitorEvent, gpointer data) {
+      int current = Interface::Read();
+      if (current == Interface::selection) return;
+      Interface::selection = current;
+      RefreshLanguage(GTK_DROP_DOWN(data));
+    }), choice, G_CONNECT_DEFAULT);
+  }
   return choice;
 }
 
@@ -1433,8 +1455,8 @@ void Activate(GtkApplication* app) {
     if (!strcmp(section.title, "一般設定")) {
       gtk_widget_set_sensitive(groups.back(), true);
       auto* language = adw_action_row_new();
-      adw_preferences_row_set_title(ADW_PREFERENCES_ROW(language), Interface::Tr("介面語言"));
-      adw_action_row_set_subtitle(ADW_ACTION_ROW(language), Interface::Tr("設定、選單和提示的顯示語言，不影響輸入方式。"));
+      adw_preferences_row_set_title(ADW_PREFERENCES_ROW(language), "介面語言");
+      adw_action_row_set_subtitle(ADW_ACTION_ROW(language), "設定、選單和提示的顯示語言，不影響輸入方式。");
       auto* picker = LanguageChoice();
       adw_action_row_add_suffix(ADW_ACTION_ROW(language), picker);
       adw_action_row_set_activatable_widget(ADW_ACTION_ROW(language), picker);
@@ -1747,7 +1769,7 @@ void Activate(GtkApplication* app) {
   adw_action_row_add_suffix(ADW_ACTION_ROW(repo), project);
   adw_preferences_group_add(ADW_PREFERENCES_GROUP(credits), repo);
   GtkWidget* engine = adw_action_row_new();
-  adw_preferences_row_set_title(ADW_PREFERENCES_ROW(engine), Interface::Tr("引擎與詞庫"));
+  adw_preferences_row_set_title(ADW_PREFERENCES_ROW(engine), "引擎與詞庫");
   GtkWidget* link = gtk_link_button_new_with_label(kEngineUrl, "McBopomofo");
   gtk_widget_set_valign(link, GTK_ALIGN_CENTER);
   adw_action_row_add_suffix(ADW_ACTION_ROW(engine), link);

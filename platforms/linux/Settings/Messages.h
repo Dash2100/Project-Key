@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdlib>
+#include <unistd.h>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -17,10 +18,22 @@ inline int Read() {
   return std::ifstream(Path()) >> value && value >= 0 && value <= 4 ? value : 0;
 }
 inline int selection = Read();
+inline auto Directory() {
+  auto dir = Path().parent_path();
+  std::error_code error;
+  std::filesystem::create_directories(dir, error);
+  return dir;
+}
 inline void Set(int value) {
   std::error_code error;
-  std::filesystem::create_directories(Path().parent_path(), error);
-  if (!error && std::ofstream(Path()) << value) selection = value;
+  // Publish a complete preference before other windows receive the directory notification.
+  auto pending = Directory() / ("interface-language." + std::to_string(getpid()));
+  std::ofstream out(pending);
+  out << value;
+  out.close();
+  if (out) std::filesystem::rename(pending, Path(), error);
+  if (out && !error) selection = value;
+  else std::filesystem::remove(pending, error);
 }
 inline int Language() {
   if (selection) return selection - 1;

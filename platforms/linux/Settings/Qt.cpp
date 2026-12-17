@@ -18,6 +18,7 @@
 #include <QDBusReply>
 #include <QDBusVariant>
 #include <QFile>
+#include <QFileSystemWatcher>
 #include <QFontDatabase>
 #include <QFormLayout>
 #include <QKeyEvent>
@@ -766,7 +767,7 @@ QWidget* AddOnRow(QNetworkAccessManager& network, const AddOn& addOn) {
   auto* advancedLayout = new QHBoxLayout(advanced);
   advancedLayout->setContentsMargins(0, 0, 0, 0);
   auto* advancedText = new QLabel(QString::fromStdString(Interface::Label(InstalledAddOnText(addOn))));
-  auto* remove = new QPushButton(Interface::Tr("移除"));
+  auto* remove = new QPushButton("移除");
   remove->setVisible(CanRemoveAddOn(addOn));
   advancedLayout->addWidget(advancedText);
   advancedLayout->addWidget(remove);
@@ -981,10 +982,25 @@ QComboBox* LanguageChoice(QWidget& window) {
   choice->setProperty("languagePicker", true);
   choice->addItems({Interface::Tr("跟隨系統"), "繁體中文", "简体中文", "English", "日本語"});
   choice->setCurrentIndex(Interface::selection);
-  QObject::connect(choice, qOverload<int>(&QComboBox::currentIndexChanged), &window, [choice,&window](int i) {
-    Interface::Set(i);
+  auto refresh = [choice, &window] {
+    QSignalBlocker block(choice);
+    choice->setCurrentIndex(Interface::selection);
     choice->setItemText(0, Interface::Tr("跟隨系統"));
     TranslateWindow(window);
+  };
+  QObject::connect(choice, qOverload<int>(&QComboBox::currentIndexChanged), choice, [refresh](int i) {
+    if (i < 0 || i == Interface::selection) return;
+    Interface::Set(i);
+    refresh();
+    QDBusInterface(kFcitx, "/projectkey", "org.projectkey.Engine").asyncCall("RefreshLanguage");
+  });
+  auto* monitor = new QFileSystemWatcher(choice);
+  monitor->addPath(QString::fromStdString(Interface::Directory().string()));
+  QObject::connect(monitor, &QFileSystemWatcher::directoryChanged, choice, [refresh] {
+    int current = Interface::Read();
+    if (current == Interface::selection) return;
+    Interface::selection = current;
+    refresh();
   });
   return choice;
 }
@@ -1510,7 +1526,7 @@ int main(int argc, char** argv) {
           QMessageBox question(QMessageBox::Question, "Project Key 設定", Interface::Tr(kRestoreTitle), QMessageBox::NoButton, restore->window());
           question.setInformativeText(Interface::Tr(kRestoreBody));
           QPushButton* settings = question.addButton(Interface::Tr("恢復設定"), QMessageBox::AcceptRole);
-          QPushButton* data = question.addButton(Interface::Tr(Interface::Tr("一併刪除資料")), QMessageBox::DestructiveRole);
+          QPushButton* data = question.addButton(Interface::Tr("一併刪除資料"), QMessageBox::DestructiveRole);
           question.setDefaultButton(question.addButton(Interface::Tr("取消"), QMessageBox::RejectRole));
           question.exec();
           if (question.clickedButton() != settings && question.clickedButton() != data) return;

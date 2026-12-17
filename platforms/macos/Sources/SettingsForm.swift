@@ -1685,7 +1685,7 @@ private struct ReleaseDisclosureStyle: DisclosureGroupStyle {
         .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
-      .accessibilityValue(interfaceText(configuration.isExpanded ? "已展開" : "已收合", UserDefaults.standard.integer(forKey: "InterfaceLanguage")))
+      .accessibilityValue(interfaceText(configuration.isExpanded ? "已展開" : "已收合", PKDefaults().integer(forKey: "InterfaceLanguage")))
       if configuration.isExpanded {
         configuration.content
       }
@@ -2497,6 +2497,10 @@ private func sha256(of file: URL) throws -> String {
 
 @objc(PKSettingsForm)
 final class SettingsFormFactory: NSObject {
+  @MainActor @objc(menuText:) static func menuText(_ source: String) -> String {
+    interfaceText(source, PKDefaults().integer(forKey: "InterfaceLanguage"))
+  }
+
   @MainActor @objc static func makeView(clearChoices: @escaping () -> Void, models: PKModels) -> NSView {
     let updater = ModelsUpdater.shared(for: models)
     let view = NSHostingView(rootView: SettingsForm(models: updater, blackBear: ModelsUpdater.speech("blackbear", for: models),
@@ -2972,5 +2976,9 @@ private let interfaceMessages: [String: [String]] = [
   "進度 ": ["进度 ", "Progress: ", "進行状況："],
   "左 ": ["左 ", "Left ", "左"],
   "右 ": ["右 ", "Right ", "右"],
+  "關閉視窗": ["关闭窗口", "Close Window", "ウインドウを閉じる"],
+  "結束 Project Key 設定": ["结束 Project Key 设置", "Quit Project Key Settings", "Project Key 設定を終了"],
+  "半形": ["半角", "Half width", "半角"],
+  "按 Shift 切換": ["按 Shift 切换", "Press Shift to switch", "Shift で切り替え"],
 // End generated messages
 ]

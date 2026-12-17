@@ -442,6 +442,10 @@ inline constexpr const char* messages[][4] = {
     {"進度 ", "进度 ", "Progress: ", "進行状況："},
     {"左 ", "左 ", "Left ", "左"},
     {"右 ", "右 ", "Right ", "右"},
+    {"關閉視窗", "关闭窗口", "Close Window", "ウインドウを閉じる"},
+    {"結束 Project Key 設定", "结束 Project Key 设置", "Quit Project Key Settings", "Project Key 設定を終了"},
+    {"半形", "半角", "Half width", "半角"},
+    {"按 Shift 切換", "按 Shift 切换", "Press Shift to switch", "Shift で切り替え"},
 // End generated messages
 };
 inline const char* Translate(const char* source, int index) {

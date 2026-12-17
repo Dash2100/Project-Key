@@ -196,9 +196,10 @@ STDMETHODIMP LangBarButton::GetStatus(DWORD* status) {
 }
 
 STDMETHODIMP LangBarButton::GetTooltipString(BSTR* tooltip) {
-  *tooltip = SysAllocString(
-      (std::wstring(englishMode_ ? L"英文" : japanese_ ? L"日文" : simplified_ ? L"簡體中文" : L"繁體中文") + (fullWidth_ ? L"，全形" : L"，半形") + L"（按 Shift 切換）")
-          .c_str());
+  const int language = MenuLanguage();
+  auto tr = [language](const char* source) { return Widen(Interface::Translate(source, language)); };
+  auto mode = tr(englishMode_ ? "英文" : japanese_ ? "日文" : simplified_ ? "簡體中文" : "繁體中文");
+  *tooltip = SysAllocString((mode + L" · " + tr(fullWidth_ ? "全形" : "半形") + L" · " + tr("按 Shift 切換")).c_str());
   return *tooltip ? S_OK : E_OUTOFMEMORY;
 }
 

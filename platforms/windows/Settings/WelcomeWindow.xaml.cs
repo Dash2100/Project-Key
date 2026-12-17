@@ -23,7 +23,7 @@ public sealed partial class WelcomeWindow : Window {
 
   public WelcomeWindow() {
     InitializeComponent();
-    InterfaceLanguage.Bind(InterfacePicker, tr => {
+    InterfaceLanguage.Bind(this, InterfacePicker, tr => {
       AddCard.Header = tr("加入鍵盤");
       Add.Content = tr("加入");
       Added.Text = tr("已加入");

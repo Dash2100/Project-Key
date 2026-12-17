@@ -119,7 +119,7 @@ static void ShowSettingsWindow(void (^clearChoices)(void), id<PKModels> models) 
                                                    NSWindowStyleMaskFullSizeContentView
                                            backing:NSBackingStoreBuffered
                                              defer:YES];
-    window.title = @"Project Key 設定";
+    window.title = [PKSettingsForm menuText:@"Project Key 設定"];
     window.identifier = @"ProjectKeySettingsWindow";
     window.toolbarStyle = NSWindowToolbarStyleUnified;  // the sidebar runs up beside the traffic lights
     // SwiftUI puts the split view's title in a toolbar only when the window has one. Icon only:
@@ -191,8 +191,15 @@ int main(int argc, const char *argv[]) {
     static PKSettingsApp *delegate = [[PKSettingsApp alloc] init];
     app.delegate = delegate;
     NSMenu *appMenu = [[NSMenu alloc] init];
-    [appMenu addItemWithTitle:@"關閉視窗" action:@selector(performClose:) keyEquivalent:@"w"];
-    [appMenu addItemWithTitle:@"結束 Project Key 設定" action:@selector(terminate:) keyEquivalent:@"q"];
+    NSMenuItem *closeItem = [appMenu addItemWithTitle:@"" action:@selector(performClose:) keyEquivalent:@"w"];
+    NSMenuItem *quitItem = [appMenu addItemWithTitle:@"" action:@selector(terminate:) keyEquivalent:@"q"];
+    void (^refreshMenu)(void) = ^{
+      closeItem.title = [PKSettingsForm menuText:@"關閉視窗"];
+      quitItem.title = [PKSettingsForm menuText:@"結束 Project Key 設定"];
+    };
+    refreshMenu();
+    [NSNotificationCenter.defaultCenter addObserverForName:NSUserDefaultsDidChangeNotification object:PKDefaults()
+        queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *) { refreshMenu(); }];
     NSMenuItem *appItem = [[NSMenuItem alloc] init];
     appItem.submenu = appMenu;
     app.mainMenu = [[NSMenu alloc] init];

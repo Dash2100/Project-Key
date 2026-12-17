@@ -64,7 +64,7 @@ public sealed partial class MainWindow : Window {
 
   public MainWindow() {
     InitializeComponent();
-    InterfaceLanguage.Bind(InterfacePicker, tr => {
+    InterfaceLanguage.Bind(this, InterfacePicker, tr => {
       Translated0.Content = tr("關閉");
       Translated1.Content = tr("羅馬字（shi：し）");
       Translated2.Content = tr("注音（ㄒㄧ：し）");
@@ -2068,7 +2068,8 @@ public sealed partial class MainWindow : Window {
 internal static class InterfaceLanguage {
   private const string Path = @"Software\ProjectKey";
   internal static Func<string, string> Text { get; private set; } = text => text;
-  internal static void Bind(ComboBox picker, Action<Func<string, string>> apply) {
+  private static event Action<int>? Changed;
+  internal static void Bind(Window owner, ComboBox picker, Action<Func<string, string>> apply) {
     using var key = Registry.CurrentUser.CreateSubKey(Path);
     int selected = key.GetValue("InterfaceLanguage") is int value && value is >= 0 and <= 4 ? value : 0;
     void Refresh(int index) {
@@ -2085,13 +2086,19 @@ internal static class InterfaceLanguage {
     }
     foreach (string label in new[] { "跟隨系統", "繁體中文", "简体中文", "English", "日本語" })
       picker.Items.Add(new ComboBoxItem { Content = label });
-    picker.SelectedIndex = selected;
-    Refresh(selected);
+    void Receive(int index) {
+      selected = index;
+      picker.SelectedIndex = index;
+      Refresh(index);
+    }
+    Receive(selected);
+    Changed += Receive;
+    owner.Closed += (_, _) => Changed -= Receive;
     picker.SelectionChanged += (_, _) => {
-      if (picker.SelectedIndex < 0) return;
+      if (picker.SelectedIndex < 0 || picker.SelectedIndex == selected) return;
       using var settings = Registry.CurrentUser.CreateSubKey(Path);
       settings.SetValue("InterfaceLanguage", picker.SelectedIndex, RegistryValueKind.DWord);
-      Refresh(picker.SelectedIndex);
+      Changed?.Invoke(picker.SelectedIndex);
     };
   }
   private static readonly Dictionary<string, string[]> Messages = new() {
@@ -2534,6 +2541,10 @@ internal static class InterfaceLanguage {
     ["進度 "] = new[] { "进度 ", "Progress: ", "進行状況：" },
     ["左 "] = new[] { "左 ", "Left ", "左" },
     ["右 "] = new[] { "右 ", "Right ", "右" },
+    ["關閉視窗"] = new[] { "关闭窗口", "Close Window", "ウインドウを閉じる" },
+    ["結束 Project Key 設定"] = new[] { "结束 Project Key 设置", "Quit Project Key Settings", "Project Key 設定を終了" },
+    ["半形"] = new[] { "半角", "Half width", "半角" },
+    ["按 Shift 切換"] = new[] { "按 Shift 切换", "Press Shift to switch", "Shift で切り替え" },
 // End generated messages
   };
 }

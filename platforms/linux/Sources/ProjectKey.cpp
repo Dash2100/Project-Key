@@ -1063,8 +1063,9 @@ class Dictation {
 // only in this process, switching to models they downloaded, and every setting's default.
 class SettingsObject : public fcitx::dbus::ObjectVTable<SettingsObject> {
  public:
-  SettingsObject(Environment& environment, Config& config, std::function<void()> reloadAdvanced)
-      : environment_(environment), config_(config), reloadAdvanced_(std::move(reloadAdvanced)) {}
+  SettingsObject(Environment& environment, Config& config, std::function<void()> reloadAdvanced, std::function<void()> refreshLanguage)
+      : environment_(environment), config_(config), reloadAdvanced_(std::move(reloadAdvanced)), refreshLanguage_(std::move(refreshLanguage)) {}
+  void refreshLanguage() { refreshLanguage_(); }
   void clearChoices() { ClearChoices(environment_); }
   void resetSettings() {
     fcitx::RawConfig defaults;
@@ -1081,7 +1082,8 @@ class SettingsObject : public fcitx::dbus::ObjectVTable<SettingsObject> {
  private:
   Environment& environment_;
   Config& config_;
-  std::function<void()> reloadAdvanced_;
+  std::function<void()> reloadAdvanced_, refreshLanguage_;
+  FCITX_OBJECT_VTABLE_METHOD(refreshLanguage, "RefreshLanguage", "", "");
   FCITX_OBJECT_VTABLE_METHOD(clearChoices, "ClearChoices", "", "");
   FCITX_OBJECT_VTABLE_METHOD(resetSettings, "ResetSettings", "", "");
   FCITX_OBJECT_VTABLE_METHOD(reloadModels, "ReloadModels", "", "");
@@ -1408,9 +1410,11 @@ class Engine : public fcitx::InputMethodEngineV2 {
       action.setShortText(Interface::FormatLabel(item.title, Interface::Language()));
       action.setCheckable(item.checkable);
       action.setChecked(item.checked);
+      action.update(ic);
       menu.addAction(fcitx::StatusGroup::InputMethod, &action);
     }
     menu.addAction(fcitx::StatusGroup::InputMethod, &checkAction_);
+    checkAction_.update(ic);
     shownFullWidth_ = environment_.fullWidth;
     ic->updateUserInterface(fcitx::UserInterfaceComponent::StatusArea);
   }
@@ -1575,7 +1579,11 @@ class Engine : public fcitx::InputMethodEngineV2 {
   std::optional<std::string> unfocusedDictation_;  // said while no field of Project Key's had the focus
   std::unique_ptr<fcitx::EventSourceTime> dictationTimer_;  // while recording
   UpdateCheck updates_{instance_->eventLoop()};
-  SettingsObject settingsObject_{environment_, config_, [this] { reloadAdvanced(); }};
+  SettingsObject settingsObject_{environment_, config_, [this] { reloadAdvanced(); }, [this] {
+    Interface::selection = Interface::Read();
+    auto* ic = instance_->mostRecentInputContext();
+    if (ic && instance_->inputMethodEngine(ic) == this) syncMenu(ic);
+  }};
 };
 
 class Factory : public fcitx::AddonFactory {

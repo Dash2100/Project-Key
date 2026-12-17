@@ -63,7 +63,7 @@ private func Property<T>(of source: TISInputSource, _ key: CFString) -> T? {
 }
 
 struct WelcomeForm: View {
-  @AppStorage("InterfaceLanguage") private var interfaceLanguage = 0
+  @AppStorage("InterfaceLanguage", store: PKDefaults()) private var interfaceLanguage = 0
   private func ui(_ source: String) -> String { interfaceText(source, interfaceLanguage) }
 
   @ObservedObject var inputSource: InputSourceState
