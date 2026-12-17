@@ -198,7 +198,9 @@ public sealed partial class MainWindow : Window {
       // Keep the last language on, but allow switching between Japanese layouts.
       if (Japanese.Items.Count > 0 && Japanese.ContainerFromIndex(0) is ComboBoxItem off) off.IsEnabled = chinese;
       ShiftToggleCard.IsEnabled = canShift;
-      CapsLockToggleCard.IsEnabled = EnglishToZhuyinCard.IsEnabled = EnglishMode.IsOn;
+      JapanesePrivateCard.Visibility = JapaneseTraditionalCard.Visibility = japaneseOn ? Visibility.Visible : Visibility.Collapsed;
+      CapsLockToggleCard.Visibility = englishMode ? Visibility.Visible : Visibility.Collapsed;
+      EnglishToZhuyinCard.IsEnabled = englishMode;
       SimplifiedInputMethodCard.IsEnabled = SimplifiedKeyboardLayoutCard.IsEnabled = Simplified.IsOn;
       SimplifiedToggleCard.IsEnabled = canSwitchScript;
       SimplifiedKeyCard.IsEnabled = SimplifiedToggleCard.IsEnabled && SimplifiedToggle.IsOn;
@@ -207,7 +209,7 @@ public sealed partial class MainWindow : Window {
       BadgeColorCard.IsEnabled = ShowModeOnFocusCard.IsEnabled = ShowModeBadge.IsOn;
       DictationKeyCard.IsEnabled = Dictation.IsOn;
       FuzzySoundsCard.IsEnabled = chinese;
-      EnglishPhraseFirstCard.IsEnabled = ZhuyinToEnglish.IsOn;
+      EnglishPhraseFirstCard.Visibility = ZhuyinToEnglish.IsOn ? Visibility.Visible : Visibility.Collapsed;
       TabSwitchesModeCard.IsEnabled = EnglishMode.IsOn && (ZhuyinToEnglish.IsOn || EnglishToZhuyin.IsOn);
       DigitPicksCard.IsEnabled = hasPinyin && typingCandidates;
       CompositionLimitCard.IsEnabled = ShuangpinKeysCard.IsEnabled = hasPinyin;
@@ -257,18 +259,31 @@ public sealed partial class MainWindow : Window {
     stopRecording?.Invoke();
   }
 
-  private StackPanel[] AllPages => [ZhuyinPage, PinyinPage, EnglishPage, JapanesePage, MethodPage, LanguagesPage, ModePage, VoicePage, WindowPage, ChoosePage, WordsPage, StatsPage, AdvancedPage, UpdatesPage, AboutPage];
+  private void OpenInput(object sender, RoutedEventArgs args) {
+    if (sender is CommunityToolkit.WinUI.Controls.SettingsCard card && card.Tag is string target)
+      ShowPage(target, card.Header, true);
+  }
 
-  private void OpenChineseSettings(object sender, RoutedEventArgs args) => Pages.SelectedItem = MethodItem;
+  private void BackToInputs(NavigationView sender, NavigationViewBackRequestedEventArgs args) =>
+      ShowPage(nameof(InputsPage), "輸入方式", false);
 
-  // Shows the page the pane's item names by its Tag, under the item's name.
+  private void OpenWords(object sender, RoutedEventArgs args) => Pages.SelectedItem = WordsItem;
+
   private void OnPage(NavigationView sender, NavigationViewSelectionChangedEventArgs args) {
+    if (args.SelectedItem is NavigationViewItem item && item.Tag is string target)
+      ShowPage(target, item.Content, false);
+  }
+
+  private void ShowPage(string target, object title, bool child) {
     StopKeyRecording();
-    if (args.SelectedItem is not NavigationViewItem item) return;
-    foreach (StackPanel page in AllPages) page.Visibility = page.Name == (string)item.Tag ? Visibility.Visible : Visibility.Collapsed;
-    sender.Header = item.Content;
-    PageScroll?.ChangeView(null, 0, null, true);
-    if (StatsPage.Visibility == Visibility.Visible) LoadStats();
+    if (PageHost == null) return;
+    foreach (StackPanel panel in PageHost.Children.OfType<StackPanel>())
+      panel.Visibility = panel.Name == target ? Visibility.Visible : Visibility.Collapsed;
+    Pages.Header = title;
+    Pages.IsBackButtonVisible = child ? NavigationViewBackButtonVisible.Visible : NavigationViewBackButtonVisible.Collapsed;
+    Pages.IsBackEnabled = child;
+    PageScroll.ChangeView(null, 0, null, true);
+    if (target == nameof(StatsPage)) LoadStats();
   }
 
   private void RefreshStats(object sender, RoutedEventArgs args) => LoadStats();

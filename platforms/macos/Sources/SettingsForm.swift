@@ -342,11 +342,12 @@ struct SettingsForm: View {
 
   // The pages, listed in a sidebar as on the other platforms; 語音輸入 only where it is supported.
   private enum Page: String, CaseIterable {
-    case zhuyin = "注音", pinyin = "拼音", english = "英文", japanese = "日文"
-    case method = "中文輸入方式", languages = "語言與應用程式", mode = "快捷鍵", voice = "語音輸入"
-    case window = "候選視窗", choose = "選字", words = "詞庫"
-    case stats = "打字統計", advanced = "進階", updates = "更新", about = "關於"
-    static let runs: [[Page]] = [[.zhuyin, .pinyin, .english, .japanese], [.method, .languages, .mode, .voice], [.window, .choose, .words], [.stats, .advanced], [.updates, .about]]
+    case general = "一般設定", mode = "快捷鍵", inputs = "輸入方式", voice = "語音輸入"
+    case choose = "組字與選字", window = "外觀與顯示", words = "詞庫與學習", stats = "打字統計"
+    case updates = "更新", about = "關於"
+    case zhuyin = "注音", pinyin = "拼音與雙拼", english = "英文", japanese = "日文"
+    case traditional = "繁體中文", simplified = "簡體中文", common = "中文共用", languages = "Tab 轉換"
+    static let runs: [[Page]] = [[.general, .mode], [.inputs, .voice], [.choose, .window], [.words, .stats], [.updates, .about]]
 
     @ViewBuilder var icon: some View {
       switch self {
@@ -354,7 +355,8 @@ struct SettingsForm: View {
       case .pinyin: Text("拼")
       case .english: Text("Ａ")
       case .japanese: Text("あ")
-      case .method: Image(systemName: "keyboard.fill")
+      case .inputs: Image(systemName: "keyboard.fill")
+      case .traditional, .simplified, .common: Image(systemName: "character.book.closed")
       case .mode: Image(systemName: "command")
       case .languages: Image(systemName: "globe")
       case .voice: Image(systemName: "mic.fill")
@@ -362,13 +364,14 @@ struct SettingsForm: View {
       case .choose: Image(systemName: "checklist")
       case .words: Image(systemName: "books.vertical.fill")
       case .stats: Image(systemName: "chart.bar.fill")
-      case .advanced: Image(systemName: "gearshape.2.fill")
+      case .general: Image(systemName: "gearshape.2.fill")
       case .updates: Image(systemName: "arrow.down.circle.fill")
       case .about: Image(systemName: "info.circle.fill")
       }
     }
   }
-  @State private var page = Page.zhuyin
+  @State private var page = Page.general
+  @State private var inputPath: [Page] = []
 
   // 輸入方式's 輸入方式 and the 鍵盤排列 or 方案 under it, which make up Setting::kKeyboardLayout (#12):
   // a method's layouts are the values from its first on.
@@ -452,7 +455,7 @@ struct SettingsForm: View {
 
   var body: some View {
     NavigationSplitView {
-      List(selection: Binding<Page?>(get: { page }, set: { if let chosen = $0 { page = chosen } })) {
+      List(selection: Binding<Page?>(get: { page }, set: { if let chosen = $0 { inputPath.removeAll(); page = chosen } })) {
         // The pages fall in groups, set apart as System Settings sets its own.
         ForEach(Page.runs, id: \.self) { run in
           Section {
@@ -470,9 +473,16 @@ struct SettingsForm: View {
       .navigationSplitViewColumnWidth(190)
       .modifier(FixedSidebar())
     } detail: {
-      Form { pageContent }
-        .formStyle(.grouped)
-        .navigationTitle(page.rawValue)
+      NavigationStack(path: $inputPath) {
+        Form { pageContent(page) }
+          .formStyle(.grouped)
+          .navigationTitle(page.rawValue)
+          .navigationDestination(for: Page.self) { child in
+            Form { pageContent(child) }
+              .formStyle(.grouped)
+              .navigationTitle(child.rawValue)
+          }
+      }
     }
     .frame(width: 700, height: 580)
     .task { await runUpdateCheck() }
@@ -485,18 +495,32 @@ struct SettingsForm: View {
     }
   }
 
-  private func chineseSettingsLink(_ detail: String) -> some View {
-    Section("相關設定") {
-      LabeledContent {
-        Button(Page.method.rawValue) { page = .method }
-      } label: {
-        Text(detail)
+  private func layoutLinks(_ title: String) -> some View {
+    Section(title) {
+      ForEach([Page.traditional, .simplified], id: \.self) { target in
+        Button(target.rawValue) { inputPath = [target] }
       }
     }
   }
 
-  @ViewBuilder private var pageContent: some View {
-    switch page {
+  @ViewBuilder private func pageContent(_ selected: Page) -> some View {
+    switch selected {
+    case .inputs:
+      Section("輸入方式") {
+        ForEach([Page.zhuyin, .pinyin, .english, .japanese], id: \.self) { child in
+          NavigationLink(value: child) {
+            Label { Text(child.rawValue) } icon: { child.icon }
+          }
+        }
+      }
+      Section("中文設定") {
+        ForEach([Page.traditional, .simplified, .common], id: \.self) { child in
+          NavigationLink(child.rawValue, value: child)
+        }
+      }
+      Section("跨語言") {
+        NavigationLink(Page.languages.rawValue, value: Page.languages)
+      }
     case .zhuyin:
       Section("注音輸入") {
         Toggle(isOn: $boBan) {
@@ -510,7 +534,7 @@ struct SettingsForm: View {
         }
         .disabled(!canOmitTones)
       }
-      chineseSettingsLink("設定繁簡中文的鍵盤排列、簡拼與近似音")
+      layoutLinks("鍵盤排列")
     case .pinyin:
       Section("拼音與雙拼") {
         Toggle(isOn: $digitPicks) {
@@ -534,12 +558,24 @@ struct SettingsForm: View {
         }
         .disabled(!hasPinyin)
       }
-      chineseSettingsLink("設定繁簡中文的拼音方案、雙拼與共用選項")
+      layoutLinks("拼音與雙拼方案")
     case .english:
       Section("英文") {
         Toggle(isOn: $englishMode) {
           Text("啟用")
           Text("關閉後，切換語言時會略過英文")
+        }
+        if englishMode {
+          Toggle(isOn: $capsLockToggle) {
+            Text("⇪ 切換英文").foregroundStyle(englishLabel)
+            Text("切換英文與上次使用的語言。關閉 ⇧ 切換時可輪流切換所有語言")
+          }
+        }
+        if zhuyinToEnglish {
+          Toggle(isOn: $englishPhraseFirst) {
+            Text("整段英文優先").foregroundStyle(phraseFirstLabel)
+            Text("開頭可當注音時，「up next」列在「next」前")
+          }
         }
       }
     case .japanese:
@@ -553,18 +589,27 @@ struct SettingsForm: View {
           Text("日文輸入（Beta）")
           Text("多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 ⇥ 轉換")
         }
-        Toggle("日文隱私模式", isOn: $japanesePrivate)
-        Toggle(isOn: $japaneseTraditional) {
-          Text("日文傳統變換")
-          Text("先顯示假名，按空白鍵才轉換漢字")
+        if japaneseOn {
+          Toggle("日文隱私模式", isOn: $japanesePrivate)
+          Toggle(isOn: $japaneseTraditional) {
+            Text("日文傳統變換")
+            Text("先顯示假名，按空白鍵才轉換漢字")
+          }
         }
       }
-    case .method:
+      Section("日文詞庫") {
+        Button(Page.words.rawValue) {
+          inputPath.removeAll()
+          page = .words
+        }
+      }
+    case .traditional:
       Section("繁體中文") {
         Toggle("啟用", isOn: $traditional)
           .disabled(onlyTraditional)
         inputMethodRows($keyboardLayout)
       }
+    case .simplified:
       // A Form's label keeps its color when disabled; these grey like their controls.
       Section("簡體中文") {
         Toggle(isOn: $simplified) {
@@ -575,6 +620,7 @@ struct SettingsForm: View {
         inputMethodRows($simplifiedKeyboardLayout, label: simplifiedLabel, sameAsTraditional: true)
           .disabled(!simplified)
       }
+    case .common:
       Section("中文共用") {
         Toggle(isOn: $abbreviated) {
           Text("簡拼").foregroundStyle(sentenceLabel)
@@ -603,11 +649,6 @@ struct SettingsForm: View {
           Text("中文或日文轉英文")
           Text("中文或日文（羅馬字）模式打的 hello 按 ⇥ 成英文，注音也列入候選")
         }
-        Toggle(isOn: $englishPhraseFirst) {
-          Text("整段英文優先").foregroundStyle(phraseFirstLabel)
-          Text("開頭可當注音時，「up next」列在「next」前")
-        }
-        .disabled(!zhuyinToEnglish)
         Toggle(isOn: $tabSwitchesMode) {
           Text("轉換後切換語言").foregroundStyle(tabSwitchLabel)
         }
@@ -667,18 +708,6 @@ struct SettingsForm: View {
           if tabPermissions.isWindowVisible { tabPermissions.refresh() }
         }
       }
-      Section("應用程式") {
-        Toggle(isOn: $modePerApp) {
-          Text("記住各 App 的輸入狀態")
-          Text("切回 App 時恢復輸入語言、繁簡及全半形狀態")
-        }
-        .disabled(!canRemember)
-        Toggle(isOn: $showModeOnFocus) {
-          Text("聚焦時顯示輸入模式")
-          Text("切換視窗或點入輸入框時，顯示目前的輸入模式")
-        }
-        .disabled(!showModeBadge)
-      }
     case .mode:
       Section("切換語言") {
         Toggle(isOn: $shiftToggle) {
@@ -686,11 +715,6 @@ struct SettingsForm: View {
           Text("單按回到上次使用的語言，連按可輪流切換已啟用的語言")
         }
         .disabled(!canShift)
-        Toggle(isOn: $capsLockToggle) {
-          Text("⇪ 切換英文").foregroundStyle(englishLabel)
-          Text("切換英文與上次使用的語言。關閉 ⇧ 切換時可輪流切換所有語言")
-        }
-        .disabled(!englishMode)
       }
       Section("繁簡切換") {
         Toggle(isOn: $simplifiedToggle) {
@@ -973,7 +997,19 @@ struct SettingsForm: View {
       }
     case .stats:
       TypingStatsView()
-    case .advanced:
+    case .general:
+      Section("應用程式") {
+        Toggle(isOn: $modePerApp) {
+          Text("記住各 App 的輸入狀態")
+          Text("切回 App 時恢復輸入語言、繁簡及全半形狀態")
+        }
+        .disabled(!canRemember)
+        Toggle(isOn: $showModeOnFocus) {
+          Text("聚焦時顯示輸入模式")
+          Text("切換視窗或點入輸入框時，顯示目前的輸入模式")
+        }
+        .disabled(!showModeBadge)
+      }
       Section("日期") {
         Toggle(isOn: $juche) {
           Text("主體紀元")

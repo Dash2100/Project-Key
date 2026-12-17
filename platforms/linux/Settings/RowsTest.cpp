@@ -110,13 +110,24 @@ int main() {
   auto enabled = [&](const char* key) {
     return RowEnabled(*rows.at(key), [&](const std::string& name) { return config[name]; });
   };
+  auto visible = [&](const char* key) {
+    return ShowInputSwitch(*rows.at(key), [&](const std::string& name) { return config[name]; });
+  };
+  assert(!visible("JapaneseTraditional") && !visible("JapanesePrivate"));
+  config["Japanese"] = "羅馬字";
+  assert(visible("JapaneseTraditional") && visible("JapanesePrivate"));
+  config["Japanese"] = "關閉";
+  assert(!visible("CapsLockToggle") && !visible("EnglishPhraseFirst"));
+  assert(pages.at("ModePerApp") == "一般設定" && pages.at("Juche") == "一般設定");
+  assert(pages.at("CapsLockToggle") == "英文" && pages.at("EnglishPhraseFirst") == "英文");
+  assert(pages.at("RememberChoices") == kLearning);
   assert(pages.at("BoBan") == "注音" && pages.at("OmitTones") == "注音");
-  assert(pages.at("DigitPicks") == "拼音" && pages.at("ShuangpinKeys") == "拼音");
+  assert(pages.at("DigitPicks") == "拼音與雙拼" && pages.at("ShuangpinKeys") == "拼音與雙拼");
   assert(pages.at("Japanese") == "日文" && pages.at("JapaneseTraditional") == "日文");
-  assert(pages.at("KeyboardLayout") == kChineseInput && pages.at("SimplifiedKeyboardLayout") == kChineseInput);
-  assert(pages.at("TabSwitchesMode") == "語言與應用程式");
+  assert(pages.at("KeyboardLayout") == "繁體中文" && pages.at("SimplifiedKeyboardLayout") == "簡體中文");
+  assert(pages.at("TabSwitchesMode") == "Tab 轉換");
   assert(pages.at("TypingStats") == "打字統計" && !enabled("SwitchLife"));
-  assert(pages.at("MixedInput") == kChineseInput && enabled("MixedInput"));
+  assert(pages.at("MixedInput") == "中文共用" && enabled("MixedInput"));
   config["BoBan"] = "True";
   assert(!enabled("MixedInput"));
   config.erase("BoBan");
@@ -130,10 +141,10 @@ int main() {
   config["TypingStats"] = "True";
   assert(enabled("SwitchLife") && std::string(rows.at("SwitchLife")->values[3]) == "50000000");
   assert(pages.at("ShiftToggle") == "快捷鍵" && pages.at("EnglishMode") == "英文");
-  assert(pages.at("CandidatePosition") == "選字" && pages.at("TypingCandidates") == "候選視窗");
+  assert(pages.at("CandidatePosition") == "組字與選字" && pages.at("TypingCandidates") == "外觀與顯示");
   assert(!enabled("TraditionalChinese") && !enabled("ShiftToggle") && !enabled("CapsLockToggle"));
   assert(!enabled("ModePerApp"));
-  assert(pages.at("ShowWidthFill") == "候選視窗" && !enabled("ShowWidthFill"));
+  assert(pages.at("ShowWidthFill") == "外觀與顯示" && !enabled("ShowWidthFill"));
   config["FullWidthToggle"] = "True";
   assert(!enabled("ShowWidthFill") && !enabled("BadgeColor") && !enabled("ShowModeOnFocus"));
   config["ShowModeBadge"] = "True";

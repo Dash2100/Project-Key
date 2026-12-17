@@ -19,7 +19,7 @@
     </Grid>
     <!-- The pages in a pane as in the Settings app; their runs as on macOS, set apart by separators. -->
     <NavigationView x:Name="Pages" Grid.Row="1" PaneDisplayMode="Left" OpenPaneLength="190" IsBackButtonVisible="Collapsed"
-                    IsPaneToggleButtonVisible="False" IsSettingsVisible="False" AlwaysShowHeader="True" Header="注音"
+                    IsPaneToggleButtonVisible="False" IsSettingsVisible="False" AlwaysShowHeader="True" Header="一般設定" BackRequested="BackToInputs"
                     SelectionChanged="OnPage">
       <NavigationView.Resources>
         <!-- Align the page title with PageHost's 24px horizontal padding and give breathing room above the first card. -->
@@ -29,47 +29,32 @@
         <x:Double x:Key="SettingsCardWrapThreshold">400</x:Double>
       </NavigationView.Resources>
       <NavigationView.MenuItems>
-        <NavigationViewItem Content="注音" Tag="ZhuyinPage" IsSelected="True">
-          <NavigationViewItem.Icon><FontIcon FontFamily="XamlAutoFontFamily" Glyph="ㄅ" /></NavigationViewItem.Icon>
-        </NavigationViewItem>
-        <NavigationViewItem Content="拼音" Tag="PinyinPage">
-          <NavigationViewItem.Icon><FontIcon FontFamily="XamlAutoFontFamily" Glyph="拼" /></NavigationViewItem.Icon>
-        </NavigationViewItem>
-        <NavigationViewItem Content="英文" Tag="EnglishPage">
-          <NavigationViewItem.Icon><FontIcon FontFamily="XamlAutoFontFamily" Glyph="Ａ" /></NavigationViewItem.Icon>
-        </NavigationViewItem>
-        <NavigationViewItem Content="日文" Tag="JapanesePage">
-          <NavigationViewItem.Icon><FontIcon FontFamily="XamlAutoFontFamily" Glyph="あ" /></NavigationViewItem.Icon>
-        </NavigationViewItem>
-        <NavigationViewItemSeparator />
-        <NavigationViewItem x:Name="MethodItem" Content="中文輸入方式" Tag="MethodPage">
-          <NavigationViewItem.Icon><FontIcon Glyph="&#xE765;" /></NavigationViewItem.Icon>
-        </NavigationViewItem>
-        <NavigationViewItem Content="語言與應用程式" Tag="LanguagesPage">
-          <NavigationViewItem.Icon><SymbolIcon Symbol="Globe" /></NavigationViewItem.Icon>
+        <NavigationViewItem Content="一般設定" Tag="GeneralPage" IsSelected="True">
+          <NavigationViewItem.Icon><FontIcon Glyph="&#xE713;" /></NavigationViewItem.Icon>
         </NavigationViewItem>
         <NavigationViewItem Content="快捷鍵" Tag="ModePage">
           <NavigationViewItem.Icon><FontIcon Glyph="&#xE8C1;" /></NavigationViewItem.Icon>
         </NavigationViewItem>
-        <NavigationViewItem x:Name="VoiceItem" Content="語音輸入" Tag="VoicePage" Visibility="Collapsed">
+        <NavigationViewItemSeparator />
+        <NavigationViewItem Content="輸入方式" Tag="InputsPage">
+          <NavigationViewItem.Icon><FontIcon Glyph="&#xE765;" /></NavigationViewItem.Icon>
+        </NavigationViewItem>
+        <NavigationViewItem Content="語音輸入" Tag="VoicePage" x:Name="VoiceItem" Visibility="Collapsed">
           <NavigationViewItem.Icon><FontIcon Glyph="&#xE720;" /></NavigationViewItem.Icon>
         </NavigationViewItem>
         <NavigationViewItemSeparator />
-        <NavigationViewItem Content="候選視窗" Tag="WindowPage">
-          <NavigationViewItem.Icon><FontIcon Glyph="&#xE8A9;" /></NavigationViewItem.Icon>
-        </NavigationViewItem>
-        <NavigationViewItem Content="選字" Tag="ChoosePage">
+        <NavigationViewItem Content="組字與選字" Tag="ChoosePage">
           <NavigationViewItem.Icon><FontIcon Glyph="&#xE8FD;" /></NavigationViewItem.Icon>
         </NavigationViewItem>
-        <NavigationViewItem Content="詞庫" Tag="WordsPage">
-          <NavigationViewItem.Icon><FontIcon Glyph="&#xE82D;" /></NavigationViewItem.Icon>
+        <NavigationViewItem Content="外觀與顯示" Tag="WindowPage">
+          <NavigationViewItem.Icon><FontIcon Glyph="&#xE8A9;" /></NavigationViewItem.Icon>
         </NavigationViewItem>
         <NavigationViewItemSeparator />
+        <NavigationViewItem Content="詞庫與學習" Tag="WordsPage" x:Name="WordsItem">
+          <NavigationViewItem.Icon><FontIcon Glyph="&#xE82D;" /></NavigationViewItem.Icon>
+        </NavigationViewItem>
         <NavigationViewItem Content="打字統計" Tag="StatsPage">
           <NavigationViewItem.Icon><FontIcon Glyph="&#xE9D2;" /></NavigationViewItem.Icon>
-        </NavigationViewItem>
-        <NavigationViewItem Content="進階" Tag="AdvancedPage">
-          <NavigationViewItem.Icon><FontIcon Glyph="&#xE713;" /></NavigationViewItem.Icon>
         </NavigationViewItem>
         <NavigationViewItemSeparator />
         <NavigationViewItem Content="更新" Tag="UpdatesPage">
@@ -81,7 +66,41 @@
       </NavigationView.MenuItems>
       <ScrollViewer x:Name="PageScroll">
       <Grid x:Name="PageHost" Padding="24,0,24,24">
-        <StackPanel x:Name="ZhuyinPage" Spacing="4">
+        <StackPanel x:Name="GeneralPage" Spacing="4">
+          <TextBlock Margin="0,0,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="應用程式" />
+          <tk:SettingsCard x:Name="ModePerAppCard" Header="記住各 App 的輸入狀態" Description="切回 App 時恢復輸入語言、繁簡及全半形狀態">
+            <ToggleSwitch x:Name="ModePerApp" OffContent="關閉" OnContent="開啟" />
+          </tk:SettingsCard>
+          <tk:SettingsCard x:Name="ShowModeOnFocusCard" Header="聚焦時顯示輸入模式" Description="切換視窗或點入輸入框時，顯示目前的輸入模式">
+            <ToggleSwitch x:Name="ShowModeOnFocus" OffContent="關閉" OnContent="開啟" />
+          </tk:SettingsCard>
+          <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="日期" />
+          <tk:SettingsCard Header="主體紀元" Description="今天、今年等日期也列出北韓紀年，如 主體115年">
+            <ToggleSwitch x:Name="Juche" OffContent="關閉" OnContent="開啟" />
+          </tk:SettingsCard>
+        </StackPanel>
+        <StackPanel x:Name="InputsPage" Spacing="4" Visibility="Collapsed">
+          <TextBlock Margin="0,0,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="輸入方式" />
+          <tk:SettingsCard Header="注音" Tag="ZhuyinPage" IsClickEnabled="True" Click="OpenInput">
+            <tk:SettingsCard.HeaderIcon><FontIcon FontFamily="XamlAutoFontFamily" Glyph="ㄅ" /></tk:SettingsCard.HeaderIcon>
+          </tk:SettingsCard>
+          <tk:SettingsCard Header="拼音與雙拼" Tag="PinyinPage" IsClickEnabled="True" Click="OpenInput">
+            <tk:SettingsCard.HeaderIcon><FontIcon FontFamily="XamlAutoFontFamily" Glyph="拼" /></tk:SettingsCard.HeaderIcon>
+          </tk:SettingsCard>
+          <tk:SettingsCard Header="英文" Tag="EnglishPage" IsClickEnabled="True" Click="OpenInput">
+            <tk:SettingsCard.HeaderIcon><FontIcon FontFamily="XamlAutoFontFamily" Glyph="Ａ" /></tk:SettingsCard.HeaderIcon>
+          </tk:SettingsCard>
+          <tk:SettingsCard Header="日文" Tag="JapanesePage" IsClickEnabled="True" Click="OpenInput">
+            <tk:SettingsCard.HeaderIcon><FontIcon FontFamily="XamlAutoFontFamily" Glyph="あ" /></tk:SettingsCard.HeaderIcon>
+          </tk:SettingsCard>
+          <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="中文設定" />
+          <tk:SettingsCard Header="繁體中文" Tag="TraditionalPage" IsClickEnabled="True" Click="OpenInput" />
+          <tk:SettingsCard Header="簡體中文" Tag="SimplifiedPage" IsClickEnabled="True" Click="OpenInput" />
+          <tk:SettingsCard Header="中文共用" Tag="CommonPage" IsClickEnabled="True" Click="OpenInput" />
+          <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="跨語言" />
+          <tk:SettingsCard Header="Tab 轉換" Tag="LanguagesPage" IsClickEnabled="True" Click="OpenInput" />
+        </StackPanel>
+        <StackPanel x:Name="ZhuyinPage" Spacing="4" Visibility="Collapsed">
           <TextBlock Margin="0,0,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="注音輸入" />
           <tk:SettingsCard x:Name="BoBanCard" Header="ㄅ半模式" Description="輸入聲調後用方向鍵選字，接著打注音就送出反白字。數字鍵直接選字，空白鍵翻頁">
             <ToggleSwitch x:Name="BoBan" OffContent="關閉" OnContent="開啟" />
@@ -89,8 +108,9 @@
           <tk:SettingsCard x:Name="OmitTonesCard" Header="省略聲調" Description="ㄕㄉㄜ 直接成「是的」">
             <ToggleSwitch x:Name="OmitTones" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
-          <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="相關設定" />
-          <tk:SettingsCard Header="中文輸入方式" Description="設定繁簡中文的鍵盤排列、簡拼與近似音" IsClickEnabled="True" Click="OpenChineseSettings" />
+          <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="鍵盤排列" />
+          <tk:SettingsCard Header="繁體中文" Tag="TraditionalPage" IsClickEnabled="True" Click="OpenInput" />
+          <tk:SettingsCard Header="簡體中文" Tag="SimplifiedPage" IsClickEnabled="True" Click="OpenInput" />
         </StackPanel>
         <StackPanel x:Name="PinyinPage" Spacing="4" Visibility="Collapsed">
           <TextBlock Margin="0,0,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="拼音與雙拼" />
@@ -103,13 +123,22 @@
           <tk:SettingsCard x:Name="ShuangpinKeysCard" Header="雙拼顯示按鍵" Description="組字區顯示按下的雙拼鍵，不展開為漢語拼音">
             <ToggleSwitch x:Name="ShuangpinKeys" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
-          <TextBlock Margin="0,0,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="相關設定" />
-          <tk:SettingsCard Header="中文輸入方式" Description="設定繁簡中文的拼音方案、雙拼與共用選項" IsClickEnabled="True" Click="OpenChineseSettings" />
+          <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="拼音與雙拼方案" />
+          <tk:SettingsCard Header="繁體中文" Tag="TraditionalPage" IsClickEnabled="True" Click="OpenInput" />
+          <tk:SettingsCard Header="簡體中文" Tag="SimplifiedPage" IsClickEnabled="True" Click="OpenInput" />
         </StackPanel>
         <StackPanel x:Name="EnglishPage" Spacing="4" Visibility="Collapsed">
           <TextBlock Margin="0,0,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="英文" />
           <tk:SettingsCard Header="啟用" Description="關閉後，切換語言時會略過英文">
             <ToggleSwitch x:Name="EnglishMode" OffContent="關閉" OnContent="開啟" />
+          </tk:SettingsCard>
+          <!-- Enabled while 英文 is on. -->
+          <tk:SettingsCard x:Name="CapsLockToggleCard" Header="Caps Lock 切換英文" Description="切換英文與上次使用的語言。關閉 Shift 切換時可輪流切換所有語言">
+            <ToggleSwitch x:Name="CapsLockToggle" OffContent="關閉" OnContent="開啟" />
+          </tk:SettingsCard>
+          <!-- Enabled while 中文或日文轉英文 is on. -->
+          <tk:SettingsCard x:Name="EnglishPhraseFirstCard" Header="整段英文優先" Description="開頭可當注音時，「up next」列在「next」前">
+            <ToggleSwitch x:Name="EnglishPhraseFirst" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
         </StackPanel>
         <StackPanel x:Name="JapanesePage" Spacing="4" Visibility="Collapsed">
@@ -122,14 +151,16 @@
               <x:String>JIS かな（d：し）</x:String>
             </ComboBox>
           </tk:SettingsCard>
-          <tk:SettingsCard Header="日文隱私模式" Description="停用日文選字學習、打字統計和再變換">
+          <tk:SettingsCard x:Name="JapanesePrivateCard" Header="日文隱私模式" Description="停用日文選字學習、打字統計和再變換">
             <ToggleSwitch x:Name="JapanesePrivate" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
-          <tk:SettingsCard Header="日文傳統變換" Description="先顯示假名，按空白鍵才轉換漢字">
+          <tk:SettingsCard x:Name="JapaneseTraditionalCard" Header="日文傳統變換" Description="先顯示假名，按空白鍵才轉換漢字">
             <ToggleSwitch x:Name="JapaneseTraditional" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
+          <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="日文詞庫" />
+          <tk:SettingsCard Header="詞庫與學習" IsClickEnabled="True" Click="OpenWords" />
         </StackPanel>
-        <StackPanel x:Name="MethodPage" Spacing="4" Visibility="Collapsed">
+        <StackPanel x:Name="TraditionalPage" Spacing="4" Visibility="Collapsed">
           <TextBlock Margin="0,0,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="繁體中文" />
           <tk:SettingsCard Header="啟用">
             <ToggleSwitch x:Name="TraditionalChinese" OffContent="關閉" OnContent="開啟" />
@@ -141,7 +172,9 @@
           <tk:SettingsCard x:Name="KeyboardLayoutCard" Header="鍵盤排列">
             <ComboBox x:Name="KeyboardLayout" MinWidth="160" />
           </tk:SettingsCard>
-          <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="簡體中文" />
+        </StackPanel>
+        <StackPanel x:Name="SimplifiedPage" Spacing="4" Visibility="Collapsed">
+          <TextBlock Margin="0,0,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="簡體中文" />
           <tk:SettingsCard Header="啟用" Description="與繁體中文都開啟時預設輸出簡體，可用選單或快捷鍵切回繁體">
             <ToggleSwitch x:Name="Simplified" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
@@ -152,7 +185,9 @@
           <tk:SettingsCard x:Name="SimplifiedKeyboardLayoutCard" Header="鍵盤排列">
             <ComboBox x:Name="SimplifiedKeyboardLayout" MinWidth="160" />
           </tk:SettingsCard>
-          <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="中文共用" />
+        </StackPanel>
+        <StackPanel x:Name="CommonPage" Spacing="4" Visibility="Collapsed">
+          <TextBlock Margin="0,0,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="中文共用" />
           <tk:SettingsCard x:Name="AbbreviatedCard" Header="簡拼" Description="ㄨㄇ 成「我們」">
             <ToggleSwitch x:Name="Abbreviated" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
@@ -172,30 +207,15 @@
           <tk:SettingsCard Header="中文或日文轉英文" Description="中文或日文（羅馬字）模式打的 hello 按 Tab 成英文，注音也列入候選">
             <ToggleSwitch x:Name="ZhuyinToEnglish" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
-          <!-- Enabled while 中文或日文轉英文 is on. -->
-          <tk:SettingsCard x:Name="EnglishPhraseFirstCard" Header="整段英文優先" Description="開頭可當注音時，「up next」列在「next」前">
-            <ToggleSwitch x:Name="EnglishPhraseFirst" OffContent="關閉" OnContent="開啟" />
-          </tk:SettingsCard>
           <!-- Enabled while 英文 and either Tab conversion are on. -->
           <tk:SettingsCard x:Name="TabSwitchesModeCard" Header="轉換後切換語言">
             <ToggleSwitch x:Name="TabSwitchesMode" OffContent="關閉" OnContent="開啟" />
-          </tk:SettingsCard>
-          <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="應用程式" />
-          <tk:SettingsCard x:Name="ModePerAppCard" Header="記住各 App 的輸入狀態" Description="切回 App 時恢復輸入語言、繁簡及全半形狀態">
-            <ToggleSwitch x:Name="ModePerApp" OffContent="關閉" OnContent="開啟" />
-          </tk:SettingsCard>
-          <tk:SettingsCard x:Name="ShowModeOnFocusCard" Header="聚焦時顯示輸入模式" Description="切換視窗或點入輸入框時，顯示目前的輸入模式">
-            <ToggleSwitch x:Name="ShowModeOnFocus" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
         </StackPanel>
         <StackPanel x:Name="ModePage" Spacing="4" Visibility="Collapsed">
           <TextBlock Margin="0,0,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="切換語言" />
           <tk:SettingsCard x:Name="ShiftToggleCard" Header="單按 Shift 切換語言" Description="單按回到上次使用的語言，連按可輪流切換已啟用的語言">
             <ToggleSwitch x:Name="ShiftToggle" OffContent="關閉" OnContent="開啟" />
-          </tk:SettingsCard>
-          <!-- Enabled while 英文 is on. -->
-          <tk:SettingsCard x:Name="CapsLockToggleCard" Header="Caps Lock 切換英文" Description="切換英文與上次使用的語言。關閉 Shift 切換時可輪流切換所有語言">
-            <ToggleSwitch x:Name="CapsLockToggle" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
           <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="繁簡切換" />
           <tk:SettingsCard x:Name="SimplifiedToggleCard" Header="快捷鍵切換繁簡" Description="繁體中文與簡體中文都啟用時可用">
@@ -464,12 +484,6 @@
           </Grid>
           <StackPanel x:Name="StatsReport" Spacing="12" Padding="14" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" CornerRadius="8" />
           <Button x:Name="ClearStatsButton" HorizontalAlignment="Right" Content="清除統計…" Click="ClearStats" />
-        </StackPanel>
-        <StackPanel x:Name="AdvancedPage" Spacing="4" Visibility="Collapsed">
-          <TextBlock Margin="0,0,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="日期" />
-          <tk:SettingsCard Header="主體紀元" Description="今天、今年等日期也列出北韓紀年，如 主體115年">
-            <ToggleSwitch x:Name="Juche" OffContent="關閉" OnContent="開啟" />
-          </tk:SettingsCard>
         </StackPanel>
         <StackPanel x:Name="UpdatesPage" Spacing="4" Visibility="Collapsed">
           <tk:SettingsCard x:Name="Update" Header="正在檢查更新…">

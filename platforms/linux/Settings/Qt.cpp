@@ -1105,13 +1105,14 @@ int main(int argc, char** argv) {
       gap->setFlags(Qt::NoItemFlags);
       gap->setSizeHint(QSize(0, 10));
     }
-    auto* item = new QListWidgetItem(title, sidebar);
     if (icon) {
+      auto* item = new QListWidgetItem(title, sidebar);
       QString name = QString::fromUtf8(icon);
       item->setIcon(QIcon::fromTheme(name, QIcon::fromTheme(name.section("-symbolic", 0, 0))));
+      item->setData(Qt::UserRole, stack->count());
     }
-    item->setData(Qt::UserRole, stack->count());
     auto* scroll = new QScrollArea;
+    scroll->setObjectName(title);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setWidgetResizable(true);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -1156,6 +1157,7 @@ int main(int argc, char** argv) {
     QFormLayout* form;
     const Row* row;
     QWidget* field;
+    QWidget* detail = nullptr;
   };
   std::vector<GatedRow> gated;
   auto refreshEnabled = [&gated, available](const QVariantMap& config) {
@@ -1163,6 +1165,11 @@ int main(int argc, char** argv) {
     for (const GatedRow& each : gated) {
       bool on = RowEnabled(*each.row, value);
       each.field->setEnabled(available && on);
+      if (each.row->kind == Row::kToggle) {
+        bool visible = ShowInputSwitch(*each.row, value);
+        each.field->setVisible(visible);
+        if (each.detail) each.detail->setVisible(visible);
+      }
       if (QWidget* label = each.form->labelForField(each.field)) label->setEnabled(on);
     }
   };
@@ -1195,6 +1202,17 @@ int main(int argc, char** argv) {
   // A row enabled only while the toggle it is enabled with is on: its field and label alike.
   auto enableWith = [&](QFormLayout* target, const Row& row, QWidget* field) { gated.push_back({target, &row, field}); };
   QVBoxLayout* updatesColumn = nullptr;
+  QVBoxLayout* inputs = nullptr;
+  QString category;
+  auto destination = [stack, sidebar](QString title, QString text) {
+    auto* button = new QPushButton(text);
+    QObject::connect(button, &QPushButton::clicked, [stack, sidebar, title] {
+      const auto matches = sidebar->findItems(title, Qt::MatchExactly);
+      if (!matches.isEmpty()) sidebar->setCurrentItem(matches.first());
+      if (auto* target = stack->findChild<QScrollArea*>(title, Qt::FindDirectChildrenOnly)) stack->setCurrentWidget(target);
+    });
+    return button;
+  };
   for (const Group& section : Groups()) {
     if (section.rows.front().kind == Row::kRestore) {
       // Updates page sits right above 關於 in the final sidebar run.
@@ -1209,8 +1227,19 @@ int main(int argc, char** argv) {
       form = newForm(column);
       form->addRow(bold(section.title));
     } else {
-      form = newForm(page(section.title, section.icon, section.startsRun));
-      if (section.glyph) sidebar->item(sidebar->count() - 1)->setText(QString("%1　%2").arg(section.glyph, section.title));
+      if (section.inputSection) {
+        if (!inputs) inputs = page(kInputSettings, "input-keyboard-symbolic", true);
+        if (category != section.inputSection) {
+          category = section.inputSection;
+          inputs->addWidget(bold(section.inputSection));
+        }
+        QString text = section.title;
+        if (section.glyph) text.prepend(QString(section.glyph) + "　");
+        inputs->addWidget(destination(section.title, text));
+      }
+      auto* column = page(section.title, section.icon, section.startsRun);
+      if (section.inputSection) column->addWidget(destination(kInputSettings, "返回輸入方式"), 0, Qt::AlignLeft);
+      form = newForm(column);
     }
     QComboBox* shape = nullptr;
     QComboBox* legends = nullptr;
@@ -1430,16 +1459,15 @@ int main(int argc, char** argv) {
         });
         form->addRow(label(row.title), clear);
       }
-      if (row.detail) form->addRow(QString(), note(row.detail));
+      if (row.detail) {
+        auto* detail = note(row.detail);
+        form->addRow(QString(), detail);
+        if (row.kind == Row::kToggle) gated.back().detail = detail;
+      }
     }
-    if (section.chineseLink) {
-      auto* link = new QPushButton(kChineseInput);
-      QObject::connect(link, &QPushButton::clicked, [sidebar] {
-        const auto matches = sidebar->findItems(kChineseInput, Qt::MatchExactly);
-        if (!matches.isEmpty()) sidebar->setCurrentItem(matches.first());
-      });
-      form->addRow("相關設定：", link);
-      form->addRow(QString(), note(section.chineseLink));
+    if (section.related) {
+      form->addRow(bold(section.related));
+      for (auto target : section.targets) form->addRow(destination(target, target));
     }
   }
   refreshEnabled(config);

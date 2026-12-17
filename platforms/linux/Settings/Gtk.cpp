@@ -134,7 +134,10 @@ void RefreshEnabled(Gated* gated) {
     auto found = config.find(key);
     return found == config.end() ? std::string() : found->second;
   };
-  for (const auto& [row, widget] : gated->rows) gtk_widget_set_sensitive(widget, RowEnabled(*row, value));
+  for (const auto& [row, widget] : gated->rows) {
+    gtk_widget_set_sensitive(widget, RowEnabled(*row, value));
+    if (row->kind == Row::kToggle) gtk_widget_set_visible(widget, ShowInputSwitch(*row, value));
+  }
 }
 
 // A kInputMethod's layout row, with the method's layouts and the given one selected, both saved;
@@ -1351,7 +1354,6 @@ void Activate(GtkApplication* app) {
     const char* title;
     const char* icon;
     bool startsRun;
-    const char* glyph = nullptr;
   };
   std::vector<Listed> listed;
   GtkWidget* list = gtk_list_box_new();
@@ -1359,6 +1361,29 @@ void Activate(GtkApplication* app) {
   GtkWidget* reset = nullptr;  // 重設, which goes under 關於
   const Group* resetSection = nullptr;
   auto* gated = new Gated;  // owned by the stack, below
+  auto* inputs = ADW_PREFERENCES_PAGE(adw_preferences_page_new());
+  gtk_stack_add_named(GTK_STACK(stack), GTK_WIDGET(inputs), kInputSettings);
+  AdwPreferencesGroup* inputGroup = nullptr;
+  GtkSizeGroup* glyphs = gtk_size_group_new(GTK_SIZE_GROUP_HORIZONTAL);
+  auto destination = [stack, list](const char* title) {
+    auto* link = ADW_ACTION_ROW(adw_action_row_new());
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(link), title);
+    adw_action_row_add_suffix(link, gtk_image_new_from_icon_name("go-next-symbolic"));
+    gtk_list_box_row_set_activatable(GTK_LIST_BOX_ROW(link), true);
+    g_object_set_data(G_OBJECT(link), "sidebar", list);
+    g_signal_connect(link, "activated", G_CALLBACK(+[](AdwActionRow* row, gpointer data) {
+      const char* target = adw_preferences_row_get_title(ADW_PREFERENCES_ROW(row));
+      auto* sidebar = GTK_LIST_BOX(g_object_get_data(G_OBJECT(row), "sidebar"));
+      for (int i = 0; auto* item = gtk_list_box_get_row_at_index(sidebar, i); ++i) {
+        if (g_strcmp0(static_cast<const char*>(g_object_get_data(G_OBJECT(item), "page")), target) == 0) {
+          gtk_list_box_select_row(sidebar, item);
+          return;
+        }
+      }
+      gtk_stack_set_visible_child_name(GTK_STACK(data), target);
+    }), stack);
+    return link;
+  };
   for (const Group& section : Groups()) {
     std::vector<GtkWidget*> groups;  // the page's, from its headings (Row::kHeading)
     bool filled = false;             // the last group has rows
@@ -1562,31 +1587,33 @@ void Activate(GtkApplication* app) {
       continue;
     }
     GtkWidget* page = adw_preferences_page_new();
-    if (section.chineseLink) {
-      auto* related = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
-      adw_preferences_group_set_title(related, "相關設定");
-      auto* link = ADW_ACTION_ROW(adw_action_row_new());
-      adw_preferences_row_set_title(ADW_PREFERENCES_ROW(link), kChineseInput);
-      adw_action_row_set_subtitle(link, section.chineseLink);
-      adw_action_row_add_suffix(link, gtk_image_new_from_icon_name("go-next-symbolic"));
-      gtk_list_box_row_set_activatable(GTK_LIST_BOX_ROW(link), true);
-      g_signal_connect(link, "activated", G_CALLBACK(+[](AdwActionRow*, gpointer data) {
-        auto* sidebar = GTK_LIST_BOX(data);
-        for (int i = 0; auto* row = gtk_list_box_get_row_at_index(sidebar, i); ++i) {
-          if (g_strcmp0(static_cast<const char*>(g_object_get_data(G_OBJECT(row), "page")), kChineseInput) == 0) {
-            gtk_list_box_select_row(sidebar, row);
-            gtk_widget_grab_focus(GTK_WIDGET(row));
-            break;
-          }
-        }
-      }), list);
-      adw_preferences_group_add(related, GTK_WIDGET(link));
-      groups.push_back(GTK_WIDGET(related));
+    if (section.inputSection) {
+      if (!inputGroup) listed.push_back({kInputSettings, "input-keyboard-symbolic", true});
+      if (!inputGroup || g_strcmp0(adw_preferences_group_get_title(inputGroup), section.inputSection)) {
+        inputGroup = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
+        adw_preferences_group_set_title(inputGroup, section.inputSection);
+        adw_preferences_page_add(inputs, inputGroup);
+      }
+      auto* link = destination(section.title);
+      if (section.glyph) {
+        auto* glyph = gtk_label_new(section.glyph);
+        gtk_size_group_add_widget(glyphs, glyph);
+        adw_action_row_add_prefix(link, glyph);
+      }
+      adw_preferences_group_add(inputGroup, GTK_WIDGET(link));
+      if (section.related) {
+        auto* related = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
+        adw_preferences_group_set_title(related, section.related);
+        for (auto target : section.targets) adw_preferences_group_add(related, GTK_WIDGET(destination(target)));
+        groups.push_back(GTK_WIDGET(related));
+      }
+    } else {
+      listed.push_back({section.title, section.icon, section.startsRun});
     }
     for (GtkWidget* group : groups) adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), ADW_PREFERENCES_GROUP(group));
     gtk_stack_add_named(GTK_STACK(stack), page, section.title);
-    listed.push_back({section.title, section.icon, section.startsRun, section.glyph});
   }
+  g_object_unref(glyphs);
   g_object_set_data_full(G_OBJECT(stack), "gated", gated, +[](gpointer data) { delete static_cast<Gated*>(data); });
   if (available) RefreshEnabled(gated);
 
@@ -1705,7 +1732,15 @@ void Activate(GtkApplication* app) {
 
   // The page, under a header bar that names it.
   GtkWidget* view = adw_toolbar_view_new();
-  adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(view), adw_header_bar_new());
+  auto* header = ADW_HEADER_BAR(adw_header_bar_new());
+  auto* back = gtk_button_new_from_icon_name("go-previous-symbolic");
+  gtk_widget_set_tooltip_text(back, "返回輸入方式");
+  gtk_widget_set_visible(back, false);
+  adw_header_bar_pack_start(header, back);
+  adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(view), GTK_WIDGET(header));
+  g_signal_connect(back, "clicked", G_CALLBACK(+[](GtkButton*, gpointer data) {
+    gtk_stack_set_visible_child_name(GTK_STACK(data), kInputSettings);
+  }), stack);
   if (!available) {
     GtkWidget* missing = adw_banner_new("讀不到設定：Fcitx5 沒有在執行，或沒有安裝 Project Key。");
     adw_banner_set_revealed(ADW_BANNER(missing), true);
@@ -1719,7 +1754,7 @@ void Activate(GtkApplication* app) {
   GtkSizeGroup* icons = gtk_size_group_new(GTK_SIZE_GROUP_HORIZONTAL);
   for (const Listed& item : listed) {
     GtkWidget* box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
-    GtkWidget* icon = item.glyph ? gtk_label_new(item.glyph) : gtk_image_new_from_icon_name(item.icon);
+    GtkWidget* icon = gtk_image_new_from_icon_name(item.icon);
     gtk_size_group_add_widget(icons, icon);
     gtk_box_append(GTK_BOX(box), icon);
     gtk_box_append(GTK_BOX(box), gtk_label_new(item.title));
@@ -1738,12 +1773,21 @@ void Activate(GtkApplication* app) {
     gtk_list_box_row_set_header(row, line);
   }, nullptr, nullptr);
   g_object_set_data(G_OBJECT(list), "stack", stack);
-  g_object_set_data(G_OBJECT(list), "content", content);
+  g_object_set_data(G_OBJECT(stack), "back", back);
+  g_signal_connect(stack, "notify::visible-child-name", G_CALLBACK(+[](GtkStack* stack, GParamSpec*, gpointer data) {
+    const char* title = gtk_stack_get_visible_child_name(stack);
+    if (!title) return;
+    adw_navigation_page_set_title(ADW_NAVIGATION_PAGE(data), title);
+    bool child = false;
+    for (const Group& group : Groups()) {
+      if (group.inputSection && !strcmp(title, group.title)) child = true;
+    }
+    gtk_widget_set_visible(GTK_WIDGET(g_object_get_data(G_OBJECT(stack), "back")), child);
+  }), content);
   g_signal_connect(list, "row-selected", G_CALLBACK((+[](GtkListBox* list, GtkListBoxRow* row, gpointer) {
                      if (!row) return;
                      auto* page = static_cast<const char*>(g_object_get_data(G_OBJECT(row), "page"));
                      gtk_stack_set_visible_child_name(GTK_STACK(g_object_get_data(G_OBJECT(list), "stack")), page);
-                     adw_navigation_page_set_title(ADW_NAVIGATION_PAGE(g_object_get_data(G_OBJECT(list), "content")), page);
                    })),
                    nullptr);
   gtk_list_box_select_row(GTK_LIST_BOX(list), gtk_list_box_get_row_at_index(GTK_LIST_BOX(list), 0));
