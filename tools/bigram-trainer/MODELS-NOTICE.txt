@@ -74,8 +74,11 @@ sentence.bin
   on, and it is not included. The result was then trained further on the
   government press releases listed above, mixed with an equal amount of the
   other text and held close to its earlier outputs, and its weights were
-  averaged with the earlier ones (70% new, 30% earlier). A last short pass
-  repeated one sentence a user reported as mistyped.
+  averaged with the earlier ones (70% new, 30% earlier), followed by a short
+  pass repeating one sentence a user reported as mistyped. A subsequent pass
+  fine-tuned on proper-noun contexts drawn from the listed sources, mixed with
+  replay from the training corpus and held close to its earlier outputs, and
+  averaged with the earlier weights (30% new, 70% earlier).
   - Blog and personal site texts from 毛哥EM資訊密技 (https://emtech.cc/),
     elvismao.com (https://elvismao.com/zh-Hant/), and Chinese Wikipedia
     Template:User_Edit_Mr.
@@ -213,7 +216,8 @@ sentence.bin
   的評分。Gemma 只為候選句評分：沒有用它寫出的文字訓練，也不隨附。之後再以
   上列政府新聞稿混合等量的其他語料繼續訓練，訓練時讓輸出貼近先前的模型，
   再與先前的權重加權平均（新 70%、舊 30%）。最後以一句使用者回報打錯的句子
-  短暫重複訓練。
+  短暫重複訓練。後續再以上列語料中的專有名詞上下文混合原訓練語料微調，訓練時
+  讓輸出貼近先前模型，再與先前權重加權平均（新 30%、舊 70%）。
   - 毛哥EM資訊密技（https://emtech.cc/）、elvismao.com
     （https://elvismao.com/zh-Hant/）與中文維基百科 Template:User_Edit_Mr.
     （https://zh.wikipedia.org/zh-tw/Template:User_Edit_Mr.）之文章與介紹文字，
