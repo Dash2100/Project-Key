@@ -911,9 +911,14 @@ static CGFloat PlacementHeight(PKPanelContent *content, CGFloat actual) {
   return MAX(actual, reserve);
 }
 
+// Leave room for marked text and its underline when the host reports a tight caret.
+static CGFloat PanelGap(NSRect line) {
+  return kGapToText + ceil(NSHeight(line) / 2);
+}
+
 static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
-  CGFloat below = NSMinY(line) - kGapToText;
-  CGFloat upper = NSMaxY(line) + kGapToText;
+  CGFloat below = NSMinY(line) - PanelGap(line);
+  CGFloat upper = NSMaxY(line) + PanelGap(line);
   CGFloat room = below - NSMinY(visible);
   return room < height && NSMaxY(visible) - upper > room;
 }
@@ -925,14 +930,14 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
   NSSize size = [window->_view fittingSize];
   NSRect visible = VisibleFrame(lineRect);
   if (rows) {
-    [self show:rows below:lineRect reserving:size.height + kProofWindowGap];
+    [self show:rows below:lineRect proofSize:size];
   } else {
     [self hide];
   }
   BOOL above = rows ? _aboveText : PlaceAbove(lineRect, visible, PlacementHeight(proof, size.height));
-  CGFloat y = above ? NSMaxY(lineRect) + kGapToText : NSMinY(lineRect) - kGapToText - size.height;
+  CGFloat y = above ? NSMaxY(lineRect) + PanelGap(lineRect) : NSMinY(lineRect) - PanelGap(lineRect) - size.height;
   if (rows) y = above ? NSMaxY(_target) + kProofWindowGap : NSMinY(_target) - kProofWindowGap - size.height;
-  CGFloat x = MAX(NSMinX(visible), MIN(NSMinX(lineRect) - kAnchorInset, NSMaxX(visible) - size.width));
+  CGFloat x = rows ? NSMinX(_target) : MAX(NSMinX(visible), MIN(NSMinX(lineRect) - kAnchorInset, NSMaxX(visible) - size.width));
   window->_aboveText = above;
   window->_anchorRect = lineRect;
   window->_target = NSMakeRect(x, y, size.width, size.height);
@@ -944,11 +949,11 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
 }
 
 - (void)show:(PKPanelContent *)content below:(NSRect)lineRect {
-  [self show:content below:lineRect reserving:0];
+  [self show:content below:lineRect proofSize:NSZeroSize];
 }
 
 // Include the separate proof window when checking available space.
-- (void)show:(PKPanelContent *)content below:(NSRect)lineRect reserving:(CGFloat)extra {
+- (void)show:(PKPanelContent *)content below:(NSRect)lineRect proofSize:(NSSize)proofSize {
   [self useCurrentAppearanceFor:content];
   // Animate changes in size and selection independently; never glide from or to an invalid anchor.
   BOOL animate = self.isVisible && !_hiding && HasValidLineRect(_anchorRect) && HasValidLineRect(lineRect) && !ReducesMotion();
@@ -959,14 +964,19 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
   _view.content = content;
   NSSize size = [_view fittingSize];
   NSRect visible = VisibleFrame(lineRect);
+  CGFloat extra = proofSize.height > 0 ? proofSize.height + kProofWindowGap : 0;
   _aboveText = PlaceAbove(lineRect, visible, PlacementHeight(content, size.height + extra));
-  CGFloat edge = _aboveText ? NSMaxY(lineRect) + kGapToText : NSMinY(lineRect) - kGapToText;
+  CGFloat edge = _aboveText ? NSMaxY(lineRect) + PanelGap(lineRect) : NSMinY(lineRect) - PanelGap(lineRect);
   int fullPage = FullPageHeight(content.vertical, content.columns, ScaleFor(content));
   BOOL pagedColumn = content.vertical && content.pageLabel != nil;
   CGFloat top = edge - CandidateTopOffset(_aboveText, pagedColumn, fullPage, size.height);
   NSRect frame = NSMakeRect(NSMinX(lineRect) - kAnchorInset, top - size.height, size.width, size.height);
   _view.proofBelow = YES;
-  frame.origin.x = MAX(NSMinX(visible), MIN(NSMinX(frame), NSMaxX(visible) - size.width));
+  frame.origin.x = MAX(NSMinX(visible), MIN(NSMinX(frame), NSMaxX(visible) - MAX(size.width, proofSize.width)));
+  // The proof snaps to its target. Never slide the grid across text or away from it.
+  animate = animate && NSMinX(from) == NSMinX(frame) &&
+            (_aboveText ? NSMinY(from) == NSMinY(frame) : NSMaxY(from) == NSMaxY(frame)) &&
+            (proofSize.height == 0 || NSHeight(from) == NSHeight(frame));
   _anchorRect = lineRect;
   _target = frame;
   [PKModeIndicator.shared avoid:frame];  // both sit under the caret
