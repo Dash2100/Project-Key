@@ -67,21 +67,27 @@ struct ContentView: View {
         } footer: {
           Text("完整取用用來讀寫下列設定，以及從 GIPHY 載入 GIF；只有打開 GIF 面板時才會連網。")
         }
-        Section {
+        Section("中文輸入方式") {
           Picker("輸入方式", selection: Binding(get: { Self.method(of: keyboardLayout).first }, set: { keyboardLayout = $0 })) {
             ForEach(Self.inputMethods, id: \.first) { Text($0.name).tag($0.first) }
           }
           // 注音 has only 大千, which needs no row.
           let method = Self.method(of: keyboardLayout)
           if method.layouts.count > 1 {
-            Picker("方案", selection: $keyboardLayout) {
+            Picker(method.first == 5 ? "拼音方案" : "雙拼方案", selection: $keyboardLayout) {
               ForEach(method.layouts.indices, id: \.self) { Text(method.layouts[$0]).tag(method.first + $0) }
             }
           }
+        }
+        .disabled(sharedDefaults == nil)
+        Section("注音") {
           Toggle(isOn: $omitTones) {
             Text("省略聲調")
             Text("開啟時拼完整音節可直接打下一個，ㄕㄉㄜ 為「是的」；關閉時按到已有注音的位置會換掉它，ㄋㄧ 再按 ㄨ 為 ㄋㄨ")
           }
+        }
+        .disabled(sharedDefaults == nil)
+        Section("中文共用") {
           Toggle(isOn: $abbreviated) {
             Text("簡拼")
             Text("開啟時 ㄨㄇ 為「我們」，可省略聲調連打；關閉時同一般注音")
@@ -98,6 +104,9 @@ struct ContentView: View {
             Text("聯想詞")
             Text("開啟時，送出後列出常接在後面的詞，如「輸入」之後的「法」")
           }
+        }
+        .disabled(sharedDefaults == nil)
+        Section("日文") {
           Toggle("日文隱私模式", isOn: $japanesePrivate)
           Toggle("日文傳統變換", isOn: $japaneseTraditional)
           Picker(selection: $japanese) {
@@ -108,6 +117,9 @@ struct ContentView: View {
             Text("日文輸入（Beta）")
             Text("鍵盤多一個「あ」鍵：打羅馬字或注音成假名與漢字；注音只適用注音鍵盤")
           }
+        }
+        .disabled(sharedDefaults == nil)
+        Section("鍵盤與選字") {
           Toggle("記住選過的字", isOn: $rememberChoices)
           Toggle(isOn: $ios18Style) {
             Text("iOS 18 樣式")

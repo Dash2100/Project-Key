@@ -836,11 +836,15 @@ inline std::string ThemeColorName(const char* name, int choice, uint32_t custom)
 inline const Row kCheckForUpdatesRow{Row::kToggle, "CheckForUpdates", "自動檢查更新"};
 
 // A page of the settings window, listed in its sidebar under its icon (a theme's icon name).
+inline constexpr char kChineseInput[] = "中文輸入方式";
+
 struct Group {
   const char* title;
-  const char* icon;
+  const char* icon;  // theme icon, or nullptr for a language label
   std::vector<Row> rows;
   bool startsRun = false;  // set apart from the pages above it, as the runs are on macOS
+  const char* glyph = nullptr;
+  const char* chineseLink = nullptr;
 };
 
 inline const std::vector<Group>& Groups() {
@@ -857,7 +861,33 @@ inline const std::vector<Group>& Groups() {
     return choices;
   }();
   static const std::vector<Group> groups = {
-      {"輸入方式", "input-keyboard-symbolic",
+      {"注音", nullptr,
+       {
+           {Row::kHeading, "", "注音輸入"},
+           {Row::kToggle, "BoBan", "ㄅ半模式", "輸入聲調後用方向鍵選字，接著打注音就送出反白字。數字鍵直接選字，空白鍵翻頁"},
+           {Row::kToggle, "OmitTones", "省略聲調", "ㄕㄉㄜ 直接成「是的」"},
+       }, false, "ㄅ", "設定繁簡中文的鍵盤排列、簡拼與近似音"},
+      {"拼音", nullptr,
+       {
+           {Row::kHeading, "", "拼音與雙拼"},
+           {Row::kToggle, "DigitPicks", "拼音數字鍵選字", "顯示候選列時，數字鍵選字，空白鍵逐詞確認。此時無法用數字標聲調"},
+           {Row::kChoice, "CompositionLimit", "拼音組字音節上限", "超過上限時，自動送出前面的完整詞，保留後面的音節供修改",
+            {"0", "2", "4", "8", "16", "32"}, {"不限", "2 個音節", "4 個音節", "8 個音節", "16 個音節", "32 個音節"}},
+           {Row::kToggle, "ShuangpinKeys", "雙拼顯示按鍵", "組字區顯示按下的雙拼鍵，不展開為漢語拼音"},
+       }, false, "拼", "設定繁簡中文的拼音方案、雙拼與共用選項"},
+      {"英文", nullptr,
+       {
+           {Row::kHeading, "", "英文"},
+           {Row::kToggle, "EnglishMode", "啟用", "關閉後，切換語言時會略過英文"},
+       }, false, "Ａ", nullptr},
+      {"日文", nullptr,
+       {
+           {Row::kHeading, "", "日文"},
+           {Row::kChoice, "Japanese", "日文輸入（Beta）", "多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 Tab 轉換", {"關閉", "羅馬字", "注音", "かな"}, {"關閉", "羅馬字（shi：し）", "注音（ㄒㄧ：し）", "JIS かな（d：し）"}},
+           {Row::kToggle, "JapanesePrivate", "日文隱私模式", "停用日文選字學習、打字統計和再變換"},
+           {Row::kToggle, "JapaneseTraditional", "日文傳統變換", "先顯示假名，按空白鍵才轉換漢字"},
+       }, false, "あ", nullptr},
+      {kChineseInput, "input-keyboard-symbolic",
        {
            {Row::kHeading, "", "繁體中文"},
            {Row::kToggle, "TraditionalChinese", "啟用"},
@@ -865,12 +895,18 @@ inline const std::vector<Group>& Groups() {
            {Row::kHeading, "", "簡體中文"},
            {Row::kToggle, "Simplified", "啟用", "與繁體中文都開啟時預設輸出簡體，可用選單或快捷鍵切回繁體"},
            {Row::kInputMethod, "SimplifiedKeyboardLayout", "輸入方式", nullptr, {}, {}, "Simplified", &simplifiedMethods},
-           {Row::kHeading, "", "日文"},
-           {Row::kChoice, "Japanese", "日文輸入（Beta）", "多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 Tab 轉換", {"關閉", "羅馬字", "注音", "かな"}, {"關閉", "羅馬字（shi：し）", "注音（ㄒㄧ：し）", "JIS かな（d：し）"}},
-           {Row::kToggle, "JapanesePrivate", "日文隱私模式", "停用日文選字學習、打字統計和再變換"},
-           {Row::kToggle, "JapaneseTraditional", "日文傳統變換", "先顯示假名，按空白鍵才轉換漢字"},
-           {Row::kHeading, "", "英文"},
-           {Row::kToggle, "EnglishMode", "啟用", "關閉後，切換語言時會略過英文"},
+           {Row::kHeading, "", "中文共用"},
+           {Row::kToggle, "Abbreviated", "簡拼", "ㄨㄇ 成「我們」"},
+           {Row::kToggle, "FuzzySounds", "近似音", "ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出"},
+           {Row::kToggle, "MixedInput", "中英混打", "中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub"},
+       }, true},
+      {"語言與應用程式", "preferences-system-symbolic",
+       {
+           {Row::kHeading, "", "跨語言轉換（Tab）"},
+           {Row::kToggle, "EnglishToZhuyin", "英文轉中文或日文", "用英文輸入 ji3，按 Tab 成「我」，開日文時 kitte 成「切手」", {}, {}, "EnglishMode"},
+           {Row::kToggle, "ZhuyinToEnglish", "中文或日文轉英文", "中文或日文（羅馬字）模式打的 hello 按 Tab 成英文，注音也列入候選"},
+           {Row::kToggle, "EnglishPhraseFirst", "整段英文優先", "開頭可當注音時，「up next」列在「next」前", {}, {}, "ZhuyinToEnglish"},
+           {Row::kToggle, "TabSwitchesMode", "轉換後切換語言", nullptr},
            {Row::kHeading, "", "應用程式"},
            {Row::kToggle, "ModePerApp", "記住各 App 的輸入狀態", "切回 App 時恢復輸入語言、繁簡及全半形狀態"},
            {Row::kToggle, "ShowModeOnFocus", "聚焦時顯示輸入模式", "切換視窗或點入輸入框時，顯示目前的輸入模式", {}, {}, "ShowModeBadge"},
@@ -890,24 +926,6 @@ inline const std::vector<Group>& Groups() {
            {Row::kHeading, "", "表情符號"},
            {Row::kToggle, "EmojiList", "表情符號表"},
            {Row::kShortcut, "EmojiKey", "表情符號表鍵", nullptr, {}, {}, "EmojiList"},
-       }},
-      {"打字", "document-edit-symbolic",
-       {
-           {Row::kHeading, "", "注音與拼音"},
-           {Row::kToggle, "DigitPicks", "拼音數字鍵選字", "顯示候選列時，數字鍵選字，空白鍵逐詞確認。此時無法用數字標聲調"},
-           {Row::kChoice, "CompositionLimit", "拼音組字音節上限", "超過上限時，自動送出前面的完整詞，保留後面的音節供修改",
-            {"0", "2", "4", "8", "16", "32"}, {"不限", "2 個音節", "4 個音節", "8 個音節", "16 個音節", "32 個音節"}},
-           {Row::kToggle, "ShuangpinKeys", "雙拼顯示按鍵", "組字區顯示按下的雙拼鍵，不展開為漢語拼音"},
-           {Row::kToggle, "BoBan", "ㄅ半模式", "輸入聲調後用方向鍵選字，接著打注音就送出反白字。數字鍵直接選字，空白鍵翻頁"},
-           {Row::kToggle, "OmitTones", "省略聲調", "ㄕㄉㄜ 直接成「是的」"},
-           {Row::kToggle, "Abbreviated", "簡拼", "ㄨㄇ 成「我們」"},
-           {Row::kToggle, "FuzzySounds", "近似音", "ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出"},
-           {Row::kToggle, "MixedInput", "中英混打", "中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub"},
-           {Row::kHeading, "", "Tab 轉換"},
-           {Row::kToggle, "EnglishToZhuyin", "英文轉中文或日文", "用英文輸入 ji3，按 Tab 成「我」，開日文時 kitte 成「切手」", {}, {}, "EnglishMode"},
-           {Row::kToggle, "ZhuyinToEnglish", "中文或日文轉英文", "中文或日文（羅馬字）模式打的 hello 按 Tab 成英文，注音也列入候選"},
-           {Row::kToggle, "EnglishPhraseFirst", "整段英文優先", "開頭可當注音時，「up next」列在「next」前", {}, {}, "ZhuyinToEnglish"},
-           {Row::kToggle, "TabSwitchesMode", "轉換後切換語言", nullptr},
        }},
 #ifdef PROJECTKEY_ADVANCED_MODEL
       {"語音輸入", "audio-input-microphone-symbolic",
@@ -974,7 +992,7 @@ inline const std::vector<Group>& Groups() {
            {Row::kHeading, "", "資料位置"},
            {Row::kShowFolder, "", "資料夾", "自訂詞、排除詞與選字紀錄存放處"},
        }},
-      {"打字統計", "view-statistics-symbolic",
+      {"打字統計", "x-office-spreadsheet-symbolic",
        {
            {Row::kToggle, "TypingStats", "本機打字統計", "只計算小鍵收到的按鍵和送出字數。不儲存文字、按鍵順序或上傳資料"},
            {Row::kChoice, "SwitchLife", "單鍵敲擊提醒", "各鍵累計達到指定次數時提醒，僅供估算",

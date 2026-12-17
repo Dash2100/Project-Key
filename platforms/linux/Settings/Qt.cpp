@@ -33,7 +33,6 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QPainter>
-#include <QStyledItemDelegate>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScreen>
@@ -41,11 +40,9 @@
 #include <QStackedWidget>
 #include <QListWidget>
 #include <QScrollBar>
-#include <QSettings>
 #include <QMessageBox>
 #include <QSignalBlocker>
 #include <QToolButton>
-#include <QStandardPaths>
 #include <QPointer>
 #include <QProcess>
 #include <QTimer>
@@ -793,51 +790,6 @@ QWidget* AddOnRow(QNetworkAccessManager& network, const AddOn& addOn) {
 }
 #endif
 
-// Whether the desktop asks apps for dark colors (the freedesktop portal's
-// color-scheme: 1 is dark), which KDE and GNOME both set.
-bool PrefersDark() {
-  QDBusMessage reply = QDBusInterface("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
-                                      "org.freedesktop.portal.Settings")
-                           .call("Read", QString("org.freedesktop.appearance"), QString("color-scheme"));
-  if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()) return false;
-  QVariant value = reply.arguments().first();
-  while (value.canConvert<QDBusVariant>()) value = value.value<QDBusVariant>().variant();  // a variant in a variant
-  return value.toUInt() == 1;
-}
-
-// Dark colors when the desktop is dark. Qt 6 follows the desktop through its
-// platform theme, but Plasma 5 (Ubuntu 24.04) has that theme only for Qt 5 and
-// GNOME has none, so here the window takes KDE's colors from kdeglobals on KDE,
-// or GNOME's (Adwaita's) dark colors elsewhere. Read at startup only.
-void ApplyDarkPalette() {
-  if (!PrefersDark()) return;
-  // kdeglobals can be left over from KDE on a machine now running GNOME.
-  bool kdeDesktop = qEnvironmentVariable("XDG_CURRENT_DESKTOP").split(':').contains("KDE");
-  QSettings kde(QStandardPaths::locate(QStandardPaths::GenericConfigLocation, "kdeglobals"), QSettings::IniFormat);
-  // A KDE color is "r,g,b", which QSettings reads as a list.
-  auto color = [&kde, kdeDesktop](const QString& key, QColor fallback) {
-    QStringList rgb = kdeDesktop ? kde.value(key).toStringList() : QStringList();
-    return rgb.size() == 3 ? QColor(rgb[0].toInt(), rgb[1].toInt(), rgb[2].toInt()) : fallback;
-  };
-  QColor window = color("Colors:Window/BackgroundNormal", QColor(0x242424));
-  QColor button = color("Colors:Button/BackgroundNormal", QColor(0x353535));
-  QPalette palette(button, window);  // derives the bevel shades
-  palette.setColor(QPalette::WindowText, color("Colors:Window/ForegroundNormal", QColor(0xffffff)));
-  palette.setColor(QPalette::Base, color("Colors:View/BackgroundNormal", QColor(0x1e1e1e)));
-  palette.setColor(QPalette::AlternateBase, color("Colors:View/BackgroundAlternate", QColor(0x2a2a2a)));
-  palette.setColor(QPalette::Text, color("Colors:View/ForegroundNormal", QColor(0xffffff)));
-  palette.setColor(QPalette::ButtonText, color("Colors:Button/ForegroundNormal", QColor(0xffffff)));
-  palette.setColor(QPalette::Highlight, color("Colors:Selection/BackgroundNormal", QColor(0x3584e4)));
-  palette.setColor(QPalette::HighlightedText, color("Colors:Selection/ForegroundNormal", QColor(0xffffff)));
-  palette.setColor(QPalette::Link, color("Colors:View/ForegroundLink", QColor(0x78aeed)));
-  QColor inactive = color("Colors:View/ForegroundInactive", QColor(0x9a9996));
-  palette.setColor(QPalette::PlaceholderText, inactive);
-  for (QPalette::ColorRole role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText}) {
-    palette.setColor(QPalette::Disabled, role, inactive);
-  }
-  QApplication::setPalette(palette);
-}
-
 // A label in the dimmed (placeholder) color, set as its text color: with setForegroundRole(PlaceholderText),
 // Qt 5.15.3 (Ubuntu 22.04) draws no text at all.
 QLabel* DimLabel(const QString& text) {
@@ -1113,90 +1065,10 @@ int Welcome(QApplication& app, QDBusInterface& controller) {
   return app.exec();
 }
 
-// Symbolic names are not available on every Qt desktop. Draw at 2x for HiDPI.
-class SidebarDelegate : public QStyledItemDelegate {
- public:
-  using QStyledItemDelegate::QStyledItemDelegate;
-
- protected:
-  void initStyleOption(QStyleOptionViewItem* option, const QModelIndex& index) const override {
-    QStyledItemDelegate::initStyleOption(option, index);
-    auto name = index.data(Qt::UserRole + 1).toString();
-    if (name.isEmpty()) return;  // section gap
-    auto role = option->state & QStyle::State_Selected ? QPalette::HighlightedText : QPalette::Text;
-    option->icon = drawIcon(name, option->palette.color(role));
-    option->decorationSize = QSize(16, 16);
-    option->features |= QStyleOptionViewItem::HasDecoration;
-  }
-
- private:
-  static QIcon drawIcon(const QString& name, const QColor& color) {
-    QPixmap pixmap(32, 32);
-    pixmap.setDevicePixelRatio(2);
-    pixmap.fill(Qt::transparent);
-    QPainter p(&pixmap);
-    p.setRenderHint(QPainter::Antialiasing);
-    p.setPen(QPen(color, 1.35, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    if (name == "input-keyboard-symbolic") {
-      p.drawRoundedRect(QRectF(1, 3, 14, 10), 2, 2);
-      for (int x : {4, 7, 10, 12}) for (int y : {6, 8}) p.drawPoint(x, y);
-      p.drawLine(5, 11, 11, 11);
-    } else if (name == "preferences-desktop-keyboard-shortcuts-symbolic") {
-      p.drawEllipse(QRectF(1, 4, 7, 7));
-      p.drawLine(8, 7, 15, 7);
-      p.drawLine(14, 7, 14, 10);
-      p.drawLine(11, 7, 11, 9);
-    } else if (name == "document-edit-symbolic") {
-      p.drawPolygon(QPolygonF() << QPointF(2, 14) << QPointF(3, 10) << QPointF(12, 1)
-                                << QPointF(15, 4) << QPointF(6, 13));
-      p.drawLine(10, 3, 13, 6);
-    } else if (name == "audio-input-microphone-symbolic") {
-      p.drawRoundedRect(QRectF(6, 1, 4, 9), 2, 2);
-      p.drawArc(QRectF(3, 2, 10, 10), 0, -180 * 16);
-      p.drawLine(8, 12, 8, 15);
-    } else if (name == "view-grid-symbolic") {
-      for (int x : {1, 9}) for (int y : {1, 9}) p.drawRoundedRect(QRectF(x, y, 6, 6), 1, 1);
-    } else if (name == "view-list-ordered-symbolic") {
-      for (int y : {3, 8, 13}) {
-        p.drawPoint(2, y);
-        p.drawLine(6, y, 14, y);
-      }
-    } else if (name == "accessories-dictionary-symbolic") {
-      p.drawRoundedRect(QRectF(1, 2, 14, 12), 2, 2);
-      p.drawLine(8, 2, 8, 14);
-      p.drawLine(4, 5, 5, 5);
-      p.drawLine(11, 5, 12, 5);
-    } else if (name == "view-statistics-symbolic") {
-      p.drawLine(2, 14, 14, 14);
-      p.drawLine(4, 14, 4, 9);
-      p.drawLine(8, 14, 8, 4);
-      p.drawLine(12, 14, 12, 7);
-    } else if (name.startsWith("software-update-available")) {
-      p.drawArc(QRectF(2, 2, 12, 12), 45 * 16, 270 * 16);
-      p.drawLine(11, 2, 14, 5);
-      p.drawLine(14, 5, 11, 6);
-    } else if (name == "preferences-other-symbolic") {
-      for (int y : {4, 8, 12}) p.drawLine(2, y, 14, y);
-      for (auto [x, y] : std::initializer_list<std::pair<int, int>>{{5, 4}, {11, 8}, {7, 12}}) {
-        p.drawEllipse(QPointF(x, y), 1.5, 1.5);
-      }
-    } else {
-      p.drawEllipse(QRectF(1, 1, 14, 14));
-      p.drawPoint(8, 5);
-      p.drawLine(8, 8, 8, 11);
-    }
-    p.end();
-    QIcon icon(pixmap);
-    icon.addPixmap(pixmap, QIcon::Selected);
-    return icon;
-  }
-};
-
 }  // namespace
 
 int main(int argc, char** argv) {
   QApplication app(argc, argv);
-  ApplyDarkPalette();
   // Also the class in the window's WM_CLASS, by which GNOME on X11 matches it to projectkey-settings.desktop
   // (its name and icon); that property is Latin-1, so a Han name showed garbled there.
   QApplication::setApplicationName("projectkey-settings");
@@ -1220,9 +1092,6 @@ int main(int argc, char** argv) {
   auto* split = new QHBoxLayout;
   layout->addLayout(split);
   auto* sidebar = new QListWidget;
-  sidebar->setItemDelegate(new SidebarDelegate(sidebar));
-  // Keep the selection background in sync with the icon even on styles with custom highlights.
-  sidebar->setStyleSheet("QListWidget::item:selected { background: palette(highlight); color: palette(highlighted-text); border-radius: 6px; }");
   sidebar->setFixedWidth(180);
   sidebar->setIconSize(QSize(16, 16));
   split->addWidget(sidebar);
@@ -1237,7 +1106,10 @@ int main(int argc, char** argv) {
       gap->setSizeHint(QSize(0, 10));
     }
     auto* item = new QListWidgetItem(title, sidebar);
-    item->setData(Qt::UserRole + 1, QString::fromUtf8(icon));
+    if (icon) {
+      QString name = QString::fromUtf8(icon);
+      item->setIcon(QIcon::fromTheme(name, QIcon::fromTheme(name.section("-symbolic", 0, 0))));
+    }
     item->setData(Qt::UserRole, stack->count());
     auto* scroll = new QScrollArea;
     scroll->setFrameShape(QFrame::NoFrame);
@@ -1338,6 +1210,7 @@ int main(int argc, char** argv) {
       form->addRow(bold(section.title));
     } else {
       form = newForm(page(section.title, section.icon, section.startsRun));
+      if (section.glyph) sidebar->item(sidebar->count() - 1)->setText(QString("%1　%2").arg(section.glyph, section.title));
     }
     QComboBox* shape = nullptr;
     QComboBox* legends = nullptr;
@@ -1558,6 +1431,15 @@ int main(int argc, char** argv) {
         form->addRow(label(row.title), clear);
       }
       if (row.detail) form->addRow(QString(), note(row.detail));
+    }
+    if (section.chineseLink) {
+      auto* link = new QPushButton(kChineseInput);
+      QObject::connect(link, &QPushButton::clicked, [sidebar] {
+        const auto matches = sidebar->findItems(kChineseInput, Qt::MatchExactly);
+        if (!matches.isEmpty()) sidebar->setCurrentItem(matches.first());
+      });
+      form->addRow("相關設定：", link);
+      form->addRow(QString(), note(section.chineseLink));
     }
   }
   refreshEnabled(config);

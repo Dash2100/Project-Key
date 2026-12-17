@@ -257,7 +257,9 @@ public sealed partial class MainWindow : Window {
     stopRecording?.Invoke();
   }
 
-  private StackPanel[] AllPages => [MethodPage, ModePage, TypingPage, VoicePage, WindowPage, ChoosePage, WordsPage, StatsPage, AdvancedPage, UpdatesPage, AboutPage];
+  private StackPanel[] AllPages => [ZhuyinPage, PinyinPage, EnglishPage, JapanesePage, MethodPage, LanguagesPage, ModePage, VoicePage, WindowPage, ChoosePage, WordsPage, StatsPage, AdvancedPage, UpdatesPage, AboutPage];
+
+  private void OpenChineseSettings(object sender, RoutedEventArgs args) => Pages.SelectedItem = MethodItem;
 
   // Shows the page the pane's item names by its Tag, under the item's name.
   private void OnPage(NavigationView sender, NavigationViewSelectionChangedEventArgs args) {
@@ -265,6 +267,7 @@ public sealed partial class MainWindow : Window {
     if (args.SelectedItem is not NavigationViewItem item) return;
     foreach (StackPanel page in AllPages) page.Visibility = page.Name == (string)item.Tag ? Visibility.Visible : Visibility.Collapsed;
     sender.Header = item.Content;
+    PageScroll?.ChangeView(null, 0, null, true);
     if (StatsPage.Visibility == Visibility.Visible) LoadStats();
   }
 

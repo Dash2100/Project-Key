@@ -110,8 +110,13 @@ int main() {
   auto enabled = [&](const char* key) {
     return RowEnabled(*rows.at(key), [&](const std::string& name) { return config[name]; });
   };
+  assert(pages.at("BoBan") == "注音" && pages.at("OmitTones") == "注音");
+  assert(pages.at("DigitPicks") == "拼音" && pages.at("ShuangpinKeys") == "拼音");
+  assert(pages.at("Japanese") == "日文" && pages.at("JapaneseTraditional") == "日文");
+  assert(pages.at("KeyboardLayout") == kChineseInput && pages.at("SimplifiedKeyboardLayout") == kChineseInput);
+  assert(pages.at("TabSwitchesMode") == "語言與應用程式");
   assert(pages.at("TypingStats") == "打字統計" && !enabled("SwitchLife"));
-  assert(pages.at("MixedInput") == "打字" && enabled("MixedInput"));
+  assert(pages.at("MixedInput") == kChineseInput && enabled("MixedInput"));
   config["BoBan"] = "True";
   assert(!enabled("MixedInput"));
   config.erase("BoBan");
@@ -124,7 +129,7 @@ int main() {
   assert(SelectionKeysError("asdf;ghjk") == "只能用英文字母和數字" && SelectionKeysError("asdf") == "需要 9 個鍵，目前 4 個");
   config["TypingStats"] = "True";
   assert(enabled("SwitchLife") && std::string(rows.at("SwitchLife")->values[3]) == "50000000");
-  assert(pages.at("ShiftToggle") == "快捷鍵" && pages.at("EnglishMode") == "輸入方式");
+  assert(pages.at("ShiftToggle") == "快捷鍵" && pages.at("EnglishMode") == "英文");
   assert(pages.at("CandidatePosition") == "選字" && pages.at("TypingCandidates") == "候選視窗");
   assert(!enabled("TraditionalChinese") && !enabled("ShiftToggle") && !enabled("CapsLockToggle"));
   assert(!enabled("ModePerApp"));

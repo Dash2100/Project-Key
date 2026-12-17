@@ -342,43 +342,33 @@ struct SettingsForm: View {
 
   // The pages, listed in a sidebar as on the other platforms; 語音輸入 only where it is supported.
   private enum Page: String, CaseIterable {
-    case method = "輸入方式", mode = "快捷鍵", typing = "打字", voice = "語音輸入"
+    case zhuyin = "注音", pinyin = "拼音", english = "英文", japanese = "日文"
+    case method = "中文輸入方式", languages = "語言與應用程式", mode = "快捷鍵", voice = "語音輸入"
     case window = "候選視窗", choose = "選字", words = "詞庫"
     case stats = "打字統計", advanced = "進階", updates = "更新", about = "關於"
-    static let runs: [[Page]] = [[.method, .mode, .typing, .voice], [.window, .choose, .words], [.stats, .advanced], [.updates, .about]]
+    static let runs: [[Page]] = [[.zhuyin, .pinyin, .english, .japanese], [.method, .languages, .mode, .voice], [.window, .choose, .words], [.stats, .advanced], [.updates, .about]]
 
-    var symbol: String {
+    @ViewBuilder var icon: some View {
       switch self {
-      case .method: "keyboard.fill"
-      case .mode: "command"
-      case .typing: "wand.and.stars"
-      case .voice: "mic.fill"
-      case .window: "rectangle.split.3x1.fill"
-      case .choose: "checklist"
-      case .words: "books.vertical.fill"
-      case .stats: "chart.bar.fill"
-      case .advanced: "gearshape.2.fill"
-      case .updates: "arrow.down.circle.fill"
-      case .about: "info.circle.fill"
-      }
-    }
-    var color: Color {
-      switch self {
-      case .method: .blue
-      case .mode: .indigo
-      case .typing: .purple
-      case .voice: .red
-      case .window: Color(red: 0.08, green: 0.5, blue: 0.44)  // 青綠, the candidate window's own
-      case .choose: .orange
-      case .words: .brown
-      case .stats: .teal
-      case .advanced: .gray
-      case .updates: Color(red: 0.08, green: 0.5, blue: 0.44)
-      case .about: .gray
+      case .zhuyin: Text("ㄅ")
+      case .pinyin: Text("拼")
+      case .english: Text("Ａ")
+      case .japanese: Text("あ")
+      case .method: Image(systemName: "keyboard.fill")
+      case .mode: Image(systemName: "command")
+      case .languages: Image(systemName: "globe")
+      case .voice: Image(systemName: "mic.fill")
+      case .window: Image(systemName: "rectangle.split.3x1.fill")
+      case .choose: Image(systemName: "checklist")
+      case .words: Image(systemName: "books.vertical.fill")
+      case .stats: Image(systemName: "chart.bar.fill")
+      case .advanced: Image(systemName: "gearshape.2.fill")
+      case .updates: Image(systemName: "arrow.down.circle.fill")
+      case .about: Image(systemName: "info.circle.fill")
       }
     }
   }
-  @State private var page = Page.method
+  @State private var page = Page.zhuyin
 
   // 輸入方式's 輸入方式 and the 鍵盤排列 or 方案 under it, which make up Setting::kKeyboardLayout (#12):
   // a method's layouts are the values from its first on.
@@ -463,20 +453,14 @@ struct SettingsForm: View {
   var body: some View {
     NavigationSplitView {
       List(selection: Binding<Page?>(get: { page }, set: { if let chosen = $0 { page = chosen } })) {
-        // The pages fall in three runs, set apart as System Settings sets its own.
+        // The pages fall in groups, set apart as System Settings sets its own.
         ForEach(Page.runs, id: \.self) { run in
           Section {
             ForEach(run.filter { $0 != .voice || blackBear.supported }, id: \.self) { page in
               Label {
                 Text(page.rawValue)
               } icon: {
-                // A tile as System Settings draws its own: a gradient, the symbol white over it.
-                Image(systemName: page.symbol)
-                  .font(.system(size: 11, weight: .medium))
-                  .foregroundStyle(.white)
-                  .shadow(color: .black.opacity(0.2), radius: 0.5, y: 0.5)
-                  .frame(width: 22, height: 22)
-                  .background(page.color.gradient, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                page.icon
               }
               .tag(page as Page?)
             }
@@ -490,7 +474,7 @@ struct SettingsForm: View {
         .formStyle(.grouped)
         .navigationTitle(page.rawValue)
     }
-    .frame(width: 700, height: 500)
+    .frame(width: 700, height: 580)
     .task { await runUpdateCheck() }
     .task { await models.check() }
     .task {
@@ -501,112 +485,34 @@ struct SettingsForm: View {
     }
   }
 
+  private func chineseSettingsLink(_ detail: String) -> some View {
+    Section("相關設定") {
+      LabeledContent {
+        Button(Page.method.rawValue) { page = .method }
+      } label: {
+        Text(detail)
+      }
+    }
+  }
+
   @ViewBuilder private var pageContent: some View {
     switch page {
-    case .method:
-      Section("繁體中文") {
-        Toggle("啟用", isOn: $traditional)
-          .disabled(onlyTraditional)
-        inputMethodRows($keyboardLayout)
+    case .zhuyin:
+      Section("注音輸入") {
+        Toggle(isOn: $boBan) {
+          Text("ㄅ半模式")
+          Text("輸入聲調後用方向鍵選字，接著打注音就送出反白字。數字鍵直接選字，空白鍵翻頁")
+        }
+        .disabled(!hasZhuyin)
+        Toggle(isOn: $omitTones) {
+          Text("省略聲調").foregroundStyle(sentenceLabel)
+          Text("ㄕㄉㄜ 直接成「是的」")
+        }
+        .disabled(!canOmitTones)
       }
-      // A Form's label keeps its color when disabled; these grey like their controls.
-      Section("簡體中文") {
-        Toggle(isOn: $simplified) {
-          Text("啟用")
-          Text("與繁體中文都開啟時預設輸出簡體，可用選單或快捷鍵切回繁體")
-        }
-        .disabled(onlySimplified)
-        inputMethodRows($simplifiedKeyboardLayout, label: simplifiedLabel, sameAsTraditional: true)
-          .disabled(!simplified)
-      }
-      Section("日文") {
-        Picker(selection: Binding(get: { japanese }, set: { if $0 != 0 || chinese { japanese = $0 } })) {
-          Text("關閉").tag(0)
-          Text("羅馬字（shi：し）").tag(1)
-          Text("注音（ㄒㄧ：し）").tag(2)
-          Text("JIS かな（d：し）").tag(3)
-        } label: {
-          Text("日文輸入（Beta）")
-          Text("多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 ⇥ 轉換")
-        }
-        Toggle("日文隱私模式", isOn: $japanesePrivate)
-        Toggle(isOn: $japaneseTraditional) {
-          Text("日文傳統變換")
-          Text("先顯示假名，按空白鍵才轉換漢字")
-        }
-      }
-      Section("英文") {
-        Toggle(isOn: $englishMode) {
-          Text("啟用")
-          Text("關閉後，切換語言時會略過英文")
-        }
-      }
-      Section("應用程式") {
-        Toggle(isOn: $modePerApp) {
-          Text("記住各 App 的輸入狀態")
-          Text("切回 App 時恢復輸入語言、繁簡及全半形狀態")
-        }
-        .disabled(!canRemember)
-        Toggle(isOn: $showModeOnFocus) {
-          Text("聚焦時顯示輸入模式")
-          Text("切換視窗或點入輸入框時，顯示目前的輸入模式")
-        }
-        .disabled(!showModeBadge)
-      }
-    case .mode:
-      Section("切換語言") {
-        Toggle(isOn: $shiftToggle) {
-          Text("單按 ⇧ 切換語言").foregroundStyle(shiftLabel)
-          Text("單按回到上次使用的語言，連按可輪流切換已啟用的語言")
-        }
-        .disabled(!canShift)
-        Toggle(isOn: $capsLockToggle) {
-          Text("⇪ 切換英文").foregroundStyle(englishLabel)
-          Text("切換英文與上次使用的語言。關閉 ⇧ 切換時可輪流切換所有語言")
-        }
-        .disabled(!englishMode)
-      }
-      Section("繁簡切換") {
-        Toggle(isOn: $simplifiedToggle) {
-          Text("快捷鍵切換繁簡").foregroundStyle(scriptSwitchLabel)
-          Text("繁體中文與簡體中文都啟用時可用")
-        }
-        .disabled(!canSwitchScript)
-        HotkeyRecorderRow(id: "simplified", title: "繁簡切換鍵", keyCode: $simplifiedKeyCode, modifiers: $simplifiedModifiers,
-                          allowLoneModifier: false, activeRecorder: $recordingTarget, labelColor: scriptKeyLabel)
-          .disabled(!canSwitchScript || !simplifiedToggle)
-      }
-      Section("全半形") {
-        Toggle(isOn: $fullWidthToggle) {
-          Text("⇧ Space 切換全形")
-          Text("全形時英數與符號打成全形")
-        }
-      }
-      Section("標點符號") {
-        Picker(selection: $controlPunctuation) {
-          Text("⇧").tag(0)
-          Text("⌃").tag(1)
-        } label: {
-          Text("標點組合鍵")
-          Text("中文模式下搭配標點鍵輸入全形標點；選 ⌃ 時，⇧ 加標點鍵輸入半形")
-        }
-      }
-      Section("表情符號") {
-        Toggle(isOn: $emojiList) {
-          Text("表情符號表")
-          if emojiKeyCode == Int(kVK_ANSI_Grave) &&
-             (NSEvent.ModifierFlags(rawValue: UInt(emojiModifiers)).intersection(hotkeyModifierMask) == .shift) {
-            Text("按 ~ 開啟；關閉時直接打出～")
-          } else {
-            Text("按 \(formatHotkey(keyCode: emojiKeyCode, modifiers: emojiModifiers)) 開啟；~ 直接打出～")
-          }
-        }
-        HotkeyRecorderRow(id: "emoji", title: "表情符號表鍵", keyCode: $emojiKeyCode, modifiers: $emojiModifiers,
-                          allowLoneModifier: false, activeRecorder: $recordingTarget)
-          .disabled(!emojiList)
-      }
-    case .typing:
-      Section("注音與拼音") {
+      chineseSettingsLink("設定繁簡中文的鍵盤排列、簡拼與近似音")
+    case .pinyin:
+      Section("拼音與雙拼") {
         Toggle(isOn: $digitPicks) {
           Text("拼音數字鍵選字")
           Text("顯示候選列時，數字鍵選字，空白鍵逐詞確認。此時無法用數字標聲調")
@@ -627,16 +533,49 @@ struct SettingsForm: View {
           Text("組字區顯示按下的雙拼鍵，不展開為漢語拼音")
         }
         .disabled(!hasPinyin)
-        Toggle(isOn: $boBan) {
-          Text("ㄅ半模式")
-          Text("輸入聲調後用方向鍵選字，接著打注音就送出反白字。數字鍵直接選字，空白鍵翻頁")
+      }
+      chineseSettingsLink("設定繁簡中文的拼音方案、雙拼與共用選項")
+    case .english:
+      Section("英文") {
+        Toggle(isOn: $englishMode) {
+          Text("啟用")
+          Text("關閉後，切換語言時會略過英文")
         }
-        .disabled(!hasZhuyin)
-        Toggle(isOn: $omitTones) {
-          Text("省略聲調").foregroundStyle(sentenceLabel)
-          Text("ㄕㄉㄜ 直接成「是的」")
+      }
+    case .japanese:
+      Section("日文") {
+        Picker(selection: Binding(get: { japanese }, set: { if $0 != 0 || chinese { japanese = $0 } })) {
+          Text("關閉").tag(0)
+          Text("羅馬字（shi：し）").tag(1)
+          Text("注音（ㄒㄧ：し）").tag(2)
+          Text("JIS かな（d：し）").tag(3)
+        } label: {
+          Text("日文輸入（Beta）")
+          Text("多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 ⇥ 轉換")
         }
-        .disabled(!canOmitTones)
+        Toggle("日文隱私模式", isOn: $japanesePrivate)
+        Toggle(isOn: $japaneseTraditional) {
+          Text("日文傳統變換")
+          Text("先顯示假名，按空白鍵才轉換漢字")
+        }
+      }
+    case .method:
+      Section("繁體中文") {
+        Toggle("啟用", isOn: $traditional)
+          .disabled(onlyTraditional)
+        inputMethodRows($keyboardLayout)
+      }
+      // A Form's label keeps its color when disabled; these grey like their controls.
+      Section("簡體中文") {
+        Toggle(isOn: $simplified) {
+          Text("啟用")
+          Text("與繁體中文都開啟時預設輸出簡體，可用選單或快捷鍵切回繁體")
+        }
+        .disabled(onlySimplified)
+        inputMethodRows($simplifiedKeyboardLayout, label: simplifiedLabel, sameAsTraditional: true)
+          .disabled(!simplified)
+      }
+      Section("中文共用") {
         Toggle(isOn: $abbreviated) {
           Text("簡拼").foregroundStyle(sentenceLabel)
           Text("ㄨㄇ 成「我們」")
@@ -653,7 +592,8 @@ struct SettingsForm: View {
         }
         .disabled(!chineseSentence)
       }
-      Section("⇥ 轉換") {
+    case .languages:
+      Section("跨語言轉換（⇥）") {
         Toggle(isOn: $englishToZhuyin) {
           Text("英文轉中文或日文").foregroundStyle(englishLabel)
           Text("用英文輸入 ji3，按 ⇥ 成「我」，開日文時 kitte 成「切手」")
@@ -726,6 +666,70 @@ struct SettingsForm: View {
           try? await Task.sleep(nanoseconds: 1_500_000_000)
           if tabPermissions.isWindowVisible { tabPermissions.refresh() }
         }
+      }
+      Section("應用程式") {
+        Toggle(isOn: $modePerApp) {
+          Text("記住各 App 的輸入狀態")
+          Text("切回 App 時恢復輸入語言、繁簡及全半形狀態")
+        }
+        .disabled(!canRemember)
+        Toggle(isOn: $showModeOnFocus) {
+          Text("聚焦時顯示輸入模式")
+          Text("切換視窗或點入輸入框時，顯示目前的輸入模式")
+        }
+        .disabled(!showModeBadge)
+      }
+    case .mode:
+      Section("切換語言") {
+        Toggle(isOn: $shiftToggle) {
+          Text("單按 ⇧ 切換語言").foregroundStyle(shiftLabel)
+          Text("單按回到上次使用的語言，連按可輪流切換已啟用的語言")
+        }
+        .disabled(!canShift)
+        Toggle(isOn: $capsLockToggle) {
+          Text("⇪ 切換英文").foregroundStyle(englishLabel)
+          Text("切換英文與上次使用的語言。關閉 ⇧ 切換時可輪流切換所有語言")
+        }
+        .disabled(!englishMode)
+      }
+      Section("繁簡切換") {
+        Toggle(isOn: $simplifiedToggle) {
+          Text("快捷鍵切換繁簡").foregroundStyle(scriptSwitchLabel)
+          Text("繁體中文與簡體中文都啟用時可用")
+        }
+        .disabled(!canSwitchScript)
+        HotkeyRecorderRow(id: "simplified", title: "繁簡切換鍵", keyCode: $simplifiedKeyCode, modifiers: $simplifiedModifiers,
+                          allowLoneModifier: false, activeRecorder: $recordingTarget, labelColor: scriptKeyLabel)
+          .disabled(!canSwitchScript || !simplifiedToggle)
+      }
+      Section("全半形") {
+        Toggle(isOn: $fullWidthToggle) {
+          Text("⇧ Space 切換全形")
+          Text("全形時英數與符號打成全形")
+        }
+      }
+      Section("標點符號") {
+        Picker(selection: $controlPunctuation) {
+          Text("⇧").tag(0)
+          Text("⌃").tag(1)
+        } label: {
+          Text("標點組合鍵")
+          Text("中文模式下搭配標點鍵輸入全形標點；選 ⌃ 時，⇧ 加標點鍵輸入半形")
+        }
+      }
+      Section("表情符號") {
+        Toggle(isOn: $emojiList) {
+          Text("表情符號表")
+          if emojiKeyCode == Int(kVK_ANSI_Grave) &&
+             (NSEvent.ModifierFlags(rawValue: UInt(emojiModifiers)).intersection(hotkeyModifierMask) == .shift) {
+            Text("按 ~ 開啟；關閉時直接打出～")
+          } else {
+            Text("按 \(formatHotkey(keyCode: emojiKeyCode, modifiers: emojiModifiers)) 開啟；~ 直接打出～")
+          }
+        }
+        HotkeyRecorderRow(id: "emoji", title: "表情符號表鍵", keyCode: $emojiKeyCode, modifiers: $emojiModifiers,
+                          allowLoneModifier: false, activeRecorder: $recordingTarget)
+          .disabled(!emojiList)
       }
     case .voice:
       Section("錄音") {
