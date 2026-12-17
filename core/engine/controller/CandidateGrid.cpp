@@ -81,10 +81,11 @@ bool Controller::handleJapaneseConversion(const KeyEvent& event) {
     refresh();
     return true;
   }
-  // Opened, the grid takes ↑↓ by rows (handleChoosing), and ↑ from its first row folds it.
-  if (event.key == Key::kSpace || (!expanded_ && (event.key == Key::kDown || event.key == Key::kUp))) {
+  // ↑ is the grid's, as in 中 (handleChoosing): a row up, from the first folding an opened grid, then
+  // leaving the list. ↓ opens the grid on the next candidate, then goes by rows too.
+  if (event.key == Key::kSpace || (!expanded_ && event.key == Key::kDown)) {
     int count = static_cast<int>(candidates_.size());
-    bool previous = event.key == Key::kUp || (event.key == Key::kSpace && event.shift);
+    bool previous = event.key == Key::kSpace && event.shift;
     selection_ = (selection_ + (previous ? count - 1 : 1)) % count;
     if (event.key == Key::kDown) expanded_ = true;
     refresh();
