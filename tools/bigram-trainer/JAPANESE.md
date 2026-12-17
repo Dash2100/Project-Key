@@ -34,3 +34,19 @@ first results even when the upstream test permits a lower rank. This measures a 
 suite, not the frequency of errors in everyday typing. Multiple expected outputs can share an input.
 The single-span denominator excludes input that requires several selections. ControllerTest separately
 checks real key sequences, commits, private mode, reconversion and corrections.
+
+## JMnedict
+
+The [EDRDG name dictionary](https://www.edrdg.org/enamdict/enamdict_doc.html) is a separate
+memory-mapped index. To update it, download [the XML archive](https://www.edrdg.org/pub/Nihongo/JMnedict.xml.gz),
+update the attribution and run the following command from the repository root.
+
+```sh
+python3 tools/bigram-trainer/jmnedict.py JMnedict.xml.gz
+```
+
+The 2026-12-17 archive SHA-256 was `1d6a1175854df686f9d074fc4016d12833573b03c1a0b076a194f00fe6f988a6`.
+The resulting 745,517 distinct spelling/reading pairs include kana-only entries.
+The candidate list can use all exact matches. Only unambiguous names longer than the
+eight-kana reading grid are added as automatic paths by this index. Ordinary dictionary
+entries keep their own scores. The adaptation is licensed under CC BY-SA 4.0.

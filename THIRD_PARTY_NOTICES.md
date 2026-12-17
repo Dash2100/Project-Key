@@ -280,3 +280,10 @@ Project Key quantizes costs, indexes reading/word pairs and reformats the correc
 The postal index derives from [Japan Post's UTF-8 address data](https://www.post.japanpost.jp/service/search/zipcode/download/utf-zip.html).
 Japan Post [permits redistribution](https://www.post.japanpost.jp/service/search/zipcode/download/utf-readme.html).
 The index omits pronunciation, metadata, parenthetical restrictions and duplicate entries.
+
+## JMnedict
+
+Project Key uses [JMnedict](https://www.edrdg.org/enamdict/enamdict_doc.html) © Electronic Dictionary Research and Development Group.
+The offline index is adapted from the 2026-12-17 release under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+It preserves reading restrictions and name types, normalizes kana, merges duplicates and omits translations and entry identifiers.
+See [EDRDG's licence](https://www.edrdg.org/edrdg/licence.html) and [the bundled documentation](core/data/JMNEDICT-NOTICE.txt).

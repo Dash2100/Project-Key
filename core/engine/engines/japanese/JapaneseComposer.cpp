@@ -634,6 +634,15 @@ std::string JapaneseComposer::candidateNote(const Segment& segment, const std::s
   if (segment.reading == "は-し" && word == "端") return "端・はし（邊緣）";
   if (segment.reading == "は-し" && word == "橋") return "橋・はし（橋梁）";
   if (segment.reading == "は-し" && word == "箸") return "箸・はし（筷子）";
+  for (const auto& name : lm_->japaneseNames(segment.reading)) {
+    if (name.text == word) {
+      if (name.types.find("railway station") != std::string::npos) return "車站";
+      if (name.types.find("place name") != std::string::npos) return "地名";
+      if (name.types.find("surname") != std::string::npos) return "姓氏";
+      if (name.types.find("given name") != std::string::npos) return "人名";
+      return name.types;
+    }
+  }
   auto info = lm_->japaneseContext().lookup(segment.reading, word);
   if (info.names == 3) return "人名・地名";
   if (info.names == 1) return "人名";
@@ -730,18 +739,29 @@ Segment JapaneseComposer::initialConversion() const {
 }
 
 std::optional<Segment> JapaneseComposer::conversionSpan(size_t start, size_t end) const {
-  if (start >= end || end > grid_.length() || end - start > Formosa::Gramambular2::ReadingGrid::kMaximumSpanLength) return {};
-  const auto& node = grid_.spans()[start].nodeOf(end - start);
-  if (!node) return {};
-  return Segment{node->value(), node->reading(), start, end - start, false, node->isOverridden()};
+  if (start >= end || end > grid_.length()) return {};
+  if (end - start <= Formosa::Gramambular2::ReadingGrid::kMaximumSpanLength) {
+    const auto& node = grid_.spans()[start].nodeOf(end - start);
+    if (node) return Segment{node->value(), node->reading(), start, end - start, false, node->isOverridden()};
+  }
+  auto reading = readingsBetween(start, end);
+  auto names = lm_->japaneseNames(reading);
+  if (names.empty()) return {};
+  return Segment{names.front().text, reading, start, end - start};
 }
 
 // Each conversion list replaces exactly one highlighted reading. Never let a
 // suffix candidate silently consume a previously chosen neighbouring word.
 GridComposer::Choices JapaneseComposer::choices(const Segment& segment, bool) {
   Choices found;
-  if (!conversionSpan(segment.start, segment.start + segment.length)) return found;
+  if (!segment.length || segment.start + segment.length > grid_.length()) return found;
+  auto names = lm_->japaneseNames(segment.reading);
+  for (const auto& name : names) found.emplace_back(segment.start, Candidate(segment.reading, name.text));
+  if (segment.length > Formosa::Gramambular2::ReadingGrid::kMaximumSpanLength) return found;
   const auto& node = grid_.spans()[segment.start].nodeOf(segment.length);
+  if (!node) return found;
+  Choices extra;
+  extra.swap(found);
   for (size_t i = 0; i < segments_.size(); ++i) {
     if (segments_[i].start != segment.start || segments_[i].length != segment.length) continue;
     for (const auto& value : segmentWords_[i]) {
@@ -757,6 +777,7 @@ GridComposer::Choices JapaneseComposer::choices(const Segment& segment, bool) {
   for (const auto& word : node->unigrams()) {
     found.emplace_back(segment.start, Candidate(node->reading(), word.value(), word.rawValue()));
   }
+  for (const auto& entry : extra) found.push_back(entry);
   return found;
 }
 
@@ -828,7 +849,24 @@ bool JapaneseComposer::choose(const Segment& segment, const std::string& value, 
       undo.readings.push_back(grid_.readings()[i]);
       undo.letters.push_back(typedLetters(i));
     }
-    if (grid_.overrideCandidate(start, candidate)) {
+    if (length > Formosa::Gramambular2::ReadingGrid::kMaximumSpanLength ||
+        !grid_.overrideCandidate(start, candidate)) {
+      // Unbounded names are explicit choices, not automatic homophones.
+      // Keep one editable unit per character, preserving surrounding text.
+      size_t cursor = grid_.cursor();
+      grid_.setCursor(start + length);
+      for (size_t i = 0; i < length; ++i) deleteReadingBeforeCursor();
+      std::string letters = Join(undo.letters, undo.letters.size());
+      for (size_t at = 0; at < value.size();) {
+        auto cp = NextCodePoint(value, at);
+        insertReading(kLiteral + EncodeUtf8(cp), letters);
+        letters.clear();
+      }
+      size_t inserted = grid_.cursor() - start;
+      grid_.setCursor(cursor >= start + length ? cursor - length + inserted : std::min(cursor, start + inserted));
+      walk();
+      return true;
+    } else {
       undoableChoices_.push_back(std::move(undo));
       walk();
       std::string previousReading, previousValue, hanContext = decoder_.hanBefore();
@@ -856,6 +894,43 @@ bool JapaneseComposer::choose(const Segment& segment, const std::string& value, 
   return false;
 }
 
+// Long names can span more kana than a ReadingGrid node. Only inject
+// unambiguous matches, never a short surname or a replacement for a pick.
+void JapaneseComposer::addNames(Lattice& lattice) const {
+  if (lattice.length < 9) return;
+  std::vector<bool> locked(lattice.length);
+  for (const auto& node : lattice.nodes) {
+    if (node.overridden || node.punctuation) {
+      std::fill_n(locked.begin() + node.start, node.length, true);
+    }
+  }
+  const size_t original = lattice.nodes.size();
+  for (size_t start = 0; start + 9 <= lattice.length; ++start) {
+    std::string reading, kana;
+    for (size_t end = start; end < lattice.length && !locked[end]; ++end) {
+      if (end != start) reading += '-';
+      reading += lattice.unitReadings[end];
+      kana += lattice.unitReadings[end];
+      size_t length = end - start + 1;
+      if (length < 9) continue;
+      if (!lm_->hasNamePrefix(kana)) break;
+      auto names = lm_->japaneseNames(reading);
+      if (names.size() != 1 || names.front().types.empty()) continue;
+      LatticeNode node;
+      node.start = start;
+      node.unitCount = node.length = length;
+      node.reading = reading;
+      node.unigramsOwned.emplace_back(names.front().text, -9.5);
+      lattice.nodes.push_back(std::move(node));
+    }
+  }
+  if (original != lattice.nodes.size()) {
+    std::stable_sort(lattice.nodes.begin(), lattice.nodes.end(), [](const auto& a, const auto& b) {
+      return std::tie(a.start, a.length) < std::tie(b.start, b.length);
+    });
+  }
+}
+
 void JapaneseComposer::walk() {
   if (lm_) lm_->releasePages();
   segments_.clear();
@@ -866,6 +941,15 @@ void JapaneseComposer::walk() {
     return !node.overridden && !node.unigrams().empty() &&
            node.unigrams().front().score() == SingleKanji::kManualScore;
   });
+  // Reward an exact dictionary match without favouring arbitrary long
+  // fragments inside sentences. Leave explicit choices and kana alone.
+  for (auto& node : lattice.nodes) {
+    if (node.length == lattice.length && node.length >= 3 && !node.overridden &&
+        !node.punctuation && node.unigrams().front().score() > -10) {
+      node.extraPenalty += 1.5;
+    }
+  }
+  addNames(lattice);
   const auto& context = lm_->japaneseContext();
   if (context.loaded() && grid_.length() > 1) {
     lattice.label = [&context](const std::string& reading, const std::string& word) {
@@ -874,10 +958,7 @@ void JapaneseComposer::walk() {
     };
     lattice.transition = [&context](uint32_t from, uint32_t to) {
       if (!from || !to) return 0.0;
-      auto cost = context.cost({0, (from - 1) >> 12, 0, true}, {(to - 1) & 4095, 0, 0, true});
-      // Centre on a neutral connection. Bound the influence so lexical
-      // frequency and user choices dominate marginal grammar evidence.
-      return std::clamp((128.0 - cost) / 200.0, -0.25, 0.25);
+      return context.transition((from - 1) >> 12, (to - 1) & 4095);
     };
   }
   lattice.allowSandhi = false;

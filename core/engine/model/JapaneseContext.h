@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -63,6 +64,14 @@ class JapaneseContext {
       else hi = mid;
     }
     return {};
+  }
+
+  // Mozc dictionary_oss/id.def: noun prefixes and verbal nouns (サ変).
+  // Single-character prefixes are undercounted in segmented corpus text.
+  double transition(uint32_t right, uint32_t left) const {
+    auto connection = cost({0, right, 0, true}, {left, 0, 0, true});
+    double bonus = right >= 2600 && right <= 2637 && left >= 1841 && left <= 1849 ? 1.25 : 0.0;
+    return bonus + std::clamp((128.0 - connection) / 200.0, -0.25, 0.25);
   }
 
   int cost(Entry previous, Entry next) const {

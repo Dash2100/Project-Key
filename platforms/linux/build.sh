@@ -35,6 +35,8 @@ cmake --build $BUILD
 TRAINED=../../tools/bigram-trainer/.cache
 if [ -f "$TRAINED/japanese.txt" ]; then
   ln -sf "$PWD/../../core/data/japanese-context.bin" "$MCB/Source/Data/japanese-context.bin"
+  ln -sf "$PWD/../../core/data/jmnedict.tsv" "$MCB/Source/Data/jmnedict.tsv"
+  ln -sf "$PWD/../../core/data/JMNEDICT-NOTICE.txt" "$MCB/Source/Data/JMNEDICT-NOTICE.txt"
   ln -sf "$PWD/../../core/data/japanese-postal.txt" "$MCB/Source/Data/japanese-postal.txt"
   for file in japanese.txt japanese-bigram.bin japanese-readings.tsv; do ln -sf "$PWD/$TRAINED/$file" "$MCB/Source/Data/$file"; done
 else

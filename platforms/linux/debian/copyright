@@ -49,3 +49,8 @@ Copyright: Japan Post Co., Ltd.
 License: Japan-Post
  Japan Post permits redistribution of postal code data.
  https://www.post.japanpost.jp/service/search/zipcode/download/utf-readme.html
+
+Files: usr/share/fcitx5/projectkey/jmnedict.tsv usr/share/fcitx5/projectkey/JMNEDICT-NOTICE.txt
+Copyright: Electronic Dictionary Research and Development Group
+License: CC-BY-SA-4.0
+ See usr/share/fcitx5/projectkey/JMNEDICT-NOTICE.txt.

@@ -1671,6 +1671,12 @@ int main(int argc, char** argv) {
     Type(controller, "kyou");
     assert(controller.handleKey(complete) && client.marked.find("年") != std::string::npos);
     EscapeAll(controller, client);
+    if (std::filesystem::exists(std::filesystem::path(env.japanesePath).parent_path() / "jmnedict.tsv")) {
+      Type(controller, "minamikurihashieki ");
+      pickJapanese("南栗橋駅");
+      assert(typed("") == "南栗橋駅");
+      assert(typed("minamikurihashiekini") == "南栗橋駅に");
+    }
     settings.set(Setting::kJapanesePrivate, 1);
     Type(controller, "nihonn");
     assert(controller.handleKey(Special(ProjectKey::Key::kReturn)));

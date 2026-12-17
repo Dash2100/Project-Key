@@ -85,6 +85,7 @@ curl -fsSL https://github.com/KoukeNeko/Project-Key/releases/latest/download/ins
 - **彈性輸入輔助**：省略聲調、注音順序容錯、簡拼、近似音、聯想詞、中英互轉（含正式大小寫如 `ChatGPT`、`iPhone`）、數字鍵盤直接輸入數字／選字，以及日期時間巨集。
 - **符號、表情、全形與簡體中文**：內建符號表（`` ` ``）、分類表情符號（`~`）、`Shift+Space` 全半形切換、各 App 獨立狀態記憶，以及可另選專用鍵盤排列的繁簡切換。
 - **日文輸入（Beta）**：以羅馬字、注音或 JIS かな鍵入假名，依日文詞庫與詞組模型變換成漢字；選字會學習，也可加入日文自訂詞。`F6`–`F10` 將整段轉為平假名、片假名、半形片假名、全形英數或半形英數。
+  - 專名使用 [JMnedict](https://www.edrdg.org/enamdict/enamdict_doc.html) © EDRDG 的離線索引，依 [CC BY-SA 4.0](https://www.edrdg.org/edrdg/licence.html) 授權。輸入 `みなみくりはしえき` 可整段選取「南栗橋駅」。
   - 桌面版預設即時變換。開啟「日文傳統變換」後先顯示假名，按空白鍵再選字。
   - 候選開啟時，用左右鍵移動文節，Shift 加左右鍵縮短或延長讀音範圍。空白鍵或下鍵選下一項，Shift 加空白鍵或上鍵選上一項。
   - 例如輸入 `kuri` 後按空白鍵，用 Shift 加左鍵縮到「く」，選「苦」。再按空白鍵選「離」，按 Enter 送出「苦離」。輸入 `hashi` 後按空白鍵，可直接選「端」。

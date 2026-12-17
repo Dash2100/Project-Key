@@ -217,7 +217,7 @@ foreach(file data.txt bigram.bin chars.bin models-version.txt)
   endif()
 endforeach()
 if(EXISTS "${TRAINED}/japanese.txt")  # optional: 日's lexicon and its notices (tools/bigram-trainer/japanese.py)
-  install(FILES ../../core/data/japanese-context.bin ../../core/data/japanese-postal.txt "${TRAINED}/japanese.txt" "${TRAINED}/japanese-bigram.bin" "${TRAINED}/japanese-readings.tsv" "${TRAINED}/JAPANESE-NOTICE.txt" DESTINATION "${DATA_DIR}")
+  install(FILES ../../core/data/japanese-context.bin ../../core/data/japanese-postal.txt ../../core/data/jmnedict.tsv ../../core/data/JMNEDICT-NOTICE.txt "${TRAINED}/japanese.txt" "${TRAINED}/japanese-bigram.bin" "${TRAINED}/japanese-readings.tsv" "${TRAINED}/JAPANESE-NOTICE.txt" DESTINATION "${DATA_DIR}")
 endif()
 if(EXISTS "${TRAINED}/sentence.bin")  # optional: tools/lm-trainer
   install(FILES "${TRAINED}/sentence.bin" DESTINATION "${DATA_DIR}")

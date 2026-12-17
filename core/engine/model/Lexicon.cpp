@@ -580,8 +580,19 @@ void Lexicon::ensureReadingPriors() const {
 #endif
 }
 
+std::vector<JapaneseNames::Name> Lexicon::japaneseNames(const std::string& reading) {
+  auto names = names_.lookup(reading);
+  if (!names.empty()) {
+    for (const auto& excluded : excludedPhrases_.getUnigrams(reading)) {
+      std::erase_if(names, [&](const auto& name) { return name.text == excluded.value(); });
+    }
+  }
+  return names;
+}
+
 void Lexicon::setJapanese(const std::string& penaltiesPath) {
   readingPriorsBuilt_ = japanese_ = true;
+  names_.load(penaltiesPath.empty() ? "" : Utf8(Path(penaltiesPath).parent_path() / "jmnedict.tsv"));
   if (!penaltiesPath.empty()) japaneseContext_.load(Utf8(Path(penaltiesPath).parent_path() / "japanese-context.bin"));
   priorSyllablePool_.clear();
   priorSyllableOffsets_.clear();

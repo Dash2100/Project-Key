@@ -107,6 +107,8 @@ struct ContentView: View {
         }
         .disabled(sharedDefaults == nil)
         Section("日文") {
+          Link("專名資料 © EDRDG · JMnedict", destination: URL(string: "https://www.edrdg.org/enamdict/enamdict_doc.html")!)
+          Link("JMnedict 授權 · CC BY-SA 4.0", destination: URL(string: "https://www.edrdg.org/edrdg/licence.html")!)
           Toggle("日文隱私模式", isOn: $japanesePrivate)
           Toggle("日文傳統變換", isOn: $japaneseTraditional)
           Picker(selection: $japanese) {

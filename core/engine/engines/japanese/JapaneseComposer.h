@@ -132,6 +132,7 @@ class JapaneseComposer final : public GridComposer {
 
   std::shared_ptr<Lexicon> mandarinLm_;
 
+  void addNames(Lattice& lattice) const;
   void rankByContext(const Segment& segment, std::vector<std::string>& values) const;
   bool learning_ = true;
   bool traditional_ = false;
