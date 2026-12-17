@@ -8,6 +8,7 @@
 
 #include "common/PanelMetrics.h"
 #include "engines/pinyin/PinyinComposer.h"
+#include "engines/japanese/JapaneseComposer.h"
 
 namespace ProjectKey {
 
@@ -160,7 +161,7 @@ void Controller::spell(Composition& composition) const {
     for (const Segment& segment : composer_->segments()) {
       if (activeStart_ >= segment.start && activeStart_ < segment.start + segment.length) to = segment.start + segment.length;
     }
-    to = std::min(to, activeEnd_);
+    to = japanese_ && activeEnd_ != SIZE_MAX ? activeEnd_ : std::min(to, activeEnd_);
   } else if (selectAnchor_) {
     from = std::min(*selectAnchor_, cursor);
     to = std::max(*selectAnchor_, cursor);
@@ -221,6 +222,9 @@ void Controller::refresh() {
       if (activeEnd_ < segment.start + segment.length && length == segment.length) {
         activeLength = static_cast<uint32_t>(activeEnd_ - segment.start);
       }
+    }
+    if (japanese_ && choosing_ && activeEnd_ != SIZE_MAX && segment.start > activeStart_ && segment.start < activeEnd_) {
+      activeLength += length;
     }
     if (typing && segment.start == *typing) content.activeSegment = static_cast<int>(content.segments.size());
     content.segments.push_back(segment.text);
@@ -481,6 +485,16 @@ void Controller::refresh() {
         content.doubtful.push_back(false);
       }
       content.keyHint = canAddWord ? "Enter" : "";
+    }
+  }
+  if (japanese_ && choosing_ && !excludeConfirm_ && notice_.empty() && symbolReading_.empty() &&
+      static_cast<size_t>(selection_) < candidates_.size()) {
+    if (auto segment = activeSegment()) {
+      auto note = japaneseComposer()->candidateNote(*segment, candidates_[selection_]);
+      if (!note.empty()) {
+        content.spelling = std::move(note);
+        content.showsProof = true;
+      }
     }
   }
   if (hintApart) {

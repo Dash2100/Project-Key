@@ -3,11 +3,14 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <charconv>
 #include <iterator>
 #include <string_view>
 #include <unordered_set>
 
 #include "common/Utf8.h"
+#include "model/SingleKanji.h"
+#include "model/InputMacro.h"
 
 namespace ProjectKey {
 
@@ -335,6 +338,12 @@ void JapaneseComposer::typeKana(const std::string& unit) {
 }
 
 bool JapaneseComposer::typeModeKey(const KeyEvent& event, char asciiKey) {
+  if (japaneseMode_ == 1 && !event.shift && asciiKey >= '0' && asciiKey <= '9' &&
+      (isEmpty() || text().find_first_not_of("0123456789-") == std::string::npos)) {
+    return insertLiteral(std::string(1, asciiKey));
+  }
+  if (japaneseMode_ == 1 && asciiKey == '-' && text().size() == 3 &&
+      text().find_first_not_of("0123456789") == std::string::npos) return insertLiteral("-");
   std::string unit = kanaUnit(event, asciiKey);
   if (unit.empty()) return false;
   typeKana(unit);
@@ -525,6 +534,7 @@ void JapaneseComposer::setUserChoices(std::shared_ptr<UserChoices> userChoices) 
 }
 
 void JapaneseComposer::clear() {
+  converting_ = false;
   romaji_.clear();
   undoableChoices_.clear();
   grid_.clear();
@@ -585,34 +595,168 @@ std::optional<Segment> JapaneseComposer::segmentFrom(size_t start) const {
   return std::nullopt;
 }
 
-GridComposer::Choices JapaneseComposer::choices(const Segment& segment, bool fromEnd) {
+std::string JapaneseComposer::correction() const {
+  struct Correction { std::string_view error, word, reading; };
+  static constexpr Correction corrections[] = {
+#include "model/JapaneseCorrections.inc"
+  };
+  auto kana = convertKanaForm(Key::kF6);
+  for (const auto& entry : corrections) {
+    if (entry.error == kana) return std::string(entry.word);
+  }
+  // Only try transpositions when some letters could not form kana. A
+  // correctly spelt reading keeps normal prefix completion precedence.
+  if (japaneseMode_ != 1 || !mandarinLm_ || kana.find_first_of("abcdefghijklmnopqrstuvwxyz") == kana.npos) return {};
+  std::string keys = convertKanaForm(Key::kF10);
+  if (keys.size() > 24 || keys.find_first_not_of("abcdefghijklmnopqrstuvwxyz") != keys.npos) return {};
+  std::string result;
+  double best = -10;
+  for (size_t i = 1; i < keys.size(); ++i) {
+    std::swap(keys[i - 1], keys[i]);
+    auto spelling = RomajiToKana(mandarinLm_, keys);
+    std::swap(keys[i - 1], keys[i]);
+    if (!spelling) continue;
+    std::string reading;
+    for (size_t pos = 0; pos < spelling->size();) {
+      if (pos) reading += '-';
+      AppendUtf8(reading, NextCodePoint(*spelling, pos));
+    }
+    auto words = lm_->getUnigrams(reading);
+    if (!words.empty() && words.front().score() > best) {
+      best = words.front().score();
+      result = words.front().value();
+    }
+  }
+  return result;
+}
+
+std::string JapaneseComposer::candidateNote(const Segment& segment, const std::string& word) const {
+  if (segment.reading == "は-し" && word == "端") return "端・はし（邊緣）";
+  if (segment.reading == "は-し" && word == "橋") return "橋・はし（橋梁）";
+  if (segment.reading == "は-し" && word == "箸") return "箸・はし（筷子）";
+  auto info = lm_->japaneseContext().lookup(segment.reading, word);
+  if (info.names == 3) return "人名・地名";
+  if (info.names == 1) return "人名";
+  if (info.names == 2) return "地名";
+  return {};
+}
+
+// Preview without inserting the untyped suffix into the grid, so Esc can
+// restore the original input.
+std::string JapaneseComposer::nextCompletion(const std::string& previous) const {
+  if (!lm_) return {};
+  auto input = convertKanaForm(Key::kF6);
+  std::vector<std::string> forms;
+  if (input == "きょう" || input == "あした" || input == "きのう") {
+    std::string date = input == "きょう" ? "DATE_TODAY" : input == "あした" ? "DATE_TOMORROW" : "DATE_YESTERDAY";
+    for (auto format : {"_MEDIUM_JAPANESE", "_SHORT", "_WEEKDAY_JAPANESE"}) {
+      forms.push_back(ConvertMacro("MACRO@" + date + format));
+    }
+  } else if (!input.empty() && input.find_first_not_of("0123456789-") == std::string::npos) {
+    if (input.size() == 8 && input[3] == '-') input.erase(3, 1);
+    if (input.find('-') != std::string::npos) return {};
+    forms = lm_->japaneseContext().addresses(input);
+    std::string digits;
+    for (char digit : input) AppendUtf8(digits, U"〇一二三四五六七八九"[digit - '0']);
+    forms.push_back(digits);
+    for (size_t i = input.size(); i > 3; i -= 3) input.insert(i - 3, ",");
+    forms.push_back(input);
+  }
+  if (!forms.empty()) {
+    auto it = std::find(forms.begin(), forms.end(), previous);
+    return it == forms.end() || ++it == forms.end() ? forms.front() : *it;
+  }
+  if (grid_.length() < 2 || grid_.length() >= Formosa::Gramambular2::ReadingGrid::kMaximumSpanLength ||
+      grid_.cursor() != grid_.length()) return {};
+  for (const auto& segment : segments_) {
+    if (segment.chosen || segment.reading.starts_with('_')) return {};
+  }
+  std::vector<std::pair<double, std::string_view>> ranked;
+  for (auto row : lm_->rowsStartingWith(readingsBetween(0, grid_.length()) + "-")) {
+    size_t space = row.find(' ');
+    if (space == row.npos) {
+      ranked.emplace_back(0, row);
+      continue;
+    }
+    size_t last = row.rfind(' ');
+    double score = 0;
+    if (last == space || std::from_chars(row.data() + last + 1, row.data() + row.size(), score).ec != std::errc{}) continue;
+    ranked.emplace_back(score, row.substr(0, space));
+  }
+  std::stable_sort(ranked.begin(), ranked.end(), [](auto a, auto b) { return a.first > b.first; });
+  std::unordered_set<std::string_view> checked;
+  std::string first;
+  bool next = previous.empty();
+  for (auto [score, reading] : ranked) {
+    if (!checked.insert(reading).second) continue;
+    auto words = lm_->getUnigrams(std::string(reading));
+    if (words.empty()) continue;
+    const auto& value = words.front().value();
+    if (first.empty()) first = value;
+    if (next && value != previous) return value;
+    if (value == previous) next = true;
+    if (checked.size() >= 12) break;
+  }
+  return first;
+}
+
+void JapaneseComposer::beginConversion() {
+  if (traditional_ && !converting_) {
+    converting_ = true;
+    walk();
+  }
+}
+
+bool JapaneseComposer::cancelConversion() {
+  if (!converting_) return false;
+  converting_ = false;
+  walk();
+  return true;
+}
+
+Segment JapaneseComposer::initialConversion() const {
+  // A decoder can split はし into は + し. Offer the full spelling when
+  // available, stopping at the last explicit selection.
+  size_t end = grid_.length();
+  size_t boundary = 0;
+  for (const auto& segment : segments_) {
+    if (segment.chosen) boundary = segment.start + segment.length;
+  }
+  for (const auto& segment : segments_) {
+    if (segment.start < boundary) continue;
+    if (auto span = conversionSpan(segment.start, end)) return *span;
+  }
+  return segments_.back();
+}
+
+std::optional<Segment> JapaneseComposer::conversionSpan(size_t start, size_t end) const {
+  if (start >= end || end > grid_.length() || end - start > Formosa::Gramambular2::ReadingGrid::kMaximumSpanLength) return {};
+  const auto& node = grid_.spans()[start].nodeOf(end - start);
+  if (!node) return {};
+  return Segment{node->value(), node->reading(), start, end - start, false, node->isOverridden()};
+}
+
+// Each conversion list replaces exactly one highlighted reading. Never let a
+// suffix candidate silently consume a previously chosen neighbouring word.
+GridComposer::Choices JapaneseComposer::choices(const Segment& segment, bool) {
   Choices found;
-  addSpanChoices(segment, fromEnd, found, [&](size_t from, size_t to, const Candidate* skip) {
-    std::string typed = readingsBetween(from, to);
-    std::vector<Candidate> at = grid_.candidatesAt(from);
-    if (from == segment.start && to == segment.start + segment.length) {
-      auto ordered = std::find_if(segments_.begin(), segments_.end(),
-                                  [&](const Segment& s) { return s.start == segment.start; });
-      if (ordered != segments_.end()) {
-        const std::vector<std::string>& words = segmentWords_[ordered - segments_.begin()];
-        for (const std::string& value : words) {
-          for (const Candidate& candidate : at) {
-            if (candidate.reading == typed && candidate.value == value &&
-                !(skip && candidate.value == skip->value && candidate.reading == skip->reading)) {
-              found.emplace_back(from, candidate);
-              break;
-            }
-          }
+  if (!conversionSpan(segment.start, segment.start + segment.length)) return found;
+  const auto& node = grid_.spans()[segment.start].nodeOf(segment.length);
+  for (size_t i = 0; i < segments_.size(); ++i) {
+    if (segments_[i].start != segment.start || segments_[i].length != segment.length) continue;
+    for (const auto& value : segmentWords_[i]) {
+      for (const auto& word : node->unigrams()) {
+        if (word.value() == value) {
+          found.emplace_back(segment.start, Candidate(node->reading(), value, word.rawValue()));
+          break;
         }
       }
     }
-    for (const Candidate& candidate : at) {
-      if (candidate.reading == typed &&
-          !(skip && candidate.value == skip->value && candidate.reading == skip->reading)) {
-        found.emplace_back(from, candidate);
-      }
-    }
-  });
+    break;
+  }
+  for (const auto& word : node->unigrams()) {
+    found.emplace_back(segment.start, Candidate(node->reading(), word.value(), word.rawValue()));
+  }
   return found;
 }
 
@@ -622,7 +766,31 @@ std::vector<std::string> JapaneseComposer::candidates(const Segment& segment, bo
   for (const auto& [at, candidate] : choices(segment, fromEnd)) {
     if (seen.insert(candidate.value).second) values.push_back(candidate.value);
   }
+  rankByContext(segment, values);
   return values;
+}
+
+// Use the neighbouring segments to break close ties. Keep manual alternatives
+// behind the ordinary list and never change a locked segment or user entry.
+void JapaneseComposer::rankByContext(const Segment& segment, std::vector<std::string>& values) const {
+  if (segment.chosen || values.size() < 2 || segments_.size() < 2) return;
+  const auto& model = lm_->japaneseContext();
+  JapaneseContext::Entry left, right;
+  for (const auto& other : segments_) {
+    if (other.start + other.length == segment.start) left = model.lookup(other.reading, other.text);
+    if (other.start == segment.start + segment.length) right = model.lookup(other.reading, other.text);
+  }
+  if (!left.known && !right.known) return;
+  std::vector<std::pair<int, size_t>> order;
+  for (size_t i = 0; i < values.size() && i < 12; ++i) {
+    auto entry = model.lookup(segment.reading, values[i]);
+    if (!entry.known || lm_->isUserPhrase(segment.reading, values[i])) break;
+    order.emplace_back(model.cost(left, entry) + model.cost(entry, right) + 8 * static_cast<int>(i), i);
+  }
+  std::sort(order.begin(), order.end());
+  std::vector<std::string> sorted;
+  for (auto [cost, index] : order) sorted.push_back(std::move(values[index]));
+  std::move(sorted.begin(), sorted.end(), values.begin());
 }
 
 std::string JapaneseComposer::readingOf(const Segment& segment, const std::string& value, bool fromEnd) {
@@ -673,7 +841,7 @@ bool JapaneseComposer::choose(const Segment& segment, const std::string& value, 
       }
       if (!candidate.reading.empty() && candidate.reading[0] == '_') return true;
       bool isDefaultPick = (start == segment.start && length == segment.length && value == displaced);
-      if (isDefaultPick) return true;
+      if (isDefaultPick || !learning_) return true;
       if (userModel_) {
         userModel_->observe(LatticeDecoder::UserKey(previousReading, previousValue, candidate.reading), value, Now());
       }
@@ -694,12 +862,37 @@ void JapaneseComposer::walk() {
   segmentWords_.clear();
   if (grid_.length() == 0) return;
   Lattice lattice = gridLattice(/*liftOverrides=*/false);
+  std::erase_if(lattice.nodes, [](const auto& node) {
+    return !node.overridden && !node.unigrams().empty() &&
+           node.unigrams().front().score() == SingleKanji::kManualScore;
+  });
+  const auto& context = lm_->japaneseContext();
+  if (context.loaded() && grid_.length() > 1) {
+    lattice.label = [&context](const std::string& reading, const std::string& word) {
+      auto entry = context.lookup(reading, word);
+      return entry.known ? 1U + (entry.left | (entry.right << 12)) : 0U;
+    };
+    lattice.transition = [&context](uint32_t from, uint32_t to) {
+      if (!from || !to) return 0.0;
+      auto cost = context.cost({0, (from - 1) >> 12, 0, true}, {(to - 1) & 4095, 0, 0, true});
+      // Centre on a neutral connection. Bound the influence so lexical
+      // frequency and user choices dominate marginal grammar evidence.
+      return std::clamp((128.0 - cost) / 200.0, -0.25, 0.25);
+    };
+  }
   lattice.allowSandhi = false;
   lattice.allowPickExtension = true;
   lattice.markDoubtful = true;
   DecodeResult decoded = decoder_.decode(lattice);
   segments_ = std::move(decoded.segments);
   segmentWords_ = std::move(decoded.segmentWords);
+  if (traditional_ && !converting_) {
+    for (auto& segment : segments_) {
+      if (segment.reading.empty() || segment.reading.front() == '_' || segment.chosen) continue;
+      segment.text = segment.reading;
+      std::erase(segment.text, '-');
+    }
+  }
 }
 
 }  // namespace ProjectKey

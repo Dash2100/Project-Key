@@ -180,6 +180,9 @@ class Controller {
   // Escape goes back to the words, or any other key acts on them again.
   bool handleKanaForm(const KeyEvent& event);
   std::string kanaForm_;
+  std::string lastJapaneseText_, lastJapaneseKana_;
+  bool reconvertJapanese();
+  bool privateJapanese() const;
   // The user's words for the composer's lexicon, 日's or Mandarin's.
   std::string phrasesPath() const { return japanese_ ? JapanesePhrasesPath(env_) : env_.userPhrasesPath; }
   std::string excludedPath() const { return japanese_ ? JapaneseExcludedPath(env_) : ExcludedPhrasesPath(env_); }
@@ -250,7 +253,8 @@ class Controller {
   std::optional<Segment> activeSegment() const;
   // words packed into grid rows: where each row starts, and the column each word starts at.
   void pack(const std::vector<std::string>& words, std::vector<int>* rowStarts, std::vector<int>* columns) const;
-  void openListAt(size_t start, bool render, const std::string& promoted = "");
+  void openListAt(size_t start, bool render, const std::string& promoted = "", size_t end = SIZE_MAX);
+  bool handleJapaneseConversion(const KeyEvent& event);
   void startChoosingAt(size_t start, bool render = true, const std::string& promoted = {});
   // moveOn: then to the next doubtful segment, as Setting::kNextDoubtful says.
   void pick(int index, bool moveOn = true);
@@ -329,6 +333,7 @@ class Controller {
     bool boBan = false;
     int keyboardLayout = 0;
     int japanese = 0;
+    bool japaneseTraditional = false;
     unsigned models = 0;
     uint64_t userPhrasesVersion = 0;
     bool operator==(const ComposerSpec&) const = default;

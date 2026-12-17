@@ -100,6 +100,12 @@
               <x:String>JIS かな（d：し）</x:String>
             </ComboBox>
           </tk:SettingsCard>
+          <tk:SettingsCard Header="日文隱私模式" Description="停用日文選字學習、打字統計和再變換">
+            <ToggleSwitch x:Name="JapanesePrivate" OffContent="關閉" OnContent="開啟" />
+          </tk:SettingsCard>
+          <tk:SettingsCard Header="日文傳統變換" Description="先顯示假名，按空白鍵才轉換漢字">
+            <ToggleSwitch x:Name="JapaneseTraditional" OffContent="關閉" OnContent="開啟" />
+          </tk:SettingsCard>
           <TextBlock Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="英文" />
           <tk:SettingsCard Header="啟用" Description="關閉後，切換語言時會略過英文">
             <ToggleSwitch x:Name="EnglishMode" OffContent="關閉" OnContent="開啟" />

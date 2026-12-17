@@ -246,7 +246,7 @@ if (Test-Path "$Trained\chars.bin") { Copy-Item "$Trained\chars.bin" $Out }
 if (Test-Path "$Trained\sentence.bin") { Copy-Item "$Trained\sentence.bin" $Out }  # optional: tools/lm-trainer
 if (Test-Path "$Trained\models-version.txt") { Copy-Item "$Trained\models-version.txt" $Out }
 # 日's lexicon and the notices of what it is made from (tools/bigram-trainer/japanese.py); without it the mode is not offered.
-if (Test-Path "$Trained\japanese.txt") { Copy-Item "$Trained\japanese.txt", "$Trained\japanese-bigram.bin", "$Trained\japanese-readings.tsv", "$Trained\JAPANESE-NOTICE.txt" $Out }
+if (Test-Path "$Trained\japanese.txt") { Copy-Item "$PSScriptRoot\..\..\core\data\japanese-context.bin", "$PSScriptRoot\..\..\core\data\japanese-postal.txt", "$Trained\japanese.txt", "$Trained\japanese-bigram.bin", "$Trained\japanese-readings.tsv", "$Trained\JAPANESE-NOTICE.txt" $Out }
 # Their licenses and sources go with them.
 if ((Test-Path "$Trained\data.txt") -or (Test-Path "$Trained\bigram.bin")) {
   Copy-Item "$PSScriptRoot\..\..\tools\bigram-trainer\MODELS-NOTICE.txt", "$PSScriptRoot\..\..\tools\bigram-trainer\LICENSE-LGPL-2.1.txt" $Out
@@ -254,7 +254,7 @@ if ((Test-Path "$Trained\data.txt") -or (Test-Path "$Trained\bigram.bin")) {
 
 # ControllerTest tests 日 only with japanese.txt beside the dictionary it is given, as the server finds them.
 if (Test-Path "$Trained\japanese.txt") {
-  Copy-Item "$Trained\japanese.txt", "$Trained\japanese-bigram.bin", "$Trained\japanese-readings.tsv" (Split-Path $Data)
+  Copy-Item "$PSScriptRoot\..\..\core\data\japanese-context.bin", "$PSScriptRoot\..\..\core\data\japanese-postal.txt", "$Trained\japanese.txt", "$Trained\japanese-bigram.bin", "$Trained\japanese-readings.tsv" (Split-Path $Data)
 } else { Write-Host "no $Trained\japanese.txt: testing without 日" }
 # Smart App Control blocks unsigned programs it has not seen; say so instead of failing the build.
 foreach ($test in $tests) {

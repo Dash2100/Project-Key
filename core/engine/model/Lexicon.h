@@ -12,6 +12,7 @@
 #include "common/FileReads.h"
 #include "McBopomofoLM.h"
 #include "MemoryMappedFile.h"
+#include "model/JapaneseContext.h"
 #include "ParselessPhraseDB.h"
 #include "engines/pinyin/Reading.h"
 
@@ -59,6 +60,7 @@ class Lexicon : public McBopomofo::McBopomofoLM {
   // The lexicon is 日's, its readings kana: each word's reading is offered after its words as hiragana and as
   // katakana, and the reading penalties are not Mandarin's but the file's (japanese.py).
   void setJapanese(const std::string& penaltiesPath = "");
+  const JapaneseContext& japaneseContext() const { return japaneseContext_; }
   bool isJapanese() const { return japanese_; }
   // 主體 (Setting::kJuche): each date and year of a Japanese era is followed by North Korea's (InputMacro.h).
   void setJuche(bool on) { juche_ = on; }
@@ -95,6 +97,7 @@ class Lexicon : public McBopomofo::McBopomofoLM {
   std::vector<std::pair<std::string, std::vector<std::string>>> emojiGroups_;
   std::string emojiData_;
   std::vector<EmojiEntry> emojiEntries_;  // sorted by key
+  JapaneseContext japaneseContext_;
   bool japanese_ = false;
   bool juche_ = false;
   mutable bool readingPriorsBuilt_ = false;

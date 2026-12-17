@@ -238,6 +238,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
     std::vector<State> states;
     InlineChars chars;
     bool rareReading = false;
+    uint32_t label = 0;
   };
 
   const uint32_t boundary = bigram_ ? bigram_->id(Bigram::kBoundary).value_or(kNoWord) : kNoWord;
@@ -402,6 +403,10 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
     std::string nextSyl = endPos < lattice.unitReadings.size() ? lattice.unitReadings[endPos] : "";
     return userChoices_->boost(ctxHan, nextSyl, choice.node->reading, choice.value, today);
   };
+  auto transition = [&](int previous, const Choice& choice) {
+    if (!lattice.transition || previous < 0 || choice.node->overridden) return 0.0;
+    return lattice.transition(choices[previous].label, choice.label);
+  };
   auto softUserBoost = [&](int previous, const Choice& choice) {
     if (!isTonelessSingle(choice)) return 0.0;
     double pBoost = persistentBoost(previous, choice);
@@ -472,6 +477,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
       double noPairScore = bigram_ ? (unigramScore + logBackoff) : unigramScore;
       choices.push_back({start, length, unitCount, &node, std::move(value), id, unigramScore, unigramTerm, noPairScore,
                          readingBonus, {}, std::move(chars), rare});
+      if (lattice.label) choices.back().label = lattice.label(node.reading, choices.back().value);
     };
 
     if (node.overridden) {
@@ -641,7 +647,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
       }
       PairLookup pair = lookupPair(before.id, choice.id, choice.unigramTerm, choice.noPairScore);
       bool fixedChar = !scoresChars() || before.chars.size() >= 2;
-      double fixedAdd = choice.readingBonus + softUserBoost(previous, choice) + persistentBoost(previous, choice) +
+      double fixedAdd = transition(previous, choice) + choice.readingBonus + softUserBoost(previous, choice) + persistentBoost(previous, choice) +
                         recurBonus(&before.chars, choice.chars) +
                         (fixedChar ? charScore(nullptr, before.chars, choice.chars) : 0.0);
       for (size_t k = 0; k < before.states.size(); k++) {
@@ -754,7 +760,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
         if (learned(c, nc)) {
           nextCache.push_back({next, true, {}, 0.0});
         } else {
-          double fixedAdd = nc.readingBonus + softUserBoost(c, nc) + persistentBoost(c, nc) +
+          double fixedAdd = transition(c, nc) + nc.readingBonus + softUserBoost(c, nc) + persistentBoost(c, nc) +
                             recurBonus(&choice.chars, nc.chars) +
                             (fixedChar ? charScore(nullptr, choice.chars, nc.chars) : 0.0);
           nextCache.push_back({next, false, lookupPair(choice.id, nc.id, nc.unigramTerm, nc.noPairScore), fixedAdd});
@@ -866,7 +872,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
         }
         const Choice& choice = choices[candidate[i]];
         if (learned(previous, choice)) continue;
-        total += score(first, second, choice.id, choice.unigramScore) + choice.readingBonus + softUserBoost(previous, choice) +
+        total += transition(previous, choice) + score(first, second, choice.id, choice.unigramScore) + choice.readingBonus + softUserBoost(previous, choice) +
                  persistentBoost(previous, choice) + recurBonus(previous >= 0 ? &choices[previous].chars : nullptr, choice.chars) +
                  charScore(beforeLast, last, choice.chars);
       }

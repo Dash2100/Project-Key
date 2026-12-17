@@ -29,6 +29,8 @@ struct ContentView: View {
   @AppStorage("MixedInput", store: sharedDefaults) private var mixedInput = true
   @AppStorage("AssociatedPhrases", store: sharedDefaults) private var associatedPhrases = true
   @AppStorage("RememberChoices", store: sharedDefaults) private var rememberChoices = true
+  @AppStorage("JapanesePrivate", store: sharedDefaults) private var japanesePrivate = false
+  @AppStorage("JapaneseTraditional", store: sharedDefaults) private var japaneseTraditional = false
   @AppStorage("Japanese", store: sharedDefaults) private var japanese = 0  // Setting::kJapanese: 1 romaji, 2 Zhuyin
   @AppStorage("IOS18Style", store: sharedDefaults) private var ios18Style = false  // the keyboard's kIOS18StyleKey
   @AppStorage("Haptics", store: sharedDefaults) private var haptics = 1  // kHapticsKey: 0 off, 1 light, 2 medium, 3 heavy
@@ -96,6 +98,8 @@ struct ContentView: View {
             Text("聯想詞")
             Text("開啟時，送出後列出常接在後面的詞，如「輸入」之後的「法」")
           }
+          Toggle("日文隱私模式", isOn: $japanesePrivate)
+          Toggle("日文傳統變換", isOn: $japaneseTraditional)
           Picker(selection: $japanese) {
             Text("關閉").tag(0)
             Text("羅馬字（shi：し）").tag(1)

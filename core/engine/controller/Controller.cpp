@@ -58,14 +58,21 @@ Controller::Controller(Environment& environment, Client& client, bool personal)
   makeComposer();
 }
 
+bool Controller::privateJapanese() const {
+  return JapaneseModeActive(env_) && env_.settings->flag(Setting::kJapanesePrivate);
+}
+
 void Controller::setPersonalEnabled(bool enabled) {
   if (personal_ == enabled) return;
   personal_ = enabled;
+  lastJapaneseText_.clear();
+  lastJapaneseKana_.clear();
   // Rebuild composer immediately on next empty state or pause persistent choices right away.
   if (composer_) {
-    bool active = personal_ && env_.settings->flag(Setting::kRememberChoices);
+    bool active = personal_ && !privateJapanese() && env_.settings->flag(Setting::kRememberChoices);
     auto choices = romanized() ? env_.pinyinUserChoices : env_.userChoices;
     composer_->setUserChoices(active ? choices : nullptr);
+    if (auto* kana = japaneseComposer()) kana->setLearning(active);
     if (composer_->isEmpty()) {
       composer_.reset();
       makeComposer();
@@ -85,7 +92,7 @@ void Controller::makeComposer() {
   bool abbreviated = !single && env_.settings->flag(Setting::kAbbreviated);
   bool omitTones = !single && !abbreviated && RomanizationOf(keyboardLayout) == Romanization::kNone && env_.settings->flag(Setting::kOmitTones);
   bool fuzzy = env_.settings->flag(Setting::kFuzzySounds);
-  bool rememberChoices = env_.settings->flag(Setting::kRememberChoices);
+  bool rememberChoices = !privateJapanese() && env_.settings->flag(Setting::kRememberChoices);
   bool openWord = !single && env_.settings->get(Setting::kReturnAction) == 1;
   bool zhuyinToEnglish = !single && env_.settings->flag(Setting::kZhuyinToEnglish);
   bool englishPhraseFirst = zhuyinToEnglish && env_.settings->flag(Setting::kEnglishPhraseFirst);
@@ -98,6 +105,7 @@ void Controller::makeComposer() {
   // The composer keeps the words it looked up, so new user phrases need a new one.
   ComposerSpec next{personal_, abbreviated, omitTones, fuzzy, rememberChoices, openWord,
                     zhuyinToEnglish, englishPhraseFirst, mixedInput, single, keyboardLayout, japanese,
+                    japanese && env_.settings->flag(Setting::kJapaneseTraditional),
                     env_.models, env_.userPhrasesVersion};
   if (composer_ && next == spec_) return;
   spec_ = next;
@@ -109,6 +117,7 @@ void Controller::makeComposer() {
     composer_ = std::make_unique<JapaneseComposer>(env_.japanese, env_.lm, env_.japaneseBigram,
                                                    spec_.rememberChoices && personal_ ? env_.userModel : nullptr,
                                                    japanese_, KeyboardLayout(spec_.keyboardLayout));
+    japaneseComposer()->setTraditional(spec_.japaneseTraditional);
     return;
   }
   composer_ = makeMandarin();
@@ -165,6 +174,18 @@ void Controller::learn(const std::string& committed) {
 }
 
 void Controller::rememberCommitted(const std::string& text) {
+  lastJapaneseText_.clear();
+  lastJapaneseKana_.clear();
+  if (auto* kana = japaneseComposer(); kana && personal_ && !privateJapanese() && !kana->isEmpty() && text == kana->text() &&
+      kana->readingCount() <= 64 && std::none_of(kana->segments().begin(), kana->segments().end(),
+          [](const Segment& s) { return s.reading.starts_with('_'); })) {
+    // Surrounding text APIs differ on UTF-16 units versus code points.
+    auto count = CharModel::CodePoints(text).size();
+    if (count == Utf16Length(text)) {
+      lastJapaneseText_ = text;
+      lastJapaneseKana_ = kana->convertKanaForm(Key::kF6);
+    }
+  }
   constexpr size_t kMaxRecentBytes = 96;
   recentText_ += text;
   if (recentText_.size() <= kMaxRecentBytes) return;
@@ -174,6 +195,8 @@ void Controller::rememberCommitted(const std::string& text) {
 }
 
 void Controller::clearTransientState() {
+  lastJapaneseText_.clear();
+  lastJapaneseKana_.clear();
   shiftAlone_ = false;
   roman_ = {};
   zhuyinKeys_.clear();
@@ -248,7 +271,7 @@ void Controller::flushDictation() {
 }
 
 TypingStats* Controller::stats() {
-  if (!personal_ || env_.userPhrasesPath.empty() || !env_.settings->flag(Setting::kTypingStats)) return nullptr;
+  if (!personal_ || privateJapanese() || env_.userPhrasesPath.empty() || !env_.settings->flag(Setting::kTypingStats)) return nullptr;
   if (!env_.typingStats) {
     auto folder = Path(env_.userPhrasesPath).parent_path();
     if (folder.empty()) return nullptr;
@@ -328,6 +351,10 @@ bool Controller::handleKeyEvent(const KeyEvent& original) {
     if (env_.userPhrasesVersion != loaded) notice_ = env_.lm->userPhrasesProblem();
   }
   // A dead key types nothing itself; only the system's layout can join it to the next key, in the app.
+  if (event.key == Key::kBackspace && event.shift && !event.control && !event.alt && !event.win &&
+      composer_->isEmpty() && reconvertJapanese()) return true;
+  lastJapaneseText_.clear();
+  lastJapaneseKana_.clear();
   if (event.dead) {
     forgetEnglishRun();
     commit();
@@ -376,7 +403,7 @@ bool Controller::handleKeyEvent(const KeyEvent& original) {
     recentText_.clear();
     return false;
   }
-  if (event.key == Key::kSpace && event.shift && env_.settings->flag(Setting::kFullWidthToggle)) {
+  if (event.key == Key::kSpace && event.shift && !(japanese_ && choosing_) && env_.settings->flag(Setting::kFullWidthToggle)) {
     toggleFullWidth();
     return true;
   }
@@ -549,6 +576,16 @@ bool Controller::handleComposing(const KeyEvent& event) {
       }
       if (!composer_->hasPendingReading()) composer_->clearPendingReading();
       if (empty) return typeFullWidth(' ');
+      if (auto* kana = japaneseComposer()) {
+        kana->beginConversion();
+        if (!cursorMoved_ && kana->cursor() == kana->readingCount()) {
+          auto initial = kana->initialConversion();
+          openListAt(initial.start, true, "", initial.start + initial.length);
+        } else {
+          startChoosingAt(defaultSegment());
+        }
+        return true;
+      }
       switch (env_.settings->get(Setting::kSpaceAction)) {
         case 1:  // 輸入空白
           commit();

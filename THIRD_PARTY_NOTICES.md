@@ -233,3 +233,50 @@ SOFTWARE.
 
 - **新增或變更隨附元件**：日後若將第三節所列之任何元件改為隨專案原始碼或二進位發行版散布，必須將對應著作權與授權聲明移至第一節或第二節，並檢附完整授權條文；所有 `LGPL` 元件亦須保持執行期可替換或提供對應目的碼／重新連結手段。
 - **商標聲明**：`macOS`、`iOS` 為 Apple Inc. 之註冊商標；`Windows` 為 Microsoft Corporation 之註冊商標；`Linux` 為 Linus Torvalds 之註冊商標。Project Key 與上述公司或商標權人無任何隸屬或贊助關係，文中提及僅用於說明相容平台。
+
+## Mozc single kanji
+
+[Single kanji data](https://github.com/google/mozc/blob/master/src/data/single_kanji/single_kanji.tsv), sorted and formatted as C++ strings.
+
+```
+Copyright 2010-2018, Google Inc.
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+  * Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+  * Redistributions in binary form must reproduce the above
+    copyright notice, this list of conditions and the following disclaimer
+    in the documentation and/or other materials provided with the
+    distribution.
+  * Neither the name of Google Inc. nor the names of its
+    contributors may be used to endorse or promote products derived from
+    this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+```
+
+## Japanese conversion metadata
+
+The connection matrix, part-of-speech labels and reading corrections derive from
+[Mozc dictionary_oss](https://github.com/google/mozc/tree/ab464869f9730206a0d79a38490f25a7bc4d727f/src/data/dictionary_oss).
+They use the Mozc license above and the dictionary notices in JAPANESE-NOTICE.txt distributed with the Japanese model.
+Project Key quantizes costs, indexes reading/word pairs and reformats the correction table.
+
+The postal index derives from [Japan Post's UTF-8 address data](https://www.post.japanpost.jp/service/search/zipcode/download/utf-zip.html).
+Japan Post [permits redistribution](https://www.post.japanpost.jp/service/search/zipcode/download/utf-readme.html).
+The index omits pronunciation, metadata, parenthetical restrictions and duplicate entries.

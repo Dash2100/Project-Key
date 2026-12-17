@@ -519,8 +519,38 @@ bool Controller::willHandleTab(bool shift) const {
   return choosing_ || !composer_->isEmpty();
 }
 
+bool Controller::reconvertJapanese() {
+  auto* kana = japaneseComposer();
+  if (!kana || !personal_ || privateJapanese() || lastJapaneseText_.empty() || !client_.knowsTextBeforeCaret() ||
+      !client_.textBeforeCaret().ends_with(lastJapaneseText_)) return false;
+  JapaneseComposer::InsertKana(*kana, lastJapaneseKana_);
+  if (kana->isEmpty() || kana->convertKanaForm(Key::kF6) != lastJapaneseKana_) {
+    kana->clear();
+    return false;
+  }
+  kana->beginConversion();
+  auto span = kana->initialConversion();
+  replacing_ = Utf16Length(lastJapaneseText_);
+  if (recentText_.ends_with(lastJapaneseText_)) recentText_.resize(recentText_.size() - lastJapaneseText_.size());
+  lastJapaneseText_.clear();
+  lastJapaneseKana_.clear();
+  openListAt(span.start, true, "", span.start + span.length);
+  return true;
+}
+
 bool Controller::handleKanaForm(const KeyEvent& event) {
   JapaneseComposer* kana = japaneseComposer();
+  if (kana && !choosing_ && event.key == Key::kTab && event.shift && !event.control && !kana->isEmpty()) {
+    kana->flushPendingInput();
+    auto completion = kanaForm_.empty() ? kana->correction() : std::string{};
+    if (completion.empty()) completion = kana->nextCompletion(kanaForm_);
+    if (!completion.empty()) {
+      kanaForm_ = std::move(completion);
+      hidePanel();
+      client_.setComposition(Composition{kanaForm_, Utf16Length(kanaForm_)});
+      return true;
+    }
+  }
   if (kana && kana->supportsKanaForm(event.key) && !kana->isEmpty()) {
     kana->flushPendingInput();
     choosing_ = false;

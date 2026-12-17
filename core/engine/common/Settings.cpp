@@ -34,6 +34,8 @@ int Settings::DefaultValue(Setting setting) {
     case Setting::kModePerApp:
     case Setting::kInputWindow:
     case Setting::kVertical:
+    case Setting::kJapanesePrivate:
+    case Setting::kJapaneseTraditional:
     case Setting::kJapanese:
     case Setting::kSpeechModel:
     case Setting::kSpaceAction:
@@ -139,6 +141,8 @@ const char* Settings::Name(Setting setting) {
     case Setting::kShowModeBadge: return "ShowModeBadge";
     case Setting::kTabSwitchesMode: return "TabSwitchesMode";
     case Setting::kMixedInput: return "MixedInput";
+    case Setting::kJapanesePrivate: return "JapanesePrivate";
+    case Setting::kJapaneseTraditional: return "JapaneseTraditional";
     case Setting::kCount: break;
   }
   return "";

@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <functional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -71,6 +72,10 @@ struct Lattice {
   bool isRomanized = false;              // affects cascade gating and toneless single boost
   bool readingShown = false;             // open syllable shown in grid (for Zhuyin cascade gate)
   bool keepMemo = false;                 // reuse prefix DP memo from previous walk
+  // Optional language-specific transition features. Compute the label once
+  // per word, then combine two labels on each edge of the lattice.
+  std::function<uint32_t(const std::string&, const std::string&)> label;
+  std::function<double(uint32_t, uint32_t)> transition;
   bool refining = false;                 // explicit refine() pass
 };
 

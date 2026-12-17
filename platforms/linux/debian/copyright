@@ -38,3 +38,14 @@ License: SCOWL
 
 License: MIT
  See the LICENSE file in the source repository.
+
+Files: usr/share/fcitx5/projectkey/japanese-context.bin
+Copyright: Google Inc. and dictionary contributors, see JAPANESE-NOTICE.txt
+License: BSD-3-Clause
+ See usr/share/fcitx5/projectkey/JAPANESE-NOTICE.txt for dictionary terms.
+
+Files: usr/share/fcitx5/projectkey/japanese-postal.txt
+Copyright: Japan Post Co., Ltd.
+License: Japan-Post
+ Japan Post permits redistribution of postal code data.
+ https://www.post.japanpost.jp/service/search/zipcode/download/utf-readme.html

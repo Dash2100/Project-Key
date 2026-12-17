@@ -867,6 +867,8 @@ inline const std::vector<Group>& Groups() {
            {Row::kInputMethod, "SimplifiedKeyboardLayout", "輸入方式", nullptr, {}, {}, "Simplified", &simplifiedMethods},
            {Row::kHeading, "", "日文"},
            {Row::kChoice, "Japanese", "日文輸入（Beta）", "多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 Tab 轉換", {"關閉", "羅馬字", "注音", "かな"}, {"關閉", "羅馬字（shi：し）", "注音（ㄒㄧ：し）", "JIS かな（d：し）"}},
+           {Row::kToggle, "JapanesePrivate", "日文隱私模式", "停用日文選字學習、打字統計和再變換"},
+           {Row::kToggle, "JapaneseTraditional", "日文傳統變換", "先顯示假名，按空白鍵才轉換漢字"},
            {Row::kHeading, "", "英文"},
            {Row::kToggle, "EnglishMode", "啟用", "關閉後，切換語言時會略過英文"},
            {Row::kHeading, "", "應用程式"},

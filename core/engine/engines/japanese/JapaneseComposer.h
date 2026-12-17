@@ -93,6 +93,15 @@ class JapaneseComposer final : public GridComposer {
     (void)spelling;
     return reading;
   }
+  void setLearning(bool enabled) { learning_ = enabled; }
+  void setTraditional(bool enabled) { traditional_ = enabled; }
+  void beginConversion();
+  std::string candidateNote(const Segment& segment, const std::string& word) const;
+  std::string correction() const;
+  std::string nextCompletion(const std::string& previous) const;
+  bool cancelConversion();
+  Segment initialConversion() const;
+  std::optional<Segment> conversionSpan(size_t start, size_t end) const;
   std::optional<Segment> segmentFrom(size_t start) const override;
   std::vector<std::string> candidates(const Segment& segment, bool fromEnd = false) override;
   std::string readingOf(const Segment& segment, const std::string& value, bool fromEnd = false) override;
@@ -123,6 +132,10 @@ class JapaneseComposer final : public GridComposer {
 
   std::shared_ptr<Lexicon> mandarinLm_;
 
+  void rankByContext(const Segment& segment, std::vector<std::string>& values) const;
+  bool learning_ = true;
+  bool traditional_ = false;
+  bool converting_ = false;
   int japaneseMode_ = 1;
   const Formosa::Mandarin::BopomofoKeyboardLayout* zhuyinLayout_ = nullptr;
   std::map<std::string, std::string> kana_;

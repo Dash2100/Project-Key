@@ -33,6 +33,7 @@
 #include "Mandarin/Mandarin.h"
 #include "controller/LearningStore.h"
 #include "common/PhraseFile.h"
+#include "common/Utf8.h"
 #include "common/CaretTracker.h"
 #include "common/InputMenu.h"
 #include "model/EnglishWords.h"
@@ -82,8 +83,11 @@ class FakeClient : public Client {
     marked.clear();
   }
   void setComposition(const Composition& composition) override {
-    // The marked text takes the place of what it replaces (ASCII in these tests).
-    if (composition.replaceBefore) committed.erase(committed.size() - composition.replaceBefore);
+    if (composition.replaceBefore) {
+      auto before = ProjectKey::ToUtf16(committed);
+      before.resize(before.size() - composition.replaceBefore);
+      committed = ProjectKey::ToUtf8(before);
+    }
     marked = composition.text;
     caret = composition.caret;
     panelCaret = composition.panelCaret();
@@ -1624,6 +1628,69 @@ int main(int argc, char** argv) {
     assert(client.marked == "か");
     controller.handleKey(Special(ProjectKey::Key::kBackspace));
     assert(client.marked.empty());
+    auto pickJapanese = [&](const std::string& value) {
+      const auto& choices = controller.candidates();
+      auto it = std::find(choices.begin(), choices.end(), value);
+      assert(it != choices.end());
+      controller.choose(static_cast<int>(it - choices.begin()));
+    };
+    Type(controller, "kuri ");
+    KeyEvent shorten = Special(ProjectKey::Key::kLeft);
+    shorten.shift = true;
+    assert(controller.handleKey(shorten));
+    pickJapanese("苦");
+    assert(controller.handleKey(Special(ProjectKey::Key::kSpace)));
+    assert(std::count(controller.candidates().begin(), controller.candidates().end(), "栗") == 0);
+    pickJapanese("離");
+    assert(client.marked == "苦離");
+    assert(typed("") == "苦離");
+    settings.set(Setting::kJapaneseTraditional, 1);
+    Type(controller, "nihonn");
+    assert(client.marked == "にほん");
+    assert(controller.handleKey(Special(ProjectKey::Key::kSpace)));
+    pickJapanese("日本");
+    assert(typed("") == "日本");
+    settings.remove(Setting::kJapaneseTraditional);
+    Type(controller, "toukyou");
+    auto complete = Special(ProjectKey::Key::kTab);
+    complete.shift = true;
+    assert(controller.handleKey(complete));
+    assert(client.marked == "東京ドーム");
+    assert(controller.handleKey(Special(ProjectKey::Key::kEscape)));
+    assert(client.marked == "東京");
+    EscapeAll(controller, client);
+    Type(controller, "hashi ");
+    pickJapanese("端");
+    assert(controller.handleKey(Special(ProjectKey::Key::kReturn)));
+    assert(client.committed == "端");
+    auto reconvert = Special(ProjectKey::Key::kBackspace);
+    reconvert.shift = true;
+    assert(controller.handleKey(reconvert) && client.committed.empty());
+    pickJapanese("橋");
+    assert(typed("") == "橋");
+    Type(controller, "kyou");
+    assert(controller.handleKey(complete) && client.marked.find("年") != std::string::npos);
+    EscapeAll(controller, client);
+    settings.set(Setting::kJapanesePrivate, 1);
+    Type(controller, "nihonn");
+    assert(controller.handleKey(Special(ProjectKey::Key::kReturn)));
+    assert(!controller.handleKey(reconvert) && client.committed == "日本");
+    client.committed.clear();
+    settings.remove(Setting::kJapanesePrivate);
+    Type(controller, "odosann");
+    assert(controller.handleKey(complete) && client.marked == "お土産");
+    assert(controller.handleKey(Special(ProjectKey::Key::kReturn)));
+    assert(std::exchange(client.committed, "") == "お土産");
+    if (std::filesystem::exists(std::filesystem::path(env.japanesePath).parent_path() / "japanese-context.bin")) {
+      auto& context = env.japanese->japaneseContext();
+      assert(context.lookup("と-う-き-ょ-う", "東京").names & 2);
+      assert(context.lookup("た-な-か", "田中").names & 1);
+      assert(!context.lookup("り", "苦離").known);
+      Type(controller, "100-0001");
+      assert(controller.handleKey(complete) && client.marked == "東京都千代田区千代田");
+      EscapeAll(controller, client);
+    }
+    ClearChoices(env);
     Type(controller, "kanji ");  // Space opens the candidates
     assert(client.panelVisible && Contains(Joined(client.panel.rows[0]), "漢字"));
     assert(std::count(controller.candidates().begin(), controller.candidates().end(), "カンジ") == 1);  // the reading itself, too

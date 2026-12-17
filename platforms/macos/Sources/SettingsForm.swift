@@ -294,6 +294,8 @@ struct SettingsForm: View {
   @AppStorage(PKShowWidthFillKey) private var showWidthFill = true
   @AppStorage(PKShowModeBadgeKey) private var showModeBadge = true
   @AppStorage(PKCapsLockToggleKey) private var capsLockToggle = false
+  @AppStorage("JapanesePrivate") private var japanesePrivate = false
+  @AppStorage("JapaneseTraditional") private var japaneseTraditional = false
   @AppStorage(PKJapaneseKey) private var japanese = 0
   @AppStorage(PKEnglishToZhuyinKey) private var englishToZhuyin = true
   @AppStorage(PKZhuyinToEnglishKey) private var zhuyinToEnglish = true
@@ -526,6 +528,11 @@ struct SettingsForm: View {
         } label: {
           Text("日文輸入（Beta）")
           Text("多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 ⇥ 轉換")
+        }
+        Toggle("日文隱私模式", isOn: $japanesePrivate)
+        Toggle(isOn: $japaneseTraditional) {
+          Text("日文傳統變換")
+          Text("先顯示假名，按空白鍵才轉換漢字")
         }
       }
       Section("英文") {

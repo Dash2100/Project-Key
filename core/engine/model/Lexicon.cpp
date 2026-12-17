@@ -17,6 +17,7 @@
 #endif
 
 #include "model/Big5.h"
+#include "model/SingleKanji.h"
 #include "model/CharModel.h"
 #include "model/InputMacro.h"
 #include "model/LatticeDecoder.h"
@@ -581,6 +582,7 @@ void Lexicon::ensureReadingPriors() const {
 
 void Lexicon::setJapanese(const std::string& penaltiesPath) {
   readingPriorsBuilt_ = japanese_ = true;
+  if (!penaltiesPath.empty()) japaneseContext_.load(Utf8(Path(penaltiesPath).parent_path() / "japanese-context.bin"));
   priorSyllablePool_.clear();
   priorSyllableOffsets_.clear();
   readingPriors_.clear();
@@ -823,7 +825,7 @@ std::vector<Formosa::Gramambular2::LanguageModel::Unigram> Lexicon::getUnigrams(
     Unigram juche(value, unigrams[i].score(), macro);
     unigrams.insert(unigrams.begin() + static_cast<ptrdiff_t>(++i), std::move(juche));
   }
-  if (japanese_ && !unigrams.empty() && key[0] != '_') {
+  if (japanese_ && !key.empty() && key[0] != '_') {
     std::string hiragana, katakana;
     for (size_t at = 0; at < key.size();) {
       char32_t c = NextCodePoint(key, at);
@@ -834,9 +836,23 @@ std::vector<Formosa::Gramambular2::LanguageModel::Unigram> Lexicon::getUnigrams(
                   static_cast<char>(0x80 | (kana & 0x3f))};
       }
     }
+    auto kanji = SingleKanji::Lookup(hiragana);
+    bool manualOnly = unigrams.empty();
+    if (manualOnly && kanji.empty()) return unigrams;
     for (const std::string& form : {hiragana, katakana}) {
       bool known = std::any_of(unigrams.begin(), unigrams.end(), [&form](const Unigram& unigram) { return unigram.value() == form; });
-      if (!known) unigrams.emplace_back(form, kEmojiScore);
+      if (!known) unigrams.emplace_back(form, manualOnly ? SingleKanji::kManualScore : kEmojiScore);
+    }
+    // Keep the normal dictionary order. Manual alternatives must be present
+    // in the grid for overrideCandidate, but never compete on frequency.
+    if (!kanji.empty()) {
+      std::unordered_set<std::string> seen;
+      for (const auto& word : unigrams) seen.insert(word.value());
+      for (const auto& word : excludedPhrases_.getUnigrams(key)) seen.insert(word.value());
+      for (size_t pos = 0; pos < kanji.size();) {
+        auto word = EncodeUtf8(NextCodePoint(kanji, pos));
+        if (seen.insert(word).second) unigrams.emplace_back(word, SingleKanji::kManualScore);
+      }
     }
   }
   const EmojiEntry* offered = findEmoji(key);

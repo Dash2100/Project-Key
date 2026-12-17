@@ -8,6 +8,7 @@
 #include <unordered_set>
 
 #include "common/PhraseFile.h"
+#include "engines/japanese/JapaneseComposer.h"
 #include "controller/LearningStore.h"
 #include "controller/Typing.h"
 
@@ -72,6 +73,50 @@ bool Controller::addSelectedWord() {
   return true;
 }
 
+bool Controller::handleJapaneseConversion(const KeyEvent& event) {
+  auto* kana = japaneseComposer();
+  if (!kana || !symbolReading_.empty() || event.control) return false;
+  if (event.key == Key::kEscape && !expanded_ && kana->cancelConversion()) {
+    choosing_ = false;
+    refresh();
+    return true;
+  }
+  if (event.key == Key::kSpace || event.key == Key::kDown || event.key == Key::kUp) {
+    int count = static_cast<int>(candidates_.size());
+    bool previous = event.key == Key::kUp || (event.key == Key::kSpace && event.shift);
+    selection_ = (selection_ + (previous ? count - 1 : 1)) % count;
+    if (event.key == Key::kDown) expanded_ = true;
+    refresh();
+    return true;
+  }
+  if (event.key != Key::kLeft && event.key != Key::kRight) return false;
+  bool right = event.key == Key::kRight;
+  auto current = activeSegment();
+  if (!current) return true;
+  if (event.shift) {
+    size_t end = current->start + current->length;
+    while (right ? end < kana->readingCount() : end > current->start + 1) {
+      if (right) ++end;
+      else --end;
+      if (kana->conversionSpan(current->start, end)) {
+        openListAt(current->start, true, "", end);
+        break;
+      }
+    }
+  } else {
+    std::optional<size_t> next;
+    for (const auto& segment : kana->segments()) {
+      if (right && segment.start > current->start) {
+        next = segment.start;
+        break;
+      }
+      if (!right && segment.start < current->start) next = segment.start;
+    }
+    if (next) startChoosingAt(*next);
+  }
+  return true;
+}
+
 bool Controller::handleChoosing(const KeyEvent& event) {
   // Delete, or Shift+Backspace where there is no Delete key (a laptop's takes fn).
   bool excludes = event.key == Key::kForwardDelete || (event.key == Key::kBackspace && event.shift);
@@ -85,6 +130,7 @@ bool Controller::handleChoosing(const KeyEvent& event) {
     undoLastLine(undoPath, undoable);
     return true;
   }
+  if (japanese_ && handleJapaneseConversion(event)) return true;
   int count = static_cast<int>(candidates_.size());
   int row = rowOf(selection_), rows = static_cast<int>(rowStarts_.size());
   int column = columns_[selection_];
@@ -234,10 +280,10 @@ size_t Controller::defaultSegment() const {
   }
   if (cursor < composer_->readingCount()) {
     for (const Segment& segment : composer_->segments()) {
-      if (cursor < segment.start + segment.length) return std::max(cursor, segment.start);
+      if (cursor < segment.start + segment.length) return japanese_ ? segment.start : std::max(cursor, segment.start);
     }
   }
-  if (cursorMoved_) return composer_->readingCount() - 1;
+  if (cursorMoved_) return japanese_ ? composer_->segments().back().start : composer_->readingCount() - 1;
   for (const Segment& segment : composer_->segments()) {
     if (!romanized() && roman_.offers.empty() && segment.doubtful) return segment.start;
   }
@@ -396,6 +442,7 @@ void Controller::pack(const std::vector<std::string>& words, std::vector<int>* r
 }
 
 std::optional<Segment> Controller::activeSegment() const {
+  if (japanese_ && activeEnd_ != SIZE_MAX) return japaneseComposer()->conversionSpan(activeStart_, activeEnd_);
   std::optional<Segment> segment = composer_->segmentFrom(activeStart_);
   if (!segment || activeEnd_ >= segment->start + segment->length) return segment;
   size_t length = activeEnd_ - segment->start;
@@ -414,7 +461,7 @@ void Controller::startChoosingAt(size_t start, bool render, const std::string& p
   openListAt(start, render, promoted);
 }
 
-void Controller::openListAt(size_t start, bool render, const std::string& promoted) {
+void Controller::openListAt(size_t start, bool render, const std::string& promoted, size_t end) {
   symbolReading_.clear();
   excludeConfirm_ = false;
   notice_.clear();
@@ -422,12 +469,12 @@ void Controller::openListAt(size_t start, bool render, const std::string& promot
   toastHintShown_ = false;
   undoLine_.clear();
   activeStart_ = start;
-  activeEnd_ = SIZE_MAX;
+  activeEnd_ = end;
   std::optional<Segment> whole = composer_->segmentFrom(start);
   size_t cursor = composer_->cursor();
   // Choosing the word before the cursor, with the cursor inside a phrase, is choosing the
   // phrase's part before it: 打 of 打|字.
-  if (choosesFromEnd() && whole && start < cursor && cursor < whole->start + whole->length) activeEnd_ = cursor;
+  if (!japanese_ && choosesFromEnd() && whole && start < cursor && cursor < whole->start + whole->length) activeEnd_ = cursor;
   std::optional<Segment> segment = activeSegment();
   if (!segment) return;
   // After an explicit +, the new user phrase takes priority over the automatic prediction.

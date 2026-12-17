@@ -140,6 +140,8 @@ public sealed partial class MainWindow : Window {
     Bind(ShowWidthFill, "ShowWidthFill", true);
     Bind(ShowModeBadge, "ShowModeBadge", true);
     Bind(Japanese, "Japanese", 0);
+    Bind(JapanesePrivate, "JapanesePrivate", false);
+    Bind(JapaneseTraditional, "JapaneseTraditional", false);
     Bind(EnglishToZhuyin, "EnglishToZhuyin");
     Bind(ZhuyinToEnglish, "ZhuyinToEnglish");
     Bind(EnglishPhraseFirst, "EnglishPhraseFirst", false);
