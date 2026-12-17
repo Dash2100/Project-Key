@@ -1157,7 +1157,7 @@ class ClientAdapter : public ProjectKey::Client {
     }
     NSRect rect = SafeLineRect(client, panelCaret_, textSize);
     if (UsableLineRect(rect)) {
-      lastLine_ = rect;
+      if (markedLength_) lastLine_ = rect;
       return rect;
     }
     if (!panelCaret_) return rect;
