@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
-#include <charconv>
+#include <cstdlib>
 #include <iterator>
 #include <string_view>
 #include <unordered_set>
@@ -689,8 +689,12 @@ std::string JapaneseComposer::nextCompletion(const std::string& previous) const 
       continue;
     }
     size_t last = row.rfind(' ');
-    double score = 0;
-    if (last == space || std::from_chars(row.data() + last + 1, row.data() + row.size(), score).ec != std::errc{}) continue;
+    if (last == space) continue;
+    // strtod: Apple's libc++ has from_chars for doubles only from macOS and iOS 26.
+    std::string number(row.substr(last + 1));
+    char* end = nullptr;
+    double score = std::strtod(number.c_str(), &end);
+    if (end == number.c_str() || *end) continue;
     ranked.emplace_back(score, row.substr(0, space));
   }
   std::stable_sort(ranked.begin(), ranked.end(), [](auto a, auto b) { return a.first > b.first; });
