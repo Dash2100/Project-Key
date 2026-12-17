@@ -637,19 +637,7 @@ std::string JapaneseComposer::candidateNote(const Segment& segment, const std::s
   if (segment.reading == "は-し" && word == "端") return "端・はし（邊緣）";
   if (segment.reading == "は-し" && word == "橋") return "橋・はし（橋梁）";
   if (segment.reading == "は-し" && word == "箸") return "箸・はし（筷子）";
-  for (const auto& name : lm_->japaneseNames(segment.reading)) {
-    if (name.text == word) {
-      if (name.types.find("railway station") != std::string::npos) return "車站";
-      if (name.types.find("place name") != std::string::npos) return "地名";
-      if (name.types.find("surname") != std::string::npos) return "姓氏";
-      if (name.types.find("given name") != std::string::npos) return "人名";
-      return name.types;
-    }
-  }
-  auto info = lm_->japaneseContext().lookup(segment.reading, word);
-  if (info.names == 3) return "人名・地名";
-  if (info.names == 1) return "人名";
-  if (info.names == 2) return "地名";
+  // No 人名 or 地名: most words are also someone's name or a place (今日 is a given name, 森 a surname).
   return {};
 }
 
