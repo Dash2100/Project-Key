@@ -204,6 +204,17 @@ void Controller::refresh() {
   for (const Segment& segment : composer_->segments()) {
     // The groups a key of their own opened are no text: the composition shows what is picked from them.
     std::u16string text = segment.reading == "_emoji_groups_alone" ? u"" : ToUtf16(segment.text);
+    std::string shownText = segment.text;
+    // 日: the word the cursor was moved into shows as its kana, a character per reading, so the caret has a place in it.
+    if (japanese_ && !choosing_ && open.empty() && cursor > segment.start && cursor < segment.start + segment.length &&
+        text.size() != segment.length) {
+      std::string kana = segment.reading;
+      std::erase(kana, '-');
+      if (std::u16string shown = ToUtf16(kana); shown.size() == segment.length) {
+        text = std::move(shown);
+        shownText = std::move(kana);
+      }
+    }
     uint32_t length = static_cast<uint32_t>(text.size());
     size_t at = cursor - 1 - segment.start;  // the open syllable's place in this segment
     bool spliced = !open.empty() && cursor > segment.start && at < segment.length && length == segment.length;
@@ -227,7 +238,7 @@ void Controller::refresh() {
       activeLength += length;
     }
     if (typing && segment.start == *typing) content.activeSegment = static_cast<int>(content.segments.size());
-    content.segments.push_back(segment.text);
+    content.segments.push_back(std::move(shownText));
     content.doubtful.push_back(segment.doubtful);
     if (spliced) {
       text.replace(at, 1, open);

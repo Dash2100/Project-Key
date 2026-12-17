@@ -760,11 +760,36 @@ std::optional<Segment> JapaneseComposer::conversionSpan(size_t start, size_t end
 GridComposer::Choices JapaneseComposer::choices(const Segment& segment, bool) {
   Choices found;
   if (!segment.length || segment.start + segment.length > grid_.length()) return found;
+  // Then the shorter words from the same start, longest first, as 中 lists them: picking one goes on to the
+  // rest (Controller::pick). Not their kana, which typing gives.
+  auto addShorter = [&] {
+    const auto& span = grid_.spans()[segment.start];
+    for (size_t length = std::min(segment.length - 1, Formosa::Gramambular2::ReadingGrid::kMaximumSpanLength); length; --length) {
+      const auto& node = span.nodeOf(length);
+      if (!node) continue;
+      std::string kana = node->reading();
+      std::erase(kana, '-');
+      for (const auto& word : node->unigrams()) {
+        std::string hiragana;
+        for (size_t at = 0; at < word.value().size();) {
+          auto cp = NextCodePoint(word.value(), at);
+          AppendUtf8(hiragana, cp >= U'ァ' && cp <= U'ヶ' ? cp - 0x60 : cp);
+        }
+        if (hiragana != kana) found.emplace_back(segment.start, Candidate(node->reading(), word.value(), word.rawValue()));
+      }
+    }
+  };
   auto names = lm_->japaneseNames(segment.reading);
   for (const auto& name : names) found.emplace_back(segment.start, Candidate(segment.reading, name.text));
-  if (segment.length > Formosa::Gramambular2::ReadingGrid::kMaximumSpanLength) return found;
+  if (segment.length > Formosa::Gramambular2::ReadingGrid::kMaximumSpanLength) {
+    addShorter();
+    return found;
+  }
   const auto& node = grid_.spans()[segment.start].nodeOf(segment.length);
-  if (!node) return found;
+  if (!node) {
+    addShorter();
+    return found;
+  }
   Choices extra;
   extra.swap(found);
   for (size_t i = 0; i < segments_.size(); ++i) {
@@ -787,6 +812,7 @@ GridComposer::Choices JapaneseComposer::choices(const Segment& segment, bool) {
   std::string kana = segment.reading;
   std::erase(kana, '-');
   for (auto& form : DateTimeForms(kana)) found.emplace_back(segment.start, Candidate(segment.reading, std::move(form)));
+  addShorter();
   return found;
 }
 

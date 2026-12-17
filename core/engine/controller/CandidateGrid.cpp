@@ -114,7 +114,15 @@ bool Controller::handleJapaneseConversion(const KeyEvent& event) {
       }
       if (!right && segment.start < current->start) next = segment.start;
     }
-    if (next) startChoosingAt(*next);
+    if (next) {
+      startChoosingAt(*next);
+    } else if (!right) {  // nothing before: the list goes, and the cursor back into the text
+      choosing_ = expanded_ = false;
+      size_t at = std::min(composer_->cursor(), current->start + current->length);
+      composer_->setCursor(at ? at - 1 : 0);
+      cursorMoved_ = true;
+      refresh();
+    }
   }
   return true;
 }
@@ -282,7 +290,7 @@ size_t Controller::defaultSegment() const {
   }
   if (cursor < composer_->readingCount()) {
     for (const Segment& segment : composer_->segments()) {
-      if (cursor < segment.start + segment.length) return japanese_ ? segment.start : std::max(cursor, segment.start);
+      if (cursor < segment.start + segment.length) return std::max(cursor, segment.start);
     }
   }
   if (cursorMoved_) return japanese_ ? composer_->segments().back().start : composer_->readingCount() - 1;
@@ -472,6 +480,12 @@ void Controller::openListAt(size_t start, bool render, const std::string& promot
   undoLine_.clear();
   activeStart_ = start;
   activeEnd_ = end;
+  // 日 from inside a word, where the cursor was moved back to: the rest of the word, as 中 lists from the cursor.
+  if (japanese_ && end == SIZE_MAX && !composer_->segmentFrom(start)) {
+    for (const Segment& segment : composer_->segments()) {
+      if (start > segment.start && start < segment.start + segment.length) activeEnd_ = segment.start + segment.length;
+    }
+  }
   std::optional<Segment> whole = composer_->segmentFrom(start);
   size_t cursor = composer_->cursor();
   // Choosing the word before the cursor, with the cursor inside a phrase, is choosing the
@@ -792,9 +806,13 @@ void Controller::pick(int index, bool moveOn) {
     hidePanel();
     return;
   }
+  size_t pickedLength = SIZE_MAX;
   if (segment) {
     auto activeChoices = romanized() ? env_.pinyinUserChoices : env_.userChoices;
     uint64_t beforeVer = activeChoices ? activeChoices->version() : 0;
+    if (std::string reading = japanese_ ? composer_->readingOf(*segment, candidates_[index]) : ""; !reading.empty()) {
+      pickedLength = std::ranges::count(reading, '-') + 1;
+    }
     composer_->choose(*segment, candidates_[index], choosesFromEnd());
     if (activeChoices && activeChoices->version() != beforeVer) {
       if (romanized()) env_.pinyinUserChoicesDirty = true;
@@ -809,6 +827,8 @@ void Controller::pick(int index, bool moveOn) {
   std::optional<size_t> next;
   if (moveOn && choosingPrefix()) next = openSegment();
   else if (moveOn && env_.settings->flag(Setting::kNextDoubtful)) next = doubtfulAfter(activeStart_, false);
+  // 日: a word shorter than the span it was listed for goes on to the rest of the span.
+  if (!next && moveOn && segment && pickedLength < segment->length) next = segment->start + pickedLength;
   if (next) {
     startChoosingAt(*next);
   } else {

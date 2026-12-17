@@ -1661,6 +1661,36 @@ int main(int argc, char** argv) {
     assert(controller.handleKey(Special(ProjectKey::Key::kUp)) && (!client.panelVisible || client.panel.rows.empty()));
     assert(!client.marked.empty());
     EscapeAll(controller, client);
+    // The cursor goes back into a word, which shows as its kana to give it a place, and the list starts at it, as
+    // in 中. From the first word of an open list, Left leaves the list with the cursor a reading back.
+    Type(controller, "minamikurihashi");
+    for (int i = 0; i < 4; i++) assert(controller.handleKey(Special(ProjectKey::Key::kLeft)));
+    assert(client.marked == "みなみくりはし" && client.caret == 3);
+    assert(controller.handleKey(Special(ProjectKey::Key::kSpace)));
+    {
+      const auto& choices = controller.candidates();
+      assert(std::find(choices.begin(), choices.end(), "栗橋") != choices.end());
+      assert(std::find(choices.begin(), choices.end(), "南栗橋") == choices.end());
+    }
+    EscapeAll(controller, client);
+    Type(controller, "minamikurihashi ");
+    assert(controller.handleKey(Special(ProjectKey::Key::kLeft)));
+    assert((!client.panelVisible || client.panel.rows.empty()) && client.marked == "みなみくりはし" && client.caret == 6);
+    EscapeAll(controller, client);
+    // Shorter words from the same start follow the span's own, as in 中, and picking one goes on to the rest:
+    // 南 of みなみくりはし, then くりはし's words.
+    client.committed.clear();
+    Type(controller, "minamikurihashi ");
+    {
+      const auto& choices = controller.candidates();
+      auto south = std::find(choices.begin(), choices.end(), "南");
+      assert(south != choices.end() && south != choices.begin());
+      controller.choose(static_cast<int>(south - choices.begin()));
+      const auto& rest = controller.candidates();
+      assert(client.panelVisible && std::find(rest.begin(), rest.end(), "栗橋") != rest.end());
+      assert(std::find(rest.begin(), rest.end(), "南") == rest.end());
+      EscapeAll(controller, client);
+    }
     // Dates and times after the words, as Mozc has them: picking one writes it as it is.
     client.committed.clear();
     Type(controller, "kyou ");
