@@ -1182,11 +1182,12 @@ public sealed partial class MainWindow : Window {
   // once. GitHub gives each file's SHA-256.
   internal static async void CheckForReleases(Releases releasesOf, bool download = false) {
     releasesOf.Card.Content = releasesOf.Around(releasesOf.Installed());
+      // shortcut: add-on releases are found only within the newest 100, GitHub's page limit; page through once one falls further back.
     try {
       using var client = new HttpClient();
       client.DefaultRequestHeaders.UserAgent.ParseAdd("ProjectKey");
       using JsonDocument releases = JsonDocument.Parse(
-          await client.GetStringAsync("https://api.github.com/repos/KoukeNeko/Project-Key/releases?per_page=30"));
+          await client.GetStringAsync("https://api.github.com/repos/KoukeNeko/Project-Key/releases?per_page=100"));
       string newestTag = "";
       List<ModelsFile> newestFiles = [];
       foreach (JsonElement release in releases.RootElement.EnumerateArray()) {

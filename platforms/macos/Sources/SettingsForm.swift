@@ -2014,7 +2014,8 @@ final class ModelsUpdater: ObservableObject {
       let draft: Bool
       let assets: [File]
     }
-    let api = URL(string: "https://api.github.com/repos/KoukeNeko/Project-Key/releases?per_page=30")!
+    // shortcut: add-on releases are found only within the newest 100, GitHub's page limit; page through once one falls further back.
+    let api = URL(string: "https://api.github.com/repos/KoukeNeko/Project-Key/releases?per_page=100")!
     guard let (data, response) = try? await URLSession.shared.data(for: requestWithUserAgent(api)),
           (response as? HTTPURLResponse)?.statusCode == 200,
           let releases = try? JSONDecoder().decode([GitHubRelease].self, from: data) else {
