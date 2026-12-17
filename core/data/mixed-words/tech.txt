@@ -94,3 +94,9 @@ C	postgres	Postgres
 C	nuxt	Nuxt
 C	netlify	Netlify
 C	terraform	Terraform
+C	gh	gh
+C	k9s	k9s
+C	k3s	k3s
+C	k3d	k3d
+C	sqlite3	sqlite3
+C	ytdlp	yt-dlp

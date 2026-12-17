@@ -4381,6 +4381,16 @@ int main(int argc, char** argv) {
     assert(ProjectKey::MixedWords::ResolveEnglish("vpn", 0, mw.get(), isEng) == "VPN");
     assert(ProjectKey::MixedWords::ResolveEnglish("canva", 0, mw.get(), isEng) == "Canva");
     assert(ProjectKey::MixedWords::ResolveEnglish("icloud", 0, mw.get(), isEng) == "iCloud");
+    // Common CLI tools from tools/english-words/extra/cli.txt and core/data/mixed-words/tech.txt.
+    assert(ProjectKey::MixedWords::ResolveEnglish("gh", 0, mw.get(), isEng) == "gh");
+    assert(ProjectKey::MixedWords::ResolveEnglish("bun", 0, mw.get(), isEng) == "Bun");
+    assert(ProjectKey::MixedWords::ResolveEnglish("agy", 0, mw.get(), isEng) == "agy");
+    assert(ProjectKey::MixedWords::ResolveEnglish("kubectl", 0, mw.get(), isEng) == "kubectl");
+    assert(ProjectKey::MixedWords::ResolveEnglish("k9s", 0, mw.get(), isEng) == "k9s");
+    assert(ProjectKey::MixedWords::ResolveEnglish("ytdlp", 0, mw.get(), isEng) == "yt-dlp");
+    assert(ProjectKey::MixedWords::ResolveEnglish("run gh", 0, mw.get(), isEng) == "run gh");
+    assert(ProjectKey::MixedWords::ResolveEnglish("use agy", 0, mw.get(), isEng) == "use agy");
+    assert(ProjectKey::MixedWords::ResolveEnglish("use jq", 0, mw.get(), isEng) == "use jq");
     // C-row words inside multi-word phrases.
     assert(ProjectKey::MixedWords::ResolveEnglish("open json", 0, mw.get(), isEng) == "open JSON");
     assert(ProjectKey::MixedWords::ResolveEnglish("fix ui bug", 0, mw.get(), isEng) == "fix UI bug");
@@ -4408,6 +4418,11 @@ int main(int argc, char** argv) {
     assert(typeAndReturn("open json") == "open JSON");
     assert(typeAndReturn("fix ui bug") == "fix UI bug");
     assert(typeAndReturn("run vm") == "run VM");
+    assert(typeAndReturn("gh") == "gh");
+    assert(typeAndReturn("bun") == "Bun");
+    assert(typeAndReturn("agy") == "agy");
+    assert(typeAndReturn("k9s") == "k9s");
+    assert(typeAndReturn("ytdlp") == "yt-dlp");
     assert(typeAndReturn("04ctrl") == "案Ctrl" || HasSuffix(typeAndReturn("04ctrl"), "Ctrl"));
     // Zhuyin syllables overlapping 2-letter acronyms stay Zhuyin.
     assert(typeAndReturn("vm ul4") == "需要");

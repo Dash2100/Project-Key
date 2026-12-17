@@ -789,6 +789,7 @@ adaptive
 adapts
 adar
 adas
+adb
 adc
 add
 addable
@@ -1508,6 +1509,7 @@ aguilar
 aguinaldo
 aguirre
 agustin
+agy
 ah
 aha
 ahab
@@ -1525,6 +1527,7 @@ aid
 aida
 aide
 aided
+aider
 aides
 aiding
 aids
@@ -1670,6 +1673,7 @@ alabamian
 alabamians
 alabaster
 alack
+alacritty
 alacrity
 aladdin
 alamo
@@ -2880,6 +2884,7 @@ anselm
 anselmo
 anshan
 ansi
+ansible
 ansis
 answer
 answerable
@@ -3719,6 +3724,7 @@ argentinian
 argentinians
 arginine
 argo
+argocd
 argon
 argonaut
 argonauts
@@ -4050,6 +4056,7 @@ ascribed
 ascribes
 ascribing
 ascription
+asdf
 aseptic
 aseptically
 asexual
@@ -4603,6 +4610,7 @@ attuned
 attunes
 attuning
 atty
+atuin
 atv
 atwitter
 atwood
@@ -5001,6 +5009,7 @@ awfully
 awfulness
 awhile
 awing
+awk
 awkward
 awkwarder
 awkwardest
@@ -6169,6 +6178,7 @@ bays
 baywatch
 bazaar
 bazaars
+bazel
 bazillion
 bazillions
 bazooka
@@ -7392,6 +7402,7 @@ biology
 biomarker
 biomarkers
 biomass
+biome
 biomedical
 bionic
 bionically
@@ -8916,6 +8927,7 @@ bp
 bpm
 bpoe
 bps
+bq
 br
 bra
 brace
@@ -9704,6 +9716,7 @@ bs
 bsa
 bsd
 bsds
+btop
 btu
 btw
 bu
@@ -9796,6 +9809,7 @@ budgies
 budging
 buds
 budweiser
+buf
 buff
 buffalo
 buffaloed
@@ -9846,6 +9860,7 @@ bugs
 bugzilla
 buick
 build
+buildah
 builder
 builders
 building
@@ -10046,6 +10061,7 @@ bunting
 buntings
 bunts
 bunuel
+bunx
 bunyan
 buoy
 buoyancy
@@ -10202,6 +10218,7 @@ busboy
 busboys
 busby
 busch
+busctl
 bused
 buses
 busgirl
@@ -12859,6 +12876,7 @@ chews
 chewy
 cheyenne
 cheyennes
+chezmoi
 chg
 chge
 chi
@@ -13112,12 +13130,14 @@ chlorophyll
 chloroplast
 chloroplasts
 chm
+chmod
 choc
 chock
 chockablock
 chocked
 chocking
 chocks
+choco
 chocoholic
 chocoholics
 chocolate
@@ -13230,6 +13250,7 @@ chowder
 chowders
 chowed
 chowing
+chown
 chows
 chretien
 chris
@@ -13973,6 +13994,7 @@ clipper
 clippers
 clipping
 clippings
+clippy
 clips
 clique
 cliques
@@ -14091,6 +14113,7 @@ cloud
 cloudburst
 cloudbursts
 clouded
+cloudflared
 cloudier
 cloudiest
 cloudiness
@@ -14367,6 +14390,7 @@ cocktails
 cocky
 coco
 cocoa
+cocoapods
 cocoas
 coconut
 coconuts
@@ -14566,6 +14590,7 @@ cokes
 coking
 col
 cola
+colab
 colander
 colanders
 colas
@@ -14592,6 +14617,7 @@ colfax
 colgate
 colic
 colicky
+colima
 colin
 coliseum
 coliseums
@@ -15518,6 +15544,7 @@ concussing
 concussion
 concussions
 concussive
+conda
 condemn
 condemnation
 condemnations
@@ -19162,6 +19189,7 @@ dazzlingly
 db
 dbl
 dbms
+dbus
 dc
 dd
 dded
@@ -21109,6 +21137,7 @@ dexterous
 dexterously
 dexterousness
 dextrose
+df
 dh
 dhaka
 dharma
@@ -21350,6 +21379,7 @@ diffracting
 diffraction
 diffracts
 diffs
+difft
 diffuse
 diffused
 diffusely
@@ -21627,6 +21657,7 @@ directory
 directs
 direful
 direly
+direnv
 direr
 direst
 dirge
@@ -22743,6 +22774,7 @@ dmitri
 dmz
 dna
 dnepropetrovsk
+dnf
 dniester
 do
 doa
@@ -23165,6 +23197,7 @@ doth
 dothan
 doting
 dotingly
+dotnet
 dots
 dotson
 dotted
@@ -23811,6 +23844,7 @@ duennas
 dues
 duet
 duets
+duf
 duff
 duffed
 duffer
@@ -25839,6 +25873,7 @@ entomologists
 entomology
 entourage
 entourages
+entr
 entrails
 entrained
 entrance
@@ -26265,6 +26300,7 @@ erythrocytes
 erythromycin
 es
 esau
+esbuild
 escalate
 escalated
 escalates
@@ -26326,6 +26362,7 @@ ese
 eskimo
 eskimos
 esl
+eslint
 esmeralda
 esophageal
 esophagi
@@ -26752,6 +26789,7 @@ ewers
 ewes
 ewing
 ex
+exa
 exabyte
 exabytes
 exacerbate
@@ -27580,6 +27618,7 @@ eyewitness
 eyewitnesses
 eyre
 eysenck
+eza
 ezekiel
 ezra
 f
@@ -28003,6 +28042,7 @@ fastback
 fastbacks
 fastball
 fastballs
+fastboot
 fasted
 fasten
 fastened
@@ -28492,6 +28532,8 @@ feynman
 fez
 fezzes
 ff
+ffmpeg
+ffprobe
 fha
 fiance
 fiancee
@@ -29206,6 +29248,7 @@ flatly
 flatmate
 flatmates
 flatness
+flatpak
 flats
 flatt
 flatted
@@ -29644,6 +29687,7 @@ flyby
 flybys
 flycatcher
 flycatchers
+flyctl
 flying
 flyleaf
 flyleaves
@@ -29673,6 +29717,7 @@ flywheels
 fm
 fmri
 fms
+fnm
 fnma
 foal
 foaled
@@ -31218,6 +31263,7 @@ fwiw
 fwy
 fy
 fyi
+fzf
 g
 ga
 gab
@@ -31763,8 +31809,10 @@ gazumping
 gazumps
 gb
 gcc
+gcloud
 gd
 gdansk
+gdbus
 gdp
 ge
 gear
@@ -32101,6 +32149,7 @@ gewgaws
 gewurztraminer
 geyser
 geysers
+gh
 ghana
 ghanaian
 ghastlier
@@ -32129,6 +32178,7 @@ ghostliest
 ghostliness
 ghostly
 ghosts
+ghostty
 ghostwrite
 ghostwriter
 ghostwriters
@@ -32360,6 +32410,7 @@ gizmos
 gizzard
 gizzards
 gk
+glab
 glace
 glaceed
 glaceing
@@ -32785,6 +32836,7 @@ goethe
 gofer
 gofers
 goff
+gofmt
 gog
 goggle
 goggled
@@ -32797,6 +32849,7 @@ goings
 goiter
 goiters
 golan
+golangci
 golconda
 gold
 golda
@@ -33046,6 +33099,7 @@ gowns
 goya
 gp
 gpa
+gpg
 gpo
 gps
 gpu
@@ -33095,6 +33149,7 @@ grades
 gradient
 gradients
 grading
+gradle
 grads
 gradual
 gradualism
@@ -33243,6 +33298,7 @@ graphologist
 graphologists
 graphology
 graphs
+graphviz
 grapnel
 grapnels
 grapple
@@ -33729,6 +33785,7 @@ grows
 growth
 growths
 grozny
+grpcurl
 grub
 grubbed
 grubber
@@ -33795,6 +33852,7 @@ gruyere
 gruyeres
 gs
 gsa
+gsutil
 gt
 gte
 gu
@@ -34179,6 +34237,7 @@ gyve
 gyved
 gyves
 gyving
+gzip
 h
 ha
 haas
@@ -36914,8 +36973,10 @@ hsbc
 hst
 ht
 html
+htop
 hts
 http
+httpie
 huang
 huarache
 huaraches
@@ -37361,6 +37422,7 @@ hyperbolic
 hypercritical
 hypercritically
 hypercube
+hyperfine
 hyperglycemia
 hyperinflation
 hyperion
@@ -37767,6 +37829,7 @@ illustriousness
 ilyushin
 image
 imaged
+imagemagick
 imagery
 images
 imaginable
@@ -40535,6 +40598,7 @@ iphone
 ipo
 ipod
 ipswich
+ipython
 iq
 iqaluit
 iqbal
@@ -40790,6 +40854,7 @@ istanbul
 isthmian
 isthmus
 isthmuses
+istioctl
 isuzu
 it
 itaipu
@@ -40830,6 +40895,7 @@ iterations
 iterative
 iterator
 iterators
+iterm
 ithaca
 ithacan
 itinerant
@@ -41371,6 +41437,7 @@ jive
 jived
 jives
 jiving
+jj
 jo
 joan
 joann
@@ -41546,6 +41613,7 @@ jounces
 jouncing
 jouncy
 journal
+journalctl
 journalese
 journalism
 journalist
@@ -41608,6 +41676,7 @@ joysticks
 jp
 jpeg
 jpn
+jq
 jr
 juan
 juana
@@ -42693,6 +42762,9 @@ krystal
 ks
 kshatriya
 kt
+kubectl
+kubectx
+kubens
 kublai
 kubrick
 kuchen
@@ -43452,6 +43524,8 @@ laziness
 lazing
 lazy
 lazybones
+lazydocker
+lazygit
 lazying
 lb
 lbj
@@ -44517,6 +44591,7 @@ litany
 litchi
 litchis
 lite
+litellm
 liter
 literacy
 literal
@@ -45210,6 +45285,7 @@ lr
 ls
 lsat
 lsd
+lsof
 lt
 ltd
 lu
@@ -48353,6 +48429,7 @@ minicams
 minicomputer
 minicomputers
 minifloppies
+minikube
 minim
 minima
 minimal
@@ -48617,6 +48694,7 @@ misdoes
 misdoing
 misdoings
 misdone
+mise
 miser
 miserable
 miserableness
@@ -48937,9 +49015,11 @@ mizzenmasts
 mizzens
 mk
 mkay
+mkcert
 mks
 ml
 mlle
+mlx
 mm
 mme
 mmes
@@ -49277,6 +49357,7 @@ mongoloids
 mongols
 mongoose
 mongooses
+mongosh
 mongrel
 mongrels
 monica
@@ -50408,6 +50489,7 @@ muzzled
 muzzles
 muzzling
 muzzy
+mvn
 mvp
 mw
 my
@@ -50429,6 +50511,7 @@ myocardium
 myopia
 myopic
 myopically
+mypy
 myra
 myrdal
 myriad
@@ -50570,6 +50653,7 @@ nanjing
 nannie
 nannies
 nanny
+nano
 nanobot
 nanobots
 nanometer
@@ -50814,6 +50898,7 @@ nbc
 nbs
 nc
 ncaa
+ncdu
 nco
 nd
 ndjamena
@@ -51034,6 +51119,7 @@ neoplasm
 neoplasms
 neoplastic
 neoprene
+neovim
 nepal
 nepalese
 nepali
@@ -51102,6 +51188,7 @@ netiquette
 netiquettes
 nets
 netscape
+netstat
 netted
 netter
 netters
@@ -51274,6 +51361,7 @@ nf
 nfc
 nfl
 ngaliema
+ngrok
 nguyen
 nh
 nhl
@@ -51515,6 +51603,7 @@ nj
 nkrumah
 nlrb
 nm
+nmap
 no
 noah
 nob
@@ -52211,6 +52300,7 @@ nozzles
 np
 npm
 npr
+npx
 nr
 nra
 nrc
@@ -52219,6 +52309,7 @@ nsa
 nsc
 nsf
 nsfw
+nslookup
 nt
 nth
 nu
@@ -52404,8 +52495,12 @@ nuzzles
 nuzzling
 nv
 nvidia
+nvim
+nvm
+nvtop
 nw
 nwt
+nx
 ny
 nyasa
 nybble
@@ -53198,6 +53293,7 @@ oped
 opel
 open
 opencast
+opencode
 opened
 opener
 openers
@@ -53211,6 +53307,7 @@ openly
 openness
 openoffice
 opens
+openssl
 openwork
 opera
 operable
@@ -53380,6 +53477,7 @@ orbiters
 orbiting
 orbits
 orbs
+orbstack
 orc
 orchard
 orchards
@@ -54598,6 +54696,7 @@ oxalate
 oxblood
 oxbow
 oxbows
+oxc
 oxcart
 oxcarts
 oxen
@@ -54617,6 +54716,7 @@ oxidizer
 oxidizers
 oxidizes
 oxidizing
+oxlint
 oxnard
 oxonian
 oxtail
@@ -54699,6 +54799,7 @@ packinghouses
 packs
 packsaddle
 packsaddles
+pacman
 pact
 pacts
 pacy
@@ -54991,6 +55092,7 @@ panderer
 panderers
 pandering
 panders
+pandoc
 pandora
 pane
 panegyric
@@ -55493,6 +55595,7 @@ parturition
 partway
 party
 partying
+paru
 parvenu
 parvenus
 pas
@@ -55848,6 +55951,7 @@ pcs
 pct
 pd
 pdf
+pdm
 pdq
 pdt
 pe
@@ -57547,6 +57651,7 @@ pippins
 pips
 pipsqueak
 pipsqueaks
+pipx
 piquancy
 piquant
 piquantly
@@ -57679,6 +57784,7 @@ pizzicati
 pizzicato
 pk
 pkg
+pkill
 pkt
 pkwy
 pl
@@ -58176,6 +58282,8 @@ pneumococcal
 pneumococci
 pneumococcus
 pneumonia
+pnpm
+pnpx
 po
 poach
 poached
@@ -58218,6 +58326,7 @@ podiatrists
 podiatry
 podium
 podiums
+podman
 pods
 podunk
 poe
@@ -59926,6 +60035,7 @@ priors
 priory
 priscilla
 prism
+prisma
 prismatic
 prisms
 prison
@@ -60060,6 +60170,7 @@ procreation
 procreative
 procrustean
 procrustes
+procs
 procter
 proctor
 proctored
@@ -60586,6 +60697,7 @@ protesters
 protesting
 protests
 proteus
+protoc
 protocol
 protocols
 proton
@@ -60759,6 +60871,7 @@ psi
 psis
 psittacosis
 psoriasis
+psql
 psst
 pst
 psych
@@ -60984,6 +61097,7 @@ pulse
 pulsed
 pulses
 pulsing
+pulumi
 pulverization
 pulverize
 pulverized
@@ -61314,6 +61428,7 @@ pwning
 pwns
 px
 pyelonephritis
+pyenv
 pygmalion
 pygmies
 pygmy
@@ -61338,6 +61453,7 @@ pyrenees
 pyres
 pyrex
 pyrexes
+pyright
 pyrimidine
 pyrimidines
 pyrite
@@ -61350,6 +61466,7 @@ pyrotechnical
 pyrotechnics
 pyrrhic
 pyruvate
+pytest
 pythagoras
 pythagorean
 pythias
@@ -62470,6 +62587,7 @@ rb
 rbi
 rc
 rca
+rclone
 rcmp
 rcpt
 rd
@@ -65153,6 +65271,7 @@ restfuller
 restfullest
 restfully
 restfulness
+restic
 resting
 restitch
 restitched
@@ -65718,6 +65837,7 @@ rf
 rfc
 rfcs
 rfd
+rg
 rh
 rhapsodic
 rhapsodical
@@ -66035,6 +66155,7 @@ ripening
 ripens
 riper
 ripest
+ripgrep
 ripley
 ripoff
 ripoffs
@@ -66333,6 +66454,7 @@ roll
 rolland
 rollback
 rollbacks
+rolldown
 rolled
 roller
 rollerblade
@@ -66351,6 +66473,7 @@ rollmops
 rollover
 rollovers
 rolls
+rollup
 rolodex
 rolvaag
 rom
@@ -66715,6 +66838,7 @@ rsfsr
 rsi
 rsv
 rsvp
+rsync
 rt
 rte
 rtfm
@@ -66965,7 +67089,9 @@ russians
 russo
 rust
 rustbelt
+rustc
 rusted
+rustfmt
 rustic
 rustically
 rusticate
@@ -66991,6 +67117,7 @@ rustproofed
 rustproofing
 rustproofs
 rusts
+rustup
 rusty
 rut
 rutabaga
@@ -68014,6 +68141,7 @@ scavenger
 scavengers
 scavenges
 scavenging
+scc
 scenario
 scenarios
 scenarist
@@ -68341,6 +68469,7 @@ scowled
 scowling
 scowls
 scows
+scp
 scrabble
 scrabbled
 scrabbler
@@ -68411,6 +68540,7 @@ scrawnier
 scrawniest
 scrawniness
 scrawny
+scrcpy
 scream
 screamed
 screamer
@@ -68863,6 +68993,7 @@ securing
 securities
 security
 secy
+sed
 sedan
 sedans
 sedate
@@ -69570,6 +69701,7 @@ seychelles
 seyfert
 seymour
 sf
+sftp
 sgml
 sgt
 sh
@@ -71150,6 +71282,7 @@ skivvy
 skivvying
 skoal
 skoals
+skopeo
 skopje
 skua
 skuas
@@ -73638,6 +73771,7 @@ spymasters
 spyware
 sq
 sql
+sqlc
 sqlite
 sqq
 squab
@@ -74069,6 +74203,7 @@ starriest
 starring
 starry
 stars
+starship
 starstruck
 start
 started
@@ -75632,6 +75767,7 @@ sudden
 suddenly
 suddenness
 sudetenland
+sudo
 sudoku
 sudra
 suds
@@ -76477,6 +76613,7 @@ sways
 swazi
 swaziland
 swazis
+swc
 swear
 swearer
 swearers
@@ -76562,6 +76699,7 @@ swerved
 swerves
 swerving
 swift
+swiftc
 swifter
 swiftest
 swiftly
@@ -76854,6 +76992,8 @@ systematize
 systematized
 systematizes
 systematizing
+systemctl
+systemd
 systemic
 systemically
 systemics
@@ -77027,6 +77167,7 @@ tailpieces
 tailpipe
 tailpipes
 tails
+tailscale
 tailspin
 tailspins
 tailwind
@@ -77529,6 +77670,7 @@ tbs
 tbsp
 tc
 tchaikovsky
+tcpdump
 td
 tdd
 te
@@ -78826,6 +78968,7 @@ tiffany
 tiffed
 tiffing
 tiffs
+tig
 tiger
 tigerish
 tigers
@@ -79131,8 +79274,10 @@ tko
 tl
 tlaloc
 tlc
+tldr
 tlingit
 tm
+tmux
 tn
 tnpk
 tnt
@@ -79243,6 +79388,7 @@ tojo
 tokay
 toke
 toked
+tokei
 token
 tokenism
 tokens
@@ -79735,6 +79881,7 @@ traceable
 traced
 tracer
 traceries
+traceroute
 tracers
 tracery
 traces
@@ -80541,6 +80688,7 @@ trivializes
 trivializing
 trivially
 trivium
+trivy
 trobriand
 trochaic
 trochee
@@ -80774,6 +80922,7 @@ trysting
 trysts
 ts
 tsarists
+tsc
 tsetse
 tsetses
 tsimshian
@@ -80784,6 +80933,7 @@ tsp
 tsunami
 tsunamis
 tswana
+tsx
 ttys
 tu
 tuamotu
@@ -83597,6 +83747,7 @@ uvula
 uvular
 uvulars
 uvulas
+uvx
 uxorious
 uzbek
 uzbekistan
@@ -84097,6 +84248,7 @@ venues
 venus
 venuses
 venusian
+venv
 vera
 veracious
 veraciously
@@ -84659,6 +84811,7 @@ vitally
 vitals
 vitamin
 vitamins
+vitest
 vitiate
 vitiated
 vitiates
@@ -85415,6 +85568,7 @@ watched
 watcher
 watchers
 watches
+watchexec
 watchful
 watchfully
 watchfulness
@@ -85691,6 +85845,7 @@ webmistresses
 webs
 website
 websites
+websocat
 webster
 websters
 wed
@@ -85919,6 +86074,8 @@ wetware
 wetwares
 weyden
 wezen
+wezterm
+wget
 whack
 whacked
 whacker
@@ -86580,6 +86737,7 @@ wingdings
 winged
 winger
 wingers
+winget
 winging
 wingless
 winglike
@@ -87329,11 +87487,13 @@ x
 xamarin
 xanadu
 xanthippe
+xargs
 xavier
 xci
 xcii
 xciv
 xcix
+xcodebuild
 xcvi
 xcvii
 xe
@@ -87375,6 +87535,7 @@ xmases
 xml
 xochipilli
 xor
+xrandr
 xref
 xrefs
 xs
@@ -87411,6 +87572,7 @@ xylophone
 xylophones
 xylophonist
 xylophonists
+xz
 y
 ya
 yacc
@@ -87500,6 +87662,8 @@ yawners
 yawning
 yawns
 yaws
+yay
+yazi
 yb
 yd
 ye
@@ -87677,6 +87841,7 @@ yowling
 yowls
 ypres
 ypsilanti
+yq
 yr
 yrs
 yt
@@ -87787,6 +87952,7 @@ zeitgeist
 zeitgeists
 zeke
 zelig
+zellij
 zelma
 zen
 zenger
@@ -87934,9 +88100,12 @@ zorro
 zosma
 zoster
 zounds
+zoxide
 zr
 zs
+zsh
 zsigmondy
+zstd
 zubenelgenubi
 zubeneschamali
 zucchini
