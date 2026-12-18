@@ -93,6 +93,9 @@ FOUNDATION_EXPORT NSString *const PKSyncTabInterceptNotification;      // settin
 FOUNDATION_EXPORT NSString *const PKQueryTabPermissionNotification;    // settings app asks ProjectKey.app for permission state
 FOUNDATION_EXPORT NSString *const PKRequestTabPermissionNotification;  // settings app asks ProjectKey.app to prompt macOS permissions
 FOUNDATION_EXPORT NSString *const PKTabPermissionStatusNotification;   // ProjectKey.app replies with accessibility/active booleans
+FOUNDATION_EXPORT NSString *const PKQueryMicrophoneNotification;      // settings app asks ProjectKey.app whether it may record
+FOUNDATION_EXPORT NSString *const PKRequestMicrophoneNotification;    // settings app asks ProjectKey.app to ask macOS for the microphone
+FOUNDATION_EXPORT NSString *const PKMicrophoneStatusNotification;     // ProjectKey.app replies with a granted boolean
 FOUNDATION_EXPORT NSString *const PKOpenSettingsNotification;          // ProjectKey.app asks Project Key 設定.app to show settings
 FOUNDATION_EXPORT NSString *const PKOpenWelcomeNotification;           // ProjectKey.app asks Project Key 設定.app to show welcome
 // The input method's defaults: the standard ones in the input method, its domain in the settings app.

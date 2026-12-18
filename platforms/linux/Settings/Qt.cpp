@@ -1690,6 +1690,15 @@ int main(int argc, char** argv) {
           }
         });
         form->addRow(label(row.title), show);
+      } else if (row.kind == Row::kSoundSettings) {
+        auto* open = new QPushButton("開啟設定");
+        QObject::connect(open, &QPushButton::clicked, [open] {
+          for (const auto& command : SoundSettingsCommands()) {
+            if (QProcess::startDetached(command[0], command[1] ? QStringList{command[1]} : QStringList{})) return;
+          }
+          open->setText(Interface::Tr("無法開啟"));
+        });
+        form->addRow(label(row.title), open);
       } else if (row.kind == Row::kRestore) {
         auto* restore = new QPushButton("恢復…");
         restore->setEnabled(available);

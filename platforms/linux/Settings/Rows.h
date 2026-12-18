@@ -7,6 +7,7 @@
 
 #include "common/PhraseHeader.h"
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <iterator>
 #include <memory>
@@ -14,6 +15,7 @@
 #include <fcntl.h>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -660,15 +662,25 @@ inline std::pair<size_t, size_t> FindLayout(const std::vector<InputMethod>& meth
   return {0, 0};
 }
 
+// The desktop's sound settings, where the microphone is chosen and unmuted. Linux asks Fcitx5 for no
+// microphone permission, so this is what 麥克風 opens; null-terminated, to try in order.
+inline std::vector<std::array<const char*, 3>> SoundSettingsCommands() {
+  std::vector<std::array<const char*, 3>> commands = {{"gnome-control-center", "sound", nullptr}, {"pavucontrol", nullptr, nullptr}};
+  const char* desktop = std::getenv("XDG_CURRENT_DESKTOP");
+  if (desktop && std::strstr(desktop, "KDE")) commands.insert(commands.begin(), {"systemsettings", "kcm_pulseaudio", nullptr});
+  return commands;
+}
+
 struct Row {
   // kHeading begins another group on the page, under its title; an empty title for none.
   // kInputMethod shares a line with the preceding language toggle.
   enum Kind {
     kToggle, kChoice, kStats, kKey, kShortcut, kLearningRecords, kEditPhrases, kShowFolder, kRestore, kSpeechModel, kHeading, kInputMethod,
+    kSoundSettings,  // 開啟設定: the first of SoundSettingsCommands that launches
     kThemeColor,  // a swatch for each of values, then the color CustomThemeColor keeps (ThemeSwatches)
     kSelectionKeys,  // 自訂選字鍵's field: saved once SelectionKeysError finds nothing wrong, which it shows otherwise
   } kind;
-  const char* key;  // empty for kLearningRecords, kShowFolder, kRestore and kHeading; the file's name for kEditPhrases
+  const char* key;  // empty for kLearningRecords, kShowFolder, kRestore, kSoundSettings and kHeading; the file's name for kEditPhrases
   const char* title;
   const char* detail = nullptr;              // a line under the row
   std::vector<const char*> values = {};      // kChoice: the config's names for its options
@@ -950,6 +962,7 @@ inline const std::vector<Group>& Groups() {
            {Row::kHeading, "", "錄音"},
            {Row::kToggle, "Dictation", "語音輸入（Beta）", "按住語音輸入鍵說話，放開後輸入；連按兩下則持續錄音"},
            {Row::kKey, "DictationKey", "語音輸入鍵", "開啟語音輸入時只用來錄音，App 收不到", {}, {}, "Dictation"},
+           {Row::kSoundSettings, "", "麥克風"},
            {Row::kHeading, "", "辨識模型"},
            {Row::kChoice, "SpeechModel", "語音模型", "語音輸入使用的模型；可兩個都下載，切換後立即改用", {"台灣黑熊", "Qwen3-ASR"}},
            // AddOnRow: its version, or a download

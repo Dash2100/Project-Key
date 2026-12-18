@@ -271,6 +271,9 @@ public sealed partial class MainWindow : Window {
       Dictation.OnContent = tr("開啟");
       DictationKeyCard.Header = tr("語音輸入鍵");
       Localized115.Text = tr("辨識模型");
+      MicrophoneCard.Header = tr("麥克風權限");
+      MicrophoneSettings.Content = tr("開啟設定");
+      MicrophoneStatus.Text = tr(MicrophoneAllowed() ? "已授權" : "未授權");
       Localized116.Description = tr("語音輸入使用的模型；可兩個都下載，切換後立即改用");
       Localized116.Header = tr("語音模型");
       Localized117.Text = tr("顯示與排列");
@@ -562,6 +565,11 @@ public sealed partial class MainWindow : Window {
 
     Activated += (_, args) => {
       if (args.WindowActivationState == WindowActivationState.Deactivated) StopKeyRecording();
+    MicrophoneSettings.Click += (_, _) => Process.Start(new ProcessStartInfo("ms-settings:privacy-microphone") { UseShellExecute = true });
+    Activated += (_, args) => {  // back from Settings
+      if (args.WindowActivationState != WindowActivationState.Deactivated)
+        MicrophoneStatus.Text = InterfaceLanguage.Text(MicrophoneAllowed() ? "已授權" : "未授權");
+    };
     };
     Closed += (_, _) => StopKeyRecording();
     WindowFit.Follow(this, Root, Width, fitWorkArea: true);
@@ -573,6 +581,15 @@ public sealed partial class MainWindow : Window {
 
   private void ArrangeInputGroups(object sender, SizeChangedEventArgs args) {
     bool narrow = args.NewSize.Width < 650;
+  // Whether the server (an unpackaged desktop app) may record. Windows shows desktop apps no prompt:
+  // they record unless 麥克風存取 or 讓桌面應用程式存取麥克風 is off in Settings › Privacy.
+  private static bool MicrophoneAllowed() {
+    const string Store = @"SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone";
+    using RegistryKey? device = Registry.LocalMachine.OpenSubKey(Store);
+    using RegistryKey? desktop = Registry.CurrentUser.OpenSubKey(Store + @"\NonPackaged");
+    return device?.GetValue("Value") as string != "Deny" && desktop?.GetValue("Value") as string != "Deny";
+  }
+
     Grid.SetColumnSpan(ZhuyinSettings, narrow ? 2 : 1);
     Grid.SetColumnSpan(PinyinSettings, narrow ? 2 : 1);
     Grid.SetColumn(PinyinSettings, narrow ? 0 : 1);
@@ -2711,6 +2728,8 @@ internal static class InterfaceLanguage {
     ["防止 Electron 等 App 誤觸 ⇥"] = new[] { "防止 Electron 等 App 误触 ⇥", "Prevent unintended Tab actions in Electron and other apps", "Electron などのアプリで意図しない Tab 操作を防ぐ" },
     ["在系統層級攔截 ⇥，避免轉換或送出時同時觸發 App 的 Tab 動作；需授予「輔助使用」權限"] = new[] { "在系统层级拦截 ⇥，避免转换或提交时同时触发 App 的 Tab 动作；需授予“辅助使用”权限", "Intercept Tab during conversion or commit so the app doesn’t also respond. Requires Accessibility access.", "変換や確定時にアプリ側の Tab 操作を防ぎます。アクセシビリティの許可が必要です。" },
     ["僅在有組字或出現 ⇥ 轉換提示時攔截 ⇥，一般按 ⇥ 不受影響"] = new[] { "仅在有组字或出现 ⇥ 转换提示时拦截 ⇥，一般按 ⇥ 不受影响", "Only intercept Tab during composition or when a conversion hint appears.", "入力中または変換のヒントが表示されたときだけ Tab を処理します。" },
+    ["麥克風權限"] = new[] { "麦克风权限", "Microphone access", "マイクの許可" },
+    ["麥克風"] = new[] { "麦克风", "Microphone", "マイク" },
     ["無法加入，請到「設定 > 時間與語言 > 語言與地區」新增鍵盤"] = new[] { "无法添加，请到“设置 > 时间与语言 > 语言与地区”新增键盘", "Couldn’t add the keyboard. Go to Settings > Time & language > Language & region.", "キーボードを追加できませんでした。「設定」>「時刻と言語」>「言語と地域」で追加してください。" },
     ["未安裝"] = new[] { "未安装", "Not installed", "未インストール" },
     ["已安裝"] = new[] { "已安装", "Installed", "インストール済み" },

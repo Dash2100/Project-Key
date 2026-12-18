@@ -468,6 +468,7 @@ struct SettingsForm: View {
   @State private var releases: [ChangelogRelease] = loadBundledChangelog()
   @State private var copiedBrewCommand = false
   @StateObject private var tabPermissions = TabPermissionState()
+  @StateObject private var microphone = MicrophonePermission()
   @ObservedObject var models: ModelsUpdater
   // The speech models PKSpeechModelKey chooses between, in its order.
   @ObservedObject var blackBear: ModelsUpdater
@@ -990,6 +991,17 @@ struct SettingsForm: View {
                           keyCode: $dictationKeyCode, modifiers: $dictationModifiers,
                           allowLoneModifier: true, activeRecorder: $recordingTarget)
           .disabled(!dictation)
+        LabeledContent {
+          HStack(spacing: 8) {
+            PermissionBadge(granted: microphone.granted, known: microphone.known, running: microphone.inputMethodRunning)
+            if microphone.known && !microphone.granted {
+              Button(ui("要求權限…")) { microphone.request() }
+            }
+          }
+        } label: {
+          Text(ui("麥克風權限"))
+        }
+        .onAppear { microphone.refresh() }
       }
       Section(ui("辨識模型")) {
         Picker(selection: $speechModel) {
@@ -1522,6 +1534,53 @@ private final class TabPermissionState: ObservableObject {
       guard !Task.isCancelled else { return }
       if !self.accessibility { PKOpenAccessibilitySettings() }
     }
+  }
+}
+
+// Whether ProjectKey.app, which records (InputController.mm), may use the microphone. It asks for
+// it and replies, so this works the same in the settings app and inside the input method.
+@MainActor
+private final class MicrophonePermission: ObservableObject {
+  @Published var granted = false
+  @Published var known = false
+  @Published var inputMethodRunning = true
+  private var observers: [(NotificationCenter, NSObjectProtocol)] = []
+
+  init() {
+    let distributed = DistributedNotificationCenter.default()
+    observers.append((distributed, distributed.addObserver(forName: .PKMicrophoneStatus, object: nil, queue: .main) { [weak self] note in
+      let granted = (note.userInfo?["granted"] as? NSNumber)?.boolValue ?? false
+      Task { @MainActor [weak self] in
+        self?.granted = granted
+        self?.known = true
+      }
+    }))
+    // Back from System Settings.
+    observers.append((NotificationCenter.default, NotificationCenter.default.addObserver(
+      forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      Task { @MainActor [weak self] in self?.refresh() }
+    }))
+  }
+
+  deinit {
+    for (center, observer) in observers { center.removeObserver(observer) }
+  }
+
+  func refresh() {
+    inputMethodRunning = PKIsInputMethodRunning()
+    if inputMethodRunning {
+      post(.PKQueryMicrophone)
+    } else {
+      known = false
+    }
+  }
+
+  // ProjectKey.app prompts the first time, and opens System Settings once macOS has asked.
+  func request() { post(.PKRequestMicrophone) }
+
+  private func post(_ name: Notification.Name) {
+    DistributedNotificationCenter.default().postNotificationName(name, object: nil, userInfo: nil, deliverImmediately: true)
   }
 }
 
@@ -3081,6 +3140,8 @@ private let interfaceMessages: [String: [String]] = [
   "快速加入": ["快速添加", "Quick add", "すばやく追加"],
   "要求權限…": ["要求权限…", "Request access…", "アクセスを要求…"],
   "輔助使用權限": ["辅助使用权限", "Accessibility access", "アクセシビリティの許可"],
+  "麥克風權限": ["麦克风权限", "Microphone access", "マイクの許可"],
+  "麥克風": ["麦克风", "Microphone", "マイク"],
   "已授權": ["已许可", "Allowed", "許可済み"],
   "未授權": ["未许可", "Not allowed", "未許可"],
   "請先切換至 Project Key": ["请先切换至 Project Key", "Switch to Project Key first", "先に Project Key に切り替えてください"],

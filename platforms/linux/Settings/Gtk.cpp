@@ -1889,6 +1889,18 @@ void Activate(GtkApplication* app) {
                          })),
                          nullptr);
         adw_action_row_add_suffix(ADW_ACTION_ROW(widget), show);
+      } else if (row.kind == Row::kSoundSettings) {
+        widget = adw_action_row_new();
+        GtkWidget* open = gtk_button_new_with_label("開啟設定");
+        gtk_widget_set_valign(open, GTK_ALIGN_CENTER);
+        g_signal_connect(open, "clicked", G_CALLBACK((+[](GtkButton* button, gpointer) {
+                           for (auto command : SoundSettingsCommands()) {
+                             if (g_spawn_async(nullptr, const_cast<char**>(command.data()), nullptr, G_SPAWN_SEARCH_PATH, nullptr, nullptr, nullptr, nullptr)) return;
+                           }
+                           gtk_button_set_label(button, Interface::Tr("無法開啟"));
+                         })),
+                         nullptr);
+        adw_action_row_add_suffix(ADW_ACTION_ROW(widget), open);
       } else if (row.kind == Row::kRestore) {
         widget = adw_action_row_new();
         GtkWidget* restore = gtk_button_new_with_label("恢復…");

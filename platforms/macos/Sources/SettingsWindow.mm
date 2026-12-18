@@ -73,6 +73,9 @@ NSString *const PKSyncTabInterceptNotification = @"org.projectkey.inputmethod.Pr
 NSString *const PKQueryTabPermissionNotification = @"org.projectkey.inputmethod.ProjectKey.QueryTabPermission";
 NSString *const PKRequestTabPermissionNotification = @"org.projectkey.inputmethod.ProjectKey.RequestTabPermission";
 NSString *const PKTabPermissionStatusNotification = @"org.projectkey.inputmethod.ProjectKey.TabPermissionStatus";
+NSString *const PKQueryMicrophoneNotification = @"org.projectkey.inputmethod.ProjectKey.QueryMicrophone";
+NSString *const PKRequestMicrophoneNotification = @"org.projectkey.inputmethod.ProjectKey.RequestMicrophone";
+NSString *const PKMicrophoneStatusNotification = @"org.projectkey.inputmethod.ProjectKey.MicrophoneStatus";
 NSString *const PKOpenSettingsNotification = @"org.projectkey.inputmethod.ProjectKey.OpenSettings";
 NSString *const PKOpenWelcomeNotification = @"org.projectkey.inputmethod.ProjectKey.OpenWelcome";
 

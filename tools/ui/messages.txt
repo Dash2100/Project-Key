@@ -307,6 +307,8 @@ Fcitx5 沒有回應，設定沒有改變。|Fcitx5 didn’t respond. Settings ar
 快速加入|Quick add|すばやく追加
 要求權限…|Request access…|アクセスを要求…
 輔助使用權限|Accessibility access|アクセシビリティの許可
+麥克風權限|Microphone access|マイクの許可
+麥克風|Microphone|マイク
 已授權|Allowed|許可済み
 未授權|Not allowed|未許可
 請先切換至 Project Key|Switch to Project Key first|先に Project Key に切り替えてください
