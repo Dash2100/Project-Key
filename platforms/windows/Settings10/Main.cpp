@@ -30,41 +30,54 @@ const std::vector<InputMethod> kInputMethods = {
 namespace {
 
 constexpr wchar_t kMarkup[] = LR"(
-<NavigationView x:Name="Pages" PaneDisplayMode="Left" OpenPaneLength="200" IsBackButtonVisible="Collapsed"
-                IsPaneToggleButtonVisible="False" IsSettingsVisible="False" AlwaysShowHeader="True">
+<NavigationView x:Name="Pages" PaneDisplayMode="Auto" OpenPaneLength="280" IsBackButtonVisible="Collapsed"
+                ExpandedModeThresholdWidth="640" CompactModeThresholdWidth="640"
+                IsPaneToggleButtonVisible="False" IsSettingsVisible="False" AlwaysShowHeader="True"
+                Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
   <NavigationView.Resources>
-    <Thickness x:Key="NavigationViewHeaderMargin">24,12,24,16</Thickness>
-    <Style x:Key="Heading" TargetType="TextBlock" BasedOn="{StaticResource BaseTextBlockStyle}">
-      <Setter Property="Margin" Value="0,26,0,2" />
-    </Style>
-    <!-- A row, as a card of the Settings app. -->
-    <Style x:Key="Card" TargetType="Grid">
-      <Setter Property="Background" Value="{ThemeResource SystemControlBackgroundListLowBrush}" />
-      <Setter Property="Padding" Value="16,10" />
-      <Setter Property="MinHeight" Value="60" />
-      <Setter Property="ColumnSpacing" Value="16" />
-    </Style>
-    <Style x:Key="Panel" TargetType="StackPanel">
-      <Setter Property="Background" Value="{ThemeResource SystemControlBackgroundListLowBrush}" />
-    </Style>
-    <!-- A bare swatch; the ring BindSwatches draws around it marks the chosen one. -->
-    <Style x:Key="Swatch" TargetType="ToggleButton">
-      <Setter Property="UseSystemFocusVisuals" Value="True" />
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="ToggleButton">
-            <ContentPresenter Background="Transparent" Content="{TemplateBinding Content}" />
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-    <!-- The secondary text's color, which a swatch's local color replaces and ClearValue brings back. -->
-    <Style x:Key="QuietStroke" TargetType="Ellipse">
-      <Setter Property="Stroke" Value="{ThemeResource SystemControlForegroundBaseMediumBrush}" />
-    </Style>
-    <Style x:Key="QuietFill" TargetType="Rectangle">
-      <Setter Property="Fill" Value="{ThemeResource SystemControlForegroundBaseMediumBrush}" />
-    </Style>
+    <ResourceDictionary>
+      <!-- As the Settings app of Windows 10: the pane on acrylic, as SystemControlAcrylicWindowBrush is, the page
+           on the page color. -->
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <AcrylicBrush x:Key="NavigationViewDefaultPaneBackground" BackgroundSource="HostBackdrop" TintOpacity="0.8"
+                        TintColor="{ThemeResource SystemChromeAltHighColor}" FallbackColor="{ThemeResource SystemChromeMediumColor}" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <AcrylicBrush x:Key="NavigationViewDefaultPaneBackground" BackgroundSource="HostBackdrop" TintOpacity="0.8"
+                        TintColor="{ThemeResource SystemChromeAltHighColor}" FallbackColor="{ThemeResource SystemChromeMediumColor}" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+      <Thickness x:Key="NavigationViewHeaderMargin">24,12,24,4</Thickness>
+      <!-- A row of a list (release history, learning records). -->
+      <Style x:Key="Card" TargetType="Grid">
+        <Setter Property="Background" Value="{ThemeResource SystemControlBackgroundListLowBrush}" />
+        <Setter Property="Padding" Value="16,10" />
+        <Setter Property="MinHeight" Value="60" />
+        <Setter Property="ColumnSpacing" Value="16" />
+      </Style>
+      <Style x:Key="Panel" TargetType="StackPanel">
+        <Setter Property="Background" Value="{ThemeResource SystemControlBackgroundListLowBrush}" />
+      </Style>
+      <!-- A bare swatch; the ring BindSwatches draws around it marks the chosen one. -->
+      <Style x:Key="Swatch" TargetType="ToggleButton">
+        <Setter Property="UseSystemFocusVisuals" Value="True" />
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="ToggleButton">
+              <ContentPresenter Background="Transparent" Content="{TemplateBinding Content}" />
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
+      <!-- The secondary text's color, which a swatch's local color replaces and ClearValue brings back. -->
+      <Style x:Key="QuietStroke" TargetType="Ellipse">
+        <Setter Property="Stroke" Value="{ThemeResource SystemControlForegroundBaseMediumBrush}" />
+      </Style>
+      <Style x:Key="QuietFill" TargetType="Rectangle">
+        <Setter Property="Fill" Value="{ThemeResource SystemControlForegroundBaseMediumBrush}" />
+      </Style>
+    </ResourceDictionary>
   </NavigationView.Resources>
   <NavigationView.MenuItems>
     <NavigationViewItemHeader x:Name="LanguagesHeader" />
@@ -109,19 +122,19 @@ constexpr wchar_t kMarkup[] = LR"(
     </NavigationViewItem>
   </NavigationView.MenuItems>
   <ScrollViewer x:Name="PageScroll">
-    <Grid x:Name="PageHost" Padding="24,0,24,24">
-      <StackPanel x:Name="InputsPage" Spacing="4" />
-      <StackPanel x:Name="EnglishPage" Spacing="4" Visibility="Collapsed" />
-      <StackPanel x:Name="JapanesePage" Spacing="4" Visibility="Collapsed" />
-      <StackPanel x:Name="GeneralPage" Spacing="4" Visibility="Collapsed" />
-      <StackPanel x:Name="ModePage" Spacing="4" Visibility="Collapsed" />
-      <StackPanel x:Name="VoicePage" Spacing="4" Visibility="Collapsed" />
-      <StackPanel x:Name="ChoosePage" Spacing="4" Visibility="Collapsed" />
-      <StackPanel x:Name="WindowPage" Spacing="4" Visibility="Collapsed" />
-      <StackPanel x:Name="WordsPage" Spacing="4" Visibility="Collapsed" />
-      <StackPanel x:Name="StatsPage" Spacing="8" Visibility="Collapsed" />
-      <StackPanel x:Name="UpdatesPage" Spacing="4" Visibility="Collapsed" />
-      <StackPanel x:Name="AboutPage" Spacing="4" Visibility="Collapsed" />
+    <Grid x:Name="PageHost" Padding="24,0,24,24" MaxWidth="760" HorizontalAlignment="Left">
+      <StackPanel x:Name="InputsPage" Spacing="12" />
+      <StackPanel x:Name="EnglishPage" Spacing="12" Visibility="Collapsed" />
+      <StackPanel x:Name="JapanesePage" Spacing="12" Visibility="Collapsed" />
+      <StackPanel x:Name="GeneralPage" Spacing="12" Visibility="Collapsed" />
+      <StackPanel x:Name="ModePage" Spacing="12" Visibility="Collapsed" />
+      <StackPanel x:Name="VoicePage" Spacing="12" Visibility="Collapsed" />
+      <StackPanel x:Name="ChoosePage" Spacing="12" Visibility="Collapsed" />
+      <StackPanel x:Name="WindowPage" Spacing="12" Visibility="Collapsed" />
+      <StackPanel x:Name="WordsPage" Spacing="12" Visibility="Collapsed" />
+      <StackPanel x:Name="StatsPage" Spacing="12" Visibility="Collapsed" />
+      <StackPanel x:Name="UpdatesPage" Spacing="12" Visibility="Collapsed" />
+      <StackPanel x:Name="AboutPage" Spacing="12" Visibility="Collapsed" />
     </Grid>
   </ScrollViewer>
 </NavigationView>)";
@@ -200,6 +213,16 @@ SettingsWindow::SettingsWindow() : XamlWindow(kSettingsClass, kMarkup, 940, 708)
   title.VerticalAlignment(VerticalAlignment::Center);
   Find<Grid>(L"TitleBar").Children().InsertAt(0, title);
   auto pages = Find<NavigationView>(L"Pages");
+  // The page's color goes on up to the window's top, beside the pane.
+  auto strip = Markup::XamlReader::Load(LR"(<Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      Margin="280,0,0,0" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}" />)").as<Border>();
+  Find<Grid>(L"TitleBar").Children().InsertAt(0, strip);
+  // As Windows 10's Settings: a narrow window folds the pane away behind ☰.
+  pages.DisplayModeChanged([strip](const NavigationView& sender, const NavigationViewDisplayModeChangedEventArgs& args) {
+    bool expanded = args.DisplayMode() == NavigationViewDisplayMode::Expanded;
+    sender.IsPaneToggleButtonVisible(!expanded);
+    strip.Margin({expanded ? sender.OpenPaneLength() : 0, 0, 0, 0});
+  });
   Localize([this, title, pages] {
     title.Text(Tr("Project Key 設定"));
     SetTitle(Tr("Project Key 設定"));
@@ -210,6 +233,23 @@ SettingsWindow::SettingsWindow() : XamlWindow(kSettingsClass, kMarkup, 940, 708)
     }
     if (auto selected = pages.SelectedItem().try_as<NavigationViewItem>()) pages.Header(selected.Content());
   });
+  // The pane as the Settings app of Windows 10 draws it: rows 48 high where the template fixes 40, and the
+  // group names in the normal weight, not semibold. Template parts of the system's NavigationView.
+  for (auto [name, source] : kNavigation) {
+    root.FindName(name).as<FrameworkElement>().Loaded([](const IInspectable& sender, auto&&) {
+      std::function<void(const DependencyObject&)> restyle = [&restyle](const DependencyObject& parent) {
+        for (int i = 0; i < Media::VisualTreeHelper::GetChildrenCount(parent); i++) {
+          auto child = Media::VisualTreeHelper::GetChild(parent, i);
+          if (auto text = child.try_as<TextBlock>()) text.FontWeight(Windows::UI::Text::FontWeights::Normal());
+          if (auto grid = child.try_as<Grid>(); grid && (grid.Name() == L"LayoutRoot" || grid.Name() == L"ContentGrid")) grid.Height(48);
+          if (auto icon = child.try_as<Viewbox>(); icon && icon.Name() == L"IconBox") icon.Height(16);  // else it grows with the row
+          restyle(child);
+        }
+      };
+      restyle(sender.as<DependencyObject>());
+    });
+  }
+
   pages.SelectionChanged([this](NavigationView const& sender, NavigationViewSelectionChangedEventArgs const& args) {
     auto item = args.SelectedItem().try_as<NavigationViewItem>();
     if (!item) return;
@@ -257,8 +297,8 @@ Style SettingsWindow::Resource(const wchar_t* key) const {
 
 void SettingsWindow::Group(StackPanel parent, const char* title) {
   TextBlock heading;
-  heading.Style(Resource(L"Heading"));
-  if (parent.Children().Size() == 0) heading.Margin({0, 0, 0, 2});
+  heading.Style(StyleNamed(L"Group"));
+  heading.Margin({0, parent.Children().Size() == 0 ? 8.0 : 24.0, 0, 0});
   parent.Children().Append(heading);
   Localize([heading, title] { heading.Text(Tr(title)); });
 }
@@ -266,52 +306,36 @@ void SettingsWindow::Group(StackPanel parent, const char* title) {
 Card SettingsWindow::AddCard(Panel parent, const char* header, const char* description, const UIElement& control) {
   Card card;
   card.grid = Grid();
-  card.grid.Style(Resource(L"Card"));
-  ColumnDefinition text, slot;
-  text.Width(Star());
-  slot.Width(GridLengthHelper::Auto());
-  card.grid.ColumnDefinitions().Append(text);
-  card.grid.ColumnDefinitions().Append(slot);
+  card.grid.RowSpacing(8);
+  for (int i = 0; i < 2; i++) {
+    RowDefinition row;
+    row.Height(GridLengthHelper::Auto());
+    card.grid.RowDefinitions().Append(row);
+  }
   card.text = StackPanel();
-  card.text.VerticalAlignment(VerticalAlignment::Center);
   card.header = Text(L"");
-  card.description = Text(L"", StyleNamed(L"Caption"));
+  card.description = Text(L"", StyleNamed(L"Secondary"));
   card.text.Children().Append(card.header);
   card.text.Children().Append(card.description);
   card.slot = ContentControl();
   card.slot.IsTabStop(false);
-  card.slot.VerticalAlignment(VerticalAlignment::Center);
-  card.slot.HorizontalContentAlignment(HorizontalAlignment::Right);
+  card.slot.HorizontalAlignment(HorizontalAlignment::Left);
   card.slot.Content(control);
-  Grid::SetColumn(card.slot, 1);
+  Grid::SetRow(card.slot, 1);
   card.grid.Children().Append(card.text);
   card.grid.Children().Append(card.slot);
   parent.Children().Append(card.grid);
   Localize([card, header, description] {
     if (header) card.header.Text(Tr(header));
     if (description) card.description.Text(Tr(description));
+    card.header.Visibility(card.header.Text().empty() ? Visibility::Collapsed : Visibility::Visible);
     card.description.Visibility(card.description.Text().empty() ? Visibility::Collapsed : Visibility::Visible);
   });
   return card;
 }
 
-ToggleSwitch SettingsWindow::Toggle(bool compact) {
+ToggleSwitch SettingsWindow::Toggle() {
   ToggleSwitch toggle;
-  // The template's switch area keeps a MinWidth of 154 (a StaticResource no setting reaches), which
-  // would leave the switches short of the cards' right edge, where the pickers end.
-  toggle.Loaded([toggle](auto&&, auto&&) {
-    auto root = Media::VisualTreeHelper::GetChild(toggle, 0);
-    for (int i = 0; i < Media::VisualTreeHelper::GetChildrenCount(root); i++) {
-      if (auto area = Media::VisualTreeHelper::GetChild(root, i).try_as<Grid>()) area.MinWidth(0);
-    }
-  });
-  if (compact) {
-    toggle.OnContent(box_value(L""));
-    toggle.OffContent(box_value(L""));
-    toggle.MinWidth(0);
-    toggle.Margin({0, 0, -12, 0});  // the template's gap before the words, which it has none of
-    return toggle;
-  }
   Localize([toggle] {
     toggle.OnContent(box_value(Tr("開啟")));
     toggle.OffContent(box_value(Tr("關閉")));
@@ -573,11 +597,15 @@ void SettingsWindow::BuildInputs() {
   auto script = [&](const char* header, const char* methodName, const wchar_t* layoutName, int fallback, bool same, const wchar_t* onName,
                     bool on) {
     ComboBox method, layout;
-    method.MinWidth(128);
-    layout.MinWidth(148);
-    ToggleSwitch toggle = Toggle(true);
+    method.MinWidth(160);
+    layout.MinWidth(160);
+    ToggleSwitch toggle = Toggle();
     StackPanel selectors = row({method, layout});
-    Card card = AddCard(page, header, nullptr, row({selectors, toggle}));
+    StackPanel control;
+    control.Spacing(8);
+    control.Children().Append(toggle);
+    control.Children().Append(selectors);
+    Card card = AddCard(page, header, nullptr, control);
     BindLayout(method, layout, layoutName, fallback, same);
     Bind(toggle, onName, on);
     Localize([method, toggle, methodName, header] {
@@ -596,40 +624,13 @@ void SettingsWindow::BuildInputs() {
   simplifiedSelectors_ = simplifiedSelectors;
   Localize([card = simplifiedCard] { ToolTipService::SetToolTip(card.grid, box_value(Tr("與繁體中文都開啟時預設輸出簡體，可用選單或快捷鍵切回繁體"))); });
 
-  // 注音 and 拼音與雙拼 side by side, or one above the other in a narrow window.
-  Grid columns;
-  columns.ColumnSpacing(16);
-  columns.RowSpacing(16);
-  columns.Margin({0, 20, 0, 0});
-  for (int i = 0; i < 2; i++) {
-    ColumnDefinition column;
-    column.Width(Star());
-    columns.ColumnDefinitions().Append(column);
-    RowDefinition rowDefinition;
-    rowDefinition.Height(GridLengthHelper::Auto());
-    columns.RowDefinitions().Append(rowDefinition);
-  }
-  StackPanel zhuyin, pinyin;
-  zhuyin.Spacing(4);
-  pinyin.Spacing(4);
-  columns.Children().Append(zhuyin);
-  columns.Children().Append(pinyin);
-  Grid::SetColumn(pinyin, 1);
-  columns.SizeChanged([zhuyin, pinyin](auto&&, SizeChangedEventArgs const& args) {
-    bool narrow = args.NewSize().Width < 650;
-    Grid::SetColumnSpan(zhuyin, narrow ? 2 : 1);
-    Grid::SetColumnSpan(pinyin, narrow ? 2 : 1);
-    Grid::SetColumn(pinyin, narrow ? 0 : 1);
-    Grid::SetRow(pinyin, narrow ? 1 : 0);
-  });
-  page.Children().Append(columns);
-  Group(zhuyin, "注音");
-  auto boBan = Toggle(true), omitTones = Toggle(true);
-  cards_[L"BoBan"] = AddCard(zhuyin, "ㄅ半模式", "輸入聲調後用方向鍵選字，空白鍵翻頁", boBan);
-  cards_[L"OmitTones"] = AddCard(zhuyin, "省略聲調", "ㄕㄉㄜ 直接成「是的」", omitTones);
-  Group(pinyin, "拼音與雙拼");
-  auto digitPicks = Toggle(true), shuangpinKeys = Toggle(true);
-  cards_[L"DigitPicks"] = AddCard(pinyin, "數字鍵選字", "開啟後無法用數字標聲調", digitPicks);
+  Group(page, "注音");
+  auto boBan = Toggle(), omitTones = Toggle();
+  cards_[L"BoBan"] = AddCard(page, "ㄅ半模式", "輸入聲調後用方向鍵選字，空白鍵翻頁", boBan);
+  cards_[L"OmitTones"] = AddCard(page, "省略聲調", "ㄕㄉㄜ 直接成「是的」", omitTones);
+  Group(page, "拼音與雙拼");
+  auto digitPicks = Toggle(), shuangpinKeys = Toggle();
+  cards_[L"DigitPicks"] = AddCard(page, "數字鍵選字", "開啟後無法用數字標聲調", digitPicks);
   // Custom limits set in the registry before the picker was are kept.
   std::vector<int> limits = {0, 2, 4, 8, 16, 32};
   int savedLimit = Read(L"CompositionLimit", 0);
@@ -638,9 +639,9 @@ void SettingsWindow::BuildInputs() {
   }
   std::vector<std::string> limitNames;
   for (int limit : limits) limitNames.push_back(limit == 0 ? "不限" : std::to_string(limit) + " 個音節");
-  auto compositionLimit = Combo(limitNames, 110);
-  cards_[L"CompositionLimit"] = AddCard(pinyin, "組字音節上限", "超過上限時，自動送出前面的完整詞，保留後面的音節供修改", compositionLimit);
-  cards_[L"ShuangpinKeys"] = AddCard(pinyin, "雙拼顯示按鍵", "組字區顯示按下的雙拼鍵，不展開為漢語拼音", shuangpinKeys);
+  auto compositionLimit = Combo(limitNames);
+  cards_[L"CompositionLimit"] = AddCard(page, "組字音節上限", "超過上限時，自動送出前面的完整詞，保留後面的音節供修改", compositionLimit);
+  cards_[L"ShuangpinKeys"] = AddCard(page, "雙拼顯示按鍵", "組字區顯示按下的雙拼鍵，不展開為漢語拼音", shuangpinKeys);
   Bind(digitPicks, L"DigitPicks", false);
   Bind(compositionLimit, L"CompositionLimit", 0, limits);
   Bind(shuangpinKeys, L"ShuangpinKeys");
@@ -686,6 +687,7 @@ void SettingsWindow::BuildJapanese() {
 void SettingsWindow::BuildGeneral() {
   StackPanel page = Page(L"GeneralPage");
   ComboBox interfacePicker;
+  interfacePicker.MinWidth(280);
   AddCard(page, "介面語言", "設定、選單和提示的顯示語言，不影響輸入方式。", interfacePicker);
   BindLanguagePicker(*this, interfacePicker);
   Group(page, "應用程式");
@@ -763,7 +765,7 @@ void SettingsWindow::BuildVoice() {
   ToggleButton dictationKey;
   dictationKey.MinWidth(160);
   ComboBox microphone;
-  microphone.MinWidth(160);
+  microphone.MinWidth(280);
   AddCard(page, "語音輸入（Beta）", "按住語音輸入鍵說話，放開後輸入；連按兩下則持續錄音", dictation);
   cards_[L"DictationKey"] = AddCard(page, "語音輸入鍵", "點擊後按下想設定的單鍵或組合鍵（Esc 取消）；開啟語音輸入時，這個鍵只用來錄音，App 收不到", dictationKey);
   cards_[L"Microphone"] = AddCard(page, "麥克風", nullptr, microphone);
@@ -836,7 +838,6 @@ void SettingsWindow::BuildWindow() {
     colors.Orientation(Orientation::Horizontal);
     colors.Spacing(2);
     name = TextBlock();
-    name.HorizontalAlignment(HorizontalAlignment::Right);
     StackPanel panel;
     panel.Spacing(2);
     panel.Children().Append(colors);
@@ -978,28 +979,20 @@ void SettingsWindow::BuildStats() {
   Card switchLifeCard = AddCard(page, "單鍵敲擊提醒", "各鍵累計達到指定次數時提醒，僅供估算", switchLife);
   AddCard(page, "鍵盤外形", nullptr, statsShape_);
   AddCard(page, "鍵帽配置", "只影響統計顯示，不改變輸入方式", statsLegends_);
-  Grid heading;
-  heading.Margin({0, 12, 0, 0});
-  TextBlock overview;
-  overview.Style(Resource(L"Heading"));
-  overview.Margin({0, 0, 0, 0});
-  overview.VerticalAlignment(VerticalAlignment::Center);
-  Localize([overview] { overview.Text(Tr("使用概況")); });
-  Button refresh = TextButton("更新");
-  refresh.HorizontalAlignment(HorizontalAlignment::Right);
-  refresh.Click([this](auto&&, auto&&) { LoadStats(); });
-  heading.Children().Append(overview);
-  heading.Children().Append(refresh);
-  page.Children().Append(heading);
+  Group(page, "使用概況");
   statsReport_ = StackPanel();
-  statsReport_.Style(Resource(L"Panel"));
   statsReport_.Spacing(12);
-  statsReport_.Padding({14, 14, 14, 14});
   page.Children().Append(statsReport_);
+  Button refresh = TextButton("更新");
+  refresh.Click([this](auto&&, auto&&) { LoadStats(); });
   clearStats_ = TextButton("清除統計…");
-  clearStats_.HorizontalAlignment(HorizontalAlignment::Right);
   clearStats_.Click([this](auto&&, auto&&) { ClearStats(); });
-  page.Children().Append(clearStats_);
+  StackPanel statsButtons;
+  statsButtons.Orientation(Orientation::Horizontal);
+  statsButtons.Spacing(8);
+  statsButtons.Children().Append(refresh);
+  statsButtons.Children().Append(clearStats_);
+  page.Children().Append(statsButtons);
 
   Bind(statsShape_, L"StatsShape", 0);
   Bind(statsLegends_, L"StatsLegends", 0);
@@ -1019,10 +1012,8 @@ void SettingsWindow::BuildUpdates() {
   updateProgress_.Margin({2, 4, 2, 2});
   page.Children().Append(updateProgress_);
   updateWhatsNew_ = StackPanel();
-  updateWhatsNew_.Style(Resource(L"Panel"));
   updateWhatsNew_.Visibility(Visibility::Collapsed);
   updateWhatsNew_.Spacing(6);
-  updateWhatsNew_.Padding({16, 14, 16, 14});
   page.Children().Append(updateWhatsNew_);
   Group(page, "更新設定");
   auto checkForUpdates = Toggle();
@@ -1050,7 +1041,7 @@ void SettingsWindow::BuildAbout() {
   page.Children().Append(diagnostics);
   auto link = [](const wchar_t* text, const wchar_t* url) {
     HyperlinkButton button;
-    button.Content(box_value(text));
+    button.Content(Text(text));  // text, not a string, which the button would underline unlike Windows 10's Settings
     button.Click([url](auto&&, auto&&) { Open(url); });
     return button;
   };

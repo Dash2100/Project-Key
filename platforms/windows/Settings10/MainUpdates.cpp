@@ -141,7 +141,7 @@ std::optional<ChangelogRelease> ParseZhHantReleaseBody(const std::wstring& body,
 
 HyperlinkButton Link(const hstring& text, std::wstring url) {
   HyperlinkButton button;
-  button.Content(box_value(text));
+  button.Content(Text(text));  // text, not a string, which the button would underline unlike Windows 10's Settings
   button.Click([url](auto&&, auto&&) { Open(url); });
   return button;
 }

@@ -24,13 +24,14 @@ std::wstring FormatHotkey(int vk, int mods);
 // The machine's architecture (IMAGE_FILE_MACHINE_*), not this process's, which may be emulated.
 USHORT NativeMachine();
 
-// A row of a page: its header and description on the left, its control on the right (slot).
+// A setting of a page, as the Settings app of Windows 10 lays one out: its header and description, its
+// control under them (slot).
 struct Card {
   Grid grid{nullptr};
   StackPanel text{nullptr};
   TextBlock header{nullptr}, description{nullptr};
   ContentControl slot{nullptr};
-  // Disabled, the control greys out and the text dims, as a disabled card of Windows 11 does.
+  // Disabled, the control greys out and the text dims.
   void Enable(bool on) const {
     slot.IsEnabled(on);
     text.Opacity(on ? 1 : 0.4);
@@ -62,10 +63,10 @@ class SettingsWindow : public XamlWindow {
   Style Resource(const wchar_t* key) const;
   void Group(StackPanel page, const char* title);
   Card AddCard(Panel parent, const char* header, const char* description, const UIElement& control = nullptr);
-  // An 開啟/關閉 switch; compact, one without the words, for the narrow columns.
-  ToggleSwitch Toggle(bool compact = false);
+  // An 開啟/關閉 switch.
+  ToggleSwitch Toggle();
   // A picker of the items, translated where the interface messages have them.
-  ComboBox Combo(std::vector<std::string> items, double minWidth = 160);
+  ComboBox Combo(std::vector<std::string> items, double minWidth = 280);
   Button TextButton(const char* text);
 
   // The setting's DWORD under HKCU\Software\ProjectKey; values, what each item stores, else its index.

@@ -386,6 +386,15 @@ LRESULT XamlWindow::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
     case WM_SETFOCUS:
       if (island_) SetFocus(island_);
       return 0;
+    case WM_GETMINMAXINFO:
+      // As small as Windows 10's Settings goes, where the pane has folded away (Main.cpp).
+      if (!fit_) {
+        double scale = Scale();
+        auto* info = reinterpret_cast<MINMAXINFO*>(lParam);
+        info->ptMinTrackSize = {static_cast<LONG>(500 * scale), static_cast<LONG>(400 * scale)};
+        return 0;
+      }
+      break;
     case WM_DPICHANGED: {
       const RECT* suggested = reinterpret_cast<RECT*>(lParam);
       SetWindowPos(hwnd, nullptr, suggested->left, suggested->top, suggested->right - suggested->left,
