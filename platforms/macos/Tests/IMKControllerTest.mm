@@ -673,7 +673,18 @@ int main() {
     // The independent input window stays at the placeholder even as the
     // sentence grows, and follows the field if the host scrolls.
     [NSUserDefaults.standardUserDefaults setBool:YES forKey:PKInputWindowKey];
+    [NSUserDefaults.standardUserDefaults setBool:YES forKey:PKTypingCandidatesKey];
+    // #65: the placeholder can have a plausible but stale position during keyDown.
+    reported = 8;
     Type(controller, client, @"su3");
+    assert(!PKCandidatePanel.shared.visible && !PKCandidatePanel.proof.visible);
+    reported = 620;
+    for (NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:5];
+         !PKCandidatePanel.proof.visible && limit.timeIntervalSinceNow > 0;) {
+      [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+    }
+    assert(PKCandidatePanel.proof.visible);
+    if (PKCandidatePanel.shared.visible) assert(NSMinX(PKCandidatePanel.shared.anchorRect) == reported);
     assert(client.markedCaret == 0 && NSMinX(PKCandidatePanel.proof.anchorRect) == reported);
     Type(controller, client, @"cl3u");
     assert([client.marked isEqualToString:@"\u3000"] && NSMinX(PKCandidatePanel.proof.anchorRect) == reported);
@@ -682,6 +693,7 @@ int main() {
     assert(NSMinX(PKCandidatePanel.proof.anchorRect) == reported);
     while (client.marked.length) assert([controller handleEvent:Key(@"\x1b", kVK_Escape) client:client]);
     [NSUserDefaults.standardUserDefaults removeObjectForKey:PKInputWindowKey];
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:PKTypingCandidatesKey];
     client.lineRectForIndex = nil;
     [NSUserDefaults.standardUserDefaults removeObjectForKey:@"ProofPreview"];
 

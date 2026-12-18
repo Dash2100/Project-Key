@@ -946,10 +946,11 @@ class ClientAdapter : public ProjectKey::Client {
     };
     CGFloat textSize = 0;
     // LINE can report a plausible but stale position for index zero during keyDown.
-    // On manual opening, let the host lay out the selection before even caching it.
+    // Both manual selection and the independent window’s placeholder need the post-layout position.
     const bool opening = markedLength_ && !PKCandidatePanel.shared.visible && !PKCandidatePanel.proof.visible;
     const bool waitForLayout = opening && panelCaret_ == 0 &&
-                               !SharedEnvironment().settings->flag(ProjectKey::Setting::kTypingCandidates);
+                               (SharedEnvironment().settings->flag(ProjectKey::Setting::kInputWindow) ||
+                                !SharedEnvironment().settings->flag(ProjectKey::Setting::kTypingCandidates));
     NSRect line = waitForLayout ? NSZeroRect : lineRect(&textSize);
     // Electron/Qt apps (e.g. LINE) may finish laying out the marked text only after keyDown returns.
     // Coalesce rapid edits and never move another client's shared windows.
