@@ -8,7 +8,7 @@ int Settings::DefaultValue(Setting setting) {
   switch (setting) {
     case Setting::kProofPreview:
     case Setting::kChoosingProof:
-      return 1;  // 有可疑字時
+      return 2;  // 關閉
     case Setting::kAppearance:
 #ifdef _WIN32
       return 5;  // 自動, numbered after Windows' materials

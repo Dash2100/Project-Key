@@ -448,8 +448,8 @@ struct SettingsForm: View {
   @AppStorage(PKSimplifiedModifiersKey) private var simplifiedModifiers = Int(NSEvent.ModifierFlags.control.union(.shift).rawValue)
   @AppStorage(PKCheckForUpdatesKey) private var checkForUpdates = true
   @AppStorage(PKAppearanceKey) private var appearance = 3
-  @AppStorage(PKProofPreviewKey) private var proofPreview = 1
-  @AppStorage(PKChoosingProofKey) private var choosingProof = 1
+  @AppStorage(PKProofPreviewKey) private var proofPreview = 2
+  @AppStorage(PKChoosingProofKey) private var choosingProof = 2
   @AppStorage(PKInputWindowKey) private var inputWindow = false
   @AppStorage(PKCandidatePositionKey) private var candidatePosition = 1
   @AppStorage(PKNextDoubtfulKey) private var nextDoubtful = true

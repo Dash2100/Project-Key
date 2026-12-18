@@ -469,8 +469,8 @@ public sealed partial class MainWindow : Window {
     Bind(Appearance, "Appearance", 5, [5, 4, 0, 1, 2, 3]);
     BindThemeColor();
     BindBadgeColor();
-    Bind(ProofPreview, "ProofPreview", 1);
-    Bind(ChoosingProof, "ChoosingProof", 1);
+    Bind(ProofPreview, "ProofPreview", 2);
+    Bind(ChoosingProof, "ChoosingProof", 2);
     Bind(InputWindow, "InputWindow", false);
     Bind(CandidatePosition, "CandidatePosition", 0);
     Bind(TypingCandidates, "TypingCandidates", true);
@@ -808,8 +808,8 @@ public sealed partial class MainWindow : Window {
     Choice("Vertical", 0, ["橫式", "直式"]);
     Choice("GridColumns", 0, ["6", "7", "8", "9"]);
     Choice("RowWidth", 0, ["自動", "固定"]);
-    Choice("ProofPreview", 1, ["永遠", "有可疑字時", "關閉"]);
-    Choice("ChoosingProof", 1, ["永遠", "有可疑字時", "關閉"]);
+    Choice("ProofPreview", 2, ["永遠", "有可疑字時", "關閉"]);
+    Choice("ChoosingProof", 2, ["永遠", "有可疑字時", "關閉"]);
     Choice("Appearance", 5, ["深色", "Acrylic", "Mica", "MicaAlt", "淺色", "自動"]);
     lines.Add("");
     lines.Add("[Speech]");

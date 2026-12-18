@@ -479,13 +479,16 @@ int main(int argc, char** argv) {
     assert(Contains(counts.dashboard().other, "↑ 1"));
   }
 
+  assert(settings.get(Setting::kProofPreview) == 2 && settings.get(Setting::kChoosingProof) == 2);
   // 我們把舊的程式重構成模組: the engine guesses 城市 and nothing is committed yet.
   Type(controller, "ji3ap7183ru.42k7t/6g4tj/6e.4t/6ai6yj3");
   assert(client.committed.empty());
   assert(Contains(client.marked, "城市"));
+  assert(!client.panelVisible || !client.panel.showsProof);
 
   // Space opens candidates on the doubtful 城市; 2 picks the second one, 程式.
   assert(controller.handleKey(Special(ProjectKey::Key::kSpace)));
+  assert(client.panelVisible && !client.panel.showsProof);
   assert(controller.handleKey(Press("2")));
   assert(Contains(client.marked, "的程式"));
 
@@ -743,7 +746,7 @@ int main(int argc, char** argv) {
     Type(controller, "ji3ap7183ru.42k7t/6g4tj/6e.4t/6ai6yj3ji3ap7183ru.42k7t/6g4tj/6e.4t/6ai6yj3");
     assert(controller.handleKey(Special(ProjectKey::Key::kSpace)));
     assert(controller.handleKey(Press("2")));
-    assert(client.panel.rows.empty() == !nextDoubtful);
+    assert((client.panelVisible && !client.panel.rows.empty()) == (nextDoubtful != 0));
     EscapeAll(controller, client);
   }
   settings.remove(Setting::kNextDoubtful);
