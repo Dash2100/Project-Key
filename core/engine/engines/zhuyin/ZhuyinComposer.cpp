@@ -31,6 +31,30 @@ constexpr size_t kMaxEnglishCache = 512;
 constexpr std::pair<std::string_view, std::string_view> kFuzzyInitials[] = {{"ㄓ", "ㄗ"}, {"ㄔ", "ㄘ"}, {"ㄕ", "ㄙ"}};
 constexpr std::pair<std::string_view, std::string_view> kFuzzyFinals[] = {{"ㄣ", "ㄥ"}, {"ㄢ", "ㄤ"}};
 
+// A domain typed in mixed input (#68): its period and hyphen are Zhuyin keys, so only these endings make
+// one. In Zhuyin typed with tones ㄡ ends a syllable and a tone follows it, never a letter.
+constexpr std::string_view kTopLevelDomains[] = {"ai", "app", "biz", "ca", "cc", "cn", "co", "com", "de", "dev",
+                                                 "edu", "eu", "fr", "gov", "hk", "info", "io", "jp", "kr", "me",
+                                                 "mo", "net", "org", "sg", "tv", "tw", "uk", "us", "xyz"};
+
+// Labels of letters, digits and inner hyphens, two or more, the last a top-level domain: example.com.tw.
+bool IsDomain(std::string_view text) {
+  size_t labels = 0;
+  for (size_t start = 0;; labels++) {
+    size_t end = std::min(text.find('.', start), text.size());
+    std::string_view label = text.substr(start, end - start);
+    if (label.empty() || label.front() == '-' || label.back() == '-') return false;
+    for (char c : label) {
+      if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) return false;
+    }
+    if (end == text.size()) {
+      return labels >= 1 && std::find(std::begin(kTopLevelDomains), std::end(kTopLevelDomains), label) !=
+                                std::end(kTopLevelDomains);
+    }
+    start = end + 1;
+  }
+}
+
 int ComponentCount(const BopomofoSyllable& syllable) {
   return !!syllable.consonantComponent() + !!syllable.middleVowelComponent() + !!syllable.vowelComponent() +
          !!syllable.toneMarkerComponent();
@@ -1906,15 +1930,30 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
       for (size_t j = i + 1; j <= N && j - i <= 32; j++) {
         char lastCh = rawKeys[j - 1];
         bool okCh = (lastCh >= 'a' && lastCh <= 'z') || (lastCh >= '0' && lastCh <= '9') ||
-                    lastCh == ' ' || lastCh == kSoftSpace;
+                    lastCh == ' ' || lastCh == kSoftSpace || lastCh == '.' || lastCh == '-';
         if (!okCh) break;
-        if (lastCh == ' ' || lastCh == kSoftSpace) continue;
+        if (lastCh == ' ' || lastCh == kSoftSpace || lastCh == '.' || lastCh == '-') continue;
         std::string slice = rawKeys.substr(i, j - i);
         bool hasSoft = slice.find(kSoftSpace) != std::string::npos;
         std::string typed = ReplaceSoftSpaces(slice);
         if (typed.find("  ") != std::string::npos) break;
         std::string full = cap ? static_cast<char>(std::tolower(static_cast<unsigned char>(cap))) + typed : typed;
         if (full.size() < 2) continue;
+        if (typed.find_first_of(".-") != std::string::npos) {
+          if (!IsDomain(full)) continue;
+          // As typed, not a brand's case (github.com).
+          Edge de;
+          de.from = i;
+          de.to = j;
+          de.kind = EdgeKind::kEnglish;
+          de.score = (cap ? 0.35 : 0.05) + 0.03 * static_cast<double>(std::min<size_t>(j - i, 12));
+          de.mixed.rawKeys = slice;
+          de.mixed.pureEnglish = true;
+          de.mixed.hasLeadingCapital = (cap != 0);
+          applyMixedAlternatives(de.mixed, cap);
+          edges.push_back(std::move(de));
+          continue;
+        }
         // Keys that spell Zhuyin stay Zhuyin, unless typing goes on with neither a tone nor Space after them:
         // with tones typed, no toneless syllable sits mid-sentence (AI then 課, Go then 寫).
         bool goesOnToneless = !abbreviated_ && !omitTones_ && !cap && j < N && rawKeys[j] != ' ' &&

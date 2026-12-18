@@ -4691,6 +4691,26 @@ int main(int argc, char** argv) {
     // Turning MixedInput back ON immediately restores Zhuyin mixed input.
     assert(typeAndReturn("open json") == "open JSON");
     assert(typeAndReturn("cp56") == "CP值");
+
+    // #68: a domain is one word, though its period is ㄡ, as typed and with Zhuyin before and after it.
+    for (int abbreviated : {1, 0}) {
+      settings.set(Setting::kAbbreviated, abbreviated);
+      for (const char* domain : {"example.com", "example.com.tw", "www.example.com", "github.com", "my-site.com"}) {
+        engClient.marked.clear();
+        engCtrl.reset();
+        Type(engCtrl, domain);
+        assert(engClient.marked == domain);
+        assert(typeAndReturn(domain) == domain);
+      }
+      assert(typeAndReturn("ji3m/4example.com.twt86") == "我用example.com.tw查");
+      for (const char* keys : {"3.14", "v1.2.3", "a..com", "-abc.com", ".com"}) {
+        assert(!Contains(typeAndReturn(keys), "."));
+      }
+    }
+    settings.set(Setting::kAbbreviated, 1);
+    settings.set(Setting::kMixedInput, 0);
+    assert(typeAndReturn("example.com") != "example.com");
+    settings.remove(Setting::kMixedInput);
   }
 
   std::printf("ControllerTest passed\n");
