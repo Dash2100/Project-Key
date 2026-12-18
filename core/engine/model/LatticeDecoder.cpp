@@ -1320,6 +1320,25 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
             continue;
           }
           prune(tries, tryTokens, kSentenceProposalMargin);
+          // The tries in order of gain while the prefixes they add to the current path fit one batch, the first
+          // always. Counted against that path rather than the cache, so that every platform keeps the same tries.
+          std::unordered_set<std::u32string> added;
+          size_t fits = 0;
+          for (; fits < tryTokens.size(); fits++) {
+            const std::vector<uint32_t>& tokens = tryTokens[fits];
+            const size_t usable = std::min(tokens.size(), static_cast<size_t>(sentences_->context()) - 1);
+            size_t shared = 0;
+            while (shared < usable && shared < currentTokens->size() && tokens[shared] == (*currentTokens)[shared]) shared++;
+            std::vector<std::u32string> mine;
+            for (size_t depth = shared + 1; depth <= usable; depth++) {
+              std::u32string prefix(tokens.begin(), tokens.begin() + static_cast<ptrdiff_t>(depth));
+              if (!added.count(prefix)) mine.push_back(std::move(prefix));
+            }
+            if (fits > 0 && added.size() + mine.size() > kSentenceTryPrefixes) break;
+            added.insert(mine.begin(), mine.end());
+          }
+          tries.resize(fits);
+          tryTokens.resize(fits);
           if (tries.empty()) break;
           std::vector<double> tryLm = sentences_->log10Probabilities(tryTokens, sentenceCache_, /*ephemeral=*/true);
           size_t bestTry = 0;

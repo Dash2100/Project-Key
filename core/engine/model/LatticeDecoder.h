@@ -105,7 +105,10 @@ class LatticeDecoder {
   static constexpr double kSentenceProposalGain = -1.5;
   static constexpr double kSentenceFunctionWorse = 2.0;
   static constexpr double kSentenceProposalMargin = 0.2;
-  static constexpr int kSentenceProposalRounds = 2;
+  // One round of tries, in one batch of the model's (SentenceModel::run, 32 rows on every platform): a second round
+  // and longer batches won 4 sentences of 5,700 for a quarter of the slowest keys' batches.
+  static constexpr int kSentenceProposalRounds = 1;
+  static constexpr size_t kSentenceTryPrefixes = 32;
   static constexpr double kSentencePairGap = 5.0;
   static constexpr double kSentenceSkipGap = 3.0;
   static constexpr double kSentenceSwapMargin = 0.05;
