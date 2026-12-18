@@ -63,6 +63,7 @@
 #include <fcitx-utils/key.h>
 
 #include "Rows.h"
+#include "Diagnostics.h"
 #include "model/LearningRecords.h"
 #include "Messages.h"
 
@@ -1770,6 +1771,32 @@ int main(int argc, char** argv) {
   version->setTextInteractionFlags(Qt::TextSelectableByMouse);
   about->addRow(bold("專案資訊"));
   about->addRow("版本：", version);
+  auto* diagnostics = new QPushButton("自我診斷");
+  about->addRow(diagnostics);
+  QObject::connect(diagnostics, &QPushButton::clicked, &window, [&] {
+    const auto snapshot = ReadConfig(controller);
+    const auto report = Diagnostics(false, !snapshot.isEmpty(), [&](const char* key) {
+      return Text(snapshot.value(key)).toStdString();
+    });
+    QDialog dialog(&window);
+    dialog.setWindowTitle(Interface::Tr("自我診斷"));
+    auto* column = new QVBoxLayout(&dialog);
+    column->addWidget(new QLabel(Interface::Tr("僅在本機產生。分享前請確認內容。")));
+    auto* preview = new QPlainTextEdit(QString::fromStdString(report));
+    preview->setReadOnly(true);
+    column->addWidget(preview);
+    auto* copy = new QPushButton(Interface::Tr("複製診斷資訊"));
+    column->addWidget(copy);
+    QObject::connect(copy, &QPushButton::clicked, &dialog, [copy, preview] {
+      QGuiApplication::clipboard()->setText(preview->toPlainText());
+      copy->setText(Interface::Tr("已複製"));
+    });
+    auto* done = new QPushButton(Interface::Tr("完成"));
+    column->addWidget(done);
+    QObject::connect(done, &QPushButton::clicked, &dialog, &QDialog::accept);
+    dialog.resize(520, 540);
+    dialog.exec();
+  });
   about->addRow("授權：", new QLabel("MIT"));
   auto* repo = new QLabel(QString("<a href=\"%1\">KoukeNeko/Project-Key</a>").arg(kRepository));
   repo->setOpenExternalLinks(true);

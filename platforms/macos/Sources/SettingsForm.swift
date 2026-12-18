@@ -500,6 +500,116 @@ struct SettingsForm: View {
   }
   @State private var page = Page.inputs
 
+  @State private var showDiagnostics = false
+  @State private var diagnosticReport = ""
+  @State private var copyStatus = ""
+
+  // Only typed switches and known options. Never serialize the defaults domain.
+  private func diagnostics() -> String {
+    #if arch(arm64)
+    let arch = "arm64"
+    #else
+    let arch = "x86_64"
+    #endif
+    let os = ProcessInfo.processInfo.operatingSystemVersion
+    var lines = ["Project Key Diagnostics v1", "Version: \(currentVersion)",
+                 "Platform: macOS \(os.majorVersion).\(os.minorVersion).\(os.patchVersion) \(arch)",
+                 "Framework: InputMethodKit", "", "[Settings]"]
+    func choice(_ key: String, _ index: Int, _ options: [String]) {
+      lines.append(key + ": " + (options.indices.contains(index) ? options[index] : "unknown"))
+    }
+    let layouts = Self.inputMethods.flatMap { method in
+      method.layouts.map { method.first == 16 ? $0 + "雙拼" : $0 }
+    }
+    choice("KeyboardLayout", keyboardLayout, layouts)
+    if simplifiedKeyboardLayout == -1 { lines.append("SimplifiedKeyboardLayout: 與繁體相同") }
+    else { choice("SimplifiedKeyboardLayout", simplifiedKeyboardLayout, layouts) }
+    lines.append("CompositionLimit: \(compositionLimit)")
+    let flags: [(String, Bool)] = [
+      ("TraditionalChinese", traditional),
+      ("Simplified", simplified),
+      ("EnglishMode", englishMode),
+      ("BoBan", boBan),
+      ("OmitTones", omitTones),
+      ("DigitPicks", digitPicks),
+      ("ShuangpinKeys", shuangpinKeys),
+      ("Abbreviated", abbreviated),
+      ("FuzzySounds", fuzzySounds),
+      ("MixedInput", mixedInput),
+      ("CapsLockToggle", capsLockToggle),
+      ("EnglishPhraseFirst", englishPhraseFirst),
+      ("JapanesePrivate", japanesePrivate),
+      ("JapaneseTraditional", japaneseTraditional),
+      ("ModePerApp", modePerApp),
+      ("ShowModeOnFocus", showModeOnFocus),
+      ("Juche", juche),
+      ("ShiftToggle", shiftToggle),
+      ("SimplifiedToggle", simplifiedToggle),
+      ("FullWidthToggle", fullWidthToggle),
+      ("EmojiList", emojiList),
+      ("EnglishToZhuyin", englishToZhuyin),
+      ("ZhuyinToEnglish", zhuyinToEnglish),
+      ("TabSwitchesMode", tabSwitchesMode),
+      ("Dictation", dictation),
+      ("NextDoubtful", nextDoubtful),
+      ("AssociatedPhrases", associatedPhrases),
+      ("KeypadPicks", keypadPicks),
+      ("TypingCandidates", typingCandidates),
+      ("ShowModeBadge", showModeBadge),
+      ("ShowWidthFill", showWidthFill),
+      ("InputWindow", inputWindow),
+      ("RememberChoices", rememberChoices),
+      ("WheelScroll", wheelScroll),
+      ("TabIntercept", tabIntercept),
+    ]
+    for (key, value) in flags { lines.append("\(key): \(value)") }
+    choice("Japanese", japanese, ["關閉", "羅馬字", "注音", "かな"])
+    choice("ControlPunctuation", controlPunctuation, ["Shift", "Ctrl"])
+    choice("SpeechModel", speechModel, ["台灣黑熊", "Qwen3-ASR"])
+    choice("CandidatePosition", candidatePosition, ["游標後", "游標前"])
+    choice("SelectionKeys", selectionKeys, ["123456789", "asdfghjkl", "asdfgzxcvb", "自訂"])
+    choice("SpaceAction", spaceAction, ["選字", "輸入空白", "送出整句", "無動作"])
+    choice("ReturnAction", returnAction, ["原樣送出", "送出整句"])
+    choice("AddWordCursor", addWordCursor, ["移到選取尾端", "移到句尾", "停在原地"])
+    choice("Vertical", vertical, ["橫式", "直式"])
+    choice("GridColumns", gridColumns, ["6", "7", "8", "9"])
+    choice("RowWidth", rowWidth, ["自動", "固定"])
+    choice("ProofPreview", proofPreview, ["永遠", "有可疑字時", "關閉"])
+    choice("ChoosingProof", choosingProof, ["永遠", "有可疑字時", "關閉"])
+    choice("Appearance", appearance, ["深色", "LiquidGlass", "淺色", "自動"])
+    lines += ["", "[Speech]", "BlackBearInstalled: \(blackBear.hasInstalledVersion)", "QwenInstalled: \(qwen.hasInstalledVersion)"]
+    return lines.joined(separator: "\n")
+  }
+
+  private var diagnosticButton: some View {
+    Button(ui("自我診斷")) {
+      diagnosticReport = diagnostics()
+      copyStatus = ""
+      showDiagnostics = true
+    }
+    .sheet(isPresented: $showDiagnostics) {
+      VStack(alignment: .leading, spacing: 12) {
+        Text(ui("自我診斷")).font(.headline)
+        Text(ui("僅在本機產生。分享前請確認內容。"))
+        ScrollView {
+          Text(verbatim: diagnosticReport).font(.system(.body, design: .monospaced))
+            .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        HStack {
+          Button(ui("複製診斷資訊")) {
+            let board = NSPasteboard.general
+            board.clearContents()
+            copyStatus = board.setString(diagnosticReport, forType: .string) ? "已複製" : "無法複製"
+          }
+          if !copyStatus.isEmpty { Text(ui(copyStatus)) }
+          Spacer()
+          Button(ui("完成")) { showDiagnostics = false }.keyboardShortcut(.defaultAction)
+        }
+      }.padding(20).frame(width: 520, height: 500)
+    }
+  }
+
+
   // 輸入方式's 輸入方式 and the 鍵盤排列 or 方案 under it, which make up Setting::kKeyboardLayout (#12):
   // a method's layouts are the values from its first on.
   private struct InputMethod {
@@ -1239,6 +1349,7 @@ struct SettingsForm: View {
     case .about:
       Section(ui("專案資訊")) {
         LabeledContent(ui("版本"), value: currentVersion)
+        diagnosticButton
         LabeledContent(ui("歡迎視窗")) {
           Button(ui("開啟")) { WelcomeWindow.show(models: models) }
         }
@@ -2092,6 +2203,7 @@ final class ModelsUpdater: ObservableObject {
     case .speech: ["speech.gguf", "speech-encoder.gguf"]
     }
   }
+  var hasInstalledVersion: Bool { !version.isEmpty }
   private var version: String {
     switch kind {
     case .models: models.version
@@ -2949,6 +3061,10 @@ private let interfaceMessages: [String: [String]] = [
   "每日在背景檢查新版本，有更新時於輸入法選單提示": ["每日在后台检查新版本，有更新时于输入法菜单提示", "Check daily in the background and show available updates in the input method menu.", "毎日バックグラウンドで更新を確認し、入力メソッドのメニューで通知します。"],
   "歷史更新紀錄": ["历史更新记录", "Version history", "更新履歴"],
   "專案資訊": ["专案资讯", "Project information", "プロジェクト情報"],
+  "自我診斷": ["自我诊断", "Diagnostics", "自己診断"],
+  "複製診斷資訊": ["复制诊断资讯", "Copy diagnostics", "診断情報をコピー"],
+  "僅在本機產生。分享前請確認內容。": ["仅在本机产生。分享前请确认内容。", "Generated locally. Review before sharing.", "端末内で生成されます。共有前に内容を確認してください。"],
+  "無法複製": ["无法复制", "Copy failed", "コピーできませんでした"],
   "版本": ["版本", "Version", "バージョン"],
   "授權": ["许可", "License", "ライセンス"],
   "引擎與詞庫": ["引擎与词库", "Engine and dictionaries", "エンジンと辞書"],

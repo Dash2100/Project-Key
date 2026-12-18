@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "Rows.h"
+#include "Diagnostics.h"
 #include "model/LearningRecords.h"
 #include "Messages.h"
 
@@ -2001,6 +2002,40 @@ void Activate(GtkApplication* app) {
   GtkWidget* credits = adw_preferences_group_new();
   adw_preferences_group_set_title(ADW_PREFERENCES_GROUP(credits), "專案資訊");
   adw_preferences_group_add(ADW_PREFERENCES_GROUP(credits), InfoRow("版本", &value, PROJECTKEY_VERSION));
+  GtkWidget* diagnostics = adw_action_row_new();
+  adw_preferences_row_set_title(ADW_PREFERENCES_ROW(diagnostics), "自我診斷");
+  gtk_list_box_row_set_activatable(GTK_LIST_BOX_ROW(diagnostics), true);
+  adw_action_row_add_suffix(ADW_ACTION_ROW(diagnostics), gtk_image_new_from_icon_name("go-next-symbolic"));
+  adw_preferences_group_add(ADW_PREFERENCES_GROUP(credits), diagnostics);
+  g_signal_connect(diagnostics, "activated", G_CALLBACK(+[](AdwActionRow* row, gpointer) {
+    const auto snapshot = ReadConfig();
+    const auto report = Diagnostics(true, !snapshot.empty(), [&](const char* key) {
+      auto it = snapshot.find(key);
+      return it == snapshot.end() ? std::string() : it->second;
+    });
+    auto* dialog = adw_alert_dialog_new(Interface::Tr("自我診斷"), Interface::Tr("僅在本機產生。分享前請確認內容。"));
+    auto* alert = ADW_ALERT_DIALOG(dialog);
+    auto* scroll = gtk_scrolled_window_new();
+    gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(scroll), 280);
+    auto* preview = GTK_TEXT_VIEW(gtk_text_view_new());
+    gtk_text_view_set_wrap_mode(preview, GTK_WRAP_WORD_CHAR);
+    gtk_text_view_set_editable(preview, false);
+    gtk_text_view_set_monospace(preview, true);
+    gtk_text_buffer_set_text(gtk_text_view_get_buffer(preview), report.c_str(), -1);
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), GTK_WIDGET(preview));
+#if ADW_CHECK_VERSION(1, 6, 0)
+    adw_alert_dialog_set_prefer_wide_layout(alert, true);
+#endif
+    adw_alert_dialog_set_extra_child(alert, scroll);
+    adw_alert_dialog_add_response(alert, "copy", Interface::Tr("複製診斷資訊"));
+    adw_alert_dialog_add_response(alert, "done", Interface::Tr("完成"));
+    adw_alert_dialog_set_close_response(alert, "done");
+    g_object_set_data_full(G_OBJECT(dialog), "report", g_strdup(report.c_str()), g_free);
+    g_signal_connect(dialog, "response", G_CALLBACK(+[](AdwAlertDialog* d, const char* response, gpointer data) {
+      if (g_str_equal(response, "copy")) gdk_clipboard_set_text(gtk_widget_get_clipboard(GTK_WIDGET(d)), static_cast<char*>(data));
+    }), g_object_get_data(G_OBJECT(dialog), "report"));
+    adw_dialog_present(dialog, GTK_WIDGET(row));
+  }), nullptr);
   adw_preferences_group_add(ADW_PREFERENCES_GROUP(credits), InfoRow("授權", &value, "MIT"));
   GtkWidget* repo = adw_action_row_new();
   adw_preferences_row_set_title(ADW_PREFERENCES_ROW(repo), "GitHub");

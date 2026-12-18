@@ -488,6 +488,7 @@
           <tk:SettingsCard x:Name="Translated67" Header="版本">
             <TextBlock x:Name="Version" IsTextSelectionEnabled="True" />
           </tk:SettingsCard>
+          <Button x:Name="DiagnosticsButton" Click="ShowDiagnostics" />
           <tk:SettingsCard Header="GitHub">
             <HyperlinkButton Content="KoukeNeko/Project-Key" NavigateUri="https://github.com/KoukeNeko/Project-Key" />
           </tk:SettingsCard>

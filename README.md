@@ -152,6 +152,10 @@ curl -fsSL https://github.com/KoukeNeko/Project-Key/releases/latest/download/ins
 
 完整按鍵表（含 iOS、滑鼠與朗讀程式操作）見 Wiki：[完整按鍵表](https://github.com/KoukeNeko/Project-Key/wiki/Keybindings)。
 
+## 回報問題
+
+在桌面版開啟「設定 → 關於 → 自我診斷」，確認內容後按「複製診斷資訊」，可連同重現步驟貼到 [GitHub Issues](https://github.com/KoukeNeko/Project-Key/issues/new)。報告在本機產生，包含版本、執行環境、輸入設定與語音模型安裝狀態，不含輸入內容、自訂選字鍵文字、詞庫、學習紀錄或檔案路徑。無法判讀的選項顯示為 `unknown`。
+
 ## 更新與移除
 
 | | 更新 | 移除 |

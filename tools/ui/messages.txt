@@ -287,6 +287,10 @@ Fcitx5 沒有回應，設定沒有改變。|Fcitx5 didn’t respond. Settings ar
 每日在背景檢查新版本，有更新時於輸入法選單提示|Check daily in the background and show available updates in the input method menu.|毎日バックグラウンドで更新を確認し、入力メソッドのメニューで通知します。
 歷史更新紀錄|Version history|更新履歴
 專案資訊|Project information|プロジェクト情報
+自我診斷|Diagnostics|自己診断
+複製診斷資訊|Copy diagnostics|診断情報をコピー
+僅在本機產生。分享前請確認內容。|Generated locally. Review before sharing.|端末内で生成されます。共有前に内容を確認してください。
+無法複製|Copy failed|コピーできませんでした
 版本|Version|バージョン
 授權|License|ライセンス
 引擎與詞庫|Engine and dictionaries|エンジンと辞書

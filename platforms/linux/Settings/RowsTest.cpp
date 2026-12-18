@@ -4,6 +4,7 @@
 #include <map>
 #include <string>
 #include "Rows.h"
+#include "Diagnostics.h"
 
 using namespace ProjectKey::SettingsRows;
 
@@ -11,6 +12,39 @@ int main() {
   // Use a private data directory. Checking or retrying must leave partial files intact.
   char temp[] = "/tmp/projectkey-rows-XXXXXX";
   assert(mkdtemp(temp) && setenv("XDG_DATA_HOME", temp, 1) == 0);
+  {
+    assert(setenv("XDG_CURRENT_DESKTOP", "/home/PRIVATE", 1) == 0);
+    assert(setenv("XDG_SESSION_TYPE", "wayland", 1) == 0);
+    std::map<std::string, std::string> config = {
+        {"Abbreviated", "True"}, {"OmitTones", "False"}, {"KeyboardLayout", "大千"},
+        {"SelectionKeys", "自訂"}, {"CustomSelectionKeys", "PRIVATE"}, {"TypingStats", "True"},
+        {"ProofPreview", "關閉"}, {"Appearance", "模糊"}, {"SpeechModel", "Qwen3-ASR"},
+        {"FuzzySounds", "True\nPRIVATE"}, {"Japanese", "PRIVATE"}, {"SimplifiedKeyboardLayout", "/home/PRIVATE"}};
+    auto lookup = [&](const char* key) {
+      assert(std::string(key) != "CustomSelectionKeys" && std::string(key) != "TypingStats");
+      return config[key];
+    };
+    auto report = Diagnostics(true, true, lookup);
+    for (auto expected : {"Framework: Fcitx5 / GTK", "Desktop: unknown", "Session: wayland", "Abbreviated: true",
+                          "OmitTones: false", "KeyboardLayout: 大千", "SelectionKeys: 自訂", "ProofPreview: 關閉",
+                          "Appearance: 模糊", "FuzzySounds: unknown", "Japanese: unknown",
+                          "SimplifiedKeyboardLayout: unknown", "BlackBearInstalled: false", "QwenInstalled: false"})
+      assert(report.find(expected) != std::string::npos);
+    for (auto secret : {"PRIVATE", "CustomSelectionKeys", "TypingStats", "StatsShape", "SwitchLife", "/home/"})
+      assert(report.find(secret) == std::string::npos);
+#ifdef PROJECTKEY_ADVANCED_MODEL
+    assert(report.find("SpeechModel: Qwen3-ASR") != std::string::npos);
+#else
+    assert(report.find("SpeechModel:") == std::string::npos);
+#endif
+    assert(report == Diagnostics(true, true, lookup));
+    config["Abbreviated"] = "False";
+    auto qt = Diagnostics(false, true, lookup);
+    assert(qt.find("Abbreviated: false") != std::string::npos);
+    assert(qt.find("Framework: Fcitx5 / Qt") != std::string::npos);
+    auto offline = Diagnostics(false, false, [](const char*) -> std::string { assert(false); return {}; });
+    assert(offline.find("config unavailable") != std::string::npos && offline.find("Abbreviated") == std::string::npos);
+  }
   // Existing entries can predate the editor (added directly from the candidate panel).
   for (std::string name : {"phrases.txt", "exclude-phrases.txt"}) {
     const auto file = MadeUserFile(name);

@@ -159,6 +159,7 @@ public sealed partial class MainWindow : Window {
       Localized14.Content = tr("系統");
       Localized15.Content = tr("更新");
       Localized16.Content = tr("關於");
+      DiagnosticsButton.Content = tr("自我診斷");
       Localized17.Header = tr("介面語言");
       Localized17.Description = tr("設定、選單和提示的顯示語言，不影響輸入方式。");
       Localized19.Text = tr("應用程式");
@@ -741,6 +742,111 @@ public sealed partial class MainWindow : Window {
     } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
       StatsReport.Children.Add(StatText(InterfaceLanguage.Text("無法清除統計")));
     }
+  }
+
+  // Use only fixed labels and typed values. Registry strings may contain personal data.
+  private string DiagnosticsReport() {
+    var lines = new List<string> {
+      "Project Key Diagnostics v1", $"Version: {Version.Text}",
+      $"Platform: Windows {Environment.OSVersion.Version} {RuntimeInformation.OSArchitecture}",
+      "Framework: TSF", "", "[Settings]"
+    };
+    void Choice(string key, int fallback, string[] options) {
+      int index = Read(key, fallback);
+      lines.Add(key + ": " + ((uint)index < options.Length ? options[index] : "unknown"));
+    }
+    var layouts = InputMethods.SelectMany(method => method.Layouts.Select(
+        layout => method.First == 16 ? layout + "雙拼" : layout)).ToArray();
+    Choice("KeyboardLayout", 0, layouts);
+    if (Read("SimplifiedKeyboardLayout", -1) == -1) lines.Add("SimplifiedKeyboardLayout: 與繁體相同");
+    else Choice("SimplifiedKeyboardLayout", -1, layouts);
+    lines.Add("CompositionLimit: " + Read("CompositionLimit", 0));
+    (string Key, int Default)[] flags = [
+      ("TraditionalChinese", 1),
+      ("Simplified", 0),
+      ("EnglishMode", 1),
+      ("BoBan", 0),
+      ("OmitTones", 0),
+      ("DigitPicks", 0),
+      ("ShuangpinKeys", 1),
+      ("Abbreviated", 0),
+      ("FuzzySounds", 0),
+      ("MixedInput", 1),
+      ("CapsLockToggle", 0),
+      ("EnglishPhraseFirst", 0),
+      ("JapanesePrivate", 0),
+      ("JapaneseTraditional", 0),
+      ("ModePerApp", 0),
+      ("ShowModeOnFocus", 1),
+      ("Juche", 0),
+      ("ShiftToggle", 1),
+      ("SimplifiedToggle", 0),
+      ("FullWidthToggle", 1),
+      ("EmojiList", 0),
+      ("EnglishToZhuyin", 1),
+      ("ZhuyinToEnglish", 1),
+      ("TabSwitchesMode", 1),
+      ("Dictation", 0),
+      ("NextDoubtful", 1),
+      ("AssociatedPhrases", 0),
+      ("KeypadPicks", 1),
+      ("TypingCandidates", 1),
+      ("ShowModeBadge", 1),
+      ("ShowWidthFill", 1),
+      ("InputWindow", 0),
+      ("RememberChoices", 1),
+    ];
+    foreach (var (key, fallback) in flags) lines.Add(key + ": " + (Read(key, fallback) != 0 ? "true" : "false"));
+    Choice("Japanese", 0, ["關閉", "羅馬字", "注音", "かな"]);
+    Choice("ControlPunctuation", 1, ["Shift", "Ctrl"]);
+    Choice("SpeechModel", 0, ["台灣黑熊", "Qwen3-ASR"]);
+    Choice("CandidatePosition", 0, ["游標後", "游標前"]);
+    Choice("SelectionKeys", 0, ["123456789", "asdfghjkl", "asdfgzxcvb", "自訂"]);
+    Choice("SpaceAction", 0, ["選字", "輸入空白", "送出整句", "無動作"]);
+    Choice("ReturnAction", 0, ["原樣送出", "送出整句"]);
+    Choice("AddWordCursor", 0, ["移到選取尾端", "移到句尾", "停在原地"]);
+    Choice("Vertical", 0, ["橫式", "直式"]);
+    Choice("GridColumns", 0, ["6", "7", "8", "9"]);
+    Choice("RowWidth", 0, ["自動", "固定"]);
+    Choice("ProofPreview", 1, ["永遠", "有可疑字時", "關閉"]);
+    Choice("ChoosingProof", 1, ["永遠", "有可疑字時", "關閉"]);
+    Choice("Appearance", 5, ["深色", "Acrylic", "Mica", "MicaAlt", "淺色", "自動"]);
+    lines.Add("");
+    lines.Add("[Speech]");
+    static string Installed(AddOn model) {
+      try { return AddOnVersion(model) == "" ? "false" : "true"; }
+      catch (IOException) { return "unknown"; }
+      catch (UnauthorizedAccessException) { return "unknown"; }
+    }
+    lines.Add("BlackBearInstalled: " + Installed(BlackBearModel));
+    lines.Add("QwenInstalled: " + Installed(QwenModel));
+    return string.Join("\r\n", lines);
+  }
+
+  private async void ShowDiagnostics(object sender, RoutedEventArgs args) {
+    string report = DiagnosticsReport();
+    var preview = new TextBox { Text = report, IsReadOnly = true, MaxHeight = 340, AcceptsReturn = true,
+                                TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("Consolas") };
+    var content = new StackPanel { Spacing = 12 };
+    content.Children.Add(new TextBlock { Text = InterfaceLanguage.Text("僅在本機產生。分享前請確認內容。"), TextWrapping = TextWrapping.Wrap });
+    content.Children.Add(preview);
+    var dialog = new ContentDialog {
+      XamlRoot = Root.XamlRoot, Title = InterfaceLanguage.Text("自我診斷"), Content = content,
+      PrimaryButtonText = InterfaceLanguage.Text("複製診斷資訊"), CloseButtonText = InterfaceLanguage.Text("完成"),
+      DefaultButton = ContentDialogButton.Close
+    };
+    dialog.PrimaryButtonClick += (_, e) => {
+      e.Cancel = true;
+      try {
+        var pkg = new Windows.ApplicationModel.DataTransfer.DataPackage();
+        pkg.SetText(report);
+        Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(pkg);
+        dialog.PrimaryButtonText = InterfaceLanguage.Text("已複製");
+      } catch (Exception) {
+        dialog.PrimaryButtonText = InterfaceLanguage.Text("無法複製");
+      }
+    };
+    await dialog.ShowAsync();
   }
 
   private static int Read(string name, int fallback) {
@@ -2579,6 +2685,10 @@ internal static class InterfaceLanguage {
     ["每日在背景檢查新版本，有更新時於輸入法選單提示"] = new[] { "每日在后台检查新版本，有更新时于输入法菜单提示", "Check daily in the background and show available updates in the input method menu.", "毎日バックグラウンドで更新を確認し、入力メソッドのメニューで通知します。" },
     ["歷史更新紀錄"] = new[] { "历史更新记录", "Version history", "更新履歴" },
     ["專案資訊"] = new[] { "专案资讯", "Project information", "プロジェクト情報" },
+    ["自我診斷"] = new[] { "自我诊断", "Diagnostics", "自己診断" },
+    ["複製診斷資訊"] = new[] { "复制诊断资讯", "Copy diagnostics", "診断情報をコピー" },
+    ["僅在本機產生。分享前請確認內容。"] = new[] { "仅在本机产生。分享前请确认内容。", "Generated locally. Review before sharing.", "端末内で生成されます。共有前に内容を確認してください。" },
+    ["無法複製"] = new[] { "无法复制", "Copy failed", "コピーできませんでした" },
     ["版本"] = new[] { "版本", "Version", "バージョン" },
     ["授權"] = new[] { "许可", "License", "ライセンス" },
     ["引擎與詞庫"] = new[] { "引擎与词库", "Engine and dictionaries", "エンジンと辞書" },
