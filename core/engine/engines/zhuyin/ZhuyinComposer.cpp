@@ -334,12 +334,12 @@ IComposer::KeyResult ZhuyinComposer::typeReadingKey(char key, bool singleSyllabl
   if (reading_.hasToneMarker() && !reading_.hasToneMarkerOnly()) {
     std::string sylKeys = pendingKeys_ + key;
     bool sylOver = pendingOverwritten_ || toneFirst;
-    KeyResult res = insertPendingSyllable(untoned, sylKeys, sylOver);
+    KeyResult res = insertPendingSyllable(untoned, sylKeys, sylOver, /*deferWalk=*/mixed);
     if (res == KeyResult::kHandled) {
       pendingKeys_.clear();
       pendingOverwritten_ = false;
       pendingSoftSpace_ = false;
-      if (mixed) reparseActiveRun();
+      if (mixed) reparseActiveRun(/*forceWalk=*/true);
       return KeyResult::kHandled;
     }
     if (mixed && std::isalnum(static_cast<unsigned char>(key))) {
@@ -379,7 +379,7 @@ IComposer::KeyResult ZhuyinComposer::typeReadingKey(char key, bool singleSyllabl
         bool savedSoft = pendingSoftSpace_;
         pendingKeys_ += key;
         pendingOverwritten_ = true;
-        reparseActiveRun();
+        reparseActiveRun(/*forceWalk=*/true);
         bool matchedMixed = !meta_.empty() && grid_.cursor() > 0 && meta_[grid_.cursor() - 1].isMixed;
         bool matchedPrefix = mixedConfig_.mixedWords && mixedConfig_.mixedWords->hasPrefix(pendingKeys_);
         if (matchedMixed || matchedPrefix || hasMixedPrefixTail || reordered || endsToned()) return KeyResult::kHandled;
@@ -387,7 +387,7 @@ IComposer::KeyResult ZhuyinComposer::typeReadingKey(char key, bool singleSyllabl
         pendingKeys_ = std::move(savedPending);
         pendingOverwritten_ = savedOver;
         pendingSoftSpace_ = savedSoft;
-        reparseActiveRun();
+        reparseActiveRun(/*forceWalk=*/true);
       }
     }
     return KeyResult::kInvalid;
@@ -398,8 +398,11 @@ IComposer::KeyResult ZhuyinComposer::typeReadingKey(char key, bool singleSyllabl
   }
   pendingKeys_ += key;
   showReading();
-  if (shown || readingShown_) walk();
-  if (mixed) reparseActiveRun();
+  if (mixed) {
+    reparseActiveRun(/*forceWalk=*/shown || readingShown_);
+  } else if (shown || readingShown_) {
+    walk();
+  }
   return KeyResult::kHandled;
 }
 
@@ -410,31 +413,32 @@ IComposer::KeyResult ZhuyinComposer::completeWithFirstTone() {
     if (!mixedActive() || !pendingKeys_.empty() || !endsReordered(activeRunKeys() + ' ')) return KeyResult::kInvalid;
     pendingKeys_ = " ";
     pendingOverwritten_ = false;
-    reparseActiveRun();
+    reparseActiveRun(/*forceWalk=*/true);
     return KeyResult::kHandled;
   }
   BopomofoReadingBuffer untoned = reading_;
   hideReading();
   std::string sylKeys = pendingKeys_ + ' ';
   bool sylOver = pendingOverwritten_;
-  KeyResult res = insertPendingSyllable(untoned, sylKeys, sylOver);
+  bool mixed = mixedActive();
+  KeyResult res = insertPendingSyllable(untoned, sylKeys, sylOver, /*deferWalk=*/mixed);
   if (res == KeyResult::kHandled) {
     pendingKeys_.clear();
     pendingOverwritten_ = false;
     pendingSoftSpace_ = false;
-    if (mixedActive()) reparseActiveRun();
-  } else if (mixedActive() && !abbreviated_ && !omitTones_) {
+    if (mixed) reparseActiveRun(/*forceWalk=*/true);
+  } else if (mixed && !abbreviated_ && !omitTones_) {
     // English took the symbols a key then corrected: the run read again may end in that syllable.
     std::string pending = pendingKeys_;
     bool over = pendingOverwritten_, soft = pendingSoftSpace_;
     pendingKeys_ += ' ';
-    reparseActiveRun();
+    reparseActiveRun(/*forceWalk=*/true);
     if (endsToned()) return KeyResult::kHandled;
     reading_ = untoned;
     pendingKeys_ = std::move(pending);
     pendingOverwritten_ = over;
     pendingSoftSpace_ = soft;
-    reparseActiveRun();
+    reparseActiveRun(/*forceWalk=*/true);
   }
   return res;
 }
@@ -447,11 +451,12 @@ bool ZhuyinComposer::endsToned() const {
 }
 
 IComposer::KeyResult ZhuyinComposer::insertPendingSyllable(const BopomofoReadingBuffer& untoned,
-                                                           const std::string& sylKeys, bool sylOverwritten) {
+                                                           const std::string& sylKeys, bool sylOverwritten,
+                                                           bool deferWalk) {
   std::string syllable = reading_.composedString();
   if (joinPrevious(reading_.syllable(), sylKeys, sylOverwritten)) {
     reading_.clear();
-    walk();
+    if (!deferWalk) walk();
     return KeyResult::kHandled;
   }
   reading_.clear();
@@ -471,7 +476,7 @@ IComposer::KeyResult ZhuyinComposer::insertPendingSyllable(const BopomofoReading
     showReading();
     if (!readingShown_ && abbreviated_) reading_.clear();
   }
-  walk();
+  if (!inserted || !deferWalk) walk();
   return inserted ? KeyResult::kHandled : KeyResult::kInvalid;
 }
 
@@ -784,14 +789,14 @@ bool ZhuyinComposer::backspace() {
       walk();
       return true;
     }
-    reparseActiveRun();
+    reparseActiveRun(/*forceWalk=*/true);
     return true;
   }
   deleteReadingBeforeCursor();
   if (grid_.length() == 0) leadingCapital_ = 0;
   runnerUps_.clear();
   walk();
-  if (mixedActive() && grid_.cursor() > 0) reparseActiveRun();
+  if (mixedActive() && grid_.cursor() > 0) reparseActiveRun(/*forceWalk=*/false);
   return true;
 }
 
@@ -846,7 +851,10 @@ void ZhuyinComposer::clear() {
 }
 
 void ZhuyinComposer::walk() {
+#ifndef _WIN32
+  // On Windows VirtualUnlock walks 18 MB of page tables in kernel mode on every walk(); clear() still releases pages when idle.
   if (lm_) lm_->releasePages();
+#endif
   if (grid_.length() == 0) static_cast<ZhuyinModel&>(*dictionary_).forgetMacros();
   Lattice lattice = gridLattice(/*liftOverrides=*/true);
   lattice.allowPickExtension = true;
@@ -892,6 +900,7 @@ GridComposer::Choices ZhuyinComposer::choices(const Segment& segment, bool fromE
     std::vector<ptrdiff_t> ranks(own.size(), 0);
     for (size_t i = 0; i < segments_.size(); i++) {
       if (segments_[i].start != from || segments_[i].start + segments_[i].length != to) continue;
+      decoder_.rankSegmentFollowing(i, segmentWords_[i]);
       const std::vector<std::string>& order = segmentWords_[i];
       for (size_t k = 0; k < own.size(); k++) ranks[k] = std::find(order.begin(), order.end(), own[k].value) - order.begin();
     }
@@ -1093,7 +1102,7 @@ bool ZhuyinComposer::forgetLearnedWord(const Segment& segment, const std::string
                                      meta_.begin() + static_cast<std::ptrdiff_t>(grid_.cursor()),
                                      [](const SlotMeta& m) { return m.locked || m.rawKeys.empty(); });
     if (inActiveTail) {
-      reparseActiveRun();
+      reparseActiveRun(/*forceWalk=*/true);
       return true;
     }
     if (mixed.pureEnglish) {
@@ -1488,7 +1497,8 @@ void ZhuyinComposer::recordMixedChoice(const MixedSlot& slot, const std::string&
   userChoices_->observe("", "", key, chosen, slot.alternatives.front());
 }
 
-void ZhuyinComposer::reparseActiveRun() {
+void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
+  bool wasShown = readingShown_;
   hideReading();
   size_t cursor = grid_.cursor();
   size_t runStart = cursor;
@@ -1506,6 +1516,7 @@ void ZhuyinComposer::reparseActiveRun() {
   if (!hasCap && !pendingSoftSpace_ && !pendingOverwritten_ && pendingKeys_.size() == 1 && allCleanToned) {
     runnerUps_.clear();
     showReading();
+    if (forceWalk || readingShown_ != wasShown) walk();
     return;
   }
 
@@ -1520,6 +1531,7 @@ void ZhuyinComposer::reparseActiveRun() {
   if (N == 0) {
     runnerUps_.clear();
     showReading();
+    if (forceWalk || readingShown_ != wasShown) walk();
     return;
   }
 
@@ -2015,6 +2027,7 @@ void ZhuyinComposer::reparseActiveRun() {
   if (dp[N][bestEndState] == kNegInf) {
     runnerUps_.clear();
     showReading();
+    if (forceWalk || readingShown_ != wasShown) walk();
     return;
   }
 
@@ -2043,8 +2056,9 @@ void ZhuyinComposer::reparseActiveRun() {
   bool hasMixedEdge = std::any_of(bestEdges.begin(), bestEdges.end(), [](const Edge& e) {
     return e.kind == EdgeKind::kMixed || e.kind == EdgeKind::kEnglish;
   });
+  bool gridChanged = hasMixedEdge || hasMixedSlotInRun;
 
-  if (hasMixedEdge || hasMixedSlotInRun) {
+  if (gridChanged) {
     grid_.setCursor(cursor);
     for (size_t s = runStart; s < cursor; s++) deleteReadingBeforeCursor();
     reading_.clear();
@@ -2141,7 +2155,7 @@ void ZhuyinComposer::reparseActiveRun() {
     }
   }
 
-  walk();
+  if (forceWalk || gridChanged || readingShown_ != wasShown) walk();
 }
 
 }  // namespace ProjectKey

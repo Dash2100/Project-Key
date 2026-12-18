@@ -126,7 +126,7 @@ class ZhuyinComposer final : public GridComposer {
 
   std::string punctuationReading(char key, bool control) const;
   KeyResult insertPendingSyllable(const Formosa::Mandarin::BopomofoReadingBuffer& untoned,
-                                  const std::string& sylKeys, bool sylOverwritten);
+                                  const std::string& sylKeys, bool sylOverwritten, bool deferWalk = false);
   bool startsSyllable(char key) const;
   bool joinPrevious(const Formosa::Mandarin::BopomofoSyllable& toned,
                     const std::string& sylKeys, bool sylOverwritten);
@@ -155,7 +155,7 @@ class ZhuyinComposer final : public GridComposer {
   void applyMixedAlternatives(MixedSlot& slot, char cap) const;
   void recordMixedChoice(const MixedSlot& slot, const std::string& chosen) const;
   void clearMixedSlotDisplay(size_t index);
-  void reparseActiveRun();
+  void reparseActiveRun(bool forceWalk = false);
 
   std::shared_ptr<const CharModel> chars_;
   std::shared_ptr<const SentenceModel> sentences_;

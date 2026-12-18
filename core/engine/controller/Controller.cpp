@@ -328,7 +328,18 @@ void Controller::refine() {
 
 bool Controller::handleKeyEvent(const KeyEvent& original) {
   if (!env_.lm) return false;  // no dictionary loaded, even the bundled one: the keys go to the app
-  refine();  // what the front end has not asked for yet: the key acts on the text as the sentence model has it
+  // Let ordinary Zhuyin reading keys keep typing without stalling synchronously on a deferred sentence rerank.
+  auto defersRefine = [&]() {
+    if (choosing_ || env_.englishMode || japanese_ || romanized() || associated_ || composer_->isEmpty() ||
+        original.control || original.alt || original.win || original.shift || original.numpad || original.dead) {
+      return false;
+    }
+    if (original.key == Key::kSpace) return composer_->hasPendingReading();
+    if (original.key != Key::kCharacter) return false;
+    char c = SingleCharacter(original);
+    return c >= 0x20 && c <= 0x7e && !digitsPick() && composer_->isReadingKey(c);
+  };
+  if (!defersRefine()) refine();  // what the front end has not asked for yet: the key acts on the text as the sentence model has it
   KeyEvent event = original;
   shiftAlone_ = false;
   dictation_.interrupt();

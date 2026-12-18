@@ -184,7 +184,7 @@ class PinyinComposer final : public IComposer {
   std::vector<SyllableSpan> syllables_;
   std::vector<Segment> segments_;
   std::vector<std::pair<size_t, size_t>> segmentAtomSpans_;
-  std::vector<std::vector<std::string>> segmentWords_;
+  mutable std::vector<std::vector<std::string>> segmentWords_;
   std::vector<SentenceAlternative> sentenceAlternatives_;
   std::vector<RunInfo> runs_;
   size_t cursor_ = 0;

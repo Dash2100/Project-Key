@@ -987,6 +987,7 @@ std::vector<PinyinComposer::CandidateInfo> PinyinComposer::gatherCandidates(cons
   const std::vector<std::string>* contextOrder = nullptr;
   for (size_t i = 0; i < segments_.size(); i++) {
     if (segments_[i].start == segment.start && segments_[i].length == segment.length && i < segmentWords_.size()) {
+      decoder_.rankSegmentFollowing(i, segmentWords_[i]);
       contextOrder = &segmentWords_[i];
       break;
     }

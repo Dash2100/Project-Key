@@ -50,6 +50,7 @@ class SentenceModel {
     const Node* parent = nullptr;
     int position = 0;
     unsigned used = 0;  // the call that last read it
+    bool ephemeral = false;  // speculative branch (proposals/following): evicted before persistent prefixes
   };
   // Prefix of token ids -> its last position's state. Past kCacheSize, the nodes the last call
   // did not read go (with their descendants, which it did not read either), then, during a call, the
@@ -97,8 +98,10 @@ class SentenceModel {
   static constexpr size_t kCacheSize = 256;
 #endif
 
-  // log10 P(sentence, then its end) for each encoded sentence.
-  std::vector<double> log10Probabilities(const std::vector<std::vector<uint32_t>>& sentences, Cache& cache) const;
+  // log10 P(sentence, then its end) for each encoded sentence. Set `ephemeral` for speculative
+  // branches (proposals / candidate re-ranking) so they are evicted before persistent prefixes.
+  std::vector<double> log10Probabilities(const std::vector<std::vector<uint32_t>>& sentences, Cache& cache,
+                                         bool ephemeral = false) const;
   // log10 P(token | the sentence's first `length` tokens), from what log10Probabilities left in the cache
   // for that sentence: one dot product, so the composer can ask of every character a syllable could be.
   // The sentence is read again when the cache no longer has it; NaN past the model's context.

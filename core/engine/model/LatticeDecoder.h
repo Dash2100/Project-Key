@@ -137,6 +137,9 @@ class LatticeDecoder {
 
   double wordScore(uint32_t first, uint32_t second, uint32_t word, double unigramScore) const;
   DecodeResult decode(const Lattice& lattice);
+  // Lazily applies right-context sentence-model candidate ranking for a non-final segment when
+  // its candidate list is opened, avoiding speculative forward passes during normal typing.
+  bool rankSegmentFollowing(size_t segmentIndex, std::vector<std::string>& segmentWords) const;
 
  private:
   struct WalkState {
@@ -175,9 +178,20 @@ class LatticeDecoder {
   std::shared_ptr<const SentenceModel> sentences_;
   bool deferRerank_ = false;
   bool refinePending_ = false;
-  SentenceModel::Cache sentenceCache_;
+  mutable SentenceModel::Cache sentenceCache_;
+  struct PendingFollowing {
+    size_t tokenAt = 0;
+    size_t after = 0;
+    bool overridden = false;
+    bool ready = false;
+    std::string reading;
+    std::vector<std::pair<double, std::string>> words;
+  };
+  std::vector<uint32_t> followingPathTokens_;
+  double followingSentenceWeight_ = kSentenceWeight;
+  mutable std::vector<PendingFollowing> pendingFollowing_;
   // What the sentence model made of each word of a page and the character after it (decode).
-  std::unordered_map<std::u32string, std::vector<double>> followingMemo_;
+  mutable std::unordered_map<std::u32string, std::vector<double>> followingMemo_;
   std::string hanBefore_;
   std::vector<uint32_t> sentenceBefore_;
   std::unordered_set<uint64_t> recurBigrams_;
