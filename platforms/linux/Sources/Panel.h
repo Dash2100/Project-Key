@@ -16,6 +16,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "common/Client.h"
@@ -141,6 +142,7 @@ class Panel {
   // Transcribing, with a compositor to show the label's alpha.
   bool breathes() const { return dictation_ && !dictationLeaving_ && dictation_->state == DictationView::kTranscribing && badgeFades_; }
 
+  struct Line;  // a laid-out line of text (Panel.cpp)
   float width(const std::string& text, PangoFontDescription* font) const;
   PangoLayout* layout(const std::string& text, PangoFontDescription* font) const;
 
@@ -164,7 +166,9 @@ class Panel {
   PangoFontDescription *proofFont_ = nullptr, *candidateFont_ = nullptr, *labelFont_ = nullptr, *pageFont_ = nullptr,
                        *keyFont_ = nullptr, *badgeFont_ = nullptr,
                        *badgeGlyphAsciiFont_ = nullptr, *badgeGlyphHanFont_ = nullptr;
-  float cellPadding_ = 0, emWidth_ = 0, columnWidth_ = 0;
+  float cellPadding_ = 0, emWidth_ = 0, columnWidth_ = 0, labelWidth_ = 0;
+  // Candidates' text widths, which the controller's span and show both ask for, until the window goes.
+  mutable std::unordered_map<std::string, float> textWidths_;
 
   std::unique_ptr<Window> panel_;
   bool synchronizedBackdrops_ = false;
@@ -182,6 +186,9 @@ class Panel {
   bool sliding_ = false, resizing_ = false;
   Metrics::PanelHit hover_;  // the candidate under the pointer
   std::vector<std::vector<Metrics::CellBox>> cells_;  // where content_'s candidates sit, for drawing and hitPanel
+  // content_'s candidates and labels laid out by show, drawn at every frame without shaping them again.
+  std::vector<std::vector<Line>> words_;
+  std::vector<Line> labels_;
   std::optional<PanelContent> oldContent_;
   bool oldProofBelow_ = false;
   float oldRowTop_ = 0, progress_ = 1;

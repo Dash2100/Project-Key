@@ -19,6 +19,7 @@
 #include <fstream>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "controller/Controller.h"
 #include "common/PanelMetrics.h"
@@ -116,7 +117,7 @@ bool ReducesMotion() {
   return settings && !g_settings_get_boolean(settings, "enable-animations");
 }
 
-constexpr uint64_t kFrameUs = 8000;
+constexpr uint64_t kFrameUs = 16667;  // 60 frames a second
 
 uint64_t NowMs() {
   return fcitx::now(CLOCK_MONOTONIC) / 1000;
@@ -172,8 +173,10 @@ void DrawBackground(cairo_t* cr, float width, float height, bool rounded, bool b
   cairo_stroke(cr);
 }
 
+}  // namespace
+
 // One line of text laid out with a font, and where to draw it.
-struct Line {
+struct Panel::Line {
   PangoLayout* layout = nullptr;
   float width = 0, height = 0, baseline = 0;
   explicit Line(PangoLayout* l) : layout(l) {
@@ -183,7 +186,11 @@ struct Line {
     height = static_cast<float>(logical.height) / PANGO_SCALE;
     baseline = static_cast<float>(pango_layout_get_baseline(layout)) / PANGO_SCALE;
   }
-  ~Line() { g_object_unref(layout); }
+  Line(Line&& other) noexcept
+      : layout(std::exchange(other.layout, nullptr)), width(other.width), height(other.height), baseline(other.baseline) {}
+  ~Line() {
+    if (layout) g_object_unref(layout);
+  }
   Line(const Line&) = delete;
   Line& operator=(const Line&) = delete;
   void draw(cairo_t* cr, float x, float y) const {
@@ -193,6 +200,8 @@ struct Line {
   // Centered vertically in a line box starting at `top`.
   void draw(cairo_t* cr, float x, float top, float lineHeight) const { draw(cr, x, top + (lineHeight - height) / 2); }
 };
+
+namespace {
 
 // FreeType and HarfBuzz map the fonts' files, and measuring and drawing the candidates of key after key
 // reads pages all over them, 30 MB with the CJK and emoji fonts: they go back each time the window is
@@ -273,7 +282,8 @@ Panel::Panel(fcitx::Instance* instance, const Settings& settings) : settings_(se
   badgeGlyphAsciiFont_ = Font(kTextFont, 18, PANGO_WEIGHT_BOLD);
   badgeGlyphHanFont_ = Font(kTextFont, 17.5f, PANGO_WEIGHT_BOLD);
   // Every column fits a two-character word.
-  cellPadding_ = kCellSide + width("6", labelFont_) + kLabelGap + kCellSide;
+  labelWidth_ = width("6", labelFont_);
+  cellPadding_ = kCellSide + labelWidth_ + kLabelGap + kCellSide;
   emWidth_ = width("國", candidateFont_);
   columnWidth_ = cellPadding_ + width("國國", candidateFont_);
   watchAppearance(instance);
@@ -325,7 +335,9 @@ std::vector<std::string> Panel::problems() const {
 
 // A cell's natural width: side padding, label, gap, text, side padding.
 float Panel::cellWidth(const std::string& candidate) const {
-  return cellPadding_ + width(candidate, candidateFont_);
+  auto [known, added] = textWidths_.try_emplace(candidate);
+  if (added) known->second = width(candidate, candidateFont_);
+  return cellPadding_ + known->second;
 }
 
 int Panel::span(const std::string& candidate) const {
@@ -550,7 +562,18 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
   bool split = content.showsProof && !content.rows.empty();
   content_ = content;
   if (split) content_->showsProof = false;
-  // Measured once here, not on each pointer move: Pango lays out every candidate.
+  // Laid out once for these rows, not on each frame or pointer move: Pango shapes every candidate.
+  if (!old || old->rows != content_->rows) {
+    words_.clear();
+    for (const auto& row : content_->rows) {
+      std::vector<Line>& lines = words_.emplace_back();
+      for (const std::string& word : row) lines.emplace_back(layout(word, candidateFont_));
+    }
+  }
+  if (!old || old->labels != content_->labels) {
+    labels_.clear();
+    for (size_t i = 0; i < content_->labels.size(); i++) labels_.emplace_back(layout(content_->labels.substr(i, 1), labelFont_));
+  }
   cells_.clear();
   for (const auto& row : content_->rows) {
     std::vector<int> spans;
@@ -768,6 +791,9 @@ void Panel::finishHide() {
   progress_ = 1;
   panel_->unmap();
   content_.reset();
+  words_.clear();
+  labels_.clear();
+  textWidths_.clear();
   if (proofContent_) {
     proofContent_.reset();
     panel_->proofFrame = {};
@@ -1114,7 +1140,6 @@ void Panel::drawCandidates(cairo_t* cr, float top, float windowWidth) {
     RoundedRect(cr, pill.left, pill.top, pill.right, pill.bottom, kPillRadius);
     cairo_fill(cr);
   }
-  float labelWidth = width("6", labelFont_);
   for (size_t r = 0; r < content_->rows.size(); r++) {
     float rowTop = top + kRowTop + r * (kCellHeight + kCellGap);
     bool labeled = static_cast<int>(r) == std::max(0, content_->selectedRow);  // as selectionRect says
@@ -1127,11 +1152,11 @@ void Panel::drawCandidates(cairo_t* cr, float top, float windowWidth) {
         RoundedRect(cr, x, cellTop, x + cells_[r][i].width, cellTop + kCellHeight, kPillRadius);
         cairo_fill(cr);
       }
-      Line word(layout(row[i], candidateFont_));
+      const Line& word = words_[r][i];
       float wordTop = cellTop + kCellTop + (kCellLine - word.height) / 2;
-      if (labeled) {
+      if (labeled && i < labels_.size()) {
         // The label shares the candidate's baseline.
-        Line label(layout(content_->labels.substr(i, 1), labelFont_));
+        const Line& label = labels_[i];
         if (on) {
           cairo_set_source_rgba(cr, 1, 1, 1, 0.72);
         } else {
@@ -1144,7 +1169,7 @@ void Panel::drawCandidates(cairo_t* cr, float top, float windowWidth) {
       } else {
         SetColor(cr, colors.text);
       }
-      word.draw(cr, x + kCellSide + labelWidth + kLabelGap, wordTop);
+      word.draw(cr, x + kCellSide + labelWidth_ + kLabelGap, wordTop);
     }
   }
   if (!content_->pageLabel.empty()) {  // the chevron and page label sit on the first row
