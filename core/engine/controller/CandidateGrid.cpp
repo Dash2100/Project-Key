@@ -466,8 +466,16 @@ std::optional<Segment> Controller::activeSegment() const {
 
 void Controller::startChoosingAt(size_t start, bool render, const std::string& promoted) {
   // Opening the list often follows a walk (a pick, Down), and refine() waits while choosing: without this the
-  // list would be of the unreranked sentence, and change under the user once it closed.
-  composer_->refine();
+  // list would be of the unreranked sentence, and change under the user once it closed. In the background, a
+  // rerank already done shows first; one still running is dropped rather than waited for, and runs again once
+  // the list closes.
+  if (!env_.refines->background()) {
+    composer_->refine();
+  } else {
+    if (RefineCoordinator::Apply apply = env_.refines->join(refineGeneration_, std::chrono::milliseconds(0))) apply();
+    env_.refines->cancelAndWait();
+    refineGeneration_ = 0;
+  }
   openListAt(start, render, promoted);
 }
 
@@ -552,6 +560,7 @@ bool Controller::openSymbolList(const std::string& reading) {
 }
 
 void Controller::forgetSelectedLearned() {
+  env_.refines->cancelAndWait();
   if (!symbolReading_.empty() || !personal_ || !(romanized() ? env_.pinyinUserChoices : env_.userChoices)) {
     client_.beep();
     return;
@@ -749,6 +758,7 @@ bool Controller::scrollCandidates(int rows) {
 }
 
 void Controller::pick(int index, bool moveOn) {
+  env_.refines->cancelAndWait();  // it learns the pick
   if (romanCandidate(index)) {
     sendRoman(candidates_[index], true);
     return;

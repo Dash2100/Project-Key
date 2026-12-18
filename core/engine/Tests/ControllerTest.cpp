@@ -5,7 +5,9 @@
 #include "SentenceModelFile.h"
 #include "TestDirectory.h"
 #include <algorithm>
+#include <atomic>
 #include <cassert>
+#include <chrono>
 #include <climits>
 #include <cstdio>
 #include <cstdlib>
@@ -13,8 +15,10 @@
 #include <fstream>
 #include <map>
 #include <exception>
+#include <random>
 #include <set>
 #include <sstream>
+#include <thread>
 #include <tuple>
 #include <vector>
 
@@ -3804,6 +3808,79 @@ int main(int argc, char** argv) {
     assert(Joined(localClient.panel.segments) == "候選自");
     assert(localCtrl.handleKey(Special(ProjectKey::Key::kSpace)));
     assert(localClient.committed == "候選自");
+  }
+  // Background reranking (RefineCoordinator), its post a count of the calls to deliver() due. Keys typed while
+  // reranks run drop them, a rerank shows only over the composition it was made from, Enter sends what reranking
+  // after every key sends, and a rerank due while the candidate list is open changes neither the list nor the text.
+  {
+    std::string sentencePath = (TestRoot() / "ControllerTest-sentence-background.bin").string();
+    WriteSentenceModel(sentencePath, {"候", "選", "字", "自"}, "自");
+    auto favoring = std::make_shared<ProjectKey::SentenceModel>();
+    assert(favoring->load(sentencePath));
+    MemorySettings localSettings;
+    Environment synchronous, background;
+    for (Environment* local : {&synchronous, &background}) {
+      local->settings = &localSettings;
+      local->lm = env.lm;
+      local->sentences = favoring;
+    }
+    FakeClient synchronousClient, backgroundClient;
+    Controller synchronousCtrl(synchronous, synchronousClient), backgroundCtrl(background, backgroundClient);
+    synchronousCtrl.setDeferredRerank(true);
+    backgroundCtrl.setDeferredRerank(true);
+    std::atomic<int> posts{0};
+    background.refines->setPost([&] { posts++; });
+    auto deliver = [&] {
+      if (posts.exchange(0)) background.refines->deliver();
+    };
+    auto settle = [&] {  // the worker goes idle before it posts, so deliver() is not left to the post
+      background.refines->waitIdle();
+      posts = 0;
+      background.refines->deliver();
+    };
+    std::mt19937 random(7);
+    const std::vector<std::string> sentences = {"c.4vm03y4", "c.4vm03y4c.4vm03y4", "vul3ru04c.4vm03", "y4c.4vm03y4vul3"};
+    for (int round = 0; round < 300; round++) {
+      for (char key : sentences[round % sentences.size()]) {
+        KeyEvent event = Press(std::string(1, key));
+        assert(synchronousCtrl.handleKey(event) && backgroundCtrl.handleKey(event));
+        if (synchronousCtrl.refinePending()) synchronousCtrl.refine();
+        if (backgroundCtrl.refinePending()) backgroundCtrl.refine();  // queues it
+        // The front end's main loop gets to the post at once, a little later, after the next key, or once the
+        // rerank is done, when the composition is the one reranking after every key shows.
+        switch (random() % 4) {
+          case 0:
+            deliver();
+            break;
+          case 1:
+            std::this_thread::sleep_for(std::chrono::microseconds(random() % 400));
+            deliver();
+            break;
+          case 2:
+            break;
+          default:
+            settle();
+            assert(backgroundClient.marked == synchronousClient.marked);
+        }
+      }
+      assert(synchronousCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
+      assert(backgroundCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
+      assert(backgroundClient.committed == synchronousClient.committed);
+      deliver();
+      assert(backgroundClient.marked.empty());
+    }
+    for (int round = 0; round < 50; round++) {
+      Type(backgroundCtrl, "c.4vm03y4");
+      backgroundCtrl.refine();
+      if (round % 2) background.refines->waitIdle();  // done, but not yet delivered, as the list opens: it shows first
+      assert(backgroundCtrl.handleKey(Special(ProjectKey::Key::kDown)));
+      std::vector<std::string> listed = backgroundCtrl.candidates();
+      std::string shown = backgroundClient.marked;
+      assert(round % 2 == 0 || shown == "候選自");
+      settle();
+      assert(backgroundCtrl.candidates() == listed && backgroundClient.marked == shown);
+      EscapeAll(backgroundCtrl, backgroundClient);
+    }
   }
   // With digit picking, the row shown while typing is numbered and a digit takes its word; a digit
   // with nothing composed is the app's.

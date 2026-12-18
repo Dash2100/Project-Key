@@ -4,6 +4,7 @@
 
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -85,6 +86,7 @@ class Lexicon : public McBopomofo::McBopomofoLM {
   using VisitEntry = std::function<void(std::string_view, std::string_view, double, uint32_t, uint32_t)>;
   void scanDictionary(const VisitEntry& visit) const;
   void ensureReadingPriors() const;
+  void buildReadingPriors() const;
   struct EmojiEntry {
     uint32_t keyOff = 0;
     uint32_t keyLen = 0;
@@ -115,7 +117,8 @@ class Lexicon : public McBopomofo::McBopomofoLM {
   JapaneseContext japaneseContext_;
   bool japanese_ = false;
   bool juche_ = false;
-  mutable bool readingPriorsBuilt_ = false;
+  // The decoder reads the priors on the main thread and in a background rerank at once (LatticeDecoder::decode).
+  mutable std::unique_ptr<std::once_flag> readingPriorsOnce_ = std::make_unique<std::once_flag>();
   mutable std::vector<std::string> singleReadings_;  // distinct one-syllable keys, in dictionary order
   mutable std::string priorSyllablePool_;
   mutable std::vector<uint32_t> priorSyllableOffsets_;  // sorted syllables: [offsets[i], offsets[i+1])

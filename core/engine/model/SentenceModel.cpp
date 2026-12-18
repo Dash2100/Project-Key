@@ -2047,7 +2047,7 @@ void SentenceModel::computeRoot() {
 
 // Runs each node's position; a parent is in the cache already or earlier in the batch, whose keys
 // and values for a layer are all in place before any node attends in that layer.
-void SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Cache& cache) const {
+bool SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Cache& cache) const {
   Cache::Scratch& buf = cache.scratch;
   const int e = embd_, headSize = e / heads_;
   const size_t kvStride = static_cast<size_t>(layers_) * e;
@@ -2177,6 +2177,7 @@ void SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
 #if !PK_KEEP_COMPOSITION_PAGES
     layerPages(layer, [&](size_t from, size_t length) { pages_.release(from, length); });
 #endif
+    if (l % 2 == 1 && cache.cancel && cache.cancel->isStale()) return false;
   }
   LayerNorm(x.data(), rows, e, lnfW_, lnfB_, a.data());
   if (skipSoftmax) {
@@ -2185,7 +2186,7 @@ void SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
       std::memcpy(outputSlab + static_cast<size_t>(nodes[r]->slot) * e, a.data() + static_cast<size_t>(r) * e,
                   static_cast<size_t>(e) * sizeof(float));
     }
-    return;
+    return true;
   }
   const int logitChunk = std::min(vocab_, kLogitChunk);
   // The last feed-forward layer has finished. Reuse its storage for logits
@@ -2217,6 +2218,7 @@ void SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
     std::memcpy(outputSlab + static_cast<size_t>(nodes[r]->slot) * e, a.data() + static_cast<size_t>(r) * e,
                 static_cast<size_t>(e) * sizeof(float));
   }
+  return true;
 #else
   // Pre-collect each row's ancestor slot chain once so attention avoids repeated pointer chasing.
   std::array<int, kRunRows> chainOffsets{};
@@ -2274,6 +2276,8 @@ void SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
   // One wakeup for the whole forward pass and the fused vocab logSumExp; each stage splits its work into `chunks`.
   constexpr int kStagesPerLayer = 8;
   BurstStages stages(1 + layers_ * kStagesPerLayer + 1);
+  // Read by one thread in a stage's work, and by all after its barrier: every thread leaves at the same layer.
+  std::atomic<bool> stale{false};
   Pool::Shared().runBurst(chunks, [&] {
     int stage = 0;
     std::vector<float> localWeights(static_cast<size_t>(context_));
@@ -2388,7 +2392,9 @@ void SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
           if (l + 1 < layers_) prepare(a.data() + static_cast<size_t>(r) * e, blocks_[l + 1].attnW, 0, e);
         }
         if (c == 0) releaseLayerPages(layer, l + 1 < layers_ ? &blocks_[l + 1] : nullptr);
+        if (c == 0 && l % 2 == 1 && cache.cancel) stale.store(cache.cancel->isStale(), std::memory_order_relaxed);
       });
+      if (stale.load(std::memory_order_relaxed)) return;
     }
 
     if (skipSoftmax) return;
@@ -2416,6 +2422,7 @@ void SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
       chunkSum[c] = localSum;
     });
   });
+  if (stale.load(std::memory_order_relaxed)) return false;
 
   for (int r = 0; r < rows; r++) {
     if (skipSoftmax) {
@@ -2431,6 +2438,7 @@ void SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
     std::memcpy(outputSlab + static_cast<size_t>(nodes[r]->slot) * e, a.data() + static_cast<size_t>(r) * e,
                 static_cast<size_t>(e) * sizeof(float));
   }
+  return true;
 #endif
 }
 
@@ -2484,14 +2492,27 @@ std::vector<double> SentenceModel::log10Probabilities(const std::vector<std::vec
     if (cache.nodes.size() > limit) dropIf([&](const auto& entry) { return entry.second.used != cache.call && !ahead(entry.first); });
     if (cache.nodes.size() > limit) dropIf([&](const auto& entry) { return !ahead(entry.first); });
   };
+  // A stale rerank leaves the cache as its last finished batch did.
+  auto dropBatch = [&] {
+    for (auto it = cache.nodes.begin(); it != cache.nodes.end();) {
+      if (std::find(batch.begin(), batch.end(), &it->second) == batch.end()) {
+        ++it;
+        continue;
+      }
+      if (it->second.slot != UINT32_MAX) cache.freeSlots.push_back(it->second.slot);
+      it = cache.nodes.erase(it);
+    }
+    throw Cancelled{};
+  };
   // Runs the batch and scores the sentences before order[until].
   auto flush = [&](size_t until) {
     if (!batch.empty()) {
+      if (cache.cancel && cache.cancel->isStale()) dropBatch();
       makeRoom();
       // On Linux each run populates and releases the model one layer at a time.
       ++inferenceStats().batches;
       inferenceStats().prefixes += batch.size();
-      run(batch.data(), tokens.data(), static_cast<int>(batch.size()), cache);
+      if (!run(batch.data(), tokens.data(), static_cast<int>(batch.size()), cache)) dropBatch();
     }
     cache.computed += batch.size();
     batch.clear();

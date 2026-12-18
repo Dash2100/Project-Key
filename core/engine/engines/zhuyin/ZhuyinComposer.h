@@ -66,11 +66,14 @@ class ZhuyinComposer final : public GridComposer {
   void showSymbols() override;
   void endOpenSyllable() override;
 
+  void setTextBefore(const std::string& text) override;
   void clear() override;
   void setSentenceModel(std::shared_ptr<const SentenceModel> sentences) override;
   void setOpenWord(bool openWord) override { openWord_ = openWord; }
-  bool refinePending() const override { return decoder_.refinePending(); }
+  bool refinePending() const override { return decoder_.refinePending() && !refined_; }
   bool refine() override;
+  RefineJob refineJob() override;
+  void setProfile(Profile profile) override;
   void setUserChoices(std::shared_ptr<UserChoices> userChoices) override;
   bool forgetLearnedWord(const Segment& segment, const std::string& value, bool fromEnd = false) override;
   void setMixedConfig(ZhuyinMixedConfig config);
@@ -140,6 +143,8 @@ class ZhuyinComposer final : public GridComposer {
   bool deleteReadingAfterCursor();
   Choices choices(const Segment& segment, bool fromEnd);
   void walk() override;
+  Lattice walkLattice() const;
+  void show(DecodeResult result);
 
   bool mixedActive() const;
   bool cachedIsEnglish(const std::string& text) const;
@@ -159,8 +164,12 @@ class ZhuyinComposer final : public GridComposer {
 
   std::shared_ptr<const CharModel> chars_;
   std::shared_ptr<const SentenceModel> sentences_;
+  // The sentence model's reranks (refine, refineJob), apart from the key walks' decoder_: a rerank can then run on
+  // another thread while keys are typed. Shared with a job, which can outlive the composer.
+  std::shared_ptr<LatticeDecoder> refiner_;
+  bool refined_ = false;   // segments_ are refiner_'s rerank
+  uint64_t revision_ = 0;  // of segments_, which a rerank done meanwhile must not replace
 
-  bool refining_ = false;
   bool openWord_ = false;
   bool abbreviated_;
   bool omitTones_;

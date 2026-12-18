@@ -387,7 +387,7 @@ void Lexicon::loadLanguageModel(const char* path) {
   file_ = std::move(file);
   pages_.open(path, file_.data());
   flat_.load(std::string(path) + ".pklx", opened ? std::string_view(file_.data(), file_.length()) : std::string_view{}, pages_);
-  readingPriorsBuilt_ = false;
+  readingPriorsOnce_ = std::make_unique<std::once_flag>();
   singleReadings_.clear();
   priorSyllablePool_.clear();
   priorSyllableOffsets_.clear();
@@ -439,8 +439,10 @@ void Lexicon::scanDictionary(const VisitEntry& visit) const {
 }
 
 void Lexicon::ensureReadingPriors() const {
-  if (readingPriorsBuilt_) return;
-  readingPriorsBuilt_ = true;
+  std::call_once(*readingPriorsOnce_, [this] { buildReadingPriors(); });
+}
+
+void Lexicon::buildReadingPriors() const {
   singleReadings_.clear();
   priorSyllablePool_.clear();
   priorSyllableOffsets_.clear();
@@ -615,7 +617,8 @@ std::vector<JapaneseNames::Name> Lexicon::japaneseNames(const std::string& readi
 }
 
 void Lexicon::setJapanese(const std::string& penaltiesPath) {
-  readingPriorsBuilt_ = japanese_ = true;
+  japanese_ = true;
+  std::call_once(*readingPriorsOnce_, [] {});  // Japanese reads japanesePriors_ instead
   names_.load(penaltiesPath.empty() ? "" : Utf8(Path(penaltiesPath).parent_path() / "jmnedict.tsv"));
   if (!penaltiesPath.empty()) japaneseContext_.load(Utf8(Path(penaltiesPath).parent_path() / "japanese-context.bin"));
   singleReadings_.clear();

@@ -36,6 +36,7 @@ void ClearPinyinChoices(Environment& env) {
 }
 
 void ClearChoices(Environment& env) {
+  env.refines->cancelAndWait();
   if (env.userModel) *env.userModel = *NewUserModel();
   if (env.userChoices) {
     env.userChoices->clear();
@@ -136,6 +137,7 @@ std::optional<std::pair<std::filesystem::file_time_type, std::uintmax_t>> FileSt
 }
 
 void ReloadLearning(Environment& env) {
+  env.refines->cancelAndWait();
   if (ReloadLearningFile(env.userChoices, env.userChoicesPath, env.userChoicesStamp, env.userChoicesDirty) && env.userModel) {
     *env.userModel = *NewUserModel();  // it may hold a deleted choice too
   }
@@ -148,6 +150,7 @@ void ReloadLearning(Environment& env) {
 
 void ReloadUserPhrases(Environment& env) {
   if (env.userPhrasesPath.empty()) return;
+  env.refines->cancelAndWait();
   using Stamp = decltype(env.userPhrasesStamp);
   auto stampOf = FileStamp;
   Romanization romanization = RomanizationOf(KeyboardLayoutInUse(env));

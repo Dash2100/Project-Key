@@ -317,8 +317,10 @@ ZhuyinComposer::ZhuyinComposer(std::shared_ptr<Lexicon> lm, std::shared_ptr<cons
     : GridComposer(lm, std::make_shared<ZhuyinModel>(lm, abbreviated, fuzzy),
                    bigram && bigram->isLoaded() ? bigram : nullptr, userModel, contextWeight, trigramWeight,
                    bigram && bigram->isLoaded() && chars && chars->isLoaded() ? chars : nullptr, charWeight,
-                   std::move(personal)),
+                   personal),
       chars_(bigram_ && chars && chars->isLoaded() ? chars : nullptr),
+      refiner_(std::make_shared<LatticeDecoder>(lm_, bigram_, userModel_, contextWeight, trigramWeight, chars_,
+                                                charWeight, std::move(personal))),
       abbreviated_(abbreviated),
       omitTones_(omitTones),
       fuzzy_(fuzzy),
@@ -820,25 +822,69 @@ bool ZhuyinComposer::deleteForward() {
   return true;
 }
 
+void ZhuyinComposer::setTextBefore(const std::string& text) {
+  refiner_->setTextBefore(text);
+  GridComposer::setTextBefore(text);
+}
+
+void ZhuyinComposer::setProfile(Profile profile) {
+  GridComposer::setProfile(profile);
+  refiner_->setProfile(profile);
+}
+
 void ZhuyinComposer::setSentenceModel(std::shared_ptr<const SentenceModel> sentences) {
   sentences_ = sentences && sentences->isLoaded() ? sentences : nullptr;
   decoder_.setSentenceModel(sentences_);
+  refiner_->setSentenceModel(sentences_);
   walk();
 }
 
 bool ZhuyinComposer::refine() {
-  if (!decoder_.refinePending()) return false;
+  if (!refinePending()) return false;
   std::string before = text();
-  refining_ = keepMemo_ = true;
-  walk();
-  refining_ = keepMemo_ = false;
+  Lattice lattice = walkLattice();
+  lattice.keepMemo = lattice.refining = true;
+  show(refiner_->decode(lattice));
+  refined_ = true;
   return text() != before;
+}
+
+namespace {
+
+// The lattice of a rerank in the background, with the grid nodes whose unigrams it points into.
+struct RefineSnapshot {
+  Lattice lattice;
+  std::vector<std::shared_ptr<const void>> owners;
+};
+
+}  // namespace
+
+IComposer::RefineJob ZhuyinComposer::refineJob() {
+  if (!refinePending()) return {};
+  auto snapshot = std::make_shared<RefineSnapshot>();
+  snapshot->lattice = walkLattice();
+  snapshot->lattice.keepMemo = snapshot->lattice.refining = true;
+  for (const LatticeNode& node : snapshot->lattice.nodes) {
+    if (std::shared_ptr<const void> owner = node.unigramOwner.lock()) snapshot->owners.push_back(std::move(owner));
+  }
+  std::shared_ptr<const Lattice> lattice(snapshot, &snapshot->lattice);
+  return [this, refiner = refiner_, lattice, revision = revision_](const CancelToken& cancel) -> std::function<bool()> {
+    // On the job's thread only the lattice and refiner_ are read, which the composer's thread uses only under its lock.
+    return [this, revision, result = refiner->decode(*lattice, &cancel)]() mutable {
+      if (revision != revision_) return false;
+      std::string before = text();
+      show(std::move(result));
+      refined_ = true;
+      return text() != before;
+    };
+  };
 }
 
 void ZhuyinComposer::setUserChoices(std::shared_ptr<UserChoices> userChoices) {
   userChoices_ = std::move(userChoices);
   static_cast<ZhuyinModel&>(*dictionary_).setUserChoices(userChoices_);
   decoder_.setUserChoices(userChoices_);
+  refiner_->setUserChoices(userChoices_);
   walk();
 }
 
@@ -854,6 +900,8 @@ void ZhuyinComposer::clear() {
   segments_.clear();
   segmentWords_.clear();
   sentenceAlternatives_.clear();
+  refined_ = false;
+  revision_++;
   auto& model = static_cast<ZhuyinModel&>(*dictionary_);
   model.clearLookups();
   model.clearMixedDisplays();
@@ -861,6 +909,7 @@ void ZhuyinComposer::clear() {
     if (chars_) chars_->releasePages();
     if (sentences_) sentences_->releasePages();
   }
+  refiner_->clearMemory();
   releaseMemory();
 }
 
@@ -870,6 +919,11 @@ void ZhuyinComposer::walk() {
   if (lm_ && !FileReads::kComposersKeepPages) lm_->releasePages();
 #endif
   if (grid_.length() == 0) static_cast<ZhuyinModel&>(*dictionary_).forgetMacros();
+  show(decoder_.decode(walkLattice()));
+  refined_ = false;
+}
+
+Lattice ZhuyinComposer::walkLattice() const {
   Lattice lattice = gridLattice(/*liftOverrides=*/true);
   lattice.allowPickExtension = true;
   lattice.allowSandhi = true;
@@ -878,8 +932,11 @@ void ZhuyinComposer::walk() {
   lattice.isRomanized = false;
   lattice.readingShown = readingShown_;
   lattice.keepMemo = keepMemo_;
-  lattice.refining = refining_;
-  DecodeResult res = decoder_.decode(lattice);
+  return lattice;
+}
+
+void ZhuyinComposer::show(DecodeResult res) {
+  revision_++;
   segments_ = std::move(res.segments);
   for (Segment& seg : segments_) {
     if (IsMixedReading(seg.reading)) seg.doubtful = false;
@@ -914,7 +971,7 @@ GridComposer::Choices ZhuyinComposer::choices(const Segment& segment, bool fromE
     std::vector<ptrdiff_t> ranks(own.size(), 0);
     for (size_t i = 0; i < segments_.size(); i++) {
       if (segments_[i].start != from || segments_[i].start + segments_[i].length != to) continue;
-      decoder_.rankSegmentFollowing(i, segmentWords_[i]);
+      (refined_ ? *refiner_ : decoder_).rankSegmentFollowing(i, segmentWords_[i]);
       const std::vector<std::string>& order = segmentWords_[i];
       for (size_t k = 0; k < own.size(); k++) ranks[k] = std::find(order.begin(), order.end(), own[k].value) - order.begin();
     }
