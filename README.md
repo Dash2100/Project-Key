@@ -101,7 +101,7 @@ curl -fsSL https://github.com/KoukeNeko/Project-Key/releases/latest/download/ins
 
 ## 選字正確率
 
-第三批盲測集共 **5,700 句**（19 個分類各 300 句：4 個真實語料類與 15 個生成語料類），皆以 macOS 實裝版輸入法（macOS 27.3，Apple M1 Pro）逐鍵輸入整句、中途不選字，計算整句完全正確的比例。測試集與評測工具見 [tests/fair](tests/fair/README.md) 與 [tools/fair-eval](tools/fair-eval/README.md)；完整報告與原始輸出見 [第三批評測報告](https://github.com/KoukeNeko/Project-Key/blob/fair-eval-2026-12/reports/fair-2026-12/mac-c/README.md)（[盲測頁面](https://koukeneko.github.io/Project-Key/benchmark.html)仍為第一、二批結果，尚未更新）。
+第三批盲測集共 **5,700 句**（19 個分類各 300 句：4 個真實語料類與 15 個生成語料類），皆以 macOS 實裝版輸入法（macOS 27.3，Apple M1 Pro）逐鍵輸入整句、中途不選字，計算整句完全正確的比例。測試集與評測工具見 [tests/fair](tests/fair/README.md) 與 [tools/fair-eval](tools/fair-eval/README.md)；互動圖表與各分類排名見 [盲測頁面](https://koukeneko.github.io/Project-Key/benchmark.html)，完整報告與原始輸出見 [第三批評測報告](https://github.com/KoukeNeko/Project-Key/blob/fair-eval-2026-12/reports/fair-2026-12/mac-c/README.md)。
 
 | 輸入法 | 全部（19 類） | 真實 4 類 | 生成 15 類 | 帶前文 | 記憶體（footprint） |
 |---|---:|---:|---:|---:|---:|
