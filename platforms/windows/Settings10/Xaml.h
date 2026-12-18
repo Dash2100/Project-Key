@@ -24,12 +24,15 @@
 #include <winrt/Windows.UI.Xaml.Media.h>
 #include <winrt/Windows.UI.Xaml.Shapes.h>
 
+#include <array>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "Common/Protocol.h"
+#include "Common/Win.h"
 
 namespace ProjectKey::Settings10 {
 
@@ -39,9 +42,6 @@ using namespace winrt::Windows::UI::Xaml::Controls;
 using winrt::Windows::Foundation::IAsyncAction;
 using winrt::Windows::Foundation::IInspectable;
 using Protocol::Request;
-
-// The build of Windows that runs, which GetVersionEx does not tell.
-DWORD WindowsBuild();
 
 // The interface language: 0 follows Windows, then 繁體中文, 简体中文, English, 日本語 (the
 // InterfaceLanguage value the WinUI 3 window and the text service's menu read too).
@@ -75,6 +75,8 @@ class XamlWindow {
 
   // false keeps the window open (WM_CLOSE).
   std::function<bool()> canClose;
+  // Another window took the foreground.
+  std::function<void()> deactivated;
 
   // For the message loop.
   static bool PreTranslate(MSG* message);
@@ -124,5 +126,19 @@ bool Open(const std::wstring& target);
 bool CopyText(HWND owner, const std::wstring& text);
 
 TextBlock Text(const hstring& text, const Style& style = nullptr);
+
+// A file's version (VS_FIXEDFILEINFO), major, minor and patch.
+using Version = std::array<WORD, 3>;
+std::optional<Version> VersionOf(const std::filesystem::path& file);
+
+// One argument as CommandLineToArgvW reads it back.
+std::wstring Quoted(const std::wstring& argument);
+
+struct ScriptResult {
+  DWORD code = static_cast<DWORD>(-1);
+  std::wstring output;  // all it printed
+};
+// Runs a script with Windows PowerShell, off the UI thread, as install.ps1 and uninstall.ps1 are run.
+IAsyncAction RunScript(std::filesystem::path script, std::vector<std::wstring> arguments, ScriptResult* result);
 
 }  // namespace ProjectKey::Settings10

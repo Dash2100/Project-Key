@@ -1,0 +1,118 @@
+// The settings window, as Settings\MainWindow.xaml is on Windows 11: the macOS form's groups as
+// pages of rows (docs/design/settings/windows.md). Changes are written at once; there is no Apply.
+#pragma once
+
+#include "Releases.h"
+
+#include <map>
+
+namespace ProjectKey::Settings10 {
+
+// 按鍵's 輸入方式 and the 鍵盤排列 or 方案 under it, which make up KeyboardLayout's one value (#12):
+// a method's layouts are the values from its first on.
+struct InputMethod {
+  const char* name;
+  const char* layoutsTitle;
+  int first;
+  std::vector<const char*> layouts;
+};
+extern const std::vector<InputMethod> kInputMethods;
+
+// A shortcut as the buttons show it: Ctrl+Shift+F.
+std::wstring FormatHotkey(int vk, int mods);
+
+// The machine's architecture (IMAGE_FILE_MACHINE_*), not this process's, which may be emulated.
+USHORT NativeMachine();
+
+// A row of a page: its header and description on the left, its control on the right (slot).
+struct Card {
+  Grid grid{nullptr};
+  StackPanel text{nullptr};
+  TextBlock header{nullptr}, description{nullptr};
+  ContentControl slot{nullptr};
+  // Disabled, the control greys out and the text dims, as a disabled card of Windows 11 does.
+  void Enable(bool on) const {
+    slot.IsEnabled(on);
+    text.Opacity(on ? 1 : 0.4);
+  }
+  void Show(bool on) const { grid.Visibility(on ? Visibility::Visible : Visibility::Collapsed); }
+};
+
+class SettingsWindow : public XamlWindow {
+ public:
+  SettingsWindow();
+
+ private:
+  // The pages, built in Main.cpp.
+  void BuildInputs();
+  void BuildEnglish();
+  void BuildJapanese();
+  void BuildGeneral();
+  void BuildMode();
+  void BuildVoice();
+  void BuildWindow();
+  void BuildChoose();
+  void BuildWords();
+  void BuildStats();
+  void BuildUpdates();
+  void BuildAbout();
+  void BindAvailability();
+
+  StackPanel Page(const wchar_t* name) const { return Find<StackPanel>(name); }
+  Style Resource(const wchar_t* key) const;
+  void Group(StackPanel page, const char* title);
+  Card AddCard(Panel parent, const char* header, const char* description, const UIElement& control = nullptr);
+  // An 開啟/關閉 switch; compact, one without the words, for the narrow columns.
+  ToggleSwitch Toggle(bool compact = false);
+  // A picker of the items, translated where the interface messages have them.
+  ComboBox Combo(std::vector<std::string> items, double minWidth = 160);
+  Button TextButton(const char* text);
+
+  // The setting's DWORD under HKCU\Software\ProjectKey; values, what each item stores, else its index.
+  void Bind(ToggleSwitch toggle, const wchar_t* name, bool fallback = true);
+  void Bind(ComboBox box, const wchar_t* name, int fallback, std::vector<int> values = {});
+  void BindLayout(ComboBox method, ComboBox layout, const wchar_t* name, int fallback, bool sameAsTraditional);
+  void BindSwatches(StackPanel panel, TextBlock name, bool badge);
+  // MainKeys.cpp: a button that records a shortcut when pressed.
+  void BindHotkey(Controls::Primitives::ToggleButton button, const wchar_t* keyValue, const wchar_t* modsValue, int defaultVk,
+                  int defaultMods, bool allowLoneModifier, std::function<void()> changed = nullptr);
+  void StopKeyRecording();
+
+  // MainReports.cpp.
+  void LoadStats();
+  fire_and_forget ClearStats();
+  fire_and_forget ManageLearning();
+  std::wstring DiagnosticsReport();
+  fire_and_forget ShowDiagnostics();
+  void OpenUserFile(Button button, const wchar_t* name, std::string_view header);
+
+  // MainUpdates.cpp.
+  void LoadContributors();
+  void LoadBundledChangelog();
+  fire_and_forget CheckForUpdate();
+  fire_and_forget InstallUpdate(ReleaseFile zip);
+
+  fire_and_forget Restore();
+  fire_and_forget ListMicrophones(ComboBox picker);
+
+  // Puts each bound control back to its default once the settings are gone, without writing it.
+  std::vector<std::function<void()>> showDefaults_;
+  bool quiet_ = false;  // the window, not the user, changes a control: nothing is written
+  // The bound controls, and the cards BindAvailability enables or hides, by their settings' names.
+  std::map<std::wstring, ToggleSwitch> toggles_;
+  std::map<std::wstring, ComboBox> combos_;
+  std::map<std::wstring, Card> cards_;
+  StackPanel traditionalSelectors_{nullptr}, simplifiedSelectors_{nullptr};
+  std::function<void()> stopRecording_;
+  std::function<void()> themeColorChanged_;
+  std::wstring version_;  // the text service's, as ProjectKey.rc gives it
+
+  ToggleSwitch traditional_{nullptr}, simplified_{nullptr};
+  ComboBox japanese_{nullptr}, statsShape_{nullptr}, statsLegends_{nullptr};
+  StackPanel statsReport_{nullptr}, updateWhatsNew_{nullptr}, releaseHistory_{nullptr};
+  Button clearStats_{nullptr}, restore_{nullptr};
+  Card update_;
+  ProgressBar updateProgress_{nullptr};
+};
+
+}  // namespace ProjectKey::Settings10

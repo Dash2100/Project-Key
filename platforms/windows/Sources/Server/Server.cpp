@@ -451,7 +451,7 @@ class Dictation {
 // sandbox can connect too, but cannot pose as it.
 bool FromSettings(HANDLE pipe) {
   ULONG client = 0;
-  return GetNamedPipeClientProcessId(pipe, &client) && SamePath(ProcessImage(client), ModuleDirectory(nullptr) + kSettingsExe);
+  return GetNamedPipeClientProcessId(pipe, &client) && SamePath(ProcessImage(client), ModuleDirectory(nullptr) + SettingsExe());
 }
 
 // Whether the other end of the pipe runs outside an app container at medium integrity or

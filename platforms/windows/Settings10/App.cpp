@@ -20,7 +20,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
   bool installing = package || has(L"--uninstall"), welcome = !installing && has(L"--welcome");
 
   // DesktopWindowXamlSource, which the windows are drawn in.
-  if (WindowsBuild() < 18362) {
+  if (ProjectKey::WindowsBuild() < 18362) {
     MessageBoxW(nullptr, L"Project Key 需要 Windows 10 1903 或更新版本。", installing ? L"Project Key 安裝程式" : L"Project Key", MB_OK | MB_ICONERROR);
     return 1;
   }

@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "Common/Process.h"
+#include "Common/Win.h"
 
 namespace fs = std::filesystem;
 
@@ -87,7 +88,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     fs::remove_all(dir, error);
     return Fail(L"無法解壓縮安裝檔案，請確認磁碟空間後重試。");
   }
-  long code = Run(Quoted(dir / L"Settings" / L"ProjectKeySettings.exe") + L" --setup " + Quoted(dir), 0);
+  long code = Run(Quoted(dir / ProjectKey::SettingsExe()) + L" --setup " + Quoted(dir), 0);
   // Best effort: a file still open stays for Windows' cleanup of %TEMP%.
   fs::remove_all(dir, error);
   if (code == -1) return Fail(L"無法開啟安裝程式。");

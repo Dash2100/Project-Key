@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cwctype>
 
 #include "Common/Win.h"
 #include "common/InterfaceMessages.h"
@@ -167,16 +168,6 @@ bool LightTheme() {
 }
 
 }  // namespace
-
-DWORD WindowsBuild() {
-  static const DWORD build = [] {
-    using RtlGetVersion = LONG(WINAPI*)(OSVERSIONINFOW*);
-    OSVERSIONINFOW info{sizeof(info)};
-    auto get = reinterpret_cast<RtlGetVersion>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion"));
-    return get && get(&info) == 0 ? info.dwBuildNumber : 0;
-  }();
-  return build;
-}
 
 int InterfaceSelection() {
   if (gSelection < 0) gSelection = std::clamp(Read(L"InterfaceLanguage", 0), 0, 4);
@@ -375,6 +366,7 @@ LRESULT XamlWindow::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
       break;
     case WM_ACTIVATE:
       if (root) Find<StackPanel>(L"CaptionButtons").Opacity(LOWORD(wParam) == WA_INACTIVE ? 0.4 : 1);
+      if (LOWORD(wParam) == WA_INACTIVE && deactivated) deactivated();
       break;
     case WM_SIZE:
       if (island_) SetWindowPos(island_, nullptr, 0, 0, LOWORD(lParam), HIWORD(lParam), SWP_NOZORDER | SWP_SHOWWINDOW);
@@ -545,6 +537,75 @@ bool CopyText(HWND owner, const std::wstring& text) {
   }
   CloseClipboard();
   return copied;
+}
+
+std::optional<Version> VersionOf(const std::filesystem::path& dll) {
+  DWORD size = GetFileVersionInfoSizeW(dll.c_str(), nullptr);
+  if (!size) return std::nullopt;
+  std::vector<BYTE> data(size);
+  VS_FIXEDFILEINFO* info = nullptr;
+  UINT length = 0;
+  if (!GetFileVersionInfoW(dll.c_str(), 0, size, data.data()) || !VerQueryValueW(data.data(), L"\\", reinterpret_cast<void**>(&info), &length)) {
+    return std::nullopt;
+  }
+  return Version{HIWORD(info->dwFileVersionMS), LOWORD(info->dwFileVersionMS), HIWORD(info->dwFileVersionLS)};
+}
+
+// One argument as CommandLineToArgvW reads it back.
+std::wstring Quoted(const std::wstring& argument) {
+  std::wstring quoted = L"\"";
+  size_t slashes = 0;
+  for (wchar_t c : argument) {
+    if (c == L'\\') {
+      slashes++;
+      continue;
+    }
+    quoted.append(c == L'"' ? slashes * 2 + 1 : slashes, L'\\');
+    slashes = 0;
+    quoted += c;
+  }
+  return quoted.append(slashes * 2, L'\\') + L"\"";
+}
+
+IAsyncAction RunScript(std::filesystem::path script, std::vector<std::wstring> arguments, ScriptResult* result) {
+  co_await resume_background();
+  wchar_t system[MAX_PATH];
+  GetSystemDirectoryW(system, MAX_PATH);
+  std::wstring powershell = std::wstring(system) + L"\\WindowsPowerShell\\v1.0\\powershell.exe";
+  std::wstring command = Quoted(powershell) + L" -NoProfile -ExecutionPolicy Bypass -File " + Quoted(script.wstring());
+  for (const std::wstring& argument : arguments) command += L" " + Quoted(argument);
+  SECURITY_ATTRIBUTES inherited{sizeof(inherited), nullptr, TRUE};
+  HANDLE read = nullptr, write = nullptr;
+  if (!CreatePipe(&read, &write, &inherited, 0)) {
+    result->output = L"CreatePipe failed";
+    co_return;
+  }
+  SetHandleInformation(read, HANDLE_FLAG_INHERIT, 0);
+  STARTUPINFOW startup{sizeof(startup)};
+  startup.dwFlags = STARTF_USESTDHANDLES;
+  startup.hStdOutput = startup.hStdError = write;
+  PROCESS_INFORMATION process{};
+  bool started = CreateProcessW(powershell.c_str(), command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &startup, &process);
+  CloseHandle(write);
+  if (!started) {
+    result->output = L"PowerShell did not start (" + std::to_wstring(GetLastError()) + L")";
+    CloseHandle(read);
+    co_return;
+  }
+  std::string bytes;
+  char buffer[4096];
+  DWORD got;
+  while (ReadFile(read, buffer, sizeof(buffer), &got, nullptr) && got) bytes.append(buffer, got);
+  CloseHandle(read);
+  WaitForSingleObject(process.hProcess, INFINITE);
+  GetExitCodeProcess(process.hProcess, &result->code);
+  CloseHandle(process.hProcess);
+  CloseHandle(process.hThread);
+  // Windows PowerShell writes redirected output in the console's code page, CP950 on Taiwanese Windows.
+  int length = MultiByteToWideChar(CP_OEMCP, 0, bytes.data(), static_cast<int>(bytes.size()), nullptr, 0);
+  result->output.resize(length);
+  MultiByteToWideChar(CP_OEMCP, 0, bytes.data(), static_cast<int>(bytes.size()), result->output.data(), length);
+  while (!result->output.empty() && iswspace(result->output.back())) result->output.pop_back();
 }
 
 TextBlock Text(const hstring& text, const Style& style) {

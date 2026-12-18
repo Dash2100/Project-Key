@@ -93,21 +93,10 @@ ComPtr<ID2D1SolidColorBrush> Brush(ID2D1RenderTarget* target, D2D1_COLOR_F color
   return brush;
 }
 
-DWORD WindowsBuild() {
-  static const DWORD build = [] {
-    // GetVersionEx reports what the manifest declares; ntdll reports the system.
-    using GetVersion = LONG(WINAPI*)(OSVERSIONINFOW*);
-    auto get = reinterpret_cast<GetVersion>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion"));
-    OSVERSIONINFOW info{sizeof(info)};
-    return get && get(&info) == 0 ? info.dwBuildNumber : 0;
-  }();
-  return build;
-}
-
 // Windows 11 rounds the corners and draws the border and shadow; its 22H2 brings the system backdrops.
 // Before them the windows take Windows 10's Fluent Design: square, edged in a 1px line, over Acrylic.
 bool RoundsCorners() {
-  return WindowsBuild() >= 22000;
+  return WindowsBuild() >= kWindows11Build;
 }
 
 bool HasSystemBackdrops() {
