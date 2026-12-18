@@ -52,9 +52,9 @@ class SentenceModel {
     unsigned used = 0;  // the call that last read it
     bool ephemeral = false;  // speculative branch (proposals/following): evicted before persistent prefixes
   };
-  // Prefix of token ids -> its last position's state. Past kCacheSize, the nodes the last call
-  // did not read go (with their descendants, which it did not read either), then, during a call, the
-  // ones no sentence it has still to read needs (log10Probabilities).
+  // Prefix of token ids -> its last position's state. Before a batch would take it past
+  // kCacheSize + kRunRows nodes, the ones no sentence the call has still to read needs go, the
+  // longest unread first, only until there is room (log10Probabilities).
   struct Cache {
     struct Scratch {
       std::vector<float> x, a, qkv, attended, out, hidden, weights, tokRow;

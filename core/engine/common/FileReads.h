@@ -142,6 +142,17 @@ class FileReads {
     madvise(start, length, MADV_DONTNEED);
 #endif
   }
+  // Maps the same pages in with one call, before several threads read them: each would otherwise fault them in
+  // page by page, contending for the page table. Advice only: on a kernel without it (before Linux 5.14) the
+  // reads fault them in as before.
+  void populate(size_t from, size_t length) const {
+#ifdef MADV_POPULATE_READ
+    if (mapping_ && length > 0) madvise(const_cast<char*>(mapping_) + from, length, MADV_POPULATE_READ);
+#else
+    (void)from;
+    (void)length;
+#endif
+  }
 
  private:
 #ifdef PROJECTKEY_FILE_READS

@@ -2093,20 +2093,30 @@ void SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
   std::array<std::array<double, kRunRows>, kMaxPoolWorkers + 1> chunkMax{};
   std::array<std::array<double, kRunRows>, kMaxPoolWorkers + 1> chunkSum{};
 
-  auto releaseLayerPages = [&](const Layer& layer) {
 #if defined(__linux__) || defined(__APPLE__)
+  // A layer's weight matrices, as the whole pages of the file they lie in.
+  auto layerPages = [&](const Layer& layer, auto use) {
     for (const WeightMatrix* weight : {&layer.attnW, &layer.projW, &layer.fcW, &layer.fcProjW}) {
       static const size_t page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
       const char* data = weight->fp16 ? reinterpret_cast<const char*>(weight->fp16) : reinterpret_cast<const char*>(weight->int8);
       size_t from = static_cast<size_t>(data - file_.data());
       size_t to = from + static_cast<size_t>(weight->rows) * weight->cols * (weight->fp16 ? sizeof(uint16_t) : sizeof(int8_t));
       from &= ~(page - 1);
-      if (to <= file_.length()) pages_.release(from, to - from);
+      if (to <= file_.length()) use(from, to - from);
     }
-#else
-    (void)layer;
-#endif
   };
+  auto populateLayerPages = [&](const Layer& layer) {
+    layerPages(layer, [&](size_t from, size_t length) { pages_.populate(from, length); });
+  };
+  // Then the next layer's, so that only one layer's pages are in at a time.
+  auto releaseLayerPages = [&](const Layer& layer, const Layer* next) {
+    layerPages(layer, [&](size_t from, size_t length) { pages_.release(from, length); });
+    if (next) populateLayerPages(*next);
+  };
+#else
+  auto populateLayerPages = [](const Layer&) {};
+  auto releaseLayerPages = [](const Layer&, const Layer*) {};
+#endif
 
   // One wakeup for the whole forward pass and the fused vocab logSumExp; each stage splits its work into `chunks`.
   constexpr int kStagesPerLayer = 8;
@@ -2116,6 +2126,7 @@ void SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
     std::vector<float> localWeights(static_cast<size_t>(context_));
 
     stages.run(stage++, chunks, [&](int c) {  // the first layer's LayerNorm
+      if (c == 0) populateLayerPages(blocks_[0]);
       const auto [rFrom, rTo] = ThreadRange(rows, c, chunks, 1);
       for (int r = rFrom; r < rTo; r++) {
         LayerNormRow(x.data() + static_cast<size_t>(r) * e, e, blocks_[0].ln1w.data(), blocks_[0].ln1b.data(),
@@ -2215,7 +2226,7 @@ void SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
           for (int i = 0; i < e; i++) xr[i] += orow[i];
           LayerNormRow(xr, e, nextLnW.data(), nextLnB.data(), a.data() + static_cast<size_t>(r) * e);
         }
-        if (c == 0) releaseLayerPages(layer);
+        if (c == 0) releaseLayerPages(layer, l + 1 < layers_ ? &blocks_[l + 1] : nullptr);
       });
     }
 
@@ -2276,13 +2287,49 @@ std::vector<double> SentenceModel::log10Probabilities(const std::vector<std::vec
   std::vector<Node*> batch;
   std::vector<uint32_t> tokens;
   size_t scored = 0;
-  // Runs the batch, scores the sentences before order[until] and, past kCacheSize, drops what no sentence from
-  // order[until] on reads (the last one's stay when the call ends): first what this call did not read, as after
-  // any call, then what it did. A call so holds at most kCacheSize + context + kRunRows nodes, not all it reads.
+  std::vector<std::unordered_map<std::u32string, Node>::iterator> picked;
+  // Before the batch takes its slots, drops what no sentence still to be scored (order[scored] on) reads until
+  // kCacheSize + kRunRows nodes are left with the batch: first speculative ones, then what this call has not read,
+  // then what it has; in each, the longest unread first, then the deepest. A call so holds at most
+  // kCacheSize + context + kRunRows nodes, and all but the ones it drops stay for the next call.
+  auto makeRoom = [&] {
+    const size_t limit = kCacheSize + kRunRows;
+    if (cache.nodes.size() <= limit) return;
+    const auto first = order.begin() + static_cast<ptrdiff_t>(scored);
+    auto ahead = [&](const std::u32string& prefix) {  // if any sentence from first on starts with it, the first not before it does
+      auto at = std::lower_bound(first, order.end(), prefix, [&](size_t s, const std::u32string& p) {
+        return std::lexicographical_compare(sentences[s].begin(), sentences[s].end(), p.begin() + 1, p.end());
+      });
+      return at != order.end() && sentences[*at].size() + 1 >= prefix.size() &&
+             std::equal(prefix.begin() + 1, prefix.end(), sentences[*at].begin());
+    };
+    // A node's descendants are picked with it and sort before it, so none outlives its parent.
+    auto dropIf = [&](auto pred) {
+      picked.clear();
+      for (auto it = cache.nodes.begin(); it != cache.nodes.end(); ++it) {
+        if (pred(*it)) picked.push_back(it);
+      }
+      std::sort(picked.begin(), picked.end(), [](const auto& a, const auto& b) {
+        return a->second.used != b->second.used ? a->second.used < b->second.used : a->second.position > b->second.position;
+      });
+      for (auto it : picked) {
+        if (cache.nodes.size() <= limit) break;
+        if (it->second.slot != UINT32_MAX) cache.freeSlots.push_back(it->second.slot);
+        cache.nodes.erase(it);
+      }
+    };
+    dropIf([&](const auto& entry) { return entry.second.ephemeral && !ahead(entry.first); });
+    if (cache.nodes.size() > limit) dropIf([&](const auto& entry) { return entry.second.used != cache.call && !ahead(entry.first); });
+    if (cache.nodes.size() > limit) dropIf([&](const auto& entry) { return !ahead(entry.first); });
+  };
+  // Runs the batch and scores the sentences before order[until].
   auto flush = [&](size_t until) {
-    // On Linux and Apple systems a run gives each layer's pages back as it goes, holding one layer's
-    // 3.5 MB at a time instead of the whole model.
-    if (!batch.empty()) run(batch.data(), tokens.data(), static_cast<int>(batch.size()), cache);
+    if (!batch.empty()) {
+      makeRoom();
+      // On Linux and Apple systems a run gives each layer's pages back as it goes, holding one layer's
+      // 3.5 MB at a time instead of the whole model.
+      run(batch.data(), tokens.data(), static_cast<int>(batch.size()), cache);
+    }
     cache.computed += batch.size();
     batch.clear();
     tokens.clear();
@@ -2312,32 +2359,6 @@ std::vector<double> SentenceModel::log10Probabilities(const std::vector<std::vec
       }
       result[s] = total / std::log(10.0);
     }
-    const auto first = order.begin() + static_cast<ptrdiff_t>(std::min(until, order.size() - 1));
-    auto ahead = [&](const std::u32string& prefix) {  // if any sentence from first on starts with it, the first not before it does
-      auto at = std::lower_bound(first, order.end(), prefix, [&](size_t s, const std::u32string& p) {
-        return std::lexicographical_compare(sentences[s].begin(), sentences[s].end(), p.begin() + 1, p.end());
-      });
-      return at != order.end() && sentences[*at].size() + 1 >= prefix.size() &&
-             std::equal(prefix.begin() + 1, prefix.end(), sentences[*at].begin());
-    };
-    auto dropIf = [&](auto pred) {
-      for (auto it = cache.nodes.begin(); it != cache.nodes.end();) {
-        if (pred(*it)) {
-          if (it->second.slot != UINT32_MAX) cache.freeSlots.push_back(it->second.slot);
-          it = cache.nodes.erase(it);
-        } else {
-          ++it;
-        }
-      }
-    };
-    const bool finishedEphemeral = ephemeral && until == order.size();
-    if (cache.nodes.size() > kCacheSize) {
-      dropIf([&](const auto& entry) { return entry.second.ephemeral && (finishedEphemeral || !ahead(entry.first)); });
-    }
-    if (cache.nodes.size() > kCacheSize) {
-      dropIf([&](const auto& entry) { return entry.second.used != cache.call && !ahead(entry.first); });
-    }
-    if (cache.nodes.size() > kCacheSize) dropIf([&](const auto& entry) { return !ahead(entry.first); });
   };
   for (size_t k = 0; k < order.size(); k++) {
     const std::vector<uint32_t>& sentence = sentences[order[k]];
