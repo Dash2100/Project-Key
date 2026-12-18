@@ -9,7 +9,7 @@
 // file cannot be opened or a read fails, the record is read in the mapping.
 //
 // Each thread caches reads of up to 4 KiB to avoid repeated system calls without locking.
-// The cache holds 256 blocks on Linux and Apple systems and 1024 elsewhere.
+// The cache is shared across files on that thread.
 #pragma once
 
 #include "common/ScratchBuffer.h"
@@ -91,6 +91,12 @@ class FileReads {
 #endif
     mapping_ = nullptr;
   }
+  // Binary searches consume the bytes before any other read on the thread,
+  // so they can use the cache directly. The next read or DropCache invalidates
+  // this view, even if it is for another file.
+  const char* view(const char* mapped, size_t size) const {
+    return at(mapped, size, nullptr);
+  }
   // The `size` bytes the mapping has at `mapped`: read into `buffer`, or else where they are mapped.
   const char* at(const char* mapped, size_t size, char* buffer) const {
 #ifdef PROJECTKEY_FILE_READS
@@ -100,7 +106,7 @@ class FileReads {
     if (fd_ < 0) return mapped;
 #endif
     const int64_t offset = mapped - mapping_;
-    if (size > kBlockSize) return read(buffer, size, offset) ? buffer : mapped;
+    if (size > kBlockSize) return buffer && read(buffer, size, offset) ? buffer : mapped;
     ScratchBuffer<Block>& blocks = Blocks();
     if (blocks.empty()) blocks.resize(kBlocks);
     const uint64_t hash = (static_cast<uint64_t>(offset) ^ static_cast<uint64_t>(size) << 40 ^ file_ << 52) * 0x9E3779B97F4A7C15ull;
@@ -110,6 +116,7 @@ class FileReads {
       if (!read(block.bytes, size, offset)) return mapped;
       block.file = file_, block.offset = offset, block.size = size;
     }
+    if (!buffer) return block.bytes;
     std::memcpy(buffer, block.bytes, size);
     return buffer;
 #else
@@ -118,7 +125,7 @@ class FileReads {
 #endif
     return mapped;
   }
-  // Frees the calling thread's cache of reads (1 MiB on Linux and Apple systems), as a composition ends.
+  // Frees the calling thread's cache of reads, as a composition ends.
   static void DropCache() {
 #ifdef PROJECTKEY_FILE_READS
     ScratchBuffer<Block>().swap(Blocks());

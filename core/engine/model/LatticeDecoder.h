@@ -55,6 +55,9 @@ struct LatticeNode {
   // Non-owning pointer to unigrams (fast path for ReadingGrid), or owned storage.
   const std::vector<Formosa::Gramambular2::LanguageModel::Unigram>* unigramsRef = nullptr;
   std::vector<Formosa::Gramambular2::LanguageModel::Unigram> unigramsOwned;
+  // ReadingGrid nodes own immutable unigram arrays. Their identity lets the
+  // decoder reuse integer word IDs across keypresses without owning the grid.
+  std::weak_ptr<const void> unigramOwner;
 
   const std::vector<Formosa::Gramambular2::LanguageModel::Unigram>& unigrams() const {
     return unigramsRef ? *unigramsRef : unigramsOwned;
@@ -142,10 +145,15 @@ class LatticeDecoder {
   bool rankSegmentFollowing(size_t segmentIndex, std::vector<std::string>& segmentWords) const;
 
  private:
+  struct WordIds {
+    std::weak_ptr<const void> owner;
+    std::vector<uint32_t> ids;
+  };
+  std::vector<WordIds> wordIds_;
   struct WalkState {
     int previous;
-    double best;
     int back;
+    double best;
   };
   struct WalkMemo {
     size_t start, length;

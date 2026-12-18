@@ -109,7 +109,10 @@ Lattice GridComposer::gridLattice(bool liftOverrides) const {
         ln.overrideScore = node->score();
         if (liftOverrides) ln.overrideLift = node->score() - node->currentUnigram().score();
       }
-      if (!ln.overridden || !liftOverrides) ln.unigramsRef = &node->unigrams();
+      if (!ln.overridden || !liftOverrides) {
+        ln.unigramsRef = &node->unigrams();
+        ln.unigramOwner = node;
+      }
       lattice.nodes.push_back(std::move(ln));
     }
   }

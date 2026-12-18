@@ -44,6 +44,9 @@ if [ -f "$TRAINED/japanese.txt" ]; then
 else
   echo "no $TRAINED/japanese.txt: testing without 日"
 fi
+LEXICON="$TRAINED/data.txt"
+if [ ! -f "$LEXICON" ]; then LEXICON="$MCB/Source/Data/data.txt"; fi
+"$BUILD/FlatLexiconTest" "$LEXICON" "$BUILD/data.txt.pklx"
 for test in ComposerTest ControllerTest; do
   "$BUILD/$test" "$MCB/Source/Data/data.txt"
 done

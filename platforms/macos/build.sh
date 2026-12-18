@@ -118,6 +118,7 @@ cp ../../core/data/changelog.json "$APP/Contents/Resources/"  # Traditional Chin
 # From tools/bigram-trainer: the dictionary with the words McBopomofo lacks, replacing
 # McBopomofo's, and the context ranking model; the app falls back to unigrams without it.
 if [ -f "$TRAINED/data.txt" ]; then cp "$TRAINED/data.txt" "$APP/Contents/Resources/"; fi
+python3 ../../tools/compile-lexicon.py "$APP/Contents/Resources/data.txt" "$APP/Contents/Resources/data.txt.pklx"
 if [ -f "$TRAINED/bigram.bin" ]; then cp "$TRAINED/bigram.bin" "$APP/Contents/Resources/"; else echo "no $TRAINED/bigram.bin: building without context ranking"; fi
 if [ -f "$TRAINED/chars.bin" ]; then cp "$TRAINED/chars.bin" "$APP/Contents/Resources/"; fi
 if [ -f "$TRAINED/sentence.bin" ]; then cp "$TRAINED/sentence.bin" "$APP/Contents/Resources/"; fi  # optional: tools/lm-trainer

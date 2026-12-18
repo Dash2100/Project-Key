@@ -41,8 +41,18 @@ class SentenceModel {
   // schedule them like the thread that waits on them. Set it before the first call to a model.
   static void SetWorkerStart(void (*start)());
 
+  std::optional<uint32_t> tokenId(uint32_t codePoint) const;
   // Token ids for Han characters, or nullopt when one is outside the vocabulary.
   std::optional<std::vector<uint32_t>> encode(const std::vector<uint32_t>& codePoints) const;
+
+  // Per calling thread, for replay tools. A batch can contain many new prefixes.
+  struct InferenceStats {
+    size_t batches = 0, prefixes = 0;
+  };
+  static InferenceStats& inferenceStats() {
+    static thread_local InferenceStats stats;
+    return stats;
+  }
 
   struct Node {
     uint32_t slot = UINT32_MAX;       // index into Cache's key/value/output slabs
@@ -53,11 +63,11 @@ class SentenceModel {
     bool ephemeral = false;  // speculative branch (proposals/following): evicted before persistent prefixes
   };
   // Prefix of token ids -> its last position's state. Before a batch would take it past
-  // kCacheSize + kRunRows nodes, the ones no sentence the call has still to read needs go, the
+  // kCacheSize + 32 nodes, the ones no sentence the call has still to read needs go, the
   // longest unread first, only until there is room (log10Probabilities).
   struct Cache {
     struct Scratch {
-      std::vector<float> x, a, qkv, attended, out, hidden, weights, tokRow;
+      std::vector<float> x, a, out, hidden, weights, tokRow;
       ScratchBuffer<float> all, widened;
     };
     std::unordered_map<std::u32string, Node> nodes;
@@ -79,8 +89,6 @@ class SentenceModel {
       ScratchBuffer<float>().swap(scratch.widened);
       std::vector<float>().swap(scratch.x);
       std::vector<float>().swap(scratch.a);
-      std::vector<float>().swap(scratch.qkv);
-      std::vector<float>().swap(scratch.attended);
       std::vector<float>().swap(scratch.out);
       std::vector<float>().swap(scratch.hidden);
       std::vector<float>().swap(scratch.weights);
@@ -107,7 +115,12 @@ class SentenceModel {
   // The sentence is read again when the cache no longer has it; NaN past the model's context.
   double log10Next(const std::vector<uint32_t>& sentence, size_t length, uint32_t token, Cache& cache) const;
 
+  // Score only edges whose parent is cached. With a normalized softmax the
+  // remaining conditional probabilities cannot increase this log score.
+  double cachedLog10Bound(const std::vector<uint32_t>& sentence, Cache& cache) const;
+
  private:
+  double cachedNext(const Node& node, uint32_t token, Cache& cache) const;
   struct WeightMatrix {
     int rows = 0;
     int cols = 0;
@@ -135,6 +148,8 @@ class SentenceModel {
   uint32_t formatVersion_ = 0;
   uint32_t flags_ = 0;
   float selfNormLogZ_ = 0.0f;
+  void indexTokens(const std::vector<uint32_t>& codePoints);
+  std::vector<uint16_t> hanIds_;  // U+4E00 to U+9FFF, UINT16_MAX means absent
   std::vector<std::pair<uint32_t, uint32_t>> ids_;  // sorted (code point, token id)
   WeightMatrix tokenEmbedding_;
   std::vector<float> positionEmbedding_, lnfW_, lnfB_;

@@ -147,8 +147,7 @@ class ZhuyinModel : public LanguageModel {
   void setUserChoices(std::shared_ptr<UserChoices> choices) {
     userChoices_ = std::move(choices);
     fuzzyCache_.clear();
-    cache_.clear();
-    matchCache_.clear();
+    clearMatches();
   }
 
   std::vector<Unigram> lookup(const std::string& reading) {
@@ -169,18 +168,17 @@ class ZhuyinModel : public LanguageModel {
       }
       return unigrams;
     }
-    auto cached = cache_.find(reading);
-    if (cached != cache_.end()) return cached->second;
-    std::vector<Unigram> unigrams;
-    std::unordered_set<std::string> values;
-    for (const auto& [key, unigram] : matches(reading)) {
-      if (values.insert(unigram.value()).second) unigrams.push_back(unigram);
-    }
-    if (cache_.size() >= kCacheSize) cache_.clear();
-    return cache_.emplace(reading, std::move(unigrams)).first->second;
+    return matches(reading).words;
   }
 
-  const std::vector<std::pair<std::string, Unigram>>& matches(const std::string& reading) {
+  // The grid needs the distinct words. Learning needs the first matching
+  // reading for each word. Keep those together in the same score order.
+  struct MatchesByWord {
+    std::vector<Unigram> words;
+    std::vector<std::string> readings;
+  };
+
+  const MatchesByWord& matches(const std::string& reading) {
     auto cached = matchCache_.find(reading);
     if (cached != matchCache_.end()) return cached->second;
     std::vector<Typed> typed;
@@ -191,23 +189,31 @@ class ZhuyinModel : public LanguageModel {
       start = end + 1;
     }
     std::vector<std::pair<std::string, Unigram>> found;
-    std::string_view previous;
-    for (std::string_view row : lm_->rowsStartingWith(reading.substr(0, reading.find(IComposer::kAnyTone)))) {
-      std::string_view key = row.substr(0, row.find(' '));
-      if (key == previous) continue;
-      previous = key;
-      if (!Matches(typed, key)) continue;
-      std::string toned(key);
+    const std::string prefix = reading.substr(0, reading.find(IComposer::kAnyTone));
+    for (const auto& toned : lm_->matchingReadings(prefix, typed.size())) {
+      if (!Matches(typed, toned)) continue;
       for (Unigram& unigram : lm_->getUnigrams(toned)) {
         if (unigram.value() != toned) found.emplace_back(toned, std::move(unigram));
       }
     }
     std::stable_sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.second.score() > b.second.score(); });
-    if (matchCache_.size() >= kCacheSize) matchCache_.clear();
-    if (std::any_of(found.begin(), found.end(), [](const auto& match) { return IsMacro(match.second); })) {
-      macroReadings_.push_back(reading);
+    // A partial syllable may match thousands of entries. Keep the current
+    // result intact even when it alone exceeds the reuse budget.
+    if (matchCache_.size() >= kCacheSize || cachedWords_ + found.size() > kCacheSize) clearMatches();
+    auto& result = matchCache_[reading];
+    result.words.reserve(found.size());
+    result.readings.reserve(found.size());
+    std::unordered_set<std::string> values;
+    bool macro = false;
+    for (auto& [key, unigram] : found) {
+      macro |= IsMacro(unigram);
+      if (!values.insert(unigram.value()).second) continue;
+      result.words.push_back(std::move(unigram));
+      result.readings.push_back(std::move(key));
     }
-    return matchCache_.emplace(reading, std::move(found)).first->second;
+    if (macro) macroReadings_.push_back(reading);
+    cachedWords_ += result.words.capacity();
+    return result;
   }
 
   bool hasUnigrams(const std::string& reading) override {
@@ -226,16 +232,17 @@ class ZhuyinModel : public LanguageModel {
 
   void clearLookups() {
     decltype(fuzzyCache_)().swap(fuzzyCache_);
-    decltype(cache_)().swap(cache_);
-    decltype(matchCache_)().swap(matchCache_);
+    clearMatches();
     decltype(macroReadings_)().swap(macroReadings_);
   }
 
   void forgetMacros() {
     for (const std::string& reading : macroReadings_) {
       fuzzyCache_.erase(reading);
-      cache_.erase(reading);
-      matchCache_.erase(reading);
+      if (auto it = matchCache_.find(reading); it != matchCache_.end()) {
+        cachedWords_ -= it->second.words.capacity();
+        matchCache_.erase(it);
+      }
     }
     macroReadings_.clear();
   }
@@ -280,8 +287,12 @@ class ZhuyinModel : public LanguageModel {
   std::shared_ptr<UserChoices> userChoices_;
   bool abbreviated_, fuzzy_;
   std::unordered_map<std::string, std::vector<Unigram>> fuzzyCache_;
-  std::unordered_map<std::string, std::vector<Unigram>> cache_;
-  std::unordered_map<std::string, std::vector<std::pair<std::string, Unigram>>> matchCache_;
+  std::unordered_map<std::string, MatchesByWord> matchCache_;
+  size_t cachedWords_ = 0;
+  void clearMatches() {
+    decltype(matchCache_)().swap(matchCache_);
+    cachedWords_ = 0;
+  }
   std::vector<std::string> macroReadings_;
   std::unordered_map<std::string, std::string> mixedDisplays_;
 };
@@ -1043,8 +1054,9 @@ std::string ZhuyinComposer::ownReading(const std::string& reading, const std::st
                                        std::vector<std::string>*) const {
   if (reading.find(kAnyTone) == std::string::npos) return reading;
   auto& dictionary = static_cast<ZhuyinModel&>(*dictionary_);
-  for (const auto& [toned, unigram] : dictionary.matches(reading)) {
-    if (unigram.value() == word) return toned;
+  const auto& matches = dictionary.matches(reading);
+  for (size_t i = 0; i < matches.words.size(); ++i) {
+    if (matches.words[i].value() == word) return matches.readings[i];
   }
   return "";
 }

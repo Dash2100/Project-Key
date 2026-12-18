@@ -247,6 +247,7 @@ Copy-Item "$PSScriptRoot\..\..\core\data\changelog.json" "$Out\Settings10" -Forc
 # trained, the dictionary with the words McBopomofo lacks (replacing McBopomofo's)
 # and the context ranking model; the server falls back to unigrams without it.
 if (Test-Path "$Trained\data.txt") { Copy-Item "$Trained\data.txt" $Out } else { Copy-Item $Data $Out }
+Invoke-Native uv run --no-project --python 3.12 "$PSScriptRoot\..\..\tools\compile-lexicon.py" "$Out\data.txt" "$Out\data.txt.pklx"
 Copy-Item $Associated $Out  # derived from McBopomofo's data.txt, whichever dictionary is used
 Copy-Item "$Mcb\LICENSE.txt" "$Out\McBopomofo-LICENSE.txt"
 Copy-Item "$PSScriptRoot\..\..\core\data\emoji.txt", "$PSScriptRoot\..\..\core\data\EMOJI-NOTICE.txt" $Out  # the emoji, and the license of their annotations

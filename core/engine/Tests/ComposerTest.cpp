@@ -1,6 +1,7 @@
 // Usage: ComposerTest <path to data.txt>
 #undef NDEBUG  // the checks are asserts; Release builds (CMake on Linux) would drop them
 #include "SentenceModelFile.h"
+#include "common/Utf8.h"
 #include "TestDirectory.h"
 #include <algorithm>
 #include <cassert>
@@ -129,6 +130,7 @@ void testReleasedPages() {
   for (int pass = 0; pass < 2; pass++) {
     for (size_t offset : {size_t{0}, size_t{4096}, size_t{5} << 20, size - 4096}) {
       assert(readAt(file.data(), offset, 4096) == std::string(file.data() + offset, 4096));
+      assert(std::string_view(reads.view(file.data() + offset, 4096), 4096) == std::string_view(file.data() + offset, 4096));
       assert(readAt(file.data(), offset, 16) == std::string(16, static_cast<char>(offset >> 20)));
     }
   }
@@ -170,8 +172,14 @@ int main(int argc, char** argv) {
   auto lm = std::make_shared<ProjectKey::Lexicon>();
   lm->loadLanguageModel(argv[1]);
   assert(lm->isDataModelLoaded());
+  // The compact single-syllable index must preserve the dictionary scan's
+  // ordering, including all tones, before and after the first prior lookup.
+  const auto beforePriors = lm->singleReadingsStartingWith("ㄓ");
+  assert(!beforePriors.empty());
   // Distinguish rare readings from ordinary alternate pronunciations and grammatical particles.
   assert(lm->readingPrior("ㄕㄨㄟˋ", "說").rare);
+  assert(beforePriors == lm->singleReadingsStartingWith("ㄓ"));
+  for (auto key : beforePriors) assert(key.starts_with("ㄓ") && key.find('-') == std::string_view::npos);
   assert(!lm->readingPrior("ㄕㄨㄛ", "說").rare);
   assert(!lm->readingPrior("ㄕㄨㄟˋ", "睡").rare);
   assert(!lm->readingPrior("ㄓㄤˇ", "長").rare);
@@ -270,6 +278,13 @@ int main(int argc, char** argv) {
   composer.clear();
   type(composer, "ja");
   assert(composer.text() == "我們" && composer.readingCount() == 2);
+  // 我們 has two equal-score readings. The first stays attached to the
+  // deduplicated word, including after broad lookups evict the cached list.
+  assert(composer.ownReading("ㄨ*-ㄇ*", "我們") == "ㄨㄛˇ-ㄇㄣˊ");
+  for (const char* partial : {"ㄅ*", "ㄇ*", "ㄉ*", "ㄋ*", "ㄌ*", "ㄐ*", "ㄒ*", "ㄓ*", "ㄕ*", "ㄧ*"}) {
+    assert(composer.ownReading(partial, "我們").empty());
+  }
+  assert(composer.ownReading("ㄨ*-ㄇ*", "我們") == "ㄨㄛˇ-ㄇㄣˊ");
   composer.clear();
   type(composer, "rup w");
   assert(composer.text() == "今天");
@@ -389,6 +404,21 @@ int main(int argc, char** argv) {
   // The words are found in the file itself: each by its id, and no other.
   assert(bigram->id("第一") == 0u && bigram->id("列") == 1u && bigram->id("時") == 2u);
   assert(!bigram->id("第") && !bigram->id("") && !ProjectKey::Bigram().id("列"));
+  {
+    const std::string bucketsPath = tempPath("ComposerTest-buckets.bin");
+    std::vector<std::string> words{""};
+    for (int i = 1; i < 2048; ++i) words.push_back("詞" + std::to_string(i));
+    words.push_back(words[31]);
+    assert(ProjectKey::Bigram::save(bucketsPath, words, {}));
+    {
+      ProjectKey::Bigram buckets;
+      assert(buckets.load(bucketsPath));
+      for (size_t i = 0; i + 1 < words.size(); ++i) assert(buckets.id(words[i]) == i);
+      assert(!buckets.id("詞2048"));
+      assert(buckets.load(path) && !buckets.id(words[31]) && buckets.id("列") == 1u);
+    }
+    std::remove(bucketsPath.c_str());
+  }
   Composer contextual(lm, bigram);
   type(contextual, "2u4u xu,4g6");
   assert(contextual.text() == "第一列時");
@@ -512,12 +542,36 @@ int main(int argc, char** argv) {
   std::string sentencePath = tempPath("ComposerTest-sentence.bin");
   WriteSentenceModel(sentencePath, {"候", "選", "字", "自"}, nullptr);
   auto uniform = std::make_shared<ProjectKey::SentenceModel>();
+  // Exercise both ends of the dense range, a hole, and the sparse fallback.
+  {
+    std::vector<std::string> characters;
+    for (uint32_t cp = 0x4E00; cp < 0x6400; ++cp) characters.push_back(ProjectKey::EncodeUtf8(cp));
+    characters.push_back(ProjectKey::EncodeUtf8(0x9FFF));
+    characters.push_back(ProjectKey::EncodeUtf8(0x20000));
+    const std::string densePath = tempPath("ComposerTest-dense.bin");
+    WriteSentenceModel(densePath, characters, nullptr);
+    ProjectKey::SentenceModel dense;
+    assert(dense.load(densePath));
+    assert(dense.tokenId(0x4E00) == 5 && !dense.tokenId(0x6400));
+    assert(dense.tokenId(0x9FFF) == 5 + 0x1600 && dense.tokenId(0x20000) == 6 + 0x1600);
+    assert(dense.load(sentencePath));
+    assert(!dense.tokenId(0x4E00) && !dense.tokenId(0x20000));
+    std::remove(densePath.c_str());
+  }
   assert(uniform->load(sentencePath));
   assert(!uniform->encode(ProjectKey::CharModel::CodePoints("候選人")));
   auto ids = [&](const ProjectKey::SentenceModel& model, const char* text) { return *model.encode(ProjectKey::CharModel::CodePoints(text)); };
   ProjectKey::SentenceModel::Cache cache;
   double single = uniform->log10Probabilities({ids(*uniform, "候選字")}, cache)[0];
   assert(std::abs(single - 4 * std::log10(1.0 / 9)) < 1e-4);
+  // The bound can use a cached parent to score the differing token, but
+  // must not launch a batch or allocate the unobserved suffix.
+  const auto alternative = ids(*uniform, "候選自字");
+  const auto computed = cache.computed;
+  const auto batches = ProjectKey::SentenceModel::inferenceStats().batches;
+  const double bound = uniform->cachedLog10Bound(alternative, cache);
+  assert(cache.computed == computed && ProjectKey::SentenceModel::inferenceStats().batches == batches);
+  assert(bound < 0 && bound >= uniform->log10Probabilities({alternative}, cache).front());
   std::vector<double> batched = uniform->log10Probabilities({ids(*uniform, "候選"), ids(*uniform, "候選字"), ids(*uniform, "自")}, cache);
   assert(std::abs(batched[1] - single) < 1e-6 && std::abs(batched[0] - 3 * std::log10(1.0 / 9)) < 1e-4);
   ProjectKey::SentenceModel::Cache fresh;
@@ -628,6 +682,30 @@ int main(int argc, char** argv) {
   favoring->log10Probabilities({ids(*favoring, "候選")}, favoringCache);
   assert(favoring->log10Next(ids(*favoring, "候選"), 2, ids(*favoring, "自")[0], favoringCache) >
          favoring->log10Next(ids(*favoring, "候選"), 2, ids(*favoring, "字")[0], favoringCache) + 3);
+  // Shared prefixes span several batches and exceed the cache. Every
+  // sentence score must still include each edge and the end token once.
+  {
+    const auto alphabet = ids(*favoring, "候選字自");
+    std::vector<std::vector<uint32_t>> paths;
+    for (int n = 0; n < 256; ++n) {
+      std::vector<uint32_t> path;
+      for (int shift = 0; shift < 8; shift += 2) path.push_back(alphabet[(n >> shift) & 3]);
+      paths.push_back(std::move(path));
+    }
+    paths.push_back({});
+    paths.push_back(paths.front());
+    ProjectKey::SentenceModel::Cache shared;
+    const auto scores = favoring->log10Probabilities(paths, shared);
+    for (size_t i = 0; i < paths.size(); ++i) {
+      ProjectKey::SentenceModel::Cache isolated;
+      double expected = 0;
+      for (size_t j = 0; j <= paths[i].size(); ++j) {
+        const auto next = j == paths[i].size() ? ProjectKey::SentenceModel::kEndToken : paths[i][j];
+        expected += favoring->log10Next(paths[i], j, next, isolated);
+      }
+      assert(std::abs(scores[i] - expected) < 1e-5);
+    }
+  }
   // 誓 is far down ㄕˋ, past the words the walk takes up at a place, so none of its paths has it: the
   // model, asked what it expects there, proposes it.
   std::string proposingPath = tempPath("ComposerTest-sentence-propose.bin");
