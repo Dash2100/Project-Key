@@ -93,10 +93,56 @@ ComPtr<ID2D1SolidColorBrush> Brush(ID2D1RenderTarget* target, D2D1_COLOR_F color
   return brush;
 }
 
+DWORD WindowsBuild() {
+  static const DWORD build = [] {
+    // GetVersionEx reports what the manifest declares; ntdll reports the system.
+    using GetVersion = LONG(WINAPI*)(OSVERSIONINFOW*);
+    auto get = reinterpret_cast<GetVersion>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion"));
+    OSVERSIONINFOW info{sizeof(info)};
+    return get && get(&info) == 0 ? info.dwBuildNumber : 0;
+  }();
+  return build;
+}
+
+// Windows 11 rounds the corners and draws the border and shadow; its 22H2 brings the system backdrops.
+// Before them the windows take Windows 10's Fluent Design: square, edged in a 1px line, over Acrylic.
+bool RoundsCorners() {
+  return WindowsBuild() >= 22000;
+}
+
+bool HasSystemBackdrops() {
+  return WindowsBuild() >= 22621;
+}
+
+float PillRadius() {
+  return RoundsCorners() ? kPillRadius : 0;
+}
+
 // Setting::kAppearance: 0 深色, 1 Acrylic, 2 Mica, 3 Mica Alt, 4 淺色, 5 自動. The system
-// material it shows through: 1 Acrylic, 2 Mica, 3 Mica Alt, or 0 none.
+// material it shows through: 1 Acrylic, 2 Mica, 3 Mica Alt, or 0 none; Acrylic for the Micas before 22H2.
 int MaterialOf(int appearance) {
-  return appearance >= 1 && appearance <= 3 ? appearance : 0;
+  if (appearance < 1 || appearance > 3) return 0;
+  return HasSystemBackdrops() ? appearance : 1;
+}
+
+// Windows 10's Acrylic: the accent policy of SetWindowCompositionAttribute (undocumented; 1803 and later),
+// as its own Start and Action Center use. The window paints its tint (Fill) over the blur.
+void SetAccentAcrylic(HWND hwnd, bool on) {
+  struct AccentPolicy {
+    int state;  // 4 ACCENT_ENABLE_ACRYLICBLURBEHIND, 0 ACCENT_DISABLED
+    DWORD flags, gradient, animation;  // gradient: an AABBGGRR tint, all but clear under Fill's
+  };
+  struct CompositionData {
+    DWORD attribute;  // 19 WCA_ACCENT_POLICY
+    void* data;
+    SIZE_T size;
+  };
+  using SetComposition = BOOL(WINAPI*)(HWND, CompositionData*);
+  static const auto set = reinterpret_cast<SetComposition>(GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetWindowCompositionAttribute"));
+  if (!set) return;
+  AccentPolicy accent{on ? 4 : 0, 0, 0x01000000, 0};
+  CompositionData data{19, &accent, sizeof(accent)};
+  set(hwnd, &data);
 }
 
 // 淺色, or 自動 and the materials while apps are in Windows' light mode; read at each showing,
@@ -123,7 +169,7 @@ const Palette& PaletteOf(bool light) {
 
 // Windows 11 draws the rounded corners, the 1px border and the shadow; the
 // materials (Acrylic, Mica, Mica Alt) show behind transparent content, tinted
-// light or dark as the window is. Flyouts (CandidateWindow) use DWMWCP_ROUND (8px,
+// light or dark as the window is. Windows 10 ignores the attributes it lacks (DrawEdge draws the border). Flyouts (CandidateWindow) use DWMWCP_ROUND (8px,
 // OverlayCornerRadius); small tooltips/badges (ModeBadge) use DWMWCP_ROUNDSMALL (4px, ControlCornerRadius).
 void ApplyAppearance(HWND hwnd, int material, bool light, DWM_WINDOW_CORNER_PREFERENCE corners = DWMWCP_ROUND) {
   static constexpr DWM_SYSTEMBACKDROP_TYPE kBackdrops[] = {DWMSBT_NONE, DWMSBT_TRANSIENTWINDOW, DWMSBT_MAINWINDOW, DWMSBT_TABBEDWINDOW};
@@ -133,8 +179,12 @@ void ApplyAppearance(HWND hwnd, int material, bool light, DWM_WINDOW_CORNER_PREF
   uint32_t line = PaletteOf(light).line;
   COLORREF border = material ? DWMWA_COLOR_DEFAULT : RGB((line >> 16) & 0xff, (line >> 8) & 0xff, line & 0xff);
   DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &border, sizeof(border));
-  DWM_SYSTEMBACKDROP_TYPE backdrop = kBackdrops[material];
-  DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &backdrop, sizeof(backdrop));
+  if (HasSystemBackdrops()) {
+    DWM_SYSTEMBACKDROP_TYPE backdrop = kBackdrops[material];
+    DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &backdrop, sizeof(backdrop));
+  } else {
+    SetAccentAcrylic(hwnd, material != 0);
+  }
   MARGINS margins = material ? MARGINS{-1, -1, -1, -1} : MARGINS{0, 0, 0, 0};
   DwmExtendFrameIntoClientArea(hwnd, &margins);
 }
@@ -144,6 +194,14 @@ void ApplyAppearance(HWND hwnd, int material, bool light, DWM_WINDOW_CORNER_PREF
 D2D1_COLOR_F Fill(int material, bool light) {
   uint32_t background = PaletteOf(light).background;
   return material == 0 ? Color(background) : material == 1 ? Color(background, kAcrylicTint) : D2D1::ColorF(0, 0, 0, 0);
+}
+
+// Windows 10 edges its flyouts in a 1px line, which Windows 11 draws itself.
+void DrawEdge(ID2D1RenderTarget* target, float width, float height, float scale, bool light) {
+  if (RoundsCorners()) return;
+  float pixel = 1 / scale;
+  auto line = Brush(target, Color(PaletteOf(light).line));
+  target->DrawRectangle(D2D1::RectF(pixel / 2, pixel / 2, width - pixel / 2, height - pixel / 2), line.Get(), pixel);
 }
 
 void Cloak(HWND hwnd, BOOL on) {
@@ -685,6 +743,7 @@ void CandidateWindow::paint() {
     drawCandidates(target_.Get(), shownRowTop(), width);
     if (clip) target_->PopAxisAlignedClip();
   }
+  DrawEdge(target_.Get(), width, height, scale_, light_);
   if (target_->EndDraw() == D2DERR_RECREATE_TARGET) target_.Reset();
 }
 
@@ -729,9 +788,9 @@ void CandidateWindow::drawProof(ID2D1RenderTarget* target, const PanelContent& c
     float right = static_cast<float>(target->GetSize().width) - kProofRight;
     D2D1_RECT_F cap = D2D1::RectF(right - w, lineTop + (kProofLine - kKeyHeight) / 2, right, lineTop + (kProofLine + kKeyHeight) / 2);
     // A key: a face with a hairline edge, raised on a darker lip along its bottom (4px Win11 ControlCornerRadius).
-    D2D1_ROUNDED_RECT face = D2D1::RoundedRect(D2D1::RectF(cap.left + 0.25f, cap.top + 0.25f, cap.right - 0.25f, cap.bottom - 0.25f), kPillRadius, kPillRadius);
+    D2D1_ROUNDED_RECT face = D2D1::RoundedRect(D2D1::RectF(cap.left + 0.25f, cap.top + 0.25f, cap.right - 0.25f, cap.bottom - 0.25f), PillRadius(), PillRadius());
     auto lip = Brush(target, D2D1::ColorF(0, 0, 0, colors.lip));
-    target->DrawLine(D2D1::Point2F(cap.left + kPillRadius, cap.bottom + kKeyLip / 2), D2D1::Point2F(cap.right - kPillRadius, cap.bottom + kKeyLip / 2), lip.Get(), kKeyLip);
+    target->DrawLine(D2D1::Point2F(cap.left + PillRadius(), cap.bottom + kKeyLip / 2), D2D1::Point2F(cap.right - PillRadius(), cap.bottom + kKeyLip / 2), lip.Get(), kKeyLip);
     auto faceFill = Brush(target, Color(colors.muted, 0.16f));
     target->FillRoundedRectangle(face, faceFill.Get());
     auto edge = Brush(target, Color(colors.muted, 0.35f));
@@ -804,7 +863,7 @@ void CandidateWindow::drawCandidates(ID2D1RenderTarget* target, float top, float
   const Palette& colors = PaletteOf(light_);
   if (!IsEmpty(pill)) {
     auto fill = Brush(target, content_->selectedRow >= 0 ? Color(content_->excluding ? kDanger : gTheme.load().accent) : Color(colors.text, kGuessAlpha));
-    target->FillRoundedRectangle(D2D1::RoundedRect(pill, kPillRadius, kPillRadius), fill.Get());
+    target->FillRoundedRectangle(D2D1::RoundedRect(pill, PillRadius(), PillRadius()), fill.Get());
   }
   auto text = Brush(target, Color(colors.text));
   auto white = Brush(target, D2D1::ColorF(1, 1, 1, 1));
@@ -822,7 +881,7 @@ void CandidateWindow::drawCandidates(ID2D1RenderTarget* target, float top, float
       if (!on && hover_.kind == PanelHit::kCandidate && hover_.row == static_cast<int>(r) && hover_.index == static_cast<int>(i)) {
         auto hover = Brush(target, Color(colors.text, kHoverAlpha));
         D2D1_RECT_F cell = D2D1::RectF(x, cellTop, x + cells_[r][i].width, cellTop + kCellHeight);
-        target->FillRoundedRectangle(D2D1::RoundedRect(cell, kPillRadius, kPillRadius), hover.Get());
+        target->FillRoundedRectangle(D2D1::RoundedRect(cell, PillRadius(), PillRadius()), hover.Get());
       }
       Line word = Measure(fonts_, candidate, fonts_.candidate());
       float wordTop = cellTop + kCellTop + (kCellLine - word.height) / 2;
@@ -1193,6 +1252,7 @@ void ModeBadge::paint() {
     auto text = Brush(target_.Get(), Color(PaletteOf(light_).text));
     drawContent(target_.Get(), width, text.Get());
   }
+  DrawEdge(target_.Get(), width, client.bottom / scale_, scale_, light_);
   if (target_->EndDraw() == D2DERR_RECREATE_TARGET) target_.Reset();
 }
 
@@ -1288,7 +1348,7 @@ void ModeBadge::render() {
   float width = size_.cx / scale;
   target->BeginDraw();
   target->Clear(D2D1::ColorF(0, 0, 0, 0));
-  D2D1_ROUNDED_RECT shape = D2D1::RoundedRect(D2D1::RectF(0.25f, 0.25f, width - 0.25f, kBadgeSide - 0.25f), kPillRadius, kPillRadius);
+  D2D1_ROUNDED_RECT shape = D2D1::RoundedRect(D2D1::RectF(0.25f, 0.25f, width - 0.25f, kBadgeSide - 0.25f), PillRadius(), PillRadius());
   const Palette& colors = PaletteOf(light_);
   auto fill = Brush(target.Get(), Color(colors.background));
   target->FillRoundedRectangle(shape, fill.Get());
