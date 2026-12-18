@@ -43,6 +43,16 @@ using namespace ProjectKey;
 
 namespace {
 
+// A text setting under HKCU\Software\ProjectKey; empty when there is none.
+std::string RegistryText(const char* name) {
+  wchar_t text[256];
+  DWORD size = sizeof(text);
+  if (RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, Widen(name).c_str(), RRF_RT_REG_SZ, nullptr, text, &size) != ERROR_SUCCESS) {
+    return {};
+  }
+  return Narrow(text);
+}
+
 // Settings as DWORD values under HKCU\Software\ProjectKey, named as on macOS.
 // Cached in memory and invalidated via RegNotifyChangeKeyValue so keystrokes do zero registry opens.
 class RegistrySettings : public Settings {
@@ -103,15 +113,7 @@ class RegistrySettings : public Settings {
     }
     return out;
   }
-  std::string customSelectionKeys() const override {
-    wchar_t text[32];
-    DWORD size = sizeof(text);
-    if (RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, Widen(kCustomSelectionKeys).c_str(), RRF_RT_REG_SZ, nullptr, text, &size) !=
-        ERROR_SUCCESS) {
-      return {};
-    }
-    return Narrow(text);
-  }
+  std::string customSelectionKeys() const override { return RegistryText(kCustomSelectionKeys); }
   void set(Setting setting, int value) override {
     DWORD v = static_cast<DWORD>(value);
     RegSetKeyValueW(HKEY_CURRENT_USER, kSettingsKey, Widen(Name(setting)).c_str(), REG_DWORD, &v, sizeof(v));
@@ -347,11 +349,11 @@ class Dictation {
     requests_++;
     wake_.notify_all();
   }
-  // false when the microphone cannot be opened.
+  // From the microphone the settings app chose (its 麥克風), or the default; false when it cannot be opened.
   bool record() {
 #ifdef PROJECTKEY_ADVANCED_MODEL
     std::lock_guard lock(microphoneLock_);
-    return loaded() && microphone_.start(sampleRate_);
+    return loaded() && microphone_.start(sampleRate_, RegistryText("Microphone"));
 #else
     return false;
 #endif

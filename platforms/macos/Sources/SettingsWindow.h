@@ -64,6 +64,7 @@ FOUNDATION_EXPORT NSString *const PKSimplifiedKeyboardLayoutKey;  // 簡體中�
 FOUNDATION_EXPORT NSString *const PKDictationKey;          // 語音輸入: holding DictationKey (default right ⌥) records, and what was said is typed
 FOUNDATION_EXPORT NSString *const PKDictationKeyCodeKey;   // 語音輸入鍵: keyCode (default kVK_RightOption)
 FOUNDATION_EXPORT NSString *const PKDictationModifiersKey; // 語音輸入鍵: NSEventModifierFlags (default 0)
+FOUNDATION_EXPORT NSString *const PKMicrophoneKey;         // 麥克風: the name of the one dictation records from (Microphone::Names); none for the default
 FOUNDATION_EXPORT NSString *const PKSpeechModelKey;        // 語音模型: 0 台灣黑熊 BlackBear-ASR, 1 Qwen3-ASR (Setting::kSpeechModel)
 FOUNDATION_EXPORT NSString *const PKCheckForUpdatesKey;    // the input method asks GitHub for a newer release daily, offered in its menu
 
@@ -93,9 +94,8 @@ FOUNDATION_EXPORT NSString *const PKSyncTabInterceptNotification;      // settin
 FOUNDATION_EXPORT NSString *const PKQueryTabPermissionNotification;    // settings app asks ProjectKey.app for permission state
 FOUNDATION_EXPORT NSString *const PKRequestTabPermissionNotification;  // settings app asks ProjectKey.app to prompt macOS permissions
 FOUNDATION_EXPORT NSString *const PKTabPermissionStatusNotification;   // ProjectKey.app replies with accessibility/active booleans
-FOUNDATION_EXPORT NSString *const PKQueryMicrophoneNotification;      // settings app asks ProjectKey.app whether it may record
-FOUNDATION_EXPORT NSString *const PKRequestMicrophoneNotification;    // settings app asks ProjectKey.app to ask macOS for the microphone
-FOUNDATION_EXPORT NSString *const PKMicrophoneStatusNotification;     // ProjectKey.app replies with a granted boolean
+FOUNDATION_EXPORT NSString *const PKQueryMicrophonesNotification;     // settings app asks ProjectKey.app which microphones it can record from
+FOUNDATION_EXPORT NSString *const PKMicrophonesNotification;          // ProjectKey.app replies with their names
 FOUNDATION_EXPORT NSString *const PKOpenSettingsNotification;          // ProjectKey.app asks Project Key 設定.app to show settings
 FOUNDATION_EXPORT NSString *const PKOpenWelcomeNotification;           // ProjectKey.app asks Project Key 設定.app to show welcome
 // The input method's defaults: the standard ones in the input method, its domain in the settings app.

@@ -1,5 +1,4 @@
 #import <ApplicationServices/ApplicationServices.h>
-#import <AVFoundation/AVFoundation.h>
 #import <Carbon/Carbon.h>
 #import <IOKit/hidsystem/IOHIDLib.h>
 #import <IOKit/hidsystem/IOHIDParameter.h>
@@ -203,10 +202,12 @@ class Dictation {
     on_ = on;
     reload();
   }
-  // NO when the microphone cannot be opened, or the user has not allowed it.
+  // From the microphone the settings chose (PKMicrophoneKey), or the default; NO when it cannot be
+  // opened, or the user has not allowed it.
   bool record() {
 #ifdef PROJECTKEY_ADVANCED_MODEL
-    return loaded() && microphone_.start(sampleRate_);
+    NSString *name = [PKDefaults() stringForKey:PKMicrophoneKey];
+    return loaded() && microphone_.start(sampleRate_, name ? name.UTF8String : "");
 #else
     return false;
 #endif
@@ -701,12 +702,15 @@ class TabEventTap {
   double suppressedTabTimestampSec_ = 0.0;
 };
 
-// Whether this process may record, for the settings app's 麥克風權限 (PKQueryMicrophoneNotification).
-static void PublishMicrophoneStatus() {
-  BOOL granted = [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio] == AVAuthorizationStatusAuthorized;
-  [NSDistributedNotificationCenter.defaultCenter postNotificationName:PKMicrophoneStatusNotification
+// The microphones this process records from (Microphone.h), for the settings app's 麥克風.
+static void PublishMicrophones() {
+  NSMutableArray<NSString *> *names = [NSMutableArray array];
+#ifdef PROJECTKEY_ADVANCED_MODEL
+  for (const std::string &name : ProjectKey::Microphone::Names()) [names addObject:@(name.c_str())];
+#endif
+  [NSDistributedNotificationCenter.defaultCenter postNotificationName:PKMicrophonesNotification
                                                                object:nil
-                                                             userInfo:@{@"granted" : @(granted)}
+                                                             userInfo:@{@"names" : names}
                                                    deliverImmediately:YES];
 }
 
@@ -739,19 +743,8 @@ ProjectKey::Environment &SharedEnvironment() {
         ProjectKey::DiagLog::Shared().record(ProjectKey::DiagEvent::kReloadModels);
         Dictation::Shared().sync(env->settings->flag(ProjectKey::Setting::kDictation));
       }];
-      // The microphone is this process's to ask for (Microphone.h records here), not the settings app's.
-      [center addObserverForName:PKQueryMicrophoneNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *) {
-        PublishMicrophoneStatus();
-      }];
-      [center addObserverForName:PKRequestMicrophoneNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *) {
-        if ([AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio] != AVAuthorizationStatusNotDetermined) {
-          // macOS asks only once; after that only System Settings can allow it.
-          [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"]];
-          return;
-        }
-        [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL) {
-          dispatch_async(dispatch_get_main_queue(), ^{ PublishMicrophoneStatus(); });
-        }];
+      [center addObserverForName:PKQueryMicrophonesNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *) {
+        PublishMicrophones();
       }];
       TabEventTap::Shared().startObservers();
     }

@@ -313,7 +313,6 @@ inline constexpr const char* messages[][4] = {
     {"快速加入", "快速添加", "Quick add", "すばやく追加"},
     {"要求權限…", "要求权限…", "Request access…", "アクセスを要求…"},
     {"輔助使用權限", "辅助使用权限", "Accessibility access", "アクセシビリティの許可"},
-    {"麥克風權限", "麦克风权限", "Microphone access", "マイクの許可"},
     {"麥克風", "麦克风", "Microphone", "マイク"},
     {"已授權", "已许可", "Allowed", "許可済み"},
     {"未授權", "未许可", "Not allowed", "未許可"},

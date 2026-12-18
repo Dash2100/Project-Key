@@ -270,10 +270,8 @@ public sealed partial class MainWindow : Window {
       Dictation.OffContent = tr("關閉");
       Dictation.OnContent = tr("開啟");
       DictationKeyCard.Header = tr("語音輸入鍵");
+      MicrophoneCard.Header = tr("麥克風");
       Localized115.Text = tr("辨識模型");
-      MicrophoneCard.Header = tr("麥克風權限");
-      MicrophoneSettings.Content = tr("開啟設定");
-      MicrophoneStatus.Text = tr(MicrophoneAllowed() ? "已授權" : "未授權");
       Localized116.Description = tr("語音輸入使用的模型；可兩個都下載，切換後立即改用");
       Localized116.Header = tr("語音模型");
       Localized117.Text = tr("顯示與排列");
@@ -522,7 +520,7 @@ public sealed partial class MainWindow : Window {
       ModePerAppCard.IsEnabled = canRemember;
       ShowWidthFillCard.IsEnabled = fullWidthToggle && ShowModeBadge.IsOn;
       BadgeColorCard.IsEnabled = ShowModeOnFocusCard.IsEnabled = ShowModeBadge.IsOn;
-      DictationKeyCard.IsEnabled = Dictation.IsOn;
+      DictationKeyCard.IsEnabled = MicrophoneCard.IsEnabled = Dictation.IsOn;
       FuzzySoundsCard.IsEnabled = chinese;
       EnglishPhraseFirstCard.Visibility = ZhuyinToEnglish.IsOn ? Visibility.Visible : Visibility.Collapsed;
       TabSwitchesModeCard.IsEnabled = EnglishMode.IsOn && (ZhuyinToEnglish.IsOn || EnglishToZhuyin.IsOn);
@@ -559,20 +557,44 @@ public sealed partial class MainWindow : Window {
     SpeechModelChoice.SelectionChanged += (_, _) => SendToServer(11);  // Protocol.h: Request::kReloadModels loads the one chosen
     CheckForReleases(AddOnReleases(BlackBearSpeech, BlackBearModel));
     CheckForReleases(AddOnReleases(QwenSpeech, QwenModel));
+    ListMicrophones();
+    showDefaults.Add(() => MicrophoneChoice.SelectedIndex = 0);
 #endif
     LoadBundledChangelog();
     CheckForUpdate();
 
     Activated += (_, args) => {
       if (args.WindowActivationState == WindowActivationState.Deactivated) StopKeyRecording();
-    MicrophoneSettings.Click += (_, _) => Process.Start(new ProcessStartInfo("ms-settings:privacy-microphone") { UseShellExecute = true });
-    Activated += (_, args) => {  // back from Settings
-      if (args.WindowActivationState != WindowActivationState.Deactivated)
-        MicrophoneStatus.Text = InterfaceLanguage.Text(MicrophoneAllowed() ? "已授權" : "未授權");
-    };
     };
     Closed += (_, _) => StopKeyRecording();
     WindowFit.Follow(this, Root, Width, fitWorkArea: true);
+  }
+
+  // 麥克風: 跟隨系統, saved as no value, then the microphones by the name the server opens them by
+  // (their endpoints' friendly names, core/engine/speech/Microphone.h), and the saved one while it is
+  // unplugged.
+  private async void ListMicrophones() {
+    string saved;
+    using (RegistryKey? key = Registry.CurrentUser.OpenSubKey(Key)) saved = key?.GetValue("Microphone") as string ?? "";
+    var names = new List<string>();
+    try {
+      var devices = await Windows.Devices.Enumeration.DeviceInformation.FindAllAsync(Windows.Media.Devices.MediaDevice.GetAudioCaptureSelector());
+      names.AddRange(devices.Select(device => device.Name));
+    } catch (COMException ex) {
+      Debug.WriteLine($"cannot list the microphones: {ex.Message}");  // 跟隨系統 alone, which still records
+    }
+    if (saved != "" && !names.Contains(saved)) names.Add(saved);
+    var system = new ComboBoxItem { Content = InterfaceLanguage.Text("跟隨系統") };
+    languageRefresh.Add(() => system.Content = InterfaceLanguage.Text("跟隨系統"));
+    MicrophoneChoice.Items.Add(system);
+    foreach (string name in names) MicrophoneChoice.Items.Add(name);
+    MicrophoneChoice.SelectedIndex = names.IndexOf(saved) + 1;  // 跟隨系統 when nothing is saved
+    MicrophoneChoice.SelectionChanged += (_, _) => {
+      if (restoring || MicrophoneChoice.SelectedIndex < 0) return;
+      using RegistryKey key = Registry.CurrentUser.CreateSubKey(Key);
+      if (MicrophoneChoice.SelectedItem is string name) key.SetValue("Microphone", name, RegistryValueKind.String);
+      else key.DeleteValue("Microphone", throwOnMissingValue: false);
+    };
   }
 
   private void StopKeyRecording() {
@@ -581,15 +603,6 @@ public sealed partial class MainWindow : Window {
 
   private void ArrangeInputGroups(object sender, SizeChangedEventArgs args) {
     bool narrow = args.NewSize.Width < 650;
-  // Whether the server (an unpackaged desktop app) may record. Windows shows desktop apps no prompt:
-  // they record unless 麥克風存取 or 讓桌面應用程式存取麥克風 is off in Settings › Privacy.
-  private static bool MicrophoneAllowed() {
-    const string Store = @"SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone";
-    using RegistryKey? device = Registry.LocalMachine.OpenSubKey(Store);
-    using RegistryKey? desktop = Registry.CurrentUser.OpenSubKey(Store + @"\NonPackaged");
-    return device?.GetValue("Value") as string != "Deny" && desktop?.GetValue("Value") as string != "Deny";
-  }
-
     Grid.SetColumnSpan(ZhuyinSettings, narrow ? 2 : 1);
     Grid.SetColumnSpan(PinyinSettings, narrow ? 2 : 1);
     Grid.SetColumn(PinyinSettings, narrow ? 0 : 1);
@@ -2722,14 +2735,13 @@ internal static class InterfaceLanguage {
     ["快速加入"] = new[] { "快速添加", "Quick add", "すばやく追加" },
     ["要求權限…"] = new[] { "要求权限…", "Request access…", "アクセスを要求…" },
     ["輔助使用權限"] = new[] { "辅助使用权限", "Accessibility access", "アクセシビリティの許可" },
+    ["麥克風"] = new[] { "麦克风", "Microphone", "マイク" },
     ["已授權"] = new[] { "已许可", "Allowed", "許可済み" },
     ["未授權"] = new[] { "未许可", "Not allowed", "未許可" },
     ["請先切換至 Project Key"] = new[] { "请先切换至 Project Key", "Switch to Project Key first", "先に Project Key に切り替えてください" },
     ["防止 Electron 等 App 誤觸 ⇥"] = new[] { "防止 Electron 等 App 误触 ⇥", "Prevent unintended Tab actions in Electron and other apps", "Electron などのアプリで意図しない Tab 操作を防ぐ" },
     ["在系統層級攔截 ⇥，避免轉換或送出時同時觸發 App 的 Tab 動作；需授予「輔助使用」權限"] = new[] { "在系统层级拦截 ⇥，避免转换或提交时同时触发 App 的 Tab 动作；需授予“辅助使用”权限", "Intercept Tab during conversion or commit so the app doesn’t also respond. Requires Accessibility access.", "変換や確定時にアプリ側の Tab 操作を防ぎます。アクセシビリティの許可が必要です。" },
     ["僅在有組字或出現 ⇥ 轉換提示時攔截 ⇥，一般按 ⇥ 不受影響"] = new[] { "仅在有组字或出现 ⇥ 转换提示时拦截 ⇥，一般按 ⇥ 不受影响", "Only intercept Tab during composition or when a conversion hint appears.", "入力中または変換のヒントが表示されたときだけ Tab を処理します。" },
-    ["麥克風權限"] = new[] { "麦克风权限", "Microphone access", "マイクの許可" },
-    ["麥克風"] = new[] { "麦克风", "Microphone", "マイク" },
     ["無法加入，請到「設定 > 時間與語言 > 語言與地區」新增鍵盤"] = new[] { "无法添加，请到“设置 > 时间与语言 > 语言与地区”新增键盘", "Couldn’t add the keyboard. Go to Settings > Time & language > Language & region.", "キーボードを追加できませんでした。「設定」>「時刻と言語」>「言語と地域」で追加してください。" },
     ["未安裝"] = new[] { "未安装", "Not installed", "未インストール" },
     ["已安裝"] = new[] { "已安装", "Installed", "インストール済み" },
