@@ -63,6 +63,9 @@
 #include <fcitx-utils/key.h>
 
 #include "Rows.h"
+#ifdef PROJECTKEY_ADVANCED_MODEL
+#include "speech/Microphone.h"
+#endif
 #include "Diagnostics.h"
 #include "model/LearningRecords.h"
 #include "Messages.h"
@@ -1478,7 +1481,14 @@ int main(int argc, char** argv) {
     if (QString(section.title) == "一般設定") form->addRow("介面語言", LanguageChoice(window));
     QComboBox* shape = nullptr;
     QComboBox* legends = nullptr;
-    for (const Row& row : section.rows) {
+    for (const Row& listed : section.rows) {
+#ifdef PROJECTKEY_ADVANCED_MODEL
+      const Row& row = listed.kind == Row::kMicrophone
+                           ? MicrophoneChoice(listed, ProjectKey::Microphone::Names(), Text(config.value(listed.key)).toStdString())
+                           : listed;
+#else
+      const Row& row = listed;
+#endif
       QString key = row.key;
       if (row.kind == Row::kHeading) {
         if (row.section == Row::Section::Zhuyin || row.section == Row::Section::Pinyin) {
@@ -1690,18 +1700,6 @@ int main(int argc, char** argv) {
           }
         });
         form->addRow(label(row.title), show);
-      } else if (row.kind == Row::kSoundSettings) {
-        if (SoundSettingsCommands().empty()) continue;
-        auto* open = new QPushButton("開啟設定");
-        QObject::connect(open, &QPushButton::clicked, [open] {
-          for (const auto& command : SoundSettingsCommands()) {
-            QStringList arguments;
-            for (size_t i = 1; i < command.size(); i++) arguments << QString::fromStdString(command[i]);
-            if (QProcess::startDetached(QString::fromStdString(command[0]), arguments)) return;
-          }
-          open->setText(Interface::Tr("無法開啟"));
-        });
-        form->addRow(label(row.title), open);
       } else if (row.kind == Row::kRestore) {
         auto* restore = new QPushButton("恢復…");
         restore->setEnabled(available);

@@ -21,6 +21,9 @@
 #include <vector>
 
 #include "Rows.h"
+#ifdef PROJECTKEY_ADVANCED_MODEL
+#include "speech/Microphone.h"
+#endif
 #include "Diagnostics.h"
 #include "model/LearningRecords.h"
 #include "Messages.h"
@@ -1720,7 +1723,12 @@ void Activate(GtkApplication* app) {
       filled = true;
     };
     std::map<std::string, GtkWidget*> statsChoices;
-    for (const Row& row : section.rows) {
+    for (const Row& listed : section.rows) {
+#ifdef PROJECTKEY_ADVANCED_MODEL
+      const Row& row = listed.kind == Row::kMicrophone ? MicrophoneChoice(listed, ProjectKey::Microphone::Names(), text(listed.key)) : listed;
+#else
+      const Row& row = listed;
+#endif
       GtkWidget* widget = nullptr;
       if (row.kind == Row::kHeading) {
         if (filled) {
@@ -1889,22 +1897,6 @@ void Activate(GtkApplication* app) {
                          })),
                          nullptr);
         adw_action_row_add_suffix(ADW_ACTION_ROW(widget), show);
-      } else if (row.kind == Row::kSoundSettings) {
-        if (SoundSettingsCommands().empty()) continue;
-        widget = adw_action_row_new();
-        GtkWidget* open = gtk_button_new_with_label("開啟設定");
-        gtk_widget_set_valign(open, GTK_ALIGN_CENTER);
-        g_signal_connect(open, "clicked", G_CALLBACK((+[](GtkButton* button, gpointer) {
-                           for (const auto& command : SoundSettingsCommands()) {
-                             std::vector<char*> argv;
-                             for (const auto& word : command) argv.push_back(const_cast<char*>(word.c_str()));
-                             argv.push_back(nullptr);
-                             if (g_spawn_async(nullptr, argv.data(), nullptr, G_SPAWN_DEFAULT, nullptr, nullptr, nullptr, nullptr)) return;
-                           }
-                           gtk_button_set_label(button, Interface::Tr("無法開啟"));
-                         })),
-                         nullptr);
-        adw_action_row_add_suffix(ADW_ACTION_ROW(widget), open);
       } else if (row.kind == Row::kRestore) {
         widget = adw_action_row_new();
         GtkWidget* restore = gtk_button_new_with_label("恢復…");

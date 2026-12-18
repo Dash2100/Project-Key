@@ -12,10 +12,9 @@
 #include <memory>
 #include <sys/file.h>
 #include <fcntl.h>
-#include <unistd.h>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
+#include <list>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -662,51 +661,16 @@ inline std::pair<size_t, size_t> FindLayout(const std::vector<InputMethod>& meth
   return {0, 0};
 }
 
-// program's full path: in PATH, or among the Flatpak apps' commands, which are off PATH outside a
-// session that adds them; empty when it is in neither.
-inline std::string FindProgram(const std::string& program) {
-  const char* path = std::getenv("PATH");
-  std::string dirs = path ? path : "";
-  if (std::filesystem::path data = UserData(); !data.empty()) dirs += ":" + (data.parent_path() / "flatpak/exports/bin").string();
-  dirs += ":/var/lib/flatpak/exports/bin";
-  for (size_t start = 0; start <= dirs.size();) {
-    size_t end = std::min(dirs.find(':', start), dirs.size());
-    std::string file = dirs.substr(start, end - start) + "/" + program;
-    if (end > start && access(file.c_str(), X_OK) == 0) return file;
-    start = end + 1;
-  }
-  return {};
-}
-
-// The desktop's sound settings, where the microphone is chosen and unmuted. Linux asks Fcitx5 for no
-// microphone permission, so this is what 麥克風 opens: those installed, to try in order, each
-// program by its full path. Empty when none is, and the row is left out.
-inline std::vector<std::vector<std::string>> SoundSettingsCommands() {
-  std::vector<std::vector<std::string>> candidates = {
-      {"gnome-control-center", "sound"}, {"pwvucontrol"}, {"com.saivert.pwvucontrol"},
-      {"pavucontrol"}, {"org.pulseaudio.pavucontrol"}, {"pavucontrol-qt"}};
-  const char* desktop = std::getenv("XDG_CURRENT_DESKTOP");
-  if (desktop && std::strstr(desktop, "KDE")) candidates.insert(candidates.begin(), {"systemsettings", "kcm_pulseaudio"});
-  std::vector<std::vector<std::string>> installed;
-  for (auto& command : candidates) {
-    std::string program = FindProgram(command[0]);
-    if (program.empty()) continue;
-    command[0] = program;
-    installed.push_back(std::move(command));
-  }
-  return installed;
-}
-
 struct Row {
   // kHeading begins another group on the page, under its title; an empty title for none.
   // kInputMethod shares a line with the preceding language toggle.
   enum Kind {
     kToggle, kChoice, kStats, kKey, kShortcut, kLearningRecords, kEditPhrases, kShowFolder, kRestore, kSpeechModel, kHeading, kInputMethod,
-    kSoundSettings,  // 開啟設定: the first of SoundSettingsCommands that launches
+    kMicrophone,  // 麥克風: a kChoice of the microphones there are (MicrophoneChoice)
     kThemeColor,  // a swatch for each of values, then the color CustomThemeColor keeps (ThemeSwatches)
     kSelectionKeys,  // 自訂選字鍵's field: saved once SelectionKeysError finds nothing wrong, which it shows otherwise
   } kind;
-  const char* key;  // empty for kLearningRecords, kShowFolder, kRestore, kSoundSettings and kHeading; the file's name for kEditPhrases
+  const char* key;  // empty for kLearningRecords, kShowFolder, kRestore and kHeading; the file's name for kEditPhrases
   const char* title;
   const char* detail = nullptr;              // a line under the row
   std::vector<const char*> values = {};      // kChoice: the config's names for its options
@@ -722,6 +686,26 @@ struct Row {
     return heading;
   }
 };
+
+// 麥克風's row as the kChoice it is shown as: 跟隨系統, saved as empty, then the microphones by name
+// (Microphone::Names), and the saved one too while it is unplugged. Kept as long as the windows that
+// show it, which hold on to the row.
+inline const Row& MicrophoneChoice(const Row& row, const std::vector<std::string>& names, const std::string& saved) {
+  static std::list<std::string> texts;
+  static std::list<Row> choices;
+  Row& choice = choices.emplace_back(row);
+  choice.kind = Row::kChoice;
+  choice.values = {""};
+  choice.shown = {"跟隨系統"};
+  auto add = [&](const std::string& name) {
+    const char* text = texts.emplace_back(name).c_str();
+    choice.values.push_back(text);
+    choice.shown.push_back(text);
+  };
+  for (const std::string& name : names) add(name);
+  if (!saved.empty() && std::find(names.begin(), names.end(), saved) == names.end()) add(saved);
+  return choice;
+}
 
 inline const std::vector<const char*> kZhuyinLayouts = {"大千", "倚天", "許氏", "倚天 26 鍵", "IBM"};
 
@@ -988,7 +972,7 @@ inline const std::vector<Group>& Groups() {
            {Row::kHeading, "", "錄音"},
            {Row::kToggle, "Dictation", "語音輸入（Beta）", "按住語音輸入鍵說話，放開後輸入；連按兩下則持續錄音"},
            {Row::kKey, "DictationKey", "語音輸入鍵", "開啟語音輸入時只用來錄音，App 收不到", {}, {}, "Dictation"},
-           {Row::kSoundSettings, "", "麥克風"},
+           {Row::kMicrophone, "Microphone", "麥克風", nullptr, {}, {}, "Dictation"},
            {Row::kHeading, "", "辨識模型"},
            {Row::kChoice, "SpeechModel", "語音模型", "語音輸入使用的模型；可兩個都下載，切換後立即改用", {"台灣黑熊", "Qwen3-ASR"}},
            // AddOnRow: its version, or a download

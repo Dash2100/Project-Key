@@ -255,6 +255,8 @@ FCITX_CONFIGURATION(
     fcitx::Option<fcitx::Key, fcitx::KeyConstrain> dictationKey{
         this, "DictationKey", "語音輸入鍵", fcitx::Key(FcitxKey_Alt_R),
         fcitx::KeyConstrain({fcitx::KeyConstrainFlag::AllowModifierLess, fcitx::KeyConstrainFlag::AllowModifierOnly})};
+    // The microphone dictation records from, by its name (Microphone::Names); empty for the system's default.
+    fcitx::Option<std::string> microphone{this, "Microphone", "麥克風", ""};
     // The proof mode Ctrl+Shift+P turns back on; -1 until it is first toggled.
     fcitx::HiddenOption<int> proofPreviewLastOn{this, "ProofPreviewLastOn", "", -1};
     fcitx::HiddenOption<int> choosingProofLastOn{this, "ChoosingProofLastOn", "", -1};
@@ -868,10 +870,10 @@ class Dictation {
     requests_++;
     wake_.notify_all();
   }
-  // false when the microphone cannot be opened.
-  bool record() {
+  // From the microphone of that name, or the default; false when it cannot be opened.
+  bool record(const std::string& microphone) {
 #ifdef PROJECTKEY_ADVANCED_MODEL
-    return loaded() && microphone_.start(sampleRate_);
+    return loaded() && microphone_.start(sampleRate_, microphone);
 #else
     return false;
 #endif
@@ -1465,7 +1467,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
   bool dictate(DictationStep step, fcitx::InputContext& ic) {
     switch (step) {
       case DictationStep::kRecord: {
-        if (!dictation_.record()) return false;
+        if (!dictation_.record(*config_.microphone)) return false;
         dictating_ = ic.watch();
         // Kept, not destroyed, between recordings: the tick may stop the recording it runs for.
         uint64_t next = fcitx::now(CLOCK_MONOTONIC) + kDictationTickUs;

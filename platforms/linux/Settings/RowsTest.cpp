@@ -1,6 +1,7 @@
 // GTK and Qt share page placement and the rules for disabling incompatible controls.
 #undef NDEBUG
 #include <cassert>
+#include <cstring>
 #include <map>
 #include <string>
 #include "Rows.h"
@@ -13,31 +14,16 @@ int main() {
   char temp[] = "/tmp/projectkey-rows-XXXXXX";
   assert(mkdtemp(temp) && setenv("XDG_DATA_HOME", temp, 1) == 0);
   {
-    // 麥克風 opens only sound settings that are installed, the desktop's own first.
-    std::string bin = std::string(temp) + "/bin";
-    std::filesystem::create_directory(bin);
-    for (auto program : {"pavucontrol", "systemsettings"}) {
-      std::ofstream(bin + "/" + program) << "#!/bin/sh\n";
-      std::filesystem::permissions(bin + "/" + program, std::filesystem::perms::owner_all);
-    }
-    std::string path = getenv("PATH");
-    assert(setenv("PATH", ("/nonexistent::" + bin).c_str(), 1) == 0);
-    assert(setenv("XDG_CURRENT_DESKTOP", "GNOME", 1) == 0);
-    using Commands = std::vector<std::vector<std::string>>;
-    assert(SoundSettingsCommands() == (Commands{{bin + "/pavucontrol"}}));
-    assert(setenv("XDG_CURRENT_DESKTOP", "KDE", 1) == 0);
-    assert(SoundSettingsCommands() == (Commands{{bin + "/systemsettings", "kcm_pulseaudio"}, {bin + "/pavucontrol"}}));
-    // A Flatpak's command, which is off PATH: in $XDG_DATA_HOME/flatpak/exports/bin.
-    std::string flatpak = std::string(temp) + "/flatpak/exports/bin/com.saivert.pwvucontrol";
-    std::filesystem::create_directories(std::filesystem::path(flatpak).parent_path());
-    std::ofstream(flatpak) << "#!/bin/sh\n";
-    std::filesystem::permissions(flatpak, std::filesystem::perms::owner_all);
-    assert(setenv("XDG_CURRENT_DESKTOP", "GNOME", 1) == 0);
-    assert(SoundSettingsCommands() == (Commands{{flatpak}, {bin + "/pavucontrol"}}));
-    assert(setenv("PATH", "", 1) == 0 && SoundSettingsCommands() == (Commands{{flatpak}}));
-    std::filesystem::remove(flatpak);
-    assert(SoundSettingsCommands().empty());
-    assert(setenv("PATH", path.c_str(), 1) == 0);
+    // 麥克風: 跟隨系統 saves nothing; a saved microphone stays chosen while it is unplugged.
+    Row listed{Row::kMicrophone, "Microphone", "麥克風", nullptr, {}, {}, "Dictation"};
+    const Row& plugged = MicrophoneChoice(listed, {"USB Mic", "Built-in"}, "Built-in");
+    assert(plugged.kind == Row::kChoice && !strcmp(plugged.key, "Microphone") && !strcmp(plugged.enabledWith, "Dictation"));
+    assert(plugged.values.size() == 3 && !*plugged.values[0] && !strcmp(plugged.values[2], "Built-in"));
+    assert(!strcmp(plugged.shown[0], "跟隨系統") && !strcmp(plugged.shown[1], "USB Mic"));
+    const Row& unplugged = MicrophoneChoice(listed, {"Built-in"}, "USB Mic");
+    assert(unplugged.values.size() == 3 && !strcmp(unplugged.values[2], "USB Mic"));
+    assert(MicrophoneChoice(listed, {}, "").values.size() == 1);
+    assert(!strcmp(plugged.values[1], "USB Mic"));  // still valid after the later rows were made
   }
   {
     assert(setenv("XDG_CURRENT_DESKTOP", "/home/PRIVATE", 1) == 0);
