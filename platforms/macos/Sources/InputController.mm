@@ -714,6 +714,15 @@ static void PublishMicrophones() {
                                                    deliverImmediately:YES];
 }
 
+// Composers keep the model pages they read between compositions (FileReads::kComposersKeepPages); they go
+// back a while after the last key, and when the system runs short of memory.
+constexpr int64_t kReleasePagesAfterIdle = 60 * NSEC_PER_SEC;
+static dispatch_source_t gIdlePages, gMemoryPressure;
+
+static void ReleasePagesWhenIdle() {
+  dispatch_source_set_timer(gIdlePages, dispatch_time(DISPATCH_TIME_NOW, kReleasePagesAfterIdle), DISPATCH_TIME_FOREVER, 5 * NSEC_PER_SEC);
+}
+
 // The models, settings and 中/英 switch every input session shares.
 ProjectKey::Environment &SharedEnvironment() {
   static ProjectKey::Environment *environment = [] {
@@ -768,6 +777,13 @@ ProjectKey::Environment &SharedEnvironment() {
     env->shiftTabKeycap = "⇧⇥";
     env->appTypesUnhandledKeys = true;
     env->hintWindow = true;
+    gIdlePages = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+    dispatch_source_set_event_handler(gIdlePages, ^{ ProjectKey::ReleaseModelPages(*env); });
+    dispatch_resume(gIdlePages);  // fires only once ReleasePagesWhenIdle sets it
+    gMemoryPressure = dispatch_source_create(DISPATCH_SOURCE_TYPE_MEMORYPRESSURE, 0,
+                                             DISPATCH_MEMORYPRESSURE_WARN | DISPATCH_MEMORYPRESSURE_CRITICAL, dispatch_get_main_queue());
+    dispatch_source_set_event_handler(gMemoryPressure, ^{ ProjectKey::ReleaseModelPages(*env); });
+    dispatch_resume(gMemoryPressure);
     return env;
   }();
   return *environment;
@@ -1624,6 +1640,7 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
 
 - (BOOL)handleInterceptedTabWithShift:(BOOL)shift {
   if (!_client->client || !_controller->willHandleTab(shift)) return NO;
+  ReleasePagesWhenIdle();
   return [self runProtected:"handleInterceptedTabWithShift"
                       block:^BOOL {
                         [self syncContextPolicy:self->_client->client];
@@ -1654,6 +1671,7 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
     [self commitComposition:client];
     return NO;
   }
+  ReleasePagesWhenIdle();
   return [self runProtected:"handleEvent"
                       block:^BOOL {
                         if (client) gFocused = self;

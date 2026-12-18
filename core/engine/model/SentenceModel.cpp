@@ -44,8 +44,9 @@
 #endif
 
 // On desktop macOS keep clean, reclaimable model pages and the widening
-// tile across keystrokes. Composer reset releases both. Keep the smaller
-// working set on memory-constrained Apple keyboards.
+// tile across keystrokes. Composer reset frees the tile, and the input
+// method gives the pages back once typing pauses (ReleaseModelPages). Keep
+// the smaller working set on memory-constrained Apple keyboards.
 #if PK_USE_APPLE_ACCELERATE && TARGET_OS_OSX && defined(__aarch64__)
 #define PK_KEEP_COMPOSITION_PAGES 1
 #else

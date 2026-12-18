@@ -122,7 +122,7 @@ void testReleasedPages() {
   auto readAt = [&](const char* mapping, size_t offset, size_t length) {
     std::vector<char> buffer(length);
     const char* bytes = reads.at(mapping + offset, length, buffer.data());
-#ifdef PROJECTKEY_FILE_READS
+#if defined(PROJECTKEY_FILE_READS) && !(defined(__APPLE__) && TARGET_OS_OSX)  // as FileReads::at() reads
     assert(bytes == buffer.data());  // read from the file, not the mapping
 #endif
     return std::string(bytes, length);

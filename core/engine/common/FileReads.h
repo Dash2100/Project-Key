@@ -133,6 +133,14 @@ class FileReads {
     ScratchBuffer<Block>().swap(Blocks());
 #endif
   }
+  // On macOS desktops composers keep the pages they read when a composition ends, and the input method gives
+  // them back once typing pauses or memory runs short (ReleaseModelPages): they are clean, so they cost no
+  // memory footprint, while mapping them back cost every composition and walk.
+#if defined(__APPLE__) && TARGET_OS_OSX
+  static constexpr bool kComposersKeepPages = true;
+#else
+  static constexpr bool kComposersKeepPages = false;
+#endif
   // Gives back the mapping's pages from `from` (a multiple of the page size) for `length` bytes, which must lie
   // in the file: the process no longer holds them, and they stay in the system's file cache, so reading them
   // again maps them back cheaply. The addresses stay valid.

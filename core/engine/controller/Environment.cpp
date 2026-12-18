@@ -104,6 +104,16 @@ bool UseNewestModels(Environment& env, const std::string& bundled, const std::st
   return true;
 }
 
+void ReleaseModelPages(const Environment& env) {
+  if (env.lm) env.lm->releasePages();
+  if (env.bigram) env.bigram->releasePages();
+  if (env.chars) env.chars->releasePages();
+  if (env.sentences) env.sentences->releasePages();
+  if (env.japanese) env.japanese->releasePages();
+  if (env.japaneseBigram) env.japaneseBigram->releasePages();
+  if (env.japaneseSentences) env.japaneseSentences->releasePages();
+}
+
 std::string ExcludedPhrasesPath(const Environment& env) {
   return Utf8(Path(env.userPhrasesPath).parent_path() / "exclude-phrases.txt");
 }

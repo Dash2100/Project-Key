@@ -276,6 +276,10 @@ class SimplifiedClient final : public Client {
 // downloading. False, leaving env as it was, when that folder's data.txt cannot be loaded.
 bool UseNewestModels(Environment& env, const std::string& bundled, const std::string& downloaded);
 
+// Gives back the pages of env's model files that composers keep between compositions
+// (FileReads::kComposersKeepPages), for the platform to call once typing pauses or memory runs short.
+void ReleaseModelPages(const Environment& env);
+
 // Makes 拼音's own choice memory, beside Zhuyin's, the first time a romanized layout is used.
 void EnsurePinyinLearning(Environment& env);
 

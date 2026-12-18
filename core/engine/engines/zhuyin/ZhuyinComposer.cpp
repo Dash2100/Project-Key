@@ -8,6 +8,7 @@
 #include <unordered_set>
 
 #include "model/InputMacro.h"
+#include "common/FileReads.h"
 #include "common/Utf8.h"
 
 namespace ProjectKey {
@@ -856,15 +857,17 @@ void ZhuyinComposer::clear() {
   auto& model = static_cast<ZhuyinModel&>(*dictionary_);
   model.clearLookups();
   model.clearMixedDisplays();
-  if (chars_) chars_->releasePages();
-  if (sentences_) sentences_->releasePages();
+  if (!FileReads::kComposersKeepPages) {
+    if (chars_) chars_->releasePages();
+    if (sentences_) sentences_->releasePages();
+  }
   releaseMemory();
 }
 
 void ZhuyinComposer::walk() {
 #ifndef _WIN32
   // On Windows VirtualUnlock walks 18 MB of page tables in kernel mode on every walk(); clear() still releases pages when idle.
-  if (lm_) lm_->releasePages();
+  if (lm_ && !FileReads::kComposersKeepPages) lm_->releasePages();
 #endif
   if (grid_.length() == 0) static_cast<ZhuyinModel&>(*dictionary_).forgetMacros();
   Lattice lattice = gridLattice(/*liftOverrides=*/true);
