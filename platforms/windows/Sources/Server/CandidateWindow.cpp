@@ -23,16 +23,55 @@ constexpr wchar_t kCandidateClass[] = L"IME_Candidate_Window";  // the class nam
 constexpr wchar_t kBadgeClass[] = L"ProjectKeyModeBadge";
 constexpr UINT_PTR kAnimationTimer = 1;
 constexpr UINT_PTR kAutoHideTimer = 2;
-constexpr UINT kFrameMs = 8;
+constexpr UINT kFrameMs = 16;  // 60 FPS for software WARP animations
+constexpr ULONGLONG kSystemSettingCacheMs = 1000;
+
+struct SystemSettingCache {
+  ULONGLONG lightCheckedAt = 0;
+  bool lightTheme = false;
+  ULONGLONG motionCheckedAt = 0;
+  bool reducesMotion = false;
+};
+
+SystemSettingCache& CachedSystemSettings() {
+  static SystemSettingCache cache;
+  return cache;
+}
+
+void InvalidateSystemSettingCache() {
+  auto& cache = CachedSystemSettings();
+  cache.lightCheckedAt = 0;
+  cache.motionCheckedAt = 0;
+}
 
 D2D1_COLOR_F Color(uint32_t rgb, float alpha = 1) {
   return D2D1::ColorF(((rgb >> 16) & 0xff) / 255.f, ((rgb >> 8) & 0xff) / 255.f, (rgb & 0xff) / 255.f, alpha);
 }
 
 bool ReducesMotion() {
-  BOOL animate = TRUE;
-  SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0);
-  return !animate;
+  auto& cache = CachedSystemSettings();
+  ULONGLONG now = GetTickCount64();
+  if (cache.motionCheckedAt == 0 || now - cache.motionCheckedAt >= kSystemSettingCacheMs) {
+    BOOL animate = TRUE;
+    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0);
+    cache.reducesMotion = !animate;
+    cache.motionCheckedAt = now ? now : 1;
+  }
+  return cache.reducesMotion;
+}
+
+bool SameRect(const RECT& a, const RECT& b) {
+  return a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom;
+}
+
+bool SamePanelContent(const PanelContent& a, const PanelContent& b) {
+  return a.segments == b.segments && a.doubtful == b.doubtful && a.activeSegment == b.activeSegment &&
+         a.pendingReading == b.pendingReading && a.caret == b.caret && a.showsProof == b.showsProof &&
+         a.spelling == b.spelling && a.keyHint == b.keyHint && a.replacedText == b.replacedText &&
+         a.rows == b.rows && a.columns == b.columns && a.selectedRow == b.selectedRow &&
+         a.labels == b.labels && a.selection == b.selection && a.pageLabel == b.pageLabel &&
+         a.expanded == b.expanded && a.gridAligned == b.gridAligned && a.excluding == b.excluding &&
+         a.vertical == b.vertical && a.transient == b.transient;
 }
 
 // Ease-out cubic.
@@ -99,14 +138,20 @@ int MaterialOf(int appearance) {
   return appearance >= 1 && appearance <= 3 ? appearance : 0;
 }
 
-// 淺色, or 自動 and the materials while apps are in Windows' light mode; read at each showing,
-// so a switch of the mode takes effect with the next candidates.
+// 淺色, or 自動 and the materials while apps are in Windows' light mode; cached briefly and
+// invalidated on WM_SETTINGCHANGE so a switch takes effect without hitting the registry on every key.
 bool LightOf(int appearance) {
   if (appearance == 0 || appearance == 4) return appearance == 4;
-  DWORD light = 0, size = sizeof(light);
-  RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", L"AppsUseLightTheme",
-               RRF_RT_REG_DWORD, nullptr, &light, &size);
-  return light != 0;
+  auto& cache = CachedSystemSettings();
+  ULONGLONG now = GetTickCount64();
+  if (cache.lightCheckedAt == 0 || now - cache.lightCheckedAt >= kSystemSettingCacheMs) {
+    DWORD light = 0, size = sizeof(light);
+    RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", L"AppsUseLightTheme",
+                 RRF_RT_REG_DWORD, nullptr, &light, &size);
+    cache.lightTheme = light != 0;
+    cache.lightCheckedAt = now ? now : 1;
+  }
+  return cache.lightTheme;
 }
 
 // The colors on the dark or the light fill; the accent (gTheme) and danger are the same on both.
@@ -245,12 +290,22 @@ LRESULT CALLBACK CandidateWindow::WindowProc(HWND hwnd, UINT message, WPARAM wPa
       return DefWindowProcW(hwnd, message, TRUE, lParam);
     case WM_MOUSEACTIVATE:
       return MA_NOACTIVATE;
+    case WM_SETTINGCHANGE:
+      InvalidateSystemSettingCache();
+      break;
     case WM_NCDESTROY:
       if (self) {
         self->hwnd_ = nullptr;
-        self->target_.Reset();
+        self->resetTarget();
         self->content_.reset();
         self->oldContent_.reset();
+        self->wordLines_.clear();
+        self->labelLines_.clear();
+        self->cachedLabels_.clear();
+        self->cachedPageLabel_.clear();
+        self->pageLine_ = {};
+        self->reservedPageWidth_ = 0;
+        self->lastAccent_ = 0;
         self->sliding_ = self->resizing_ = self->fading_ = self->hiding_ = self->cloaked_ = false;
         self->announced_.clear();
       }
@@ -277,6 +332,12 @@ bool CandidateWindow::ensureWindow() {
   if (hwnd_) return true;
   if (!fonts_.ok()) return false;
   if (!factory_ && FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, factory_.GetAddressOf()))) return false;
+  if (!roundCaps_) {
+    factory_->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND,
+                                                            D2D1_LINE_JOIN_ROUND),
+                                nullptr, 0, &roundCaps_);
+  }
+  if (labelWidth_ <= 0) labelWidth_ = fonts_.widthOf(L"6", fonts_.label());
   RegisterClassOnce(kCandidateClass, WindowProc, CS_DROPSHADOW);
   // Layered for its opacity (applyFade), which takes the material along.
   hwnd_ = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST, kCandidateClass, L"", WS_POPUP, 0, 0, 1, 1,
@@ -287,18 +348,47 @@ bool CandidateWindow::ensureWindow() {
   return true;
 }
 
-void CandidateWindow::useAppearance(int appearance) {
+bool CandidateWindow::useAppearance(int appearance) {
   int material = MaterialOf(appearance);
   bool light = LightOf(appearance);
-  if (material != material_ || light != light_) applyAppearance(material, light);
+  if (material != material_ || light != light_) {
+    applyAppearance(material, light);
+    return true;
+  }
+  return false;
 }
 
 void CandidateWindow::applyAppearance(int material, bool light) {
   material_ = material;
   light_ = light;
   ApplyAppearance(hwnd_, material_, light_);
-  target_.Reset();
+  resetTarget();
   settling_ = true;
+}
+
+void CandidateWindow::resetTarget() {
+  solidBrush_.Reset();
+  target_.Reset();
+  targetSize_ = {0, 0};
+}
+
+ID2D1SolidColorBrush* CandidateWindow::solidBrush(D2D1_COLOR_F color) {
+  if (!solidBrush_) {
+    if (!target_ || FAILED(target_->CreateSolidColorBrush(color, &solidBrush_))) return nullptr;
+  } else {
+    solidBrush_->SetColor(color);
+  }
+  return solidBrush_.Get();
+}
+
+void CandidateWindow::updateHoverFromCursor() {
+  POINT pointer;
+  PanelHit nextHover{};
+  if (GetCursorPos(&pointer) && ScreenToClient(hwnd_, &pointer)) {
+    PanelHit hit = hitAt(pointer);
+    if (hit.kind == PanelHit::kCandidate) nextHover = hit;
+  }
+  hover_ = nextHover;
 }
 
 float CandidateWindow::proofHeight() const {
@@ -321,7 +411,9 @@ float CandidateWindow::cellsRight() const {
 }
 
 float CandidateWindow::tailWidth() const {
-  float label = fonts_.widthOf(Widen(ReservedPageLabel(content_->pageLabel)), fonts_.page());
+  float label = content_->pageLabel == cachedPageLabel_
+                    ? reservedPageWidth_
+                    : fonts_.widthOf(Widen(ReservedPageLabel(content_->pageLabel)), fonts_.page());
   return kPageLeft + label + kChevronGap + kChevronWidth + kChevronInset;
 }
 
@@ -384,31 +476,115 @@ D2D1_RECT_F CandidateWindow::shownSelectionRect() const {
 
 void CandidateWindow::show(const PanelContent& content, const RECT& anchor, HWND owner, int appearance, int extra) {
   if (!ensureWindow()) return;
-  useAppearance(appearance);
+  bool appearanceChanged = useAppearance(appearance);
+  uint32_t currentAccent = gTheme.load().accent;
+  bool themeChanged = currentAccent != lastAccent_;
+  UINT dpi = DpiOf(owner);
+  float nextScale = dpi / 96.f;
+  bool scaleChanged = nextScale != scale_;
   bool wasVisible = visible();
+  bool sameContent = wasVisible && content_ && SamePanelContent(*content_, content);
+  bool animating = sliding_ || resizing_ || fading_;
+
+  if (sameContent && !appearanceChanged && !themeChanged && !scaleChanged && !animating) {
+    int width = static_cast<int>(std::ceil(cachedFitSize_.width * scale_));
+    int height = static_cast<int>(std::ceil(cachedFitSize_.height * scale_));
+    RECT work = WorkArea(anchor);
+    int gap = static_cast<int>(std::lround(kGapToText * scale_));
+    RECT frame;
+    frame.left = anchor.left - static_cast<int>(std::lround(kAnchorInset * scale_));
+    int needed = PlacementHeight(content.vertical, content.columns, scale_, ProofRowHeight(!content.spelling.empty()), height + extra);
+    bool nextProofBelow = PlaceAbove(anchor.top - gap - work.top, work.bottom - anchor.bottom - gap, needed);
+    bool column = content.vertical && !content.rows.empty();
+    bool pagedColumn = column && !content.pageLabel.empty();
+    LONG edge = nextProofBelow ? anchor.top - gap : anchor.bottom + gap;
+    frame.top = edge + CandidateTopOffset(nextProofBelow, pagedColumn, FullPageHeight(column, content.columns, scale_), height);
+    frame.left = std::max(work.left, std::min(frame.left, work.right - width));
+    frame.right = frame.left + width;
+    frame.bottom = frame.top + height;
+    if (nextProofBelow == proofBelow_) {
+      if (SameRect(frame, placed_) && extra == lastExtra_) return;
+      placed_ = frame;
+      lastExtra_ = extra;
+      badge_.avoid(frame);
+      SetWindowPos(hwnd_, HWND_TOPMOST, frame.left, frame.top, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE);
+      PanelHit prevHover = hover_;
+      updateHoverFromCursor();
+      if (hover_.kind != prevHover.kind || hover_.row != prevHover.row || hover_.index != prevHover.index) {
+        InvalidateRect(hwnd_, nullptr, FALSE);
+        UpdateWindow(hwnd_);
+      }
+      return;
+    }
+  }
+
   bool animate = wasVisible && content_ && !ReducesMotion();
   D2D1_RECT_F from = shownSelectionRect();
+  bool wordsChanged = !content_ || wordLines_.size() != content.rows.size() || content_->rows != content.rows;
+  bool cellsChanged = wordsChanged || content_->vertical != content.vertical || content_->pageLabel != content.pageLabel ||
+                      content_->gridAligned != content.gridAligned || content_->columns != content.columns;
   std::optional<PanelContent> old = content_;
   bool oldProofBelow = proofBelow_;
   float oldRowTop = content_ ? shownRowTop() : 0;
   content_ = content;
-  // Measured once here, not on each mouse move: DirectWrite lays out every candidate.
-  cells_.clear();
-  for (const auto& row : content_->rows) {
-    std::vector<int> spans;
-    std::vector<float> naturalWidths;
-    for (const std::string& word : row) {
-      spans.push_back(fonts_.span(word));
-      naturalWidths.push_back(fonts_.cellWidth(Widen(word)));
+  if (cachedLabels_ != content_->labels) {
+    cachedLabels_ = content_->labels;
+    labelLines_.clear();
+    labelLines_.reserve(cachedLabels_.size());
+    for (size_t i = 0; i < cachedLabels_.size(); i++) {
+      Line line = Measure(fonts_, Widen(cachedLabels_.substr(i, 1)), fonts_.label());
+      labelLines_.push_back({std::move(line.layout), line.width, line.height, line.baseline});
     }
-    float pageLine = content_->pageLabel.empty() ? 0 : PageLineWidth(fonts_.widthOf(Widen(ReservedPageLabel(content_->pageLabel)), fonts_.page()));
-    cells_.push_back(content_->vertical ? ColumnCells(naturalWidths, pageLine)
-                                        : RowCells(spans, naturalWidths, fonts_.columnWidth(), content_->gridAligned));
+  }
+  if (cachedPageLabel_ != content_->pageLabel) {
+    cachedPageLabel_ = content_->pageLabel;
+    if (cachedPageLabel_.empty()) {
+      pageLine_ = {};
+      reservedPageWidth_ = 0;
+    } else {
+      Line line = Measure(fonts_, Widen(cachedPageLabel_), fonts_.page());
+      pageLine_ = {std::move(line.layout), line.width, line.height, line.baseline};
+      reservedPageWidth_ = fonts_.widthOf(Widen(ReservedPageLabel(cachedPageLabel_)), fonts_.page());
+    }
+  }
+  if (wordsChanged) {
+    wordLines_.clear();
+    wordLines_.reserve(content_->rows.size());
+    for (const auto& row : content_->rows) {
+      std::vector<CachedLine> lineRow;
+      lineRow.reserve(row.size());
+      for (const std::string& word : row) {
+        Line line = Measure(fonts_, Widen(word), fonts_.candidate());
+        lineRow.push_back({std::move(line.layout), line.width, line.height, line.baseline});
+      }
+      wordLines_.push_back(std::move(lineRow));
+    }
+  }
+  if (cellsChanged) {
+    // Measured once when rows change, reusing wordLines_ for both width and painting.
+    cells_.clear();
+    const float cellPadding = kCellSide + labelWidth_ + kLabelGap + kCellSide;
+    float pageLine = content_->pageLabel.empty() ? 0 : PageLineWidth(reservedPageWidth_);
+    for (size_t r = 0; r < content_->rows.size(); r++) {
+      const auto& row = content_->rows[r];
+      std::vector<int> spans;
+      std::vector<float> naturalWidths;
+      spans.reserve(row.size());
+      naturalWidths.reserve(row.size());
+      for (size_t i = 0; i < row.size(); i++) {
+        spans.push_back(fonts_.span(row[i]));
+        naturalWidths.push_back(cellPadding + wordLines_[r][i].width);
+      }
+      cells_.push_back(content_->vertical ? ColumnCells(naturalWidths, pageLine)
+                                          : RowCells(spans, naturalWidths, fonts_.columnWidth(), content_->gridAligned));
+    }
   }
 
   D2D1_SIZE_F size = fittingSize();
-  UINT dpi = DpiOf(owner);
-  scale_ = dpi / 96.f;
+  cachedFitSize_ = size;
+  lastExtra_ = extra;
+  lastAccent_ = currentAccent;
+  scale_ = nextScale;
   int width = static_cast<int>(std::ceil(size.width * scale_)), height = static_cast<int>(std::ceil(size.height * scale_));
   RECT work = WorkArea(anchor);
   int gap = static_cast<int>(std::lround(kGapToText * scale_));
@@ -453,12 +629,7 @@ void CandidateWindow::show(const PanelContent& content, const RECT& anchor, HWND
   if (!wasVisible) prepareToAppear();
   NotifyWinEvent(wasVisible ? EVENT_OBJECT_IME_CHANGE : EVENT_OBJECT_IME_SHOW, hwnd_, OBJID_CLIENT, CHILDID_SELF);
   // New rows move other candidates under a pointer that has not moved.
-  POINT pointer;
-  hover_ = {};
-  if (GetCursorPos(&pointer) && ScreenToClient(hwnd_, &pointer)) {
-    PanelHit hit = hitAt(pointer);
-    if (hit.kind == PanelHit::kCandidate) hover_ = hit;
-  }
+  updateHoverFromCursor();
   InvalidateRect(hwnd_, nullptr, FALSE);
   UpdateWindow(hwnd_);
   if (!wasVisible) appear();
@@ -497,15 +668,36 @@ void CandidateWindow::announceSelection() {
 
 void CandidateWindow::showBeside(const PanelContent& content, const CandidateWindow& panel, HWND owner, int appearance) {
   if (!ensureWindow()) return;
-  useAppearance(appearance);
+  bool appearanceChanged = useAppearance(appearance);
+  uint32_t currentAccent = gTheme.load().accent;
+  bool themeChanged = currentAccent != lastAccent_;
+  float nextScale = DpiOf(owner) / 96.f;
+  bool scaleChanged = nextScale != scale_;
   bool wasVisible = visible();
+  bool sameContent = wasVisible && content_ && SamePanelContent(*content_, content);
+  if (sameContent && !appearanceChanged && !themeChanged && !scaleChanged && !fading_ && !content.transient) {
+    int width = static_cast<int>(std::ceil(cachedFitSize_.width * scale_));
+    int height = static_cast<int>(std::ceil(cachedFitSize_.height * scale_));
+    int gap = static_cast<int>(std::lround(kHintGap * scale_));
+    const RECT& next = panel.placed_;
+    RECT frame{next.left, panel.proofBelow_ ? next.top - gap - height : next.bottom + gap, 0, 0};
+    frame.right = frame.left + width;
+    frame.bottom = frame.top + height;
+    if (SameRect(frame, placed_)) return;
+    placed_ = frame;
+    SetWindowPos(hwnd_, HWND_TOPMOST, placed_.left, placed_.top, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE);
+    return;
+  }
   bool sameTransient = wasVisible && content.transient && content_ && content_->transient && content_->segments == content.segments;
   content_ = content;
   cells_.clear();
+  wordLines_.clear();
   proofBelow_ = false;
   pillTo_ = {};
   D2D1_SIZE_F size = fittingSize();
-  scale_ = DpiOf(owner) / 96.f;
+  cachedFitSize_ = size;
+  lastAccent_ = currentAccent;
+  scale_ = nextScale;
   int width = static_cast<int>(std::ceil(size.width * scale_)), height = static_cast<int>(std::ceil(size.height * scale_));
   int gap = static_cast<int>(std::lround(kHintGap * scale_));
   const RECT& next = panel.placed_;
@@ -529,13 +721,40 @@ void CandidateWindow::showBeside(const PanelContent& content, const CandidateWin
 void CandidateWindow::showProof(const PanelContent& proof, CandidateWindow& column, const PanelContent& rows, const RECT& anchor,
                                 HWND owner, int appearance) {
   if (!ensureWindow()) return;
-  useAppearance(appearance);
+  bool appearanceChanged = useAppearance(appearance);
+  uint32_t currentAccent = gTheme.load().accent;
+  bool themeChanged = currentAccent != lastAccent_;
+  float nextScale = DpiOf(owner) / 96.f;
+  bool scaleChanged = nextScale != scale_;
   bool wasVisible = visible();
+  bool sameContent = wasVisible && content_ && SamePanelContent(*content_, proof);
+  if (sameContent && !appearanceChanged && !themeChanged && !scaleChanged && !fading_) {
+    int width = static_cast<int>(std::ceil(cachedFitSize_.width * scale_));
+    int height = static_cast<int>(std::ceil(cachedFitSize_.height * scale_));
+    int gap = static_cast<int>(std::lround(kProofWindowGap * scale_));
+    column.show(rows, anchor, owner, appearance, height + gap);
+    RECT work = WorkArea(anchor);
+    RECT frame;
+    frame.left = std::max(work.left, std::min(anchor.left - static_cast<int>(std::lround(kAnchorInset * scale_)), work.right - width));
+    frame.top = PanelY(column.proofBelow_, column.placed_.top, column.placed_.bottom, gap, height);
+    frame.right = frame.left + width;
+    frame.bottom = frame.top + height;
+    if (column.proofBelow_ == proofBelow_) {
+      if (SameRect(frame, placed_)) return;
+      placed_ = frame;
+      badge_.avoid(placed_);
+      SetWindowPos(hwnd_, HWND_TOPMOST, placed_.left, placed_.top, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE);
+      return;
+    }
+  }
   content_ = proof;
   cells_.clear();
+  wordLines_.clear();
   pillTo_ = {};
   D2D1_SIZE_F size = fittingSize();
-  scale_ = DpiOf(owner) / 96.f;
+  cachedFitSize_ = size;
+  lastAccent_ = currentAccent;
+  scale_ = nextScale;
   int width = static_cast<int>(std::ceil(size.width * scale_)), height = static_cast<int>(std::ceil(size.height * scale_));
   column.show(rows, anchor, owner, appearance, height + static_cast<int>(std::lround(kProofWindowGap * scale_)));
   proofBelow_ = column.proofBelow_;  // on the column's side of the text
@@ -593,6 +812,7 @@ void CandidateWindow::applyFade() {
 void CandidateWindow::tick() {
   ULONGLONG now = GetTickCount64();
   bool wasFading = fading_;
+  bool needsRepaint = sliding_ || resizing_;
   if (fading_ && now - fadeStart_ >= static_cast<ULONGLONG>(fadeDurationMs_)) {
     fading_ = false;
     if (hiding_) {
@@ -613,8 +833,10 @@ void CandidateWindow::tick() {
       oldContent_.reset();
     }
   }
-  InvalidateRect(hwnd_, nullptr, FALSE);
-  UpdateWindow(hwnd_);
+  if (needsRepaint) {
+    InvalidateRect(hwnd_, nullptr, FALSE);
+    UpdateWindow(hwnd_);
+  }
   if (!sliding_ && !resizing_ && !fading_) KillTimer(hwnd_, kAnimationTimer);
 }
 
@@ -663,8 +885,10 @@ void CandidateWindow::paint() {
     D2D1_RENDER_TARGET_PROPERTIES properties = D2D1::RenderTargetProperties(
         D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
     if (FAILED(factory_->CreateHwndRenderTarget(properties, D2D1::HwndRenderTargetProperties(hwnd_, pixels), &target_))) return;
-  } else {
+    targetSize_ = pixels;
+  } else if (pixels.width != targetSize_.width || pixels.height != targetSize_.height) {
     target_->Resize(pixels);
+    targetSize_ = pixels;
   }
   target_->SetDpi(96 * scale_, 96 * scale_);
   target_->SetTextAntialiasMode(material() ? D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE : D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE);
@@ -685,7 +909,7 @@ void CandidateWindow::paint() {
     drawCandidates(target_.Get(), shownRowTop(), width);
     if (clip) target_->PopAxisAlignedClip();
   }
-  if (target_->EndDraw() == D2DERR_RECREATE_TARGET) target_.Reset();
+  if (target_->EndDraw() == D2DERR_RECREATE_TARGET) resetTarget();
 }
 
 // A proof row, with the line between it and the rows, at the edge next to the text.
@@ -700,9 +924,10 @@ void CandidateWindow::drawProofRow(ID2D1RenderTarget* target, const PanelContent
                       layer.Get());
   }
   if (!c.rows.empty()) {
-    auto line = Brush(target, Color(PaletteOf(light_).line, material() ? 0.6f : 1));
-    float y = below ? top - 1 : rowHeight;
-    target->FillRectangle(D2D1::RectF(0, y, width, y + 1), line.Get());
+    if (ID2D1SolidColorBrush* line = solidBrush(Color(PaletteOf(light_).line, material() ? 0.6f : 1))) {
+      float y = below ? top - 1 : rowHeight;
+      target->FillRectangle(D2D1::RectF(0, y, width, y + 1), line);
+    }
   }
   drawProof(target, c, top);
   if (layer) target->PopLayer();
@@ -714,39 +939,51 @@ void CandidateWindow::drawProof(ID2D1RenderTarget* target, const PanelContent& c
   // go without moving the text.
   float lineTop = top + kProofPad;
   const Palette& colors = PaletteOf(light_);
-  auto muted = Brush(target, Color(colors.muted));
+  const D2D1_COLOR_F mutedColor = Color(colors.muted);
+  const D2D1_COLOR_F textColor = Color(colors.text);
   if (!c.spelling.empty()) {
-    DrawLine(target, Measure(fonts_, Widen(c.spelling), fonts_.proof()), x, lineTop, kProofLine, muted.Get());
+    if (ID2D1SolidColorBrush* brush = solidBrush(mutedColor)) {
+      DrawLine(target, Measure(fonts_, Widen(c.spelling), fonts_.proof()), x, lineTop, kProofLine, brush);
+    }
     lineTop += kProofLine;
   }
   float markTop = lineTop + kProofLine + kMarkGap;
   Metrics::Colors::Theme theme = gTheme;
   uint32_t soft = light_ ? theme.lightAccentSoft : theme.accentSoft;
-  auto accentSoft = Brush(target, Color(soft));
-  auto doubtMark = Brush(target, Color(soft, kDoubtMarkAlpha));
+  const D2D1_COLOR_F accentSoftColor = Color(soft);
+  const D2D1_COLOR_F doubtMarkColor = Color(soft, kDoubtMarkAlpha);
   if (!c.keyHint.empty()) {
     float w = keyWidth(c);
     float right = static_cast<float>(target->GetSize().width) - kProofRight;
     D2D1_RECT_F cap = D2D1::RectF(right - w, lineTop + (kProofLine - kKeyHeight) / 2, right, lineTop + (kProofLine + kKeyHeight) / 2);
     // A key: a face with a hairline edge, raised on a darker lip along its bottom (4px Win11 ControlCornerRadius).
     D2D1_ROUNDED_RECT face = D2D1::RoundedRect(D2D1::RectF(cap.left + 0.25f, cap.top + 0.25f, cap.right - 0.25f, cap.bottom - 0.25f), kPillRadius, kPillRadius);
-    auto lip = Brush(target, D2D1::ColorF(0, 0, 0, colors.lip));
-    target->DrawLine(D2D1::Point2F(cap.left + kPillRadius, cap.bottom + kKeyLip / 2), D2D1::Point2F(cap.right - kPillRadius, cap.bottom + kKeyLip / 2), lip.Get(), kKeyLip);
-    auto faceFill = Brush(target, Color(colors.muted, 0.16f));
-    target->FillRoundedRectangle(face, faceFill.Get());
-    auto edge = Brush(target, Color(colors.muted, 0.35f));
-    target->DrawRoundedRectangle(face, edge.Get(), 0.5f);
+    if (ID2D1SolidColorBrush* lip = solidBrush(D2D1::ColorF(0, 0, 0, colors.lip))) {
+      target->DrawLine(D2D1::Point2F(cap.left + kPillRadius, cap.bottom + kKeyLip / 2), D2D1::Point2F(cap.right - kPillRadius, cap.bottom + kKeyLip / 2), lip, kKeyLip);
+    }
+    if (ID2D1SolidColorBrush* faceFill = solidBrush(Color(colors.muted, 0.16f))) {
+      target->FillRoundedRectangle(face, faceFill);
+    }
+    if (ID2D1SolidColorBrush* edge = solidBrush(Color(colors.muted, 0.35f))) {
+      target->DrawRoundedRectangle(face, edge, 0.5f);
+    }
     Line key = Measure(fonts_, Widen(c.keyHint), fonts_.key());
-    auto text = Brush(target, Color(colors.text));
-    DrawLine(target, key, (cap.left + cap.right - key.width) / 2, cap.top, kKeyHeight, text.Get());
+    if (ID2D1SolidColorBrush* text = solidBrush(textColor)) {
+      DrawLine(target, key, (cap.left + cap.right - key.width) / 2, cap.top, kKeyHeight, text);
+    }
   }
   if (!c.replacedText.empty()) {
-    Line replaced = Measure(fonts_, Widen(c.replacedText), fonts_.proof());
-    if (replaced.layout) replaced.layout->SetStrikethrough(TRUE, {0, static_cast<UINT32>(Widen(c.replacedText).size())});
-    DrawLine(target, replaced, x, lineTop, kProofLine, muted.Get());
+    std::wstring replacedWide = Widen(c.replacedText);
+    Line replaced = Measure(fonts_, replacedWide, fonts_.proof());
+    if (replaced.layout) replaced.layout->SetStrikethrough(TRUE, {0, static_cast<UINT32>(replacedWide.size())});
+    if (ID2D1SolidColorBrush* brush = solidBrush(mutedColor)) {
+      DrawLine(target, replaced, x, lineTop, kProofLine, brush);
+    }
     x += replaced.width;
     Line arrow = Measure(fonts_, kReplacedArrow, fonts_.proof());
-    DrawLine(target, arrow, x, lineTop, kProofLine, muted.Get());
+    if (ID2D1SolidColorBrush* brush = solidBrush(mutedColor)) {
+      DrawLine(target, arrow, x, lineTop, kProofLine, brush);
+    }
     x += arrow.width;
   }
   std::wstring joined;
@@ -758,10 +995,14 @@ void CandidateWindow::drawProof(ID2D1RenderTarget* target, const PanelContent& c
     std::wstring reading = Widen(c.pendingReading);
     if (!reading.empty()) {
       Line line = Measure(fonts_, reading, fonts_.proof());
-      DrawLine(target, line, at, lineTop, kProofLine, muted.Get());
+      if (ID2D1SolidColorBrush* brush = solidBrush(mutedColor)) {
+        DrawLine(target, line, at, lineTop, kProofLine, brush);
+      }
       at += line.width;
     } else if (c.caret < length && c.activeSegment < 0) {
-      target->FillRectangle(D2D1::RectF(at, lineTop + 1, at + 1, lineTop + kProofLine - 1), accentSoft.Get());
+      if (ID2D1SolidColorBrush* brush = solidBrush(accentSoftColor)) {
+        target->FillRectangle(D2D1::RectF(at, lineTop + 1, at + 1, lineTop + kProofLine - 1), brush);
+      }
     }
   };
   if (c.caret == 0) drawCursor(x);
@@ -771,26 +1012,28 @@ void CandidateWindow::drawProof(ID2D1RenderTarget* target, const PanelContent& c
     uint32_t segmentLength = static_cast<uint32_t>(segment.size());
     bool active = static_cast<int>(i) == c.activeSegment;
     // A conversion preview shows its result in full text color.
-    auto brush = active ? accentSoft : hint ? Brush(target, Color(colors.text)) : muted;
+    const D2D1_COLOR_F segColor = active ? accentSoftColor : hint ? textColor : mutedColor;
     float left = x;
     uint32_t split = c.caret > start && c.caret < start + segmentLength ? c.caret - start : 0;
     if (split) {
       Line head = Measure(fonts_, segment.substr(0, split), fonts_.proof());
-      DrawLine(target, head, x, lineTop, kProofLine, brush.Get());
+      if (ID2D1SolidColorBrush* brush = solidBrush(segColor)) DrawLine(target, head, x, lineTop, kProofLine, brush);
       x += head.width;
       drawCursor(x);
       Line tail = Measure(fonts_, segment.substr(split), fonts_.proof());
-      DrawLine(target, tail, x, lineTop, kProofLine, brush.Get());
+      if (ID2D1SolidColorBrush* brush = solidBrush(segColor)) DrawLine(target, tail, x, lineTop, kProofLine, brush);
       x += tail.width;
     } else {
       Line line = Measure(fonts_, segment, fonts_.proof());
-      DrawLine(target, line, x, lineTop, kProofLine, brush.Get());
+      if (ID2D1SolidColorBrush* brush = solidBrush(segColor)) DrawLine(target, line, x, lineTop, kProofLine, brush);
       x += line.width;
     }
-    ID2D1Brush* mark = active ? accentSoft.Get() : i < c.doubtful.size() && c.doubtful[i] ? doubtMark.Get() : nullptr;
-    if (mark) {
-      D2D1_RECT_F line = D2D1::RectF(left + kMarkInset, markTop, x - kMarkInset, markTop + kMarkHeight);
-      target->FillRoundedRectangle(D2D1::RoundedRect(line, 1, 1), mark);
+    bool hasMark = active || (i < c.doubtful.size() && c.doubtful[i]);
+    if (hasMark) {
+      if (ID2D1SolidColorBrush* mark = solidBrush(active ? accentSoftColor : doubtMarkColor)) {
+        D2D1_RECT_F line = D2D1::RectF(left + kMarkInset, markTop, x - kMarkInset, markTop + kMarkHeight);
+        target->FillRoundedRectangle(D2D1::RoundedRect(line, 1, 1), mark);
+      }
     }
     start += segmentLength;
     if (c.caret == start && start > 0) drawCursor(x);
@@ -803,64 +1046,70 @@ void CandidateWindow::drawCandidates(ID2D1RenderTarget* target, float top, float
   pill.bottom += top;
   const Palette& colors = PaletteOf(light_);
   if (!IsEmpty(pill)) {
-    auto fill = Brush(target, content_->selectedRow >= 0 ? Color(content_->excluding ? kDanger : gTheme.load().accent) : Color(colors.text, kGuessAlpha));
-    target->FillRoundedRectangle(D2D1::RoundedRect(pill, kPillRadius, kPillRadius), fill.Get());
+    const D2D1_COLOR_F pillColor = content_->selectedRow >= 0 ? Color(content_->excluding ? kDanger : gTheme.load().accent) : Color(colors.text, kGuessAlpha);
+    if (ID2D1SolidColorBrush* fill = solidBrush(pillColor)) {
+      target->FillRoundedRectangle(D2D1::RoundedRect(pill, kPillRadius, kPillRadius), fill);
+    }
   }
-  auto text = Brush(target, Color(colors.text));
-  auto white = Brush(target, D2D1::ColorF(1, 1, 1, 1));
-  auto onLabel = Brush(target, D2D1::ColorF(1, 1, 1, 0.72f));
-  auto muted = Brush(target, Color(colors.muted));
-  float labelWidth = fonts_.widthOf(L"6", fonts_.label());
-  for (size_t r = 0; r < content_->rows.size() && r < cells_.size(); r++) {
+  const D2D1_COLOR_F textColor = Color(colors.text);
+  const D2D1_COLOR_F whiteColor = D2D1::ColorF(1, 1, 1, 1);
+  const D2D1_COLOR_F onLabelColor = D2D1::ColorF(1, 1, 1, 0.72f);
+  const D2D1_COLOR_F mutedColor = Color(colors.muted);
+  const D2D1_COLOR_F hoverColor = Color(colors.text, kHoverAlpha);
+  for (size_t r = 0; r < content_->rows.size() && r < cells_.size() && r < wordLines_.size(); r++) {
     float rowTop = top + kRowTop + r * (kCellHeight + kCellGap);
     bool labeled = static_cast<int>(r) == std::max(0, content_->selectedRow);  // as selectionRect says
     const auto& row = content_->rows[r];
-    for (size_t i = 0; i < row.size() && i < cells_[r].size(); i++) {
-      std::wstring candidate = Widen(row[i]);
+    for (size_t i = 0; i < row.size() && i < cells_[r].size() && i < wordLines_[r].size(); i++) {
       float x = cells_[r][i].left, cellTop = rowTop + cells_[r][i].top;
       bool on = labeled && content_->selectedRow >= 0 && static_cast<int>(i) == content_->selection;  // on the accent
       if (!on && hover_.kind == PanelHit::kCandidate && hover_.row == static_cast<int>(r) && hover_.index == static_cast<int>(i)) {
-        auto hover = Brush(target, Color(colors.text, kHoverAlpha));
-        D2D1_RECT_F cell = D2D1::RectF(x, cellTop, x + cells_[r][i].width, cellTop + kCellHeight);
-        target->FillRoundedRectangle(D2D1::RoundedRect(cell, kPillRadius, kPillRadius), hover.Get());
-      }
-      Line word = Measure(fonts_, candidate, fonts_.candidate());
-      float wordTop = cellTop + kCellTop + (kCellLine - word.height) / 2;
-      if (labeled) {
-        // The label shares the candidate's baseline.
-        Line label = Measure(fonts_, Widen(content_->labels.substr(i, 1)), fonts_.label());
-        if (label.layout) {
-          target->DrawTextLayout(D2D1::Point2F(x + kCellSide, wordTop + word.baseline - label.baseline), label.layout.Get(),
-                                 on ? onLabel.Get() : muted.Get());
+        if (ID2D1SolidColorBrush* hover = solidBrush(hoverColor)) {
+          D2D1_RECT_F cell = D2D1::RectF(x, cellTop, x + cells_[r][i].width, cellTop + kCellHeight);
+          target->FillRoundedRectangle(D2D1::RoundedRect(cell, kPillRadius, kPillRadius), hover);
         }
       }
-      float wordLeft = x + kCellSide + labelWidth + kLabelGap;
+      const CachedLine& word = wordLines_[r][i];
+      float wordTop = cellTop + kCellTop + (kCellLine - word.height) / 2;
+      if (labeled && i < labelLines_.size() && labelLines_[i].layout) {
+        // The label shares the candidate's baseline.
+        const CachedLine& label = labelLines_[i];
+        if (ID2D1SolidColorBrush* brush = solidBrush(on ? onLabelColor : mutedColor)) {
+          target->DrawTextLayout(D2D1::Point2F(x + kCellSide, wordTop + word.baseline - label.baseline), label.layout.Get(), brush);
+        }
+      }
+      float wordLeft = x + kCellSide + labelWidth_ + kLabelGap;
       if (word.layout) {
-        // Color fonts draw emoji in Segoe UI Emoji's colors instead of its monochrome outlines.
-        target->DrawTextLayout(D2D1::Point2F(wordLeft, wordTop), word.layout.Get(), on ? white.Get() : text.Get(),
-                               D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+        if (ID2D1SolidColorBrush* brush = solidBrush(on ? whiteColor : textColor)) {
+          // Color fonts draw emoji in Segoe UI Emoji's colors instead of its monochrome outlines.
+          target->DrawTextLayout(D2D1::Point2F(wordLeft, wordTop), word.layout.Get(), brush,
+                                 D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+        }
       }
     }
   }
   if (!content_->pageLabel.empty()) {  // the chevron and page label sit on the first row
     float x = width - kChevronInset - kChevronWidth, middle = top + kChevronMiddle;
+    ID2D1SolidColorBrush* muted = solidBrush(mutedColor);
+    if (!muted) return;
     if (content_->vertical) {  // no grid to unfold: ←→ turn the pages, so the label alone, under the column
-      if (cells_.empty() || cells_[0].empty()) return;
-      Line page = Measure(fonts_, Widen(content_->pageLabel), fonts_.page());
+      if (cells_.empty() || cells_[0].empty() || !pageLine_.layout) return;
       const CellBox& first = cells_[0][0];
-      DrawLine(target, page, first.left + first.width - kCellSide - page.width, top + RowsHeight(cells_) - kRowBottom, kPageLine, muted.Get());
+      target->DrawTextLayout(
+          D2D1::Point2F(first.left + first.width - kCellSide - pageLine_.width,
+                        top + RowsHeight(cells_) - kRowBottom + (kPageLine - pageLine_.height) / 2),
+          pageLine_.layout.Get(), muted, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
       return;
     }
     float tip = content_->expanded ? -kChevronHeight / 2 : kChevronHeight / 2;  // up or down
-    Microsoft::WRL::ComPtr<ID2D1StrokeStyle> roundCaps;
-    factory_->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND,
-                                                            D2D1_LINE_JOIN_ROUND),
-                                nullptr, 0, &roundCaps);
     D2D1_POINT_2F apex = D2D1::Point2F(x + kChevronWidth / 2, middle + tip);
-    target->DrawLine(D2D1::Point2F(x, middle - tip), apex, muted.Get(), kChevronLine, roundCaps.Get());
-    target->DrawLine(apex, D2D1::Point2F(x + kChevronWidth, middle - tip), muted.Get(), kChevronLine, roundCaps.Get());
-    Line page = Measure(fonts_, Widen(content_->pageLabel), fonts_.page());
-    DrawLine(target, page, x - kChevronGap - page.width, top + kRowTop + kCellTop, kCellLine, muted.Get());
+    target->DrawLine(D2D1::Point2F(x, middle - tip), apex, muted, kChevronLine, roundCaps_.Get());
+    target->DrawLine(apex, D2D1::Point2F(x + kChevronWidth, middle - tip), muted, kChevronLine, roundCaps_.Get());
+    if (pageLine_.layout) {
+      target->DrawTextLayout(
+          D2D1::Point2F(x - kChevronGap - pageLine_.width, top + kRowTop + kCellTop + (kCellLine - pageLine_.height) / 2),
+          pageLine_.layout.Get(), muted, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+    }
   }
 }
 
@@ -903,10 +1152,14 @@ LRESULT CALLBACK ModeBadge::WindowProc(HWND hwnd, UINT message, WPARAM wParam, L
       return HTTRANSPARENT;
     case WM_MOUSEACTIVATE:
       return MA_NOACTIVATE;
+    case WM_SETTINGCHANGE:
+      InvalidateSystemSettingCache();
+      break;
     case WM_NCDESTROY:
       if (self) {
         self->hwnd_ = nullptr;
         self->target_.Reset();
+        self->targetSize_ = {0, 0};
         self->cloaked_ = false;
       }
       SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
@@ -931,8 +1184,7 @@ POINT Beside(POINT position, SIZE size, const RECT& rect, int gap) {
 
 // Whether windows animate: off with Windows' 動畫效果 setting.
 bool Animates() {
-  BOOL animates = TRUE;
-  return !SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animates, 0) || animates;
+  return !ReducesMotion();
 }
 
 std::optional<ModeGlyph> ParseModeLabel(const std::wstring& label) {
@@ -973,6 +1225,7 @@ uint32_t BadgeColorRgb(bool light) {
 bool ModeBadge::ensureWindow(int material, bool light) {
   if (hwnd_ && (material != 0) != (material_ != 0)) {
     target_.Reset();
+    targetSize_ = {0, 0};
     DestroyWindow(hwnd_);
     hwnd_ = nullptr;
   }
@@ -987,6 +1240,7 @@ bool ModeBadge::ensureWindow(int material, bool light) {
   if ((material != material_ || light != light_) && material != 0) {
     ApplyAppearance(hwnd_, material, light, DWMWCP_ROUNDSMALL);
     target_.Reset();
+    targetSize_ = {0, 0};
     settling_ = true;
   }
   material_ = material;
@@ -1026,7 +1280,7 @@ void ModeBadge::showDictation(const std::vector<float>& bars, const std::wstring
     InvalidateRect(hwnd_, nullptr, FALSE);
     UpdateWindow(hwnd_);
   }
-  if (breathes()) SetTimer(hwnd_, kAnimationTimer, kFrameMs * 2, nullptr);
+  if (breathes()) SetTimer(hwnd_, kAnimationTimer, kFrameMs, nullptr);
 }
 
 void ModeBadge::hideDictation() {
@@ -1037,7 +1291,7 @@ void ModeBadge::hideDictation() {
   }
   leaving_ = true;  // fades out as the badge does, as it last showed
   start_ = GetTickCount64() - kBadgeFadeInMs - kBadgeHoldMs;
-  SetTimer(hwnd_, kAnimationTimer, kFrameMs * 2, nullptr);
+  SetTimer(hwnd_, kAnimationTimer, kFrameMs, nullptr);
 }
 
 bool ModeBadge::breathes() const {
@@ -1167,7 +1421,7 @@ void ModeBadge::open(const RECT& anchor, HWND owner, const RECT* avoid, int appe
     Cloak(hwnd_, false);
     cloaked_ = false;
   }
-  SetTimer(hwnd_, kAnimationTimer, kFrameMs * 2, nullptr);
+  SetTimer(hwnd_, kAnimationTimer, kFrameMs, nullptr);
 }
 
 void ModeBadge::paint() {
@@ -1179,8 +1433,10 @@ void ModeBadge::paint() {
     D2D1_RENDER_TARGET_PROPERTIES properties = D2D1::RenderTargetProperties(
         D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
     if (FAILED(factory_->CreateHwndRenderTarget(properties, D2D1::HwndRenderTargetProperties(hwnd_, pixels), &target_))) return;
-  } else {
+    targetSize_ = pixels;
+  } else if (pixels.width != targetSize_.width || pixels.height != targetSize_.height) {
     target_->Resize(pixels);
+    targetSize_ = pixels;
   }
   target_->SetDpi(96 * scale_, 96 * scale_);
   target_->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
@@ -1193,7 +1449,10 @@ void ModeBadge::paint() {
     auto text = Brush(target_.Get(), Color(PaletteOf(light_).text));
     drawContent(target_.Get(), width, text.Get());
   }
-  if (target_->EndDraw() == D2DERR_RECREATE_TARGET) target_.Reset();
+  if (target_->EndDraw() == D2DERR_RECREATE_TARGET) {
+    target_.Reset();
+    targetSize_ = {0, 0};
+  }
 }
 
 // Under the anchor, above it at the screen's end, beside `avoid` when they overlap.

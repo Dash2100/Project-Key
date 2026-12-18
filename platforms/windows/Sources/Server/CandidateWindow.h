@@ -50,11 +50,18 @@ class CandidateWindow {
 
  private:
   static LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
+  struct CachedLine {
+    Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
+    float width = 0, height = 0, baseline = 0;
+  };
   Metrics::PanelHit hitAt(POINT client) const;
   void hoverAt(POINT client);  // the candidate under the pointer, drawn on a faint highlight
   bool ensureWindow();
-  void useAppearance(int appearance);    // Setting::kAppearance, as the system's mode is now
+  bool useAppearance(int appearance);    // Setting::kAppearance, as the system's mode is now; true when changed
   void applyAppearance(int material, bool light);
+  void resetTarget();
+  ID2D1SolidColorBrush* solidBrush(D2D1_COLOR_F color);
+  void updateHoverFromCursor();
   void prepareToAppear();               // before the first paint of a showing
   void appear();                         // after it
   void finishHide();                     // once it has faded out
@@ -83,7 +90,20 @@ class CandidateWindow {
   Layout::Fonts fonts_;
   Microsoft::WRL::ComPtr<ID2D1Factory> factory_;
   Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> target_;
+  Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> solidBrush_;
+  Microsoft::WRL::ComPtr<ID2D1StrokeStyle> roundCaps_;
+  D2D1_SIZE_U targetSize_{0, 0};
   std::optional<PanelContent> content_;
+  D2D1_SIZE_F cachedFitSize_{0, 0};
+  int lastExtra_ = 0;
+  uint32_t lastAccent_ = 0;
+  float labelWidth_ = 0;
+  std::string cachedLabels_;
+  std::vector<CachedLine> labelLines_;
+  std::vector<std::vector<CachedLine>> wordLines_;
+  std::string cachedPageLabel_;
+  CachedLine pageLine_;
+  float reservedPageWidth_ = 0;
   bool proofBelow_ = false;  // window above the text: proof row last, next to the text
   RECT placed_{};            // where the last show put the window, before any resize animation ends
   int material_ = 0;    // the system material that shows through: 1 Acrylic, 2 Mica, 3 Mica Alt, or 0 none
@@ -155,6 +175,7 @@ class ModeBadge {
   bool cloaked_ = false;   // with a material: mapped but out of sight, between showings
   bool settling_ = false;  // its material was just set, and is not up yet
   Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> target_;
+  D2D1_SIZE_U targetSize_{0, 0};
   Layout::Fonts fonts_;
   Microsoft::WRL::ComPtr<ID2D1Factory> factory_;
   HDC dc_ = nullptr;

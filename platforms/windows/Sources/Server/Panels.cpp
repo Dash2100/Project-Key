@@ -131,9 +131,14 @@ void Show(Windows& w, uint64_t connection, const std::vector<Protocol::Operation
   if (operations.empty()) {  // the document laid out again
     if (!anchor) return;
     if (w.candidates.visible() && w.candidates.content()) {
-      PanelContent content = *w.candidates.content();  // show() replaces it
-      content.showsProof = content.showsProof || w.proof.visible();  // split off into w.proof, which shows it
-      ShowPanel(w, content, *anchor, owner);
+      if (w.proof.visible() && w.proof.content()) {
+        PanelContent proof = *w.proof.content();
+        PanelContent rows = *w.candidates.content();
+        w.proof.showProof(proof, w.candidates, rows, *anchor, owner, w.appearance);
+      } else {
+        PanelContent content = *w.candidates.content();
+        w.candidates.show(content, *anchor, owner, w.appearance);
+      }
     }
     if (w.hint.visible() && w.hint.content()) {
       PanelContent content = *w.hint.content();
