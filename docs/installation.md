@@ -1,0 +1,93 @@
+# 安裝、更新與建置
+
+[返回 Project Key 首頁](../README.md)
+
+## 安裝
+
+### macOS 13 以上（Apple 晶片）
+
+可下載[最新發行版](https://github.com/KoukeNeko/Project-Key/releases/latest)的 `.pkg`，或使用 Homebrew 安裝。
+
+```sh
+brew install --cask koukeneko/tap/project-key
+```
+
+### Windows 11（x64 或 ARM64）
+
+執行[最新發行版](https://github.com/KoukeNeko/Project-Key/releases/latest)的 `ProjectKey-<版本>-windows-x64-setup.exe`（ARM64 電腦用 `arm64` 版），或以 Scoop 安裝：
+
+```sh
+scoop bucket add koukeneko https://github.com/KoukeNeko/scoop-bucket
+scoop install koukeneko/project-key
+```
+
+### Linux（Fcitx5）
+
+```sh
+curl -fsSL https://github.com/KoukeNeko/Project-Key/releases/latest/download/install.sh | sh
+```
+
+以一般使用者執行，不加 `sudo`；需要管理員權限時，以 `sudo`（終端機）或 `pkexec`（無終端機）要求密碼。GNOME 須重新登入後生效。
+
+| 發行版 | 安裝方式 | 已測試的桌面 |
+|---|---|---|
+| Ubuntu 24.04、Kubuntu 24.04 | 套件庫 | GNOME、KDE Plasma（X11 與 Wayland） |
+| Ubuntu 22.04、Kubuntu 22.04 | 套件庫* | GNOME 42、KDE Plasma 5.24（X11 與 Wayland） |
+| Debian 13 | 套件庫 | GNOME（Wayland） |
+| Pop!_OS 24.04 | 套件庫 | COSMIC |
+| Fedora 43 | 套件庫 | — |
+| Arch 及其衍生版、其他 Debian／Ubuntu／Fedora 版本 | 自原始碼建置（數分鐘） | — |
+
+\* 0.12.2 起；更早的版本須自原始碼建置。sway、Hyprland、niri 等其他 Wayland 合成器與 X11 視窗管理員亦可使用，尚未逐一測試。
+
+Arch Linux 亦可下載[最新發行版](https://github.com/KoukeNeko/Project-Key/releases/latest)的 `.pkg.tar.zst`。手動設定 apt、dnf 或 Homebrew 請參閱 [Linux 進階安裝](https://github.com/KoukeNeko/Project-Key/wiki/Linux-Desktop-Guide)。
+
+### iOS 17 以上
+
+ 從原始碼建置，見 [platforms/ios](../platforms/ios/README.md)。
+
+### 桌面版初次設定
+
+安裝後開啟歡迎視窗，按「加入」即可加入系統輸入法並自動下載最新的選字模型（Linux 安裝指令與 Windows 安裝程式已自動加入）。
+
+## 更新與移除
+
+| | 更新 | 移除 |
+|---|---|---|
+| macOS | `brew upgrade --cask project-key` | `brew uninstall --cask project-key` |
+| Windows | 執行新版安裝程式，或 `scoop update project-key` | 「設定 > 應用程式」移除 Project Key，或 `scoop uninstall project-key` |
+| Linux | 再執行一次安裝指令（或 `apt`／`dnf upgrade`） | `curl -fsSL https://raw.githubusercontent.com/KoukeNeko/Project-Key/main/platforms/linux/uninstall.sh \| sh` |
+
+有新版本時輸入法選單會提示更新；選字模型可於設定的「關於 > 選字模型」直接更新。自訂詞、排除詞、選字紀錄與設定於更新與移除後皆保留。
+
+## 相容性與從原始碼建置
+
+| 平台 | 系統需求 | 建置指令 | 需要工具 |
+|---|---|---|---|
+| **macOS** | macOS 13+（Apple 晶片） | `platforms/macos/build.sh`，再 `platforms/macos/install.sh` | Xcode / Command Line Tools、CMake |
+| **Windows** | Windows 11（x64 / ARM64） | `platforms\windows\build.ps1`，再 `platforms\windows\install.ps1` | Visual Studio 2026、.NET 10 SDK、uv |
+| **Linux** | Fcitx5（見上方表格） | `platforms/linux/build.sh`，再 `sudo cmake --install platforms/linux/build` | CMake、Ninja、Fcitx5／Qt／GTK 開發檔 |
+| **iOS** | iOS 17+（大千與拼音） | `platforms/ios/build.sh` | Xcode、XcodeGen |
+
+建置腳本會下載 [MCBOPOMOFO_COMMIT](../MCBOPOMOFO_COMMIT) 指定的 McBopomofo、產生詞庫並執行引擎測試。下載發行版同款模型可執行 `tools/bigram-trainer/fetch-models.sh`。
+
+## 專案結構與 Wiki
+
+```text
+core/engine/        組字、選字與按鍵邏輯（C++20，各平台共用）；測試在 Tests/
+platforms/macos/    InputMethodKit 輸入法與設定 App
+platforms/windows/  TSF 文字服務（ProjectKey.dll）與引擎伺服器（ProjectKeyServer.exe）
+platforms/linux/    Fcitx5 附加元件、候選視窗、Qt/GTK 設定視窗與 GNOME Shell 擴充功能
+platforms/ios/      iOS 鍵盤擴充
+tools/              上下文模型訓練、選字評測與圖示產生
+tests/corpus/       評測語料
+distribution/       發行說明
+```
+
+更多技術細節請見 **[Project Key Wiki](https://github.com/KoukeNeko/Project-Key/wiki)**：
+- [輸入方式與組字規則](https://github.com/KoukeNeko/Project-Key/wiki/Input-Methods)
+- [完整按鍵表](https://github.com/KoukeNeko/Project-Key/wiki/Keybindings)
+- [設定、隱私與本機資料](https://github.com/KoukeNeko/Project-Key/wiki/Settings-and-Privacy)
+- [架構與上下文模型](https://github.com/KoukeNeko/Project-Key/wiki/Architecture-and-Models)
+- [Linux 桌面整合與進階安裝](https://github.com/KoukeNeko/Project-Key/wiki/Linux-Desktop-Guide)
+- [macOS 與 Windows 平台細節](https://github.com/KoukeNeko/Project-Key/wiki/Windows-and-macOS-Notes)
