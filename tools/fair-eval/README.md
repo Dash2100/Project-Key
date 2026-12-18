@@ -101,24 +101,25 @@ python -I -X utf8 readings.py apply rows.tsv --proposal proposal.jsonl --v1 ... 
 
 ## 第三批（十九個分類）
 
-分類、來源與規則見 [PROTOCOL.md](PROTOCOL.md) 第 7 節。生成類先行建置並凍結；真實類僅收錄 2026 年 12 月 14 日以後發布的文字。
+分類、來源與規則見 [PROTOCOL.md](PROTOCOL.md) 第 7 節。十三個生成類先行建置並凍結（`fresh-2026-12-c-written.tsv`）；四個真實類與後增的兩個生成類（`gazette`、`travel`）於 12 月 14 日建置，各分類的文字日期範圍見 `PROTOCOL.md` 第 7.1 節。
 
 ```sh
 # 生成類：三個模型各依 collect/gen-brief.md 寫出 <gen>/<model>/<register>.txt，合併成 <gen>/<register>.jsonl
 python3 -I collect/written.py <gen>
 
 # 真實類（uv run --no-project --with requests --with beautifulsoup4 python -I ...）
-collect/scrape.py --dates=2026-12-14,2026-12-15 --out=<dir>           # news
-collect/opendata.py health --since=2026-12-14 --out=<dir>
-collect/opendata.py speech --since=2026-12-14 --out=<dir>
-collect/opendata.py travel --out=<dir>                                # <dir>/travel-baseline.json 為 12 月 13 日存下的清單
-collect/opendata.py wiki   --since=2026-12-14 --until=<日期> --out=<dir>   # --until 之後至少三日再執行
+collect/scrape.py --dates=2026-12-11,2026-12-12,2026-12-13 --out=<dir>           # news
+collect/opendata.py health --since=2026-11-01 --out=<dir>
+collect/opendata.py speech --since=2026-10-01 --out=<dir>                         # 依會議日期
+collect/opendata.py wiki   --since=2026-12-08 --until=2026-12-10 --out=<dir>      # --until 之後至少三日再執行
 
 # 建置：每個分類一組 --input <分類> <formal|chat> <檔案> 300；--corpora 可列多個資料夾
 uv run --no-project --with pyahocorasick --with openpyxl python -I make_testset.py \
   --input legal formal <gen>/legal.jsonl 300 ... --input chat chat <gen>/chat.jsonl 300 ... \
   --exclude ../../tests/fair/fresh-2026-12.tsv ../../tests/fair/fresh-2026-12-b.tsv --prefix c \
   --corpora <訓練語料> ... --moe <修訂本.xlsx> <簡編本.xlsx> --out rows.tsv
+#    12 月 14 日的建置：--input 依序為 health、speech、wiki、news、gazette、travel（均為 formal），--exclude 另加 fresh-2026-12-c-written.tsv；
+#    建置後依分類分成 fresh-2026-12-c.tsv 與 fresh-2026-12-c-wiki.tsv 兩份
 # 讀音：readings.py propose、agree、apply，同上方「測試集的建置」
 ```
 
@@ -133,7 +134,19 @@ python3 -I score.py ../../tests/fair/fresh-2026-12-c-written.tsv       out/conte
 python3 -I score.py ../../tests/fair/fresh-2026-12-c-written-typed.tsv out/typed
 ```
 
+第三批分為三份測試集（`fresh-2026-12-c-written.tsv`、`fresh-2026-12-c.tsv`、`fresh-2026-12-c-wiki.tsv`），各自以獨立的輸出資料夾執行（`OUT=out-c mac/run-ime.sh ...`）。`PROTOCOL.md` 7.4 的主要指標為十九個分類的平均，計分前先將三份測試集與各系統的三份輸出接合；各列以 `id` 對應，`id` 在三份之間不重複：
+
+```sh
+T=../../tests/fair; mkdir -p all/primary
+awk 'FNR>1 || NR==1' $T/fresh-2026-12-c-written.tsv $T/fresh-2026-12-c.tsv $T/fresh-2026-12-c-wiki.tsv > all/testset.tsv
+for f in out/primary/*.tsv; do n=$(basename "$f")
+  awk 'FNR>1 || NR==1' "out/primary/$n" "out-c/primary/$n" "out-wiki/primary/$n" > "all/primary/$n"; done
+python3 -I score.py all/testset.tsv all/primary     # context 條件同法；typed 條件改接三份 -typed.tsv
+```
+
 - **條件**：未指定時依序執行 `primary`、`context`、`typed` 三種條件，結果寫入 `out/<條件>/<名稱>.tsv`。僅執行部分條件時，將條件名稱列於指令末尾。已完成的條件不重複執行；中斷的條件以相同指令重新執行時，自中斷處接續。
+- **次要條件不重複輸入**：`primary` 完成後，`context` 與 `typed` 不再輸入與 `primary` 輸入相同的列（沒有前文且按鍵相同），沿用其輸出；`context` 先輸入 300 列有前文的列，輸出與 `primary` 完全相同時，其餘各列亦沿用（`PROTOCOL.md` 7.4）。輸出檔的 `typed` 欄標示各列為本次輸入（1）或沿用（0）。對應 `run.py` 的 `--primary <primary 的輸出檔>` 與 `--probe 300`；不給 `--primary` 時輸入全部的列。
+- **送出後的等候**：按 Enter 後等候文字連續 200 毫秒不變（`run.py --commit-wait`，預設 200）。每十列中的一列另等至連續 500 毫秒不變作為查核，結果記於 `.json` 的 `commit_wait_check`（`PROTOCOL.md` 7.4）。
 - **紀錄**：每次執行另行記錄輸入法的版本與檔案 SHA-256（`out/bundles/`）及每秒的記憶體用量（`out/memory/`）；各程序的峰值彙整於 `out/memory.tsv`。
 - **暖機檢查**：輸入測試集之前，先輸入兩列不屬於任何測試集的句子。輸出不含中文時（例如授權過期或缺少系統權限），腳本以結束碼 20 中止，不輸入測試集。
 - **依 App 切換設定的輸入法**：加上 `--app chat` 或 `--app formal`，整份測試集即由該 App 輸入。善解的兩種設定各執行一次，並視為兩套系統分別報告（設定方式見上方「macOS 安裝版」）：
@@ -143,5 +156,25 @@ python3 -I score.py ../../tests/fair/fresh-2026-12-c-written-typed.tsv out/typed
   mac/run-ime.sh bopomola-formal com.nyanako.inputmethod.shanjie.shanjie.zhuyin "$HOME/Library/Input Methods/善解輸入法.app" <測試集> --app formal
   ```
 
-- **隔離**：腳本不更動輸入法的設定與使用者資料。執行者須依 `PROTOCOL.md` 第 3a 節，於執行前關閉自動學習，並將學習紀錄與自訂詞移出，執行結束後復原。
+- **隔離**：`run-ime.sh` 不更動輸入法的設定與使用者資料。執行者須依 `PROTOCOL.md` 第 3a 節，於執行前關閉自動學習，並將學習紀錄與自訂詞移出，執行結束後復原。本批受測的輸入法可由 `mac/iso.sh` 代為執行：`isolate <代號>` 備份並重設偏好設定、移出使用者資料、關閉學習；`restore <代號>` 移回資料並以 SHA-256 核對。`iso.sh` 需要輸入來源的輔助程式，建置方式為 `swiftc -O -o ~/pk-fair/tisctl mac/tisctl.swift`。善解的資料位於沙盒容器，無法由外部移出，不在 `iso.sh` 的處理範圍，須於其設定中關閉學習。其他輸入法須自行處理。
 - **執行環境**：執行期間不得操作鍵盤、滑鼠或切換視窗，否則輸入會落入驅動程式的視窗。每個條件開始前，腳本會等待鍵盤與滑鼠連續 120 秒無輸入。同一輸出資料夾同時只允許一份腳本執行。
+
+本批受測的輸入法如下，輸入來源 id 與 App 路徑即 `mac/run-ime.sh` 的第二、三個參數（`mac/iso.sh` 的 `source_of`、`app_of` 為同一份對照）。各套於執行時的版本與檔案 SHA-256 隨結果記錄於 `out/bundles/`。簡單注音與ㄅ半注音逐字選字，本批不執行（`PROTOCOL.md` 7.4）；兩者留在表中，供 `mac/iso.sh` 與前兩批對照。
+
+| 代號 | 輸入法 | 輸入來源 id | App |
+|---|---|---|---|
+| `projectkey` | Project Key | `org.projectkey.inputmethod.ProjectKey.ProjectKey.Bopomofo` | `~/Library/Input Methods/ProjectKey.app` |
+| `bopomola-chat`、`bopomola-formal` | 善解（BopoMola） | `com.nyanako.inputmethod.shanjie.shanjie.zhuyin` | `~/Library/Input Methods/善解輸入法.app` |
+| `lingxi` | 0c（靈犀注音） | `com.biggo.inputmethod.0c.Bopomofo` | `~/Library/Input Methods/0c.app` |
+| `zingime` | 晶晶（ZingIME） | `tw.zingime.inputmethod.ZingIME.ZingIME.Bopomofo` | `~/Library/Input Methods/ZingIME.app` |
+| `vchewing` | 唯音（vChewing-CHT） | `org.atelierInmu.inputmethod.vChewing.IMECHT` | `~/Library/Input Methods/vChewing.app` |
+| `mcbopomofo` | 小麥注音 | `org.openvanilla.inputmethod.McBopomofo.McBopomofo.Bopomofo` | `~/Library/Input Methods/McBopomofo.app` |
+| `plainbopomofo` | 簡單注音 | `org.openvanilla.inputmethod.McBopomofo.McBopomofo.PlainBopomofo` | `~/Library/Input Methods/McBopomofo.app` |
+| `chewing` | 超注音 | `tw.superime.inputmethod.ChaozhuyinMacOS.zhuyin` | `/Library/Input Methods/ChaozhuyinMacOS.app` |
+| `bpmhalf` | ㄅ半注音 | `com.waynesan.inputmethod.BopomofoHalf.BopomofoHalf.Bopomofo` | `/Library/Input Methods/BopomofoHalf.app` |
+| `apple` | macOS 內建注音 | `com.apple.inputmethod.TCIM.Zhuyin` | `/System/Library/Input Methods/TCIM.app` |
+| `taipo` | Taipo | `com.unknowntpo.inputmethod.Taipo.zhuyin` | `~/Library/Input Methods/TaipoIME.app` |
+| `chiakey` | 千秋 | `com.chiakey.inputmethod.ChiaKey.Hant` | `~/Library/Input Methods/ChiaKey.app` |
+| `ruhi` | 如喜 | `org.ruhos.ruhi.inputmethod.RuhI.RuhI.zhHant` | `/Library/Input Methods/RuhI.app` |
+| `gouge` | 狗哥智慧輸入法 | `tw.local.inputmethod.GougeSmartInput.Zhuyin` | `/Library/Input Methods/狗哥智慧輸入法.app` |
+| `zhiyin` | 知音 | `org.zhiyin.inputmethod.Zhiyin` | `/Library/Input Methods/Zhiyin.app` |

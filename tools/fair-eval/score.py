@@ -33,7 +33,9 @@ LENGTHS = [(4, 8), (9, 16), (17, 40)]  # sentence length slices, in characters
 FOLD = str.maketrans("嘗周臺裏", "嚐週台裡")
 NAMES = {"projectkey": "Project Key", "shanjie": "善解", "zeroc": "0c", "bopomola": "善解（BopoMola）",
          "lingxi": "0c（靈犀注音）", "zingime": "晶晶", "vchewing": "唯音", "mcbopomofo": "小麥注音",
-         "plainbopomofo": "簡單注音", "chewing": "超注音", "bpmhalf": "ㄅ半注音", "apple": "macOS 內建注音"}
+         "plainbopomofo": "簡單注音", "chewing": "超注音", "bpmhalf": "ㄅ半注音", "apple": "macOS 內建注音",
+         "bopomola-chat": "善解（聊天設定）", "bopomola-formal": "善解（書面設定）", "taipo": "Taipo", "chiakey": "千秋",
+         "ruhi": "如喜", "gouge": "狗哥智慧輸入法", "zhiyin": "知音"}
 
 
 def name(s):
