@@ -708,15 +708,11 @@ void Controller::pickFromTypingRow(int index) {
 }
 
 void Controller::clickCandidate(int row, int index) {
-  if (!associated_.empty()) {
-    if (row == 0 && index >= 0 && index < static_cast<int>(associated_.size())) pickAssociated(index);
-    return;
-  }
   // From the window, or on Windows from any app through the server's pipe: anything may come.
   if (row < 0 || index < 0) return;
   // The row shown while typing is not candidates_, which holds the last word chosen, if any:
   // pickFromTypingRow checks the index against the row it opens.
-  if (!choosing_) {
+  if (!choosing_ && !associated_) {
     if (row == 0 && rowSegment_) pickFromTypingRow(index);
     return;
   }
@@ -725,25 +721,30 @@ void Controller::clickCandidate(int row, int index) {
   int shown = expanded_ ? firstRow_ + row : rowOf(selection_);
   if (shown >= static_cast<int>(rowStarts_.size())) return;
   int at = rowStarts_[shown] + index;
-  if (at < rowEnd(shown)) pick(at);
+  if (at >= rowEnd(shown)) return;
+  if (associated_) {
+    pickAssociated(at);
+  } else {
+    pick(at);
+  }
 }
 
 void Controller::toggleGrid() {
-  if (!choosing_ && rowSegment_) startChoosingAt(*rowSegment_);
-  if (!choosing_) return;
+  if (!choosing_ && !associated_ && rowSegment_) startChoosingAt(*rowSegment_);
+  if (!choosing_ && !associated_) return;
   expanded_ = !expanded_;
-  refresh();
+  associated_ ? showAssociated() : refresh();
 }
 
 bool Controller::scrollCandidates(int rows) {
-  if (!env_.settings->flag(Setting::kWheelScroll) || !associated_.empty()) return false;  // associated: one row
-  if (!choosing_ && rowSegment_) startChoosingAt(*rowSegment_);
-  if (!choosing_) return false;
+  if (!env_.settings->flag(Setting::kWheelScroll)) return false;
+  if (!choosing_ && !associated_ && rowSegment_) startChoosingAt(*rowSegment_);
+  if (!choosing_ && !associated_) return false;
   int row = rowOf(selection_);
   int to = std::clamp(row + rows, 0, static_cast<int>(rowStarts_.size()) - 1);
   if (to == row) return false;
-  selection_ = expanded_ ? indexInRow(to, columns_[selection_]) : rowStarts_[to];
-  refresh();
+  selection_ = expanded_ && !associated_ ? indexInRow(to, columns_[selection_]) : rowStarts_[to];
+  associated_ ? showAssociated() : refresh();
   return true;
 }
 
@@ -883,16 +884,55 @@ bool Controller::handleAssociated(const KeyEvent& event) {
   } else if (event.shift && !event.control && !event.alt && !event.win && event.digitKey) {
     index = event.digitKey - '1';
   }
-  if (index < associated_.size()) {
-    pickAssociated(static_cast<int>(index));
+  int row = rowOf(selection_), rows = static_cast<int>(rowStarts_.size());
+  if (index < static_cast<size_t>(rowEnd(row) - selection_)) {
+    pickAssociated(selection_ + static_cast<int>(index));
     return true;
+  }
+  // The rows as the candidates' grid goes through them; selection_ is the labeled row's first phrase.
+  bool modified = event.shift || event.control || event.alt || event.win;
+  if (rows > 1 && !modified) {
+    switch (event.key) {
+      case Key::kDown:
+        if (row + 1 < rows) {
+          expanded_ = true;
+          selection_ = rowStarts_[row + 1];
+        }
+        showAssociated();
+        return true;
+      case Key::kUp:
+        if (row > 0) {
+          selection_ = rowStarts_[row - 1];
+        } else if (expanded_) {
+          expanded_ = false;
+        } else {
+          break;  // past the first row, the list closes and Up goes on
+        }
+        showAssociated();
+        return true;
+      case Key::kPageDown:
+        selection_ = rowStarts_[expanded_ ? std::min(rows - 1, row + kExpandedRows) : (row + 1) % rows];
+        showAssociated();
+        return true;
+      case Key::kPageUp:
+        selection_ = rowStarts_[std::max(0, row - (expanded_ ? kExpandedRows : 1))];
+        showAssociated();
+        return true;
+      case Key::kEscape:
+        if (!expanded_) break;
+        expanded_ = false;
+        showAssociated();
+        return true;
+      default:
+        break;
+    }
   }
   hidePanel();
   return event.key == Key::kEscape;
 }
 
 void Controller::pickAssociated(int index) {
-  std::string phrase = associated_[index];
+  std::string phrase = candidates_[index];
   hidePanel();
   insertText(phrase);
   rememberCommitted(phrase);

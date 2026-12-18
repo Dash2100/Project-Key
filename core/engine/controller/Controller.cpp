@@ -305,13 +305,13 @@ bool Controller::handleKey(const KeyEvent& event) {
   env_.shiftWalk.reset();
   if (InputMode now = CurrentMode(env_); now != env_.typedIn) env_.typedBefore = std::exchange(env_.typedIn, now);
   // Escape takes back a composition or a row first, then dictation.
-  if (event.key == Key::kEscape && !event.control && !event.alt && !event.win && composer_->isEmpty() && associated_.empty() &&
+  if (event.key == Key::kEscape && !event.control && !event.alt && !event.win && composer_->isEmpty() && !associated_ &&
       dictation_.escape(std::chrono::steady_clock::now())) {
     return true;
   }
   bool handled = handleKeyEvent(event);
   // Sent or dropped, the composition Tab made of English gives way to 英 (Setting::kTabSwitchesMode).
-  if (backToEnglish_ && composer_->isEmpty() && associated_.empty()) setMode(InputMode::kEnglish);
+  if (backToEnglish_ && composer_->isEmpty() && !associated_) setMode(InputMode::kEnglish);
   flushDictation();
   return handled;
 }
@@ -378,7 +378,7 @@ bool Controller::handleKeyEvent(const KeyEvent& original) {
     event.capsLock = false;
     event.characters = lowered;
   }
-  if (!associated_.empty() && handleAssociated(event)) return true;
+  if (associated_ && handleAssociated(event)) return true;
   // The Shift a layout takes for a digit or a mark, as AZERTY's tones and German's ', is part of the character.
   if (char c = SingleCharacter(event); event.key == Key::kCharacter && c >= 0x20 && !std::isalpha(c) && !event.control &&
                                        !event.alt && !event.win) {
@@ -909,7 +909,6 @@ void Controller::commitWithAssociated(const std::string& text) {
       std::stable_sort(scored.begin(), scored.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
       for (size_t i = 0; i < scored.size(); i++) phrases[i] = std::move(scored[i].second);
     }
-    phrases.resize(firstRowSize(phrases));
   }
   insertText(text);
   rememberCommitted(text);
@@ -917,13 +916,22 @@ void Controller::commitWithAssociated(const std::string& text) {
   composer_->clear();
   commit();
   if (phrases.empty()) return;
+  candidates_ = std::move(phrases);
+  readingIndex_ = -1;
+  pack(candidates_, &rowStarts_, &columns_);
+  selection_ = firstRow_ = 0;
+  expanded_ = false;
+  associated_ = true;
+  showAssociated();
+}
+
+void Controller::showAssociated() {
   PanelContent content;
   content.columns = columns();
-  content.rows = {phrases};
-  content.selectedRow = -1;  // no digit labels: the digits alone still type Zhuyin
-  content.selection = -1;
+  fillGrid(content);
+  if (!expanded_) content.selectedRow = -1;  // folded, as the row while typing: the digits alone still type Zhuyin
+  content.selection = -1;                    // nothing highlighted, so Enter goes on to the app
   showPanel(content);
-  associated_ = std::move(phrases);
 }
 
 }  // namespace ProjectKey

@@ -4256,6 +4256,21 @@ int main(int argc, char** argv) {
     std::sort(unique.begin(), unique.end());
     assert(std::adjacent_find(unique.begin(), unique.end()) == unique.end());
   }
+  // Those past a row follow as the candidates' grid has them: paged, ↓ unfolds onto the next row,
+  // whose phrases Shift with a digit then picks, and ↑ from the first row folds it back.
+  assert(client.panel.pageLabel.rfind("1/", 0) == 0 && client.panel.selectedRow == -1);
+  assert(controller.handleKey(Special(ProjectKey::Key::kDown)));
+  assert(client.panel.expanded && client.panel.rows.size() > 1 && client.panel.selectedRow == 1 && client.panel.selection == -1);
+  {
+    const std::string secondRow = client.panel.rows[1][0];
+    assert(controller.handleKey(Special(ProjectKey::Key::kUp)) && client.panel.expanded && client.panel.selectedRow == 0);
+    assert(controller.handleKey(Special(ProjectKey::Key::kUp)) && !client.panel.expanded && client.panel.selectedRow == -1);
+    assert(controller.handleKey(Special(ProjectKey::Key::kDown)));
+    before = client.committed.size();
+    assert(controller.handleKey(shiftedOne) && client.committed.substr(before) == secondRow && !client.panelVisible);
+  }
+  Type(controller, "2u04sl3");
+  assert(controller.handleKey(Special(ProjectKey::Key::kReturn)) && client.panelVisible);
   assert(controller.handleKey(Special(ProjectKey::Key::kEscape)) && !client.panelVisible);
   settings.remove(Setting::kCandidatePosition);
   settings.remove(Setting::kAssociatedPhrases);

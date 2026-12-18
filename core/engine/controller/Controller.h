@@ -229,6 +229,8 @@ class Controller {
   int rowOf(int index) const;
   int rowEnd(int row) const;
   int indexInRow(int row, int column) const;
+  // The rows of candidates_ the panel shows, the selection's row labeled, as rowStarts_ packs them.
+  void fillGrid(PanelContent& content);
   size_t defaultSegment() const;
   // Pinyin advances through unconfirmed words until the user explicitly moves the cursor.
   bool choosingPrefix() const;
@@ -264,13 +266,15 @@ class Controller {
   // 送出整句: the sentence as the proof row has it, guesses for syllables still shown as Zhuyin, as Tab sends it.
   void commitSentence();
   // Commits `text`, the composition as Enter or Tab sends it, then offers the phrases that commonly
-  // follow its last word in a row of their own (Setting::kAssociatedPhrases).
+  // follow its last word as a candidate list of their own (Setting::kAssociatedPhrases).
   void commitWithAssociated(const std::string& text);
-  // While that row shows: Shift with a digit, or a keypad digit as Setting::kKeypadPicks says, commits that
-  // phrase, and Escape closes the row; true for those. Any other key closes the row and goes on (false).
+  // While that list shows: Shift with a digit, or a keypad digit as Setting::kKeypadPicks says, commits that
+  // phrase of the labeled row; ↓↑ and the page keys go through its rows as the candidates' do, and Escape
+  // folds the grid, then closes the list; true for those. Any other key closes the list and goes on (false).
   bool handleAssociated(const KeyEvent& event);
-  void pickAssociated(int index);
-  std::vector<std::string> associated_;  // the row's phrases, while it shows
+  void pickAssociated(int index);  // an index into candidates_
+  void showAssociated();
+  bool associated_ = false;  // candidates_ holds those phrases, while they show
   // Text the composition put in the document, for what the user typed (Environment::personal).
   void learn(const std::string& committed);
   void rememberCommitted(const std::string& text);
