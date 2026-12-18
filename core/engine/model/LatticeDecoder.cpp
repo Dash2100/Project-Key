@@ -1319,9 +1319,9 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
             best = functionBest;
             continue;
           }
-          prune(tries, tryTokens, kSentenceProposalMargin);
           // The tries in order of gain while the prefixes they add to the current path fit one batch, the first
-          // always. Counted against that path rather than the cache, so that every platform keeps the same tries.
+          // always. Counted against that path, and before prune() drops by what the cache holds, so that the tries
+          // kept depend on neither the platform nor which reads came before.
           std::unordered_set<std::u32string> added;
           size_t fits = 0;
           for (; fits < tryTokens.size(); fits++) {
@@ -1339,6 +1339,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
           }
           tries.resize(fits);
           tryTokens.resize(fits);
+          prune(tries, tryTokens, kSentenceProposalMargin);
           if (tries.empty()) break;
           std::vector<double> tryLm = sentences_->log10Probabilities(tryTokens, sentenceCache_, /*ephemeral=*/true);
           size_t bestTry = 0;
