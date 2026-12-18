@@ -1,14 +1,53 @@
 {
-  "latest": "0.19.4",
-  "tag_name": "v0.19.4",
-  "html_url": "https://github.com/KoukeNeko/Project-Key/releases/tag/v0.19.4",
+  "latest": "0.19.5",
+  "tag_name": "v0.19.5",
+  "html_url": "https://github.com/KoukeNeko/Project-Key/releases/tag/v0.19.5",
   "published_at": "",
   "assets": [],
   "releases": [
     {
+      "version": "0.19.5",
+      "tag": "v0.19.5",
+      "date": "",
+      "summary": "本版新增桌面版自我診斷功能，方便回報問題時附上環境與設定資訊。整句預覽改為預設關閉，並改善 macOS 在 LINE 與 VS Code 終端…",
+      "url": "https://github.com/KoukeNeko/Project-Key/releases/tag/v0.19.5",
+      "sections": [
+        {
+          "title": "新增功能",
+          "items": [
+            "一鍵複製診斷資訊 — Windows、macOS 與 Linux 使用者可前往「設定 → 關於 → 自我診斷」，預覽報告後按「複製診斷資訊」，再將報告與重現步驟一起貼到 GitHub Issues。",
+            "報告在本機產生，由你決定是否分享。無法判讀的選項會顯示為 unknown。",
+            "#67"
+          ]
+        },
+        {
+          "title": "功能改善",
+          "items": [
+            "整句預覽預設關閉 — 「整句預覽」中的「輸入時」與「選字時」兩個選項，預設值都從「有可疑字時」改為「關閉」，減少候選視窗上方重複顯示的文字。",
+            "已儲存的選項會保留。需要整句預覽時，仍可分別選擇「永遠」或「有可疑字時」。使用「獨立輸入視窗」時，整句仍會顯示在視窗內。"
+          ]
+        },
+        {
+          "title": "問題修正",
+          "items": [
+            "改善 macOS 在 LINE 與 VS Code 終端機的候選視窗定位 — 在 LINE 手動叫出第一個字的候選清單，或在 VS Code 終端機開啟「獨立輸入視窗」與「輸入時顯示候選字」時，應用程式可能在排版完成前回傳舊的游標位置，讓候選視窗從螢幕左下角跳到輸入處。",
+            "首次開窗時，輸入法會稍候再確認游標位置。連續輸入時，獨立視窗會先在原處更新文字，待應用程式完成排版後再跟隨游標移動。",
+            "#65",
+            "恢復游標移動時的選字與縮放動畫 — 候選視窗會直接對齊修正後的游標位置，同時保留選字高亮的滑動效果與換頁時的縮放動畫。開啟獨立輸入視窗時，候選清單的高度會直接調整，避免與整句預覽重疊。"
+          ]
+        },
+        {
+          "title": "測試與專案維護",
+          "items": [
+            "整理安裝、輸入與評測指南 — 重新整理 README，將安裝說明、輸入方式與效能評測分頁說明。首頁也列出 Windows 的 Scoop 安裝指令，並註明 iOS 鍵盤仍在開發中。"
+          ]
+        }
+      ]
+    },
+    {
       "version": "0.19.4",
       "tag": "v0.19.4",
-      "date": "",
+      "date": "2026-12-18",
       "summary": "本版新增介面語言選擇與學習紀錄管理，並導入日文整句模型。另改善 macOS 上 LINE 的候選視窗定位，修正 Windows 在 Micro…",
       "url": "https://github.com/KoukeNeko/Project-Key/releases/tag/v0.19.4",
       "sections": [
@@ -682,7 +721,7 @@
     {
       "version": "0.12.5",
       "tag": "v0.12.5",
-      "date": "",
+      "date": "2026-12-01",
       "summary": "語音模型的記憶體用量（所有平台）：語音模型（約 1 GB）改為僅在開啟語音輸入時載入，關閉後即自記憶體釋放",
       "url": "https://github.com/KoukeNeko/Project-Key/releases/tag/v0.12.5",
       "sections": [
@@ -791,21 +830,6 @@
             "候選視窗寬度（Windows、macOS）：候選字可於單頁完整顯示時，視窗寬度依候選字調整，不再固定為完整格線寬度，與 Linux 版一致。輸入與選字期間，視窗寬度保持不變。",
             "設定視窗尺寸（Windows）：視窗開啟時即以最終尺寸顯示；先前會短暫以系統預設尺寸出現。切換分頁時，視窗尺寸亦不再變動。",
             "淡入淡出時的模糊效果（Linux、Wayland）：於支援 wp_alpha_modifier_v1 的合成器上，視窗的背景模糊會隨視窗一同淡入淡出。先前淡化過程中，模糊區域會殘留為空白方框。"
-          ]
-        }
-      ]
-    },
-    {
-      "version": "0.12.0",
-      "tag": "v0.12.0",
-      "date": "2026-11-24",
-      "summary": "XWayland App 的候選視窗（Linux）：在 GNOME 以外的 Wayland 桌面上，經 XWayland 執行的 App（例如…",
-      "url": "https://github.com/KoukeNeko/Project-Key/releases/tag/v0.12.0",
-      "sections": [
-        {
-          "title": "新功能",
-          "items": [
-            "XWayland App 的候選視窗（Linux）：在 GNOME 以外的 Wayland 桌面上，經 XWayland 執行的 App（例如以 X11 模式啟動的 Electron、Chromium App）改為顯示 Project Key 的候選視窗與中／英標記，不再使用 Fcitx5 的面板。視窗依螢幕的縮放比例繪製，比例取自 Xft.dpi，未設定時取自 XSETTINGS。"
           ]
         }
       ]
