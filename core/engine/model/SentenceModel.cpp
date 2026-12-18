@@ -1768,6 +1768,7 @@ bool SentenceModel::load(const std::string& path) {
     pages_.close();
     return false;
   }
+  computeRoot();
   releasePages();  // header, biases and scales are in memory; drop clean file pages from startup RSS
   return true;
 }
@@ -1982,6 +1983,67 @@ void SentenceModel::matMulTransposedSlice(const float* x, int rows, const Weight
   });
 }
 
+void SentenceModel::assignSlots(Node* const* nodes, int rows, Cache& cache) const {
+  for (int r = 0; r < rows; r++) {
+    Node& node = *nodes[r];
+    if (node.slot != UINT32_MAX) continue;
+    if (!cache.freeSlots.empty()) {
+      node.slot = cache.freeSlots.back();
+      cache.freeSlots.pop_back();
+    } else {
+      node.slot = cache.slotCount++;
+    }
+  }
+  const size_t kvStride = static_cast<size_t>(layers_) * embd_;
+  if (static_cast<size_t>(cache.slotCount) * kvStride > cache.keySlab.size()) {
+    const size_t slots = cache.slotCount;
+    if (cache.keySlab.capacity() == 0) {
+      const size_t initial = std::max(slots, kCacheSize + static_cast<size_t>(context_) + kRunRows);
+      cache.keySlab.reserve(initial * kvStride);
+      cache.valueSlab.reserve(initial * kvStride);
+      cache.outputSlab.reserve(initial * embd_);
+    }
+    cache.keySlab.resize(slots * kvStride);
+    cache.valueSlab.resize(slots * kvStride);
+    cache.outputSlab.resize(slots * embd_);
+  }
+}
+
+SentenceModel::Node& SentenceModel::root(Cache& cache) const {
+  auto [at, added] = cache.nodes.try_emplace(std::u32string(1, kStart));
+  Node& node = at->second;
+  if (added) {
+    Node* seeded = &node;
+    assignSlots(&seeded, 1, cache);
+    const size_t kvStride = rootKeys_.size();
+    std::memcpy(cache.keySlab.data() + node.slot * kvStride, rootKeys_.data(), kvStride * sizeof(float));
+    std::memcpy(cache.valueSlab.data() + node.slot * kvStride, rootValues_.data(), kvStride * sizeof(uint16_t));
+    std::memcpy(cache.outputSlab.data() + static_cast<size_t>(node.slot) * embd_, rootOutput_.data(),
+                rootOutput_.size() * sizeof(float));
+    node.logSum = rootLogSum_;
+    node.used = cache.call;
+  }
+  return node;
+}
+
+void SentenceModel::computeRoot() {
+  // With a second row, as a composition's first read had: Accelerate sums a single row differently.
+  Cache cache;
+  Node& node = cache.nodes[std::u32string(1, kStart)];
+  Node& after = cache.nodes[std::u32string{kStart, kEnd}];
+  after.parent = &node;
+  after.position = 1;
+  Node* nodes[] = {&node, &after};
+  const uint32_t tokens[] = {kStart, kEnd};
+  run(nodes, tokens, 2, cache);
+  const size_t kvStride = static_cast<size_t>(layers_) * embd_;
+  rootKeys_.assign(cache.keySlab.data() + node.slot * kvStride, cache.keySlab.data() + (node.slot + 1) * kvStride);
+  rootValues_.assign(cache.valueSlab.data() + node.slot * kvStride, cache.valueSlab.data() + (node.slot + 1) * kvStride);
+  rootOutput_.assign(cache.outputSlab.data() + static_cast<size_t>(node.slot) * embd_,
+                     cache.outputSlab.data() + static_cast<size_t>(node.slot + 1) * embd_);
+  rootLogSum_ = node.logSum;
+}
+
 // Runs each node's position; a parent is in the cache already or earlier in the batch, whose keys
 // and values for a layer are all in place before any node attends in that layer.
 void SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Cache& cache) const {
@@ -2005,16 +2067,9 @@ void SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
   std::vector<float>& out = buf.out;
   std::vector<float>& hidden = buf.hidden;
   std::vector<float>& tokRow = buf.tokRow;
+  assignSlots(nodes, rows, cache);
   for (int r = 0; r < rows; r++) {
-    Node& node = *nodes[r];
-    if (node.slot == UINT32_MAX) {
-      if (!cache.freeSlots.empty()) {
-        node.slot = cache.freeSlots.back();
-        cache.freeSlots.pop_back();
-      } else {
-        node.slot = cache.slotCount++;
-      }
-    }
+    const Node& node = *nodes[r];
     const float* tokPtr = nullptr;
     if (tokenEmbedding_.fp16) {
       WidenFp16Row(tokenEmbedding_.fp16 + static_cast<size_t>(tokens[r]) * e, tokRow.data(), e);
@@ -2027,18 +2082,6 @@ void SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
     const float* posPtr = positionEmbedding_.data() + static_cast<size_t>(node.position) * e;
     float* dst = x.data() + static_cast<size_t>(r) * e;
     for (int i = 0; i < e; i++) dst[i] = tokPtr[i] + posPtr[i];
-  }
-  if (static_cast<size_t>(cache.slotCount) * kvStride > cache.keySlab.size()) {
-    const size_t slots = cache.slotCount;
-    if (cache.keySlab.capacity() == 0) {
-      const size_t initial = std::max(slots, kCacheSize + static_cast<size_t>(context_) + kRunRows);
-      cache.keySlab.reserve(initial * kvStride);
-      cache.valueSlab.reserve(initial * kvStride);
-      cache.outputSlab.reserve(initial * e);
-    }
-    cache.keySlab.resize(slots * kvStride);
-    cache.valueSlab.resize(slots * kvStride);
-    cache.outputSlab.resize(slots * e);
   }
   float* const keySlab = cache.keySlab.data();
   uint16_t* const valueSlab = cache.valueSlab.data();
@@ -2396,6 +2439,7 @@ std::vector<double> SentenceModel::log10Probabilities(const std::vector<std::vec
   if (!isLoaded() || sentences.empty()) return result;
 
   cache.call++;
+  root(cache);
   // In token order each sentence's new prefixes follow the last one's, so a parent is cached or earlier in the
   // batch, and the sentences that read a node come one after another: once they are read, it can go.
   std::vector<size_t> order(sentences.size());
@@ -2513,6 +2557,8 @@ std::vector<double> SentenceModel::log10Probabilities(const std::vector<std::vec
 }
 
 double SentenceModel::log10Next(const std::vector<uint32_t>& sentence, size_t length, uint32_t token, Cache& cache) const {
+  if (!isLoaded()) return std::nan("");
+  root(cache);
   std::u32string prefix(1, kStart);
   for (size_t i = 0; i < length && i < sentence.size(); i++) prefix += static_cast<char32_t>(sentence[i]);
   auto found = cache.nodes.find(prefix);
@@ -2527,6 +2573,7 @@ double SentenceModel::log10Next(const std::vector<uint32_t>& sentence, size_t le
 
 double SentenceModel::cachedLog10Bound(const std::vector<uint32_t>& sentence, Cache& cache) const {
   if (!isLoaded() || (flags_ & kFlagSelfNormalized)) return std::numeric_limits<double>::infinity();
+  root(cache);
   const size_t usable = std::min(sentence.size(), static_cast<size_t>(context_ - 1));
   std::u32string prefix(1, kStart);
   double score = 0;

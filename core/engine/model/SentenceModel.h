@@ -137,6 +137,10 @@ class SentenceModel {
   bool loadFp16(const uint8_t* base, size_t size);
   bool loadInt8(const uint8_t* base, size_t size);
   void run(Node* const* nodes, const uint32_t* tokens, int rows, Cache& cache) const;
+  void assignSlots(Node* const* nodes, int rows, Cache& cache) const;
+  // The cache's [CLS] node, copied from what load() read: every composition starts there.
+  Node& root(Cache& cache) const;
+  void computeRoot();
   void matMul(const float* x, int rows, const WeightMatrix& weight, const std::vector<float>& bias, float* y,
               ScratchBuffer<float>* scratch) const;
   void matMulTransposedSlice(const float* x, int rows, const WeightMatrix& weight, int fromRow, int countRows, float* y,
@@ -154,6 +158,9 @@ class SentenceModel {
   WeightMatrix tokenEmbedding_;
   std::vector<float> positionEmbedding_, lnfW_, lnfB_;
   std::vector<Layer> blocks_;
+  std::vector<float> rootKeys_, rootOutput_;
+  std::vector<uint16_t> rootValues_;
+  float rootLogSum_ = 0;
 
 };
 

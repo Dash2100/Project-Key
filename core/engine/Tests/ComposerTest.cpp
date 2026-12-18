@@ -682,6 +682,14 @@ int main(int argc, char** argv) {
   favoring->log10Probabilities({ids(*favoring, "候選")}, favoringCache);
   assert(favoring->log10Next(ids(*favoring, "候選"), 2, ids(*favoring, "自")[0], favoringCache) >
          favoring->log10Next(ids(*favoring, "候選"), 2, ids(*favoring, "字")[0], favoringCache) + 3);
+  // A first token's odds need only [CLS], which load() read: a fresh cache runs no batch for them.
+  {
+    ProjectKey::SentenceModel::Cache start;
+    const auto batches = ProjectKey::SentenceModel::inferenceStats().batches;
+    assert(favoring->log10Next(ids(*favoring, "字"), 0, ids(*favoring, "自")[0], start) >
+           favoring->log10Next(ids(*favoring, "字"), 0, ids(*favoring, "字")[0], start) + 3);
+    assert(ProjectKey::SentenceModel::inferenceStats().batches == batches);
+  }
   // Shared prefixes span several batches and exceed the cache. Every
   // sentence score must still include each edge and the end token once.
   {
