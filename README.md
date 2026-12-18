@@ -24,7 +24,10 @@
 | macOS 13 以上（Apple 晶片） | 下載 [`.pkg` 安裝程式][release]，或執行 `brew install --cask koukeneko/tap/project-key` |
 | Windows 11（x64／ARM64） | 下載[對應架構的 `setup.exe`][release] |
 | Linux（Fcitx5） | Debian、Ubuntu、Fedora、Arch 及其衍生版可使用下方指令 |
-| iOS 17 以上（大千注音、拼音） | [從原始碼建置鍵盤](platforms/ios/README.md) |
+
+**iOS 版仍在開發中，尚無可用版本。**
+
+Linux 安裝指令
 
 ```sh
 curl -fsSL https://github.com/KoukeNeko/Project-Key/releases/latest/download/install.sh | sh
@@ -166,7 +169,7 @@ Project Key 會根據游標前的文字與正在輸入的句子排列候選字�
 
 ## 開發與建置
 
-各平台共用 [C++20 核心引擎](core/engine/)，負責組字、候選字排序與按鍵處理。[平台整合程式](platforms/) 分別使用 macOS InputMethodKit、Windows TSF、Linux Fcitx5 與 iOS 鍵盤擴充功能。
+各平台共用 [C++20 核心引擎](core/engine/)，負責組字、候選字排序與按鍵處理。[平台整合程式](platforms/) 分別使用 macOS InputMethodKit、Windows TSF、Linux Fcitx5 與開發中的 [iOS 鍵盤擴充功能](platforms/ios/README.md)。
 
 建置腳本會下載 [指定版本](MCBOPOMOFO_COMMIT) 的小麥注音（McBopomofo）、產生詞庫並執行引擎測試。若要使用與發行版相同的選字模型，可執行 `tools/bigram-trainer/fetch-models.sh`。
 
@@ -178,6 +181,6 @@ Project Key 以 [MIT](LICENSE) 授權發布。詞庫與選字引擎源自 [McBop
 
 ### 商標
 
-macOS、iOS 為 Apple Inc. 的商標，Windows 為 Microsoft Corporation 的商標，Linux 為 Linus Torvalds 的註冊商標。Project Key 與上述公司無任何關聯，名稱僅用於說明支援的系統。
+macOS、iOS 為 Apple Inc. 的商標，Windows 為 Microsoft Corporation 的商標，Linux 為 Linus Torvalds 的註冊商標。Project Key 與上述公司無任何關聯，名稱僅用於識別相關平台。
 
 [release]: https://github.com/KoukeNeko/Project-Key/releases/latest

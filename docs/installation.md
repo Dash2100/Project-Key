@@ -42,9 +42,9 @@ curl -fsSL https://github.com/KoukeNeko/Project-Key/releases/latest/download/ins
 
 Arch Linux 亦可下載[最新發行版](https://github.com/KoukeNeko/Project-Key/releases/latest)的 `.pkg.tar.zst`。手動設定 apt、dnf 或 Homebrew 請參閱 [Linux 進階安裝](https://github.com/KoukeNeko/Project-Key/wiki/Linux-Desktop-Guide)。
 
-### iOS 17 以上
+### iOS（開發中）
 
- 從原始碼建置，見 [platforms/ios](../platforms/ios/README.md)。
+iOS 版尚無可用版本。[原始碼建置說明](../platforms/ios/README.md)僅供開發測試。
 
 ### 桌面版初次設定
 
@@ -67,7 +67,7 @@ Arch Linux 亦可下載[最新發行版](https://github.com/KoukeNeko/Project-Ke
 | **macOS** | macOS 13+（Apple 晶片） | `platforms/macos/build.sh`，再 `platforms/macos/install.sh` | Xcode / Command Line Tools、CMake |
 | **Windows** | Windows 11（x64 / ARM64） | `platforms\windows\build.ps1`，再 `platforms\windows\install.ps1` | Visual Studio 2026、.NET 10 SDK、uv |
 | **Linux** | Fcitx5（見上方表格） | `platforms/linux/build.sh`，再 `sudo cmake --install platforms/linux/build` | CMake、Ninja、Fcitx5／Qt／GTK 開發檔 |
-| **iOS** | iOS 17+（大千與拼音） | `platforms/ios/build.sh` | Xcode、XcodeGen |
+| **iOS（開發中）** | iOS 17+（大千與拼音） | `platforms/ios/build.sh` | Xcode、XcodeGen |
 
 建置腳本會下載 [MCBOPOMOFO_COMMIT](../MCBOPOMOFO_COMMIT) 指定的 McBopomofo、產生詞庫並執行引擎測試。下載發行版同款模型可執行 `tools/bigram-trainer/fetch-models.sh`。
 

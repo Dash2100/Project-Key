@@ -1,4 +1,6 @@
-# iOS 鍵盤
+# iOS 鍵盤（開發中）
+
+> iOS 版尚無可用版本。以下建置與安裝步驟僅供開發測試。
 
 以自訂鍵盤擴充（Keyboard Extension）實作的大千注音與拼音鍵盤（不納入整句 GPT-2 模型），外觀沿用系統鍵盤配色與深淺色切換，組字與選字邏輯位於 `../../core/engine`，`Keyboard/KeyboardViewController.mm` 負責畫面與 `UITextDocumentProxy`。
 
