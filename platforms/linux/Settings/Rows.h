@@ -13,6 +13,7 @@
 #include <memory>
 #include <sys/file.h>
 #include <fcntl.h>
+#include <unistd.h>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -662,12 +663,28 @@ inline std::pair<size_t, size_t> FindLayout(const std::vector<InputMethod>& meth
   return {0, 0};
 }
 
+inline bool OnPath(const char* program) {
+  const char* path = std::getenv("PATH");
+  std::string dirs = path ? path : "";
+  for (size_t start = 0; start <= dirs.size();) {
+    size_t end = std::min(dirs.find(':', start), dirs.size());
+    std::string dir = dirs.substr(start, end - start);
+    if (!dir.empty() && access((dir + "/" + program).c_str(), X_OK) == 0) return true;
+    start = end + 1;
+  }
+  return false;
+}
+
 // The desktop's sound settings, where the microphone is chosen and unmuted. Linux asks Fcitx5 for no
-// microphone permission, so this is what 麥克風 opens; null-terminated, to try in order.
+// microphone permission, so this is what 麥克風 opens: those installed, null-terminated, to try in
+// order. Empty when none is, and the row is left out.
 inline std::vector<std::array<const char*, 3>> SoundSettingsCommands() {
-  std::vector<std::array<const char*, 3>> commands = {{"gnome-control-center", "sound", nullptr}, {"pavucontrol", nullptr, nullptr}};
+  std::vector<std::array<const char*, 3>> commands = {
+      {"gnome-control-center", "sound", nullptr}, {"pwvucontrol", nullptr, nullptr},
+      {"pavucontrol", nullptr, nullptr}, {"pavucontrol-qt", nullptr, nullptr}};
   const char* desktop = std::getenv("XDG_CURRENT_DESKTOP");
   if (desktop && std::strstr(desktop, "KDE")) commands.insert(commands.begin(), {"systemsettings", "kcm_pulseaudio", nullptr});
+  std::erase_if(commands, [](const auto& command) { return !OnPath(command[0]); });
   return commands;
 }
 

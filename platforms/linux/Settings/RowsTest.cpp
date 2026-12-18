@@ -13,6 +13,25 @@ int main() {
   char temp[] = "/tmp/projectkey-rows-XXXXXX";
   assert(mkdtemp(temp) && setenv("XDG_DATA_HOME", temp, 1) == 0);
   {
+    // 麥克風 opens only sound settings that are installed, the desktop's own first.
+    std::string bin = std::string(temp) + "/bin";
+    std::filesystem::create_directory(bin);
+    for (auto program : {"pavucontrol", "systemsettings"}) {
+      std::ofstream(bin + "/" + program) << "#!/bin/sh\n";
+      std::filesystem::permissions(bin + "/" + program, std::filesystem::perms::owner_all);
+    }
+    std::string path = getenv("PATH");
+    assert(setenv("PATH", ("/nonexistent::" + bin).c_str(), 1) == 0);
+    assert(setenv("XDG_CURRENT_DESKTOP", "GNOME", 1) == 0);
+    auto commands = SoundSettingsCommands();
+    assert(commands.size() == 1 && std::string(commands[0][0]) == "pavucontrol" && !commands[0][1]);
+    assert(setenv("XDG_CURRENT_DESKTOP", "KDE", 1) == 0);
+    commands = SoundSettingsCommands();
+    assert(commands.size() == 2 && std::string(commands[0][1]) == "kcm_pulseaudio");
+    assert(setenv("PATH", "", 1) == 0 && SoundSettingsCommands().empty());
+    assert(setenv("PATH", path.c_str(), 1) == 0);
+  }
+  {
     assert(setenv("XDG_CURRENT_DESKTOP", "/home/PRIVATE", 1) == 0);
     assert(setenv("XDG_SESSION_TYPE", "wayland", 1) == 0);
     std::map<std::string, std::string> config = {

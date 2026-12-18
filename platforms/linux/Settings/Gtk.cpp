@@ -1890,6 +1890,7 @@ void Activate(GtkApplication* app) {
                          nullptr);
         adw_action_row_add_suffix(ADW_ACTION_ROW(widget), show);
       } else if (row.kind == Row::kSoundSettings) {
+        if (SoundSettingsCommands().empty()) continue;
         widget = adw_action_row_new();
         GtkWidget* open = gtk_button_new_with_label("開啟設定");
         gtk_widget_set_valign(open, GTK_ALIGN_CENTER);

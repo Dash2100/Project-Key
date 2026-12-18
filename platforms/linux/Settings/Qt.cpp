@@ -1691,6 +1691,7 @@ int main(int argc, char** argv) {
         });
         form->addRow(label(row.title), show);
       } else if (row.kind == Row::kSoundSettings) {
+        if (SoundSettingsCommands().empty()) continue;
         auto* open = new QPushButton("開啟設定");
         QObject::connect(open, &QPushButton::clicked, [open] {
           for (const auto& command : SoundSettingsCommands()) {
