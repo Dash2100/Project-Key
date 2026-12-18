@@ -236,8 +236,9 @@ Copy-Item "$PSScriptRoot\..\..\core\data\changelog.json" "$Out\Settings" -Force
 Invoke-Native rc.exe /nologo /c65001 /i $Obj "/fo$Obj\Settings10.res" "$PSScriptRoot\Settings10\ProjectKeySettings.rc"
 $settings10Objects = @(Compile 'settings10' @(Get-ChildItem "$PSScriptRoot\Settings10\*.cpp" | ForEach-Object FullName))
 New-Item -ItemType Directory -Force "$Out\Settings10" | Out-Null
+# Its PDB (some 40 MB of C++/WinRT) stays in obj, out of the package.
 Invoke-Native link.exe @LinkFlags /SUBSYSTEM:WINDOWS /MANIFEST:EMBED "/MANIFESTINPUT:$PSScriptRoot\Settings10\ProjectKeySettings.manifest" `
-  "/OUT:$Out\Settings10\ProjectKeySettings.exe" @settings10Objects @commonObjects "$Obj\engine.lib" "$Obj\Settings10.res" `
+  "/OUT:$Out\Settings10\ProjectKeySettings.exe" "/PDB:$Obj\settings10\ProjectKeySettings.pdb" @settings10Objects @commonObjects "$Obj\engine.lib" "$Obj\Settings10.res" `
   windowsapp.lib uuid.lib user32.lib ole32.lib advapi32.lib shell32.lib dwmapi.lib version.lib bcrypt.lib
 Copy-Item "$PSScriptRoot\..\..\core\data\contributors" "$Out\Settings10" -Recurse -Force
 Copy-Item "$PSScriptRoot\..\..\core\data\changelog.json" "$Out\Settings10" -Force
