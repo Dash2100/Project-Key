@@ -6,7 +6,9 @@
 // mapping stays in the process's resident memory until release() replaces the mapping; on Windows every page read
 // through the mapping stays in the working set until release(), and one long composition reads many. The lookups of
 // one key land all over a table of 100 MB. A read copies the record out and maps nothing. Elsewhere, and when the
-// file cannot be opened or a read fails, the record is read in the mapping.
+// file cannot be opened or a read fails, the record is read in the mapping. On macOS desktops records are read in
+// the mapping too: the pages it maps are clean, so they count in RSS but not in the memory footprint macOS charges
+// the process, and reads there cost a system call for every lookup.
 //
 // Each thread caches reads of up to 4 KiB to avoid repeated system calls without locking.
 // The cache is shared across files on that thread.
@@ -99,7 +101,7 @@ class FileReads {
   }
   // The `size` bytes the mapping has at `mapped`: read into `buffer`, or else where they are mapped.
   const char* at(const char* mapped, size_t size, char* buffer) const {
-#ifdef PROJECTKEY_FILE_READS
+#if defined(PROJECTKEY_FILE_READS) && !(defined(__APPLE__) && TARGET_OS_OSX)
 #ifdef _WIN32
     if (!handle_) return mapped;
 #else
