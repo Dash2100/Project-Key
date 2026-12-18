@@ -975,17 +975,20 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
   NSRect frame = NSMakeRect(NSMinX(lineRect) - kAnchorInset, top - size.height, size.width, size.height);
   _view.proofBelow = YES;
   frame.origin.x = MAX(NSMinX(visible), MIN(NSMinX(frame), NSMaxX(visible) - MAX(size.width, proofSize.width)));
-  // The proof snaps to its target. Never slide the grid across text or away from it.
-  animate = animate && NSMinX(from) == NSMinX(frame) &&
-            (_aboveText ? NSMinY(from) == NSMinY(frame) : NSMaxY(from) == NSMaxY(frame)) &&
-            (proofSize.height == 0 || NSHeight(from) == NSHeight(frame));
+  // Snap the anchor immediately, but animate size and selection in local coordinates.
+  // The proof is already at its final position, so keep its adjoining edge fixed.
+  BOOL pinMaxY = !_aboveText || pagedColumn;
+  from.origin.x = NSMinX(frame);
+  if (proofSize.height > 0) from.size.height = NSHeight(frame);
+  from.origin.y = pinMaxY ? NSMaxY(frame) - NSHeight(from) : NSMinY(frame);
   _anchorRect = lineRect;
   _target = frame;
   [PKModeIndicator.shared avoid:frame];  // both sit under the caret
-  [_view moveSelectionAnimated:animate];
+  // A post-layout correction must not cancel a selection slide already in progress.
+  if (old != content || !self.isVisible) [_view moveSelectionAnimated:animate];
   [_morphTimer invalidate];
   _morphTimer = nil;
-  const PanelResize<CGFloat> resize{{NSMinX(frame), NSMinY(frame), size.width, size.height}, {NSMinX(from), NSMinY(from), NSWidth(from), NSHeight(from)}, !_aboveText || pagedColumn};
+  const PanelResize<CGFloat> resize{{NSMinX(frame), NSMinY(frame), size.width, size.height}, {NSMinX(from), NSMinY(from), NSWidth(from), NSHeight(from)}, pinMaxY};
   if (animate && (resize.changes() || oldRowTop != _view.rowTop || old.showsProof != content.showsProof || oldProofBelow != _view.proofBelow)) {
     const auto initial = resize.at(0);
     [_panel setFrame:NSMakeRect(initial.x, initial.y, initial.width, initial.height) display:NO];

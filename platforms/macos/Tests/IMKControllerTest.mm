@@ -168,8 +168,15 @@ static void CheckCandidateAnchor() {
   shortPage.vertical = YES;
   shortPage.rows = @[@[@"七"]];
   shortPage.pageLabel = @"2/2";
+  // #65: a new caret position snaps immediately while the page still resizes.
+  line.origin.x += 24;
   [panel show:shortPage below:line];
   assert(NSMaxY(target()) == firstRowTop);
+  NSWindow *window = [panel valueForKey:@"panel"];
+  assert(NSMinX(window.frame) == NSMinX(target()));
+  if (!NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
+    assert([panel valueForKey:@"morphTimer"] != nil);
+  }
   PKPanelContent *proof = [PKPanelContent new];
   proof.showsProof = YES;
   proof.segments = @[@"七"];
