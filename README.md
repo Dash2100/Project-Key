@@ -22,30 +22,28 @@
 | 平台 | 安裝方式 |
 | --- | --- |
 | macOS 13 以上（Apple 晶片） | 下載 [`.pkg` 安裝程式][release]，或執行 `brew install --cask koukeneko/tap/project-key` |
-| Windows 11（x64／ARM64） | 下載[對應架構的 `setup.exe`][release] |
+| Windows 11（x64／ARM64） | 下載[對應架構的 `setup.exe`][release]，或使用 [Scoop](#windows-scoop) 安裝 |
 | Linux（Fcitx5） | Debian、Ubuntu、Fedora、Arch 及其衍生版可使用下方指令 |
 
 **iOS 版仍在開發中，尚無可用版本。**
 
-Linux 安裝指令
+### Windows (Scoop)
+
+已安裝 Scoop 的使用者可在 PowerShell 執行下列指令。若已加入 `koukeneko` 套件來源，只需執行第二行。
+
+```powershell
+scoop bucket add koukeneko https://github.com/KoukeNeko/scoop-bucket
+scoop install koukeneko/project-key
+```
+
+### Linux（Fcitx5）
 
 ```sh
 curl -fsSL https://github.com/KoukeNeko/Project-Key/releases/latest/download/install.sh | sh
 ```
 
 <details>
-<summary><strong>Windows 套件管理與 Linux 發行版支援</strong></summary>
-
-#### Windows
-
-使用 Scoop 安裝時，首次執行請先加入 Project Key 的套件來源。
-
-```sh
-scoop bucket add koukeneko https://github.com/KoukeNeko/scoop-bucket
-scoop install koukeneko/project-key
-```
-
-#### Linux
+<summary><strong>Linux 發行版支援與安裝方式</strong></summary>
 
 安裝指令會依發行版選擇安裝方式。從原始碼建置通常需要數分鐘。
 
