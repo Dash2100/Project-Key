@@ -105,12 +105,14 @@ void testReleasedPages() {
     for (size_t i = 0; i < size; i += 4096) total += file.data()[i];
     return total;
   };
+  // Against the resident memory before the reads: Windows 10 does not always add pages it already has in its file
+  // cache to the working set, so the drop from after the reads can be small.
+  const size_t before = residentBytes();
   const long expected = sum();
-  const size_t held = residentBytes();
   reads.release(0, file.length());
   const size_t kept = residentBytes();
 #if defined(__APPLE__) || defined(__linux__) || defined(_WIN32)
-  assert(kept < held && held - kept > size / 2);
+  assert(kept < before + size / 2);
 #endif
   assert(sum() == expected);
 

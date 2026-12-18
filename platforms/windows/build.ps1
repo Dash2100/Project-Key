@@ -231,6 +231,18 @@ Copy-Item $Icon "$Out\Settings"
 Copy-Item "$PSScriptRoot\..\..\core\data\contributors" "$Out\Settings" -Recurse -Force
 Copy-Item "$PSScriptRoot\..\..\core\data\changelog.json" "$Out\Settings" -Force
 
+# The settings app for Windows 10 (C++/WinRT on the system's own XAML), into Settings10\: the same
+# windows where WinUI 3 is not the system's look (Common/Win.h SettingsExe).
+Invoke-Native rc.exe /nologo /c65001 /i $Obj "/fo$Obj\Settings10.res" "$PSScriptRoot\Settings10\ProjectKeySettings.rc"
+$settings10Objects = @(Compile 'settings10' @(Get-ChildItem "$PSScriptRoot\Settings10\*.cpp" | ForEach-Object FullName))
+New-Item -ItemType Directory -Force "$Out\Settings10" | Out-Null
+# Its PDB (some 40 MB of C++/WinRT) stays in obj, out of the package.
+Invoke-Native link.exe @LinkFlags /SUBSYSTEM:WINDOWS /MANIFEST:EMBED "/MANIFESTINPUT:$PSScriptRoot\Settings10\ProjectKeySettings.manifest" `
+  "/OUT:$Out\Settings10\ProjectKeySettings.exe" "/PDB:$Obj\settings10\ProjectKeySettings.pdb" @settings10Objects @commonObjects "$Obj\engine.lib" "$Obj\Settings10.res" `
+  windowsapp.lib uuid.lib user32.lib ole32.lib advapi32.lib shell32.lib dwmapi.lib version.lib bcrypt.lib
+Copy-Item "$PSScriptRoot\..\..\core\data\contributors" "$Out\Settings10" -Recurse -Force
+Copy-Item "$PSScriptRoot\..\..\core\data\changelog.json" "$Out\Settings10" -Force
+
 # The dictionary, McBopomofo's license, and from tools/bigram-trainer if it was
 # trained, the dictionary with the words McBopomofo lacks (replacing McBopomofo's)
 # and the context ranking model; the server falls back to unigrams without it.

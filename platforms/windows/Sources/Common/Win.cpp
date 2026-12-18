@@ -58,7 +58,7 @@ bool InAppContainer() {
 }
 
 bool LaunchSettings(const std::wstring& directory) {
-  std::wstring path = directory + kSettingsExe;
+  std::wstring path = directory + SettingsExe();
   HANDLE process = LaunchUnpackaged(path.c_str(), L"\"" + path + L"\"");
   if (!process) return false;
   CloseHandle(process);

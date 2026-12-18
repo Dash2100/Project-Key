@@ -32,7 +32,7 @@
 
 ## 建置與安裝
 
-發行版（Windows 11，x64 或 ARM64）：執行發行版的 `ProjectKey-<版本>-windows-<x64|arm64>-setup.exe`，或以 Scoop 安裝：
+發行版（Windows 10 1903 以上，x64 或 ARM64）：執行發行版的 `ProjectKey-<版本>-windows-<x64|arm64>-setup.exe`，或以 Scoop 安裝：
 
 ```powershell
 scoop bucket add koukeneko https://github.com/KoukeNeko/scoop-bucket

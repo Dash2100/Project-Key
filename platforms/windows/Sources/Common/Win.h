@@ -59,8 +59,25 @@ inline bool SamePath(const std::wstring& a, const std::wstring& b) {
 // Where settings live: HKEY_CURRENT_USER\Software\ProjectKey.
 constexpr const wchar_t* kSettingsKey = L"Software\\ProjectKey";
 
+// The build of Windows that runs: GetVersionEx reports what the manifest declares; ntdll reports the system.
+inline DWORD WindowsBuild() {
+  static const DWORD build = [] {
+    using GetVersion = LONG(WINAPI*)(OSVERSIONINFOW*);
+    auto get = reinterpret_cast<GetVersion>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion"));
+    OSVERSIONINFOW info{sizeof(info)};
+    return get && get(&info) == 0 ? info.dwBuildNumber : 0;
+  }();
+  return build;
+}
+
+// Windows 11's first build, whose look Settings\ (WinUI 3) and the candidate window's corners take.
+constexpr DWORD kWindows11Build = 22000;
+
 constexpr const wchar_t* kServerExe = L"ProjectKeyServer.exe";
-constexpr const wchar_t* kSettingsExe = L"Settings\\ProjectKeySettings.exe";
+// The settings app under the install folder: WinUI 3 on Windows 11, Windows 10's own XAML before it.
+inline const wchar_t* SettingsExe() {
+  return WindowsBuild() >= kWindows11Build ? L"Settings\\ProjectKeySettings.exe" : L"Settings10\\ProjectKeySettings.exe";
+}
 
 // Starts the settings window installed in `directory` (with a trailing backslash).
 bool LaunchSettings(const std::wstring& directory);

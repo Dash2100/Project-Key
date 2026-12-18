@@ -15,10 +15,11 @@ if ($Elevated) {
   }
   Start-Sleep -Milliseconds 300
   # Loaded DLLs cannot be deleted, only moved.
-  Get-ChildItem $Dest -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object {
-    try { Remove-Item $_.FullName -Force } catch {
+  foreach ($file in Get-ChildItem $Dest -Recurse -File -ErrorAction SilentlyContinue) {
+    # Not $_: inside catch it is the error, not the file.
+    try { Remove-Item $file.FullName -Force } catch {
       $temp = Join-Path $env:TEMP "ProjectKey-$([guid]::NewGuid()).old"
-      Move-Item $_.FullName $temp
+      Move-Item $file.FullName $temp
     }
   }
   Remove-Item $Dest -Recurse -Force -ErrorAction SilentlyContinue

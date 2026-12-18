@@ -315,6 +315,7 @@ Fcitx5 沒有回應，設定沒有改變。|Fcitx5 didn’t respond. Settings ar
 在系統層級攔截 ⇥，避免轉換或送出時同時觸發 App 的 Tab 動作；需授予「輔助使用」權限|Intercept Tab during conversion or commit so the app doesn’t also respond. Requires Accessibility access.|変換や確定時にアプリ側の Tab 操作を防ぎます。アクセシビリティの許可が必要です。
 僅在有組字或出現 ⇥ 轉換提示時攔截 ⇥，一般按 ⇥ 不受影響|Only intercept Tab during composition or when a conversion hint appears.|入力中または変換のヒントが表示されたときだけ Tab を処理します。
 無法加入，請到「設定 > 時間與語言 > 語言與地區」新增鍵盤|Couldn’t add the keyboard. Go to Settings > Time & language > Language & region.|キーボードを追加できませんでした。「設定」>「時刻と言語」>「言語と地域」で追加してください。
+無法加入，請到「設定 > 時間與語言 > 語言」新增鍵盤|Couldn’t add the keyboard. Go to Settings > Time & Language > Language.|キーボードを追加できませんでした。「設定」>「時刻と言語」>「言語」で追加してください。
 未安裝|Not installed|未インストール
 已安裝|Installed|インストール済み
 下載未完成|Incomplete download|ダウンロード未完了
@@ -375,6 +376,7 @@ Fcitx5 沒有回應，設定沒有改變。|Fcitx5 didn’t respond. Settings ar
 暫不支援|Not supported yet|現在未対応
 約 1 GB|About 1 GB|約 1 GB
 OpenFormosa 開發，聽得懂臺灣國語；約 1.5 GB|Developed by OpenFormosa for Taiwanese Mandarin. About 1.5 GB.|OpenFormosa が開発した台湾華語対応モデル。約 1.5 GB。
+Acrylic 透出後方視窗|Acrylic shows windows behind the panel.|Acrylic は背後のウィンドウを透かします。
 Acrylic 透出後方視窗；Mica 與 Mica Alt 帶入桌布色調|Acrylic shows windows behind the panel. Mica and Mica Alt use wallpaper colors.|Acrylic は背後のウィンドウを透かし、Mica と Mica Alt は壁紙の色を反映します。
 與繁體中文都開啟時預設輸出簡體，可用選單或快捷鍵切回繁體|When both scripts are enabled, Simplified is the default. Use the menu or shortcut to switch back.|両方を有効にすると簡体字が既定になります。メニューやショートカットで繁体字に戻せます。
 按 ~ 開啟；關閉時直接打出～|Press ~ to open. When off, type ～ directly.|~ で開きます。オフの場合は ～ を入力します。

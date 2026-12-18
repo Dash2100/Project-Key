@@ -10,6 +10,8 @@
 param([string]$Source = (Join-Path $PSScriptRoot 'build\out'), [string]$Zip, [string]$Digest, [switch]$Elevated, [switch]$Update, [switch]$Setup)
 $ErrorActionPreference = 'Stop'
 $Dest = Join-Path $env:ProgramFiles 'Project Key'
+# The settings app Windows opens: WinUI 3 from Windows 11, the system's own XAML before it (Common/Win.h SettingsExe).
+$SettingsExe = Join-Path $Dest "$(if ([Environment]::OSVersion.Version.Build -ge 22000) { 'Settings' } else { 'Settings10' })\ProjectKeySettings.exe"
 if (-not $Zip -and -not (Test-Path "$Source\ProjectKey.dll")) { throw 'run .\build.ps1 first' }
 
 function Quote-Arg([string]$s) {
@@ -64,10 +66,9 @@ if ($Elevated) {
     # Apps & Features lists it, and removes it with the setup window (uninstall.ps1 deletes the entry).
     $entry = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ProjectKey'
     New-Item $entry -Force | Out-Null
-    $settingsExe = "$Dest\Settings\ProjectKeySettings.exe"
     @{ DisplayName = 'Project Key'; DisplayVersion = (Get-Item "$Dest\ProjectKey.dll").VersionInfo.ProductVersion; Publisher = 'KoukeNeko'
        DisplayIcon = "$Dest\Settings\ProjectKey.ico"; InstallLocation = $Dest; URLInfoAbout = 'https://github.com/KoukeNeko/Project-Key'
-       UninstallString = "`"$settingsExe`" --uninstall" }.GetEnumerator() | ForEach-Object { Set-ItemProperty $entry $_.Key $_.Value }
+       UninstallString = "`"$SettingsExe`" --uninstall" }.GetEnumerator() | ForEach-Object { Set-ItemProperty $entry $_.Key $_.Value }
     $size = (Get-ChildItem $Dest -Recurse -File | Measure-Object Length -Sum).Sum
     foreach ($flag in @{ NoModify = 1; NoRepair = 1; EstimatedSize = [int]($size / 1KB) }.GetEnumerator()) {
       Set-ItemProperty $entry $flag.Key $flag.Value -Type DWord
@@ -98,17 +99,16 @@ if ($admin.ExitCode) {
 $server = Join-Path $Dest 'ProjectKeyServer.exe'
 Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' 'ProjectKeyServer' "`"$server`""
 Start-Process $server
-$settings = Join-Path $Dest 'Settings\ProjectKeySettings.exe'
 # In the Start menu, so the settings open even when the keyboard list or its tray icon does not.
 $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Programs')) 'Project Key.lnk'))
-$shortcut.TargetPath = $settings
+$shortcut.TargetPath = $SettingsExe
 $shortcut.Description = 'Settings for the Project Key Zhuyin input method'
 $shortcut.Save()
 if ($Update) {
-  Start-Process $settings
+  Start-Process $SettingsExe
   exit 0  # nobody sees the apps still on the old version; they switch when they restart
 }
-if (-not $Setup) { Start-Process $settings '--welcome' }
+if (-not $Setup) { Start-Process $SettingsExe '--welcome' }
 Write-Host "installed $Dest"
 
 # A loaded DLL cannot be replaced: apps keep the version they loaded until they
