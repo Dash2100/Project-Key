@@ -948,10 +948,20 @@ class ClientAdapter : public ProjectKey::Client {
     // LINE can report a plausible but stale position for index zero during keyDown.
     // Both manual selection and the independent window’s placeholder need the post-layout position.
     const bool opening = markedLength_ && !PKCandidatePanel.shared.visible && !PKCandidatePanel.proof.visible;
+    const bool placeholder = markedLength_ && panelCaret_ == 0 &&
+                             SharedEnvironment().settings->flag(ProjectKey::Setting::kInputWindow);
     const bool waitForLayout = opening && panelCaret_ == 0 &&
-                               (SharedEnvironment().settings->flag(ProjectKey::Setting::kInputWindow) ||
-                                !SharedEnvironment().settings->flag(ProjectKey::Setting::kTypingCandidates));
-    NSRect line = waitForLayout ? NSZeroRect : lineRect(&textSize);
+                               (placeholder || !SharedEnvironment().settings->flag(ProjectKey::Setting::kTypingCandidates));
+    // VS Code's terminal can move its hidden text field during every keyDown.
+    // Update the content immediately at the last confirmed placeholder position.
+    NSRect line;
+    if (placeholder && !opening && UsableLineRect(lastLine_)) {
+      line = lastLine_;
+      textSize = PKCandidatePanel.proof.content.textSize;
+    } else {
+      line = waitForLayout ? NSZeroRect : lineRect(&textSize);
+    }
+    confirmLayout_ = waitForLayout || placeholder;
     // Electron/Qt apps (e.g. LINE) may finish laying out the marked text only after keyDown returns.
     // Coalesce rapid edits and never move another client's shared windows.
     NSUInteger revision = ++revision_;
@@ -970,6 +980,19 @@ class ClientAdapter : public ProjectKey::Client {
 
   void refreshPanelAnchor(NSUInteger revision) {
     if (revision != revision_ || !client || !markedLength_) return;
+    // The first post-keyDown sample can still belong to the old layout. Do not
+    // feed it to the caret tracker or cache it as a fallback for the next sample.
+    if (confirmLayout_ && !deferredRetried_) {
+      NSRect previous = lastLine_;
+      NSRect sample = queryLineRect(nullptr, true);
+      if (revision != revision_ || controller_ != gFocused) return;
+      lastLine_ = previous;
+      if (deferredPanel_ || !NSEqualRects(sample, previous)) {
+        deferredRetried_ = true;
+        scheduleAnchorRefresh(revision);
+      }
+      return;
+    }
     if (deferredPanel_) {
       CGFloat textSize = 0;
       NSRect rect = lineRect(&textSize, true);
@@ -1206,6 +1229,7 @@ class ClientAdapter : public ProjectKey::Client {
   NSUInteger panelCaret_ = 0;
   std::optional<ProjectKey::PanelContent> deferredPanel_;
   std::optional<ProjectKey::PanelContent> deferredHint_;
+  bool confirmLayout_ = false;
   bool deferredRetried_ = false;
 };
 

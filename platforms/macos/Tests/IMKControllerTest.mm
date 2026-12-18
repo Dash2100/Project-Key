@@ -682,7 +682,11 @@ int main() {
     [NSUserDefaults.standardUserDefaults setBool:YES forKey:PKInputWindowKey];
     [NSUserDefaults.standardUserDefaults setBool:YES forKey:PKTypingCandidatesKey];
     // #65: the placeholder can have a plausible but stale position during keyDown.
-    reported = 8;
+    __block int samples = 0;
+    client.lineRectForIndex = ^NSRect(NSUInteger) {
+      if (++samples == 1) return NSMakeRect(8, 24, 1, 20);
+      return NSMakeRect(reported, 500, 1, 20);
+    };
     Type(controller, client, @"su3");
     assert(!PKCandidatePanel.shared.visible && !PKCandidatePanel.proof.visible);
     reported = 620;
@@ -695,8 +699,16 @@ int main() {
     assert(client.markedCaret == 0 && NSMinX(PKCandidatePanel.proof.anchorRect) == reported);
     Type(controller, client, @"cl3u");
     assert([client.marked isEqualToString:@"\u3000"] && NSMinX(PKCandidatePanel.proof.anchorRect) == reported);
-    reported += 30;
+    // A transient terminal coordinate during the next key must not move either panel.
+    reported = 8;
     Type(controller, client, @"0");
+    assert(NSMinX(PKCandidatePanel.proof.anchorRect) == 620);
+    if (PKCandidatePanel.shared.visible) assert(NSMinX(PKCandidatePanel.shared.anchorRect) == 620);
+    reported = 650;  // genuine scroll after layout
+    for (NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:5];
+         NSMinX(PKCandidatePanel.proof.anchorRect) != reported && limit.timeIntervalSinceNow > 0;) {
+      [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+    }
     assert(NSMinX(PKCandidatePanel.proof.anchorRect) == reported);
     while (client.marked.length) assert([controller handleEvent:Key(@"\x1b", kVK_Escape) client:client]);
     [NSUserDefaults.standardUserDefaults removeObjectForKey:PKInputWindowKey];
