@@ -180,6 +180,7 @@ static void CheckCandidateAnchor() {
   assert(NSMaxY(target()) == firstRowTop);
   [PKCandidatePanel.proof hide];
 
+  constexpr CGFloat expectedGap = 8 + 9;  // Base gap plus half the 18-point line for marked text.
   for (CGFloat y : {NSMinY(screen) + 10, NSMidY(screen)}) {
     line.origin.y = y;
     PKPanelContent *row = [PKPanelContent new];
@@ -192,10 +193,10 @@ static void CheckCandidateAnchor() {
     assert(NSEqualRects(before, candidates));
     NSRect island = [[PKCandidatePanel.proof valueForKey:@"target"] rectValue];
     if (y < NSMidY(screen)) {
-      assert(NSMinY(candidates) == NSMaxY(line) + 8);
+      assert(NSMinY(candidates) == NSMaxY(line) + expectedGap);
       assert(NSMinY(island) > NSMaxY(candidates));
     } else {
-      assert(NSMaxY(candidates) == NSMinY(line) - 8);
+      assert(NSMaxY(candidates) == NSMinY(line) - expectedGap);
       assert(NSMaxY(island) < NSMinY(candidates));
     }
     [PKCandidatePanel.proof hide];
