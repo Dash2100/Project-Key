@@ -1895,8 +1895,11 @@ void Activate(GtkApplication* app) {
         GtkWidget* open = gtk_button_new_with_label("開啟設定");
         gtk_widget_set_valign(open, GTK_ALIGN_CENTER);
         g_signal_connect(open, "clicked", G_CALLBACK((+[](GtkButton* button, gpointer) {
-                           for (auto command : SoundSettingsCommands()) {
-                             if (g_spawn_async(nullptr, const_cast<char**>(command.data()), nullptr, G_SPAWN_SEARCH_PATH, nullptr, nullptr, nullptr, nullptr)) return;
+                           for (const auto& command : SoundSettingsCommands()) {
+                             std::vector<char*> argv;
+                             for (const auto& word : command) argv.push_back(const_cast<char*>(word.c_str()));
+                             argv.push_back(nullptr);
+                             if (g_spawn_async(nullptr, argv.data(), nullptr, G_SPAWN_DEFAULT, nullptr, nullptr, nullptr, nullptr)) return;
                            }
                            gtk_button_set_label(button, Interface::Tr("無法開啟"));
                          })),

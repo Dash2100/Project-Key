@@ -23,12 +23,20 @@ int main() {
     std::string path = getenv("PATH");
     assert(setenv("PATH", ("/nonexistent::" + bin).c_str(), 1) == 0);
     assert(setenv("XDG_CURRENT_DESKTOP", "GNOME", 1) == 0);
-    auto commands = SoundSettingsCommands();
-    assert(commands.size() == 1 && std::string(commands[0][0]) == "pavucontrol" && !commands[0][1]);
+    using Commands = std::vector<std::vector<std::string>>;
+    assert(SoundSettingsCommands() == (Commands{{bin + "/pavucontrol"}}));
     assert(setenv("XDG_CURRENT_DESKTOP", "KDE", 1) == 0);
-    commands = SoundSettingsCommands();
-    assert(commands.size() == 2 && std::string(commands[0][1]) == "kcm_pulseaudio");
-    assert(setenv("PATH", "", 1) == 0 && SoundSettingsCommands().empty());
+    assert(SoundSettingsCommands() == (Commands{{bin + "/systemsettings", "kcm_pulseaudio"}, {bin + "/pavucontrol"}}));
+    // A Flatpak's command, which is off PATH: in $XDG_DATA_HOME/flatpak/exports/bin.
+    std::string flatpak = std::string(temp) + "/flatpak/exports/bin/com.saivert.pwvucontrol";
+    std::filesystem::create_directories(std::filesystem::path(flatpak).parent_path());
+    std::ofstream(flatpak) << "#!/bin/sh\n";
+    std::filesystem::permissions(flatpak, std::filesystem::perms::owner_all);
+    assert(setenv("XDG_CURRENT_DESKTOP", "GNOME", 1) == 0);
+    assert(SoundSettingsCommands() == (Commands{{flatpak}, {bin + "/pavucontrol"}}));
+    assert(setenv("PATH", "", 1) == 0 && SoundSettingsCommands() == (Commands{{flatpak}}));
+    std::filesystem::remove(flatpak);
+    assert(SoundSettingsCommands().empty());
     assert(setenv("PATH", path.c_str(), 1) == 0);
   }
   {

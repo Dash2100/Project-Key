@@ -1695,7 +1695,9 @@ int main(int argc, char** argv) {
         auto* open = new QPushButton("開啟設定");
         QObject::connect(open, &QPushButton::clicked, [open] {
           for (const auto& command : SoundSettingsCommands()) {
-            if (QProcess::startDetached(command[0], command[1] ? QStringList{command[1]} : QStringList{})) return;
+            QStringList arguments;
+            for (size_t i = 1; i < command.size(); i++) arguments << QString::fromStdString(command[i]);
+            if (QProcess::startDetached(QString::fromStdString(command[0]), arguments)) return;
           }
           open->setText(Interface::Tr("無法開啟"));
         });

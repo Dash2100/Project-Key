@@ -7,7 +7,6 @@
 
 #include "common/PhraseHeader.h"
 #include <algorithm>
-#include <array>
 #include <cctype>
 #include <iterator>
 #include <memory>
@@ -663,29 +662,39 @@ inline std::pair<size_t, size_t> FindLayout(const std::vector<InputMethod>& meth
   return {0, 0};
 }
 
-inline bool OnPath(const char* program) {
+// program's full path: in PATH, or among the Flatpak apps' commands, which are off PATH outside a
+// session that adds them; empty when it is in neither.
+inline std::string FindProgram(const std::string& program) {
   const char* path = std::getenv("PATH");
   std::string dirs = path ? path : "";
+  if (std::filesystem::path data = UserData(); !data.empty()) dirs += ":" + (data.parent_path() / "flatpak/exports/bin").string();
+  dirs += ":/var/lib/flatpak/exports/bin";
   for (size_t start = 0; start <= dirs.size();) {
     size_t end = std::min(dirs.find(':', start), dirs.size());
-    std::string dir = dirs.substr(start, end - start);
-    if (!dir.empty() && access((dir + "/" + program).c_str(), X_OK) == 0) return true;
+    std::string file = dirs.substr(start, end - start) + "/" + program;
+    if (end > start && access(file.c_str(), X_OK) == 0) return file;
     start = end + 1;
   }
-  return false;
+  return {};
 }
 
 // The desktop's sound settings, where the microphone is chosen and unmuted. Linux asks Fcitx5 for no
-// microphone permission, so this is what 麥克風 opens: those installed, null-terminated, to try in
-// order. Empty when none is, and the row is left out.
-inline std::vector<std::array<const char*, 3>> SoundSettingsCommands() {
-  std::vector<std::array<const char*, 3>> commands = {
-      {"gnome-control-center", "sound", nullptr}, {"pwvucontrol", nullptr, nullptr},
-      {"pavucontrol", nullptr, nullptr}, {"pavucontrol-qt", nullptr, nullptr}};
+// microphone permission, so this is what 麥克風 opens: those installed, to try in order, each
+// program by its full path. Empty when none is, and the row is left out.
+inline std::vector<std::vector<std::string>> SoundSettingsCommands() {
+  std::vector<std::vector<std::string>> candidates = {
+      {"gnome-control-center", "sound"}, {"pwvucontrol"}, {"com.saivert.pwvucontrol"},
+      {"pavucontrol"}, {"org.pulseaudio.pavucontrol"}, {"pavucontrol-qt"}};
   const char* desktop = std::getenv("XDG_CURRENT_DESKTOP");
-  if (desktop && std::strstr(desktop, "KDE")) commands.insert(commands.begin(), {"systemsettings", "kcm_pulseaudio", nullptr});
-  std::erase_if(commands, [](const auto& command) { return !OnPath(command[0]); });
-  return commands;
+  if (desktop && std::strstr(desktop, "KDE")) candidates.insert(candidates.begin(), {"systemsettings", "kcm_pulseaudio"});
+  std::vector<std::vector<std::string>> installed;
+  for (auto& command : candidates) {
+    std::string program = FindProgram(command[0]);
+    if (program.empty()) continue;
+    command[0] = program;
+    installed.push_back(std::move(command));
+  }
+  return installed;
 }
 
 struct Row {
