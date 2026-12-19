@@ -232,6 +232,7 @@ FCITX_CONFIGURATION(
     fcitx::Option<bool> fullWidthToggle{this, "FullWidthToggle", "Shift+Space 切換全形", DefaultFlag(Setting::kFullWidthToggle)};
     fcitx::OptionWithAnnotation<PunctuationKey, PunctuationKeyI18NAnnotation> controlPunctuation{
         this, "ControlPunctuation", "標點組合鍵", static_cast<PunctuationKey>(Settings::DefaultValue(Setting::kControlPunctuation))};
+    fcitx::Option<bool> halfWidthPunctuation{this, "HalfWidthPunctuation", "半形標點", DefaultFlag(Setting::kHalfWidthPunctuation)};
     fcitx::Option<bool> modePerApp{this, "ModePerApp", "記住各 App 的輸入狀態", DefaultFlag(Setting::kModePerApp)};
     fcitx::Option<bool> showModeOnFocus{this, "ShowModeOnFocus", "聚焦時顯示輸入模式", DefaultFlag(Setting::kShowModeOnFocus)};
     fcitx::Option<bool> showWidthFill{this, "ShowWidthFill", "顯示全半形底色", DefaultFlag(Setting::kShowWidthFill)};
@@ -306,6 +307,7 @@ class ConfigSettings : public Settings {
       case Setting::kShiftSide: return static_cast<int>(*config_.shiftSide);
       case Setting::kFullWidthToggle: return *config_.fullWidthToggle;
       case Setting::kControlPunctuation: return static_cast<int>(*config_.controlPunctuation);
+      case Setting::kHalfWidthPunctuation: return *config_.halfWidthPunctuation;
       case Setting::kModePerApp: return *config_.modePerApp;
       case Setting::kShowModeOnFocus: return *config_.showModeOnFocus;
       case Setting::kShowWidthFill: return *config_.showWidthFill;

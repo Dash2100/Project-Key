@@ -437,6 +437,7 @@ struct SettingsForm: View {
   @AppStorage(PKEnglishPhraseFirstKey) private var englishPhraseFirst = false
   @AppStorage(PKTabSwitchesModeKey) private var tabSwitchesMode = true
   @AppStorage(PKControlPunctuationKey) private var controlPunctuation = 0
+  @AppStorage(PKHalfWidthPunctuationKey) private var halfWidthPunctuation = false
   @AppStorage(PKTabInterceptKey) private var tabIntercept = false
   @AppStorage(PKDictationKey) private var dictation = false
   @AppStorage(PKDictationKeyCodeKey) private var dictationKeyCode = Int(kVK_RightOption)
@@ -549,6 +550,7 @@ struct SettingsForm: View {
       ("ShiftToggle", shiftToggle),
       ("SimplifiedToggle", simplifiedToggle),
       ("FullWidthToggle", fullWidthToggle),
+      ("HalfWidthPunctuation", halfWidthPunctuation),
       ("EmojiList", emojiList),
       ("EnglishToZhuyin", englishToZhuyin),
       ("ZhuyinToEnglish", zhuyinToEnglish),
@@ -905,6 +907,11 @@ struct SettingsForm: View {
           Text(ui("標點組合鍵"))
           Text(ui("中文模式下搭配標點鍵輸入全形標點；選 ⌃ 時，⇧ 加標點鍵輸入半形"))
         }
+        Toggle(isOn: $halfWidthPunctuation) {
+          Text(ui("半形標點"))
+          Text(ui("中文模式的 ，。（）＝ 等打成半形；「」、 不變"))
+        }
+        .disabled(!chinese)
       }
       Section(ui("表情符號")) {
         Toggle(isOn: $emojiList) {
@@ -2986,6 +2993,8 @@ private let interfaceMessages: [String: [String]] = [
   "繁體中文與簡體中文都啟用時可用": ["繁体中文与简体中文都启用时可用", "Requires both Traditional and Simplified Chinese.", "繁体字と簡体字の両方を有効にしてください"],
   "全形時英數與符號打成全形": ["全角时英数与符号打成全角", "Use full-width letters, numbers and symbols.", "英数字と記号を全角で入力します"],
   "中文模式下搭配標點鍵輸入全形標點；選 Ctrl 時，Shift+標點鍵輸入半形": ["中文模式下搭配标点键输入全角标点；选 Ctrl 时，Shift+标点键输入半角", "Hold this key for full-width punctuation. With Ctrl selected, Shift produces half-width punctuation.", "このキーで全角の句読点を入力します。Ctrl 選択時は Shift で半角になります"],
+  "半形標點": ["半角标点", "Half-width punctuation", "半角の句読点"],
+  "中文模式的 ，。（）＝ 等打成半形；「」、 不變": ["中文模式的 ，。（）＝ 等打成半角；“”、 不变", "Type ，。（）＝ and the like half-width in Chinese mode; 「」、 stay as they are.", "中国語モードで ，。（）＝ などを半角で入力します。「」、 はそのままです"],
   "用英文輸入 ji3，按 Tab 成「我」，開日文時 kitte 成「切手」": ["用英语输入 ji3，按 Tab 成“我”，开日语时 kitte 成“切手”", "Type ji3 in English and press Tab for 我, or kitte for 切手 with Japanese enabled.", "英語で ji3 と入力し Tab で「我」に変換。日本語が有効なら kitte で「切手」に変換します"],
   "中文或日文（羅馬字）模式打的 hello 按 Tab 成英文，注音也列入候選": ["中文或日语（罗马字）模式打的 hello 按 Tab 成英语，注音也列入候选", "Press Tab to convert hello to English in Chinese or Romaji mode. Zhuyin is also offered.", "中国語・ローマ字モードで hello を Tab で英語に変換。注音も候補に表示します"],
   "按住語音輸入鍵說話，放開後輸入；連按兩下則持續錄音": ["按住语音输入键说话，放开后输入；连双击则持续录音", "Hold to speak and release to insert. Double-tap for continuous recording.", "押しながら話し、離すと入力します。連続録音は二度押しします"],

@@ -212,6 +212,9 @@
               <x:String>Ctrl</x:String>
             </ComboBox>
           </tk:SettingsCard>
+          <tk:SettingsCard x:Name="HalfWidthPunctuationCard" Header="半形標點" Description="中文模式的 ，。（）＝ 等打成半形；「」、 不變">
+            <ToggleSwitch x:Name="HalfWidthPunctuation" OffContent="關閉" OnContent="開啟" />
+          </tk:SettingsCard>
           <TextBlock x:Name="Localized95" Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="表情符號" />
           <tk:SettingsCard x:Name="EmojiListCard" Header="表情符號表" Description="按 ~ 開啟；關閉時直接打出～">
             <ToggleSwitch x:Name="EmojiList" OffContent="關閉" OnContent="開啟" />

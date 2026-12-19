@@ -721,6 +721,8 @@ void SettingsWindow::BuildMode() {
   Group(page, "標點符號");
   auto controlPunctuation = Combo({"Shift", "Ctrl"});
   AddCard(page, "標點組合鍵", "中文模式下搭配標點鍵輸入全形標點；選 Ctrl 時，Shift+標點鍵輸入半形", controlPunctuation);
+  auto halfWidthPunctuation = Toggle();
+  cards_[L"HalfWidthPunctuation"] = AddCard(page, "半形標點", "中文模式的 ，。（）＝ 等打成半形；「」、 不變", halfWidthPunctuation);
   Group(page, "表情符號");
   auto emojiList = Toggle();
   ToggleButton emojiKey;
@@ -739,6 +741,7 @@ void SettingsWindow::BuildMode() {
   BindHotkey(simplifiedKey, kSimplifiedKeyValue, kSimplifiedModifiersValue, kDefaultSimplifiedVk, kDefaultSimplifiedMods, false);
   Bind(fullWidthToggle, L"FullWidthToggle");
   Bind(controlPunctuation, L"ControlPunctuation", 1);
+  Bind(halfWidthPunctuation, L"HalfWidthPunctuation", false);
   Bind(emojiList, L"EmojiList", false);
   // 表情符號表's description names the key that opens it.
   auto updateEmoji = [emojiList, emojiListCard, emojiKeyCard] {
@@ -1110,6 +1113,7 @@ void SettingsWindow::BindAvailability() {
       card(L"Microphone").Enable(on(L"Dictation"));
     }
     card(L"FuzzySounds").Enable(chinese);
+    card(L"HalfWidthPunctuation").Enable(chinese);
     card(L"EnglishPhraseFirst").Show(on(L"ZhuyinToEnglish"));
     card(L"TabSwitchesMode").Enable(englishMode && (on(L"ZhuyinToEnglish") || on(L"EnglishToZhuyin")));
     card(L"DigitPicks").Enable(hasPinyin && typingCandidates);
