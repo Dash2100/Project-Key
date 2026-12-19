@@ -1392,7 +1392,7 @@ struct SettingsForm: View {
       if !Contributor.all.isEmpty {
         Section(ui("貢獻者")) {
           VStack(alignment: .leading, spacing: 14) {
-            ForEach([("程式碼貢獻", "code"), ("問題回報與建議", "issue")], id: \.1) { title, role in
+            ForEach([("程式碼貢獻", "code"), ("問題回報與建議", "issue"), ("額外協助", "extra")], id: \.1) { title, role in
               let group = Contributor.all.filter { $0.role == role }
               if !group.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
@@ -3133,6 +3133,7 @@ private let interfaceMessages: [String: [String]] = [
   "貢獻者": ["贡献者", "Contributors", "貢献者"],
   "程式碼貢獻": ["代码贡献", "Code contributions", "コードの貢献"],
   "問題回報與建議": ["问题回报与建议", "Bug reports and feedback", "不具合報告とご意見"],
+  "額外協助": ["额外协助", "Additional help", "その他のご協力"],
   "讀不到設定：Fcitx5 沒有在執行，或沒有安裝 Project Key。": ["读不到设置：Fcitx5 未运行，或没有安装 Project Key。", "Settings unavailable. Start Fcitx5 or install Project Key.", "設定を読み込めません。Fcitx5 を起動するか、Project Key をインストールしてください。"],
   "歡迎視窗": ["欢迎窗口", "Welcome window", "ようこそ画面"],
   "大小": ["大小", "Size", "サイズ"],

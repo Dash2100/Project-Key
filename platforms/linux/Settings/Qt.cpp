@@ -1856,6 +1856,7 @@ int main(int argc, char** argv) {
     };
     addSubgroup("程式碼貢獻", "code");
     addSubgroup("問題回報與建議", "issue");
+    addSubgroup("額外協助", "extra");
   }
   // Each tab as tall as its rows, capped so the scrollable Updates history never stretches the window.
   QScreen* screen = window.screen() ? window.screen() : QGuiApplication::primaryScreen();

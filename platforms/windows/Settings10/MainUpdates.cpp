@@ -266,7 +266,7 @@ void SettingsWindow::LoadContributors() {
   std::istringstream list(ReadBytes(folder / L"people.tsv"));
   StackPanel page = Page(L"AboutPage");
   Style caption = StyleNamed(L"Caption");
-  // Code, then issue reports, each two to a row; a group shows once it has someone.
+  // Groups in file order, each two to a row; a group shows once it has someone.
   std::map<std::string, Grid> grids;
   auto grid = [&](const std::string& role) {
     if (auto found = grids.find(role); found != grids.end()) return found->second;
@@ -275,7 +275,7 @@ void SettingsWindow::LoadContributors() {
     group.Spacing(6);
     TextBlock title = Text(L"", caption);
     title.Margin({0, grids.empty() ? 0.0 : 6.0, 0, 0});
-    const char* name = role == "issue" ? "問題回報與建議" : "程式碼貢獻";
+    const char* name = role == "extra" ? "額外協助" : role == "issue" ? "問題回報與建議" : "程式碼貢獻";
     Localize([title, name] { title.Text(Tr(name)); });
     group.Children().Append(title);
     Grid people;

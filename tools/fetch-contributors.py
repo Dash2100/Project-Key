@@ -108,6 +108,11 @@ def main() -> int:
     except Exception as exc:
         print(f"warning: could not fetch completed issue reporters ({exc}); using code contributors only", file=sys.stderr)
 
+    # Keep manual credits separate even if GitHub also lists the user.
+    extra_login = "chiakich"
+    people.append(({"type": "User", "login": extra_login,
+                    "avatar_url": f"https://github.com/{extra_login}.png"}, "extra"))
+
     rows: list[str] = []
     seen_logins: set[str] = set()
 
@@ -117,6 +122,8 @@ def main() -> int:
         login = (person.get("login") or "").strip()
         avatar_url = (person.get("avatar_url") or "").strip()
         if not login or not avatar_url or "/" in login or ".." in login:
+            continue
+        if role != "extra" and login.lower() == extra_login:
             continue
         if login.lower() in seen_logins:
             continue

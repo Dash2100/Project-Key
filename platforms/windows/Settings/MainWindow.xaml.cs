@@ -50,8 +50,8 @@ public sealed partial class MainWindow : Window {
       content.Children.Add(new TextBlock { Text = fields[1], VerticalAlignment = VerticalAlignment.Center });
       var link = new HyperlinkButton { Content = content, NavigateUri = new Uri($"https://github.com/{login}") };
       AutomationProperties.SetName(link, fields[1]);
-      var grid = role == "issue" ? IssueReporterGrid : ContributorGrid;
-      var group = role == "issue" ? IssueReporterGroup : CodeContributorGroup;
+      var grid = role == "extra" ? ExtraHelpGrid : role == "issue" ? IssueReporterGrid : ContributorGrid;
+      var group = role == "extra" ? ExtraHelpGroup : role == "issue" ? IssueReporterGroup : CodeContributorGroup;
       int index = grid.Children.Count;
       if (index % 2 == 0) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
       Grid.SetRow(link, index / 2);
@@ -140,6 +140,7 @@ public sealed partial class MainWindow : Window {
       Translated71.Text = tr("程式碼貢獻");
       Translated72.Text = tr("問題回報與建議");
       Translated73.Text = tr("重設");
+      ExtraHelpTitle.Text = tr("額外協助");
       Restore.Content = tr("恢復…");
       foreach (var refresh in languageRefresh) refresh();
       Localized0.Text = tr("Project Key 設定");
@@ -2749,6 +2750,7 @@ internal static class InterfaceLanguage {
     ["貢獻者"] = new[] { "贡献者", "Contributors", "貢献者" },
     ["程式碼貢獻"] = new[] { "代码贡献", "Code contributions", "コードの貢献" },
     ["問題回報與建議"] = new[] { "问题回报与建议", "Bug reports and feedback", "不具合報告とご意見" },
+    ["額外協助"] = new[] { "额外协助", "Additional help", "その他のご協力" },
     ["讀不到設定：Fcitx5 沒有在執行，或沒有安裝 Project Key。"] = new[] { "读不到设置：Fcitx5 未运行，或没有安装 Project Key。", "Settings unavailable. Start Fcitx5 or install Project Key.", "設定を読み込めません。Fcitx5 を起動するか、Project Key をインストールしてください。" },
     ["歡迎視窗"] = new[] { "欢迎窗口", "Welcome window", "ようこそ画面" },
     ["大小"] = new[] { "大小", "Size", "サイズ" },

@@ -535,6 +535,15 @@
                 </Grid.ColumnDefinitions>
               </Grid>
             </StackPanel>
+            <StackPanel x:Name="ExtraHelpGroup" Visibility="Collapsed" Spacing="6">
+              <TextBlock x:Name="ExtraHelpTitle" Margin="0,6,0,0" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" Text="額外協助" />
+              <Grid x:Name="ExtraHelpGrid" ColumnSpacing="8" RowSpacing="8">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+              </Grid>
+            </StackPanel>
           </StackPanel>
 
           <TextBlock x:Name="Translated73" Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="重設" />

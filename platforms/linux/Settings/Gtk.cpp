@@ -2100,6 +2100,7 @@ void Activate(GtkApplication* app) {
     };
     addSubgroup("程式碼貢獻", "code");
     addSubgroup("問題回報與建議", "issue");
+    addSubgroup("額外協助", "extra");
     adw_preferences_group_add(group, container);
     adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), group);
   }
