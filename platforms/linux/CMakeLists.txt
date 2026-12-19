@@ -77,7 +77,7 @@ if(PROJECTKEY_LLAMA)
   target_link_libraries(projectkey-speech PRIVATE llama mtmd)
 endif()
 
-foreach(test ComposerTest ControllerTest JapaneseEval)
+foreach(test ComposerTest ControllerTest JapaneseEval RefineReplay)
   add_executable(${test} "${CORE}/Tests/${test}.cpp")
   target_link_libraries(${test} engine)
 endforeach()

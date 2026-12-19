@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <deque>
+#include <exception>
 #include <limits>
 #include <numeric>
 #include <unordered_map>
@@ -157,6 +158,7 @@ LatticeDecoder::LatticeDecoder(std::shared_ptr<Lexicon> lexicon, std::shared_ptr
       userModel_(std::move(userModel)) {}
 
 void LatticeDecoder::setTextBefore(const std::string& text) {
+  std::lock_guard<std::mutex> lock(refineMutex_);
   size_t start = text.size();
   for (size_t count = 0; start > 0 && count < kSentenceBeforeLength; count++) {
     size_t at = start - 1;
@@ -187,16 +189,29 @@ void LatticeDecoder::setTextBefore(const std::string& text) {
 }
 
 void LatticeDecoder::setSentenceModel(std::shared_ptr<const SentenceModel> sentences) {
+  std::lock_guard<std::mutex> lock(refineMutex_);
   sentences_ = sentences && sentences->isLoaded() ? std::move(sentences) : nullptr;
   sentenceCache_.clear();
   followingMemo_.clear();
 }
 
 void LatticeDecoder::setUserChoices(std::shared_ptr<UserChoices> userChoices) {
+  std::lock_guard<std::mutex> lock(refineMutex_);
   userChoices_ = std::move(userChoices);
 }
 
+// Copy configuration from the foreground decoder, leaving context and caches behind.
+std::shared_ptr<LatticeDecoder> LatticeDecoder::newRefiner() const {
+  auto fresh = std::make_shared<LatticeDecoder>(lexicon_, bigram_, userModel_, contextWeight_, trigramWeight_,
+                                                 chars_, charWeight_, personal_);
+  fresh->profile_ = profile_;
+  fresh->sentences_ = sentences_;
+  fresh->userChoices_ = userChoices_;
+  return fresh;
+}
+
 void LatticeDecoder::clearMemory() {
+  std::lock_guard<std::mutex> lock(refineMutex_);
   hanBefore_.clear();
   sentenceBefore_.clear();
   recurBigrams_.clear();
@@ -223,7 +238,24 @@ double LatticeDecoder::wordScore(uint32_t first, uint32_t second, uint32_t word,
   return std::log10(contextWeight_ * context + (1 - contextWeight_) * std::pow(10, unigramScore));
 }
 
-DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
+DecodeResult LatticeDecoder::decode(const Lattice& lattice, const CancelToken* cancel) {
+  // Only a refining decode can be in the background; the key walks, which never refine, take no lock.
+  std::unique_lock<std::mutex> refining(refineMutex_, std::defer_lock);
+  if (lattice.refining) refining.lock();
+  // A cancelled decode leaves the memo with the states it took out of it (Restore prefix DP memo).
+  struct Uncancel {
+    SentenceModel::Cache& cache;
+    std::vector<WalkMemo>& memo;
+    ~Uncancel() {
+      cache.cancel = nullptr;
+      if (std::uncaught_exceptions()) memo.clear();
+    }
+  } uncancel{sentenceCache_, memo_};
+  sentenceCache_.cancel = cancel;
+  // Between the rerank's stages, besides the model's own checks (SentenceModel::Cache::cancel).
+  auto checkCancel = [cancel] {
+    if (cancel && cancel->isStale()) throw Cancelled{};
+  };
   DecodeResult out;
   refinePending_ = false;
   followingPathTokens_.clear();
@@ -470,6 +502,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
 
   choices.reserve(n * 24);
   for (const LatticeNode& node : lattice.nodes) {
+    checkCancel();
     const size_t start = node.start;
     const size_t length = node.length;
     const size_t unitCount = node.unitCount;
@@ -651,6 +684,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
   };
 
   for (Choice& choice : choices) {
+    checkCancel();
     if (!choice.states.empty()) continue;
     if (choice.start == 0) {
       double first = learned(-1, choice)
@@ -731,7 +765,9 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
   static const bool rerankAllKeys = std::getenv("PK_RERANK_ALL_KEYS") != nullptr;
   bool cascadeGated = lattice.readingShown && !lattice.isRomanized && !rerankAllKeys;
   bool multiUnit = path.size() > 1 || (path.size() == 1 && choices[path[0]].unitCount > 1) || n > 1;
-  if (deferRerank_ && !lattice.refining && sentences_ && !cascadeGated && (multiUnit || !sentenceBefore_.empty())) {
+  // Deferred, a walk leaves the sentence model, its cache included, to the refining decoder: even a lone
+  // syllable's words, ranked by it below.
+  if (deferRerank_ && !lattice.refining && sentences_ && !cascadeGated) {
     refinePending_ = true;
     cascadeGated = true;
   }
@@ -771,6 +807,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
     };
     std::vector<NextPrecomp> nextCache;
     for (int c = static_cast<int>(choices.size()) - 1; c >= 0; c--) {
+      checkCancel();
       const Choice& choice = choices[c];
       rest[c].assign(choice.states.size(), -INFINITY);
       following[c].assign(choice.states.size(), -1);
@@ -1053,6 +1090,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
           }
         }
         const size_t prefixLength = prefixTokens.size() - prefixFrom;
+        checkCancel();
         std::vector<double> lm = sentences_->log10Probabilities(encoded, sentenceCache_);
         const double weight = profile_ == DecodeProfile::kChat ? kChatSentenceWeight : kSentenceWeight;
         const std::vector<int> walked = uniquePaths[scored[walkScoredPos]].indices;
@@ -1101,6 +1139,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
           tokens.resize(keptCount);
         };
         for (int join = 0; join < kSentenceJoins && base != walkScoredPos; join++) {
+          checkCancel();
           const std::vector<int>& current = uniquePaths[scored[base]].indices;
           std::vector<CandidatePath> joins;
           std::vector<std::vector<uint32_t>> joinTokens;
@@ -1188,6 +1227,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
         }
 
         for (int round = 0; round < kSentenceProposalRounds; round++) {
+          checkCancel();
           const std::vector<int> current = uniquePaths[scored[best]].indices;
           std::optional<std::vector<uint32_t>> currentTokens = encode(uniquePaths[scored[best]].text);
           if (!currentTokens) break;
@@ -1319,6 +1359,26 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
             best = functionBest;
             continue;
           }
+          // The tries in order of gain while the prefixes they add to the current path fit one batch, the first
+          // always. Counted against that path, and before prune() drops by what the cache holds, so that the tries
+          // kept depend on neither the platform nor which reads came before.
+          std::unordered_set<std::u32string> added;
+          size_t fits = 0;
+          for (; fits < tryTokens.size(); fits++) {
+            const std::vector<uint32_t>& tokens = tryTokens[fits];
+            const size_t usable = std::min(tokens.size(), static_cast<size_t>(sentences_->context()) - 1);
+            size_t shared = 0;
+            while (shared < usable && shared < currentTokens->size() && tokens[shared] == (*currentTokens)[shared]) shared++;
+            std::vector<std::u32string> mine;
+            for (size_t depth = shared + 1; depth <= usable; depth++) {
+              std::u32string prefix(tokens.begin(), tokens.begin() + static_cast<ptrdiff_t>(depth));
+              if (!added.count(prefix)) mine.push_back(std::move(prefix));
+            }
+            if (fits > 0 && added.size() + mine.size() > kSentenceTryPrefixes) break;
+            added.insert(mine.begin(), mine.end());
+          }
+          tries.resize(fits);
+          tryTokens.resize(fits);
           prune(tries, tryTokens, kSentenceProposalMargin);
           if (tries.empty()) break;
           std::vector<double> tryLm = sentences_->log10Probabilities(tryTokens, sentenceCache_, /*ephemeral=*/true);
@@ -1339,6 +1399,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
         // Compare only the region that changed. A fluent suffix can mask an
         // unlikely substitution in an otherwise settled sentence.
         auto weakReplacement = [&]() {
+          checkCancel();
           const auto& original = uniquePaths[scored[walkScoredPos]];
           const auto& proposed = uniquePaths[scored[best]];
           const auto& other = proposed.indices;
@@ -1476,6 +1537,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
   // With the sentence model at hand, the candidates are also ranked by how it reads each one's first character after
   // the sentence so far: the pairs and triples around a syllable know too few of its homophones (就寄, 寄吧).
   const bool ranksBySentence = sentences_ && !cascadeGated;
+  if (ranksBySentence) checkCancel();
   std::vector<uint32_t> pathTokens;
   std::vector<size_t> tokenAt;  // of each segment's first character
   if (ranksBySentence) {
@@ -1607,6 +1669,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice) {
 }
 
 bool LatticeDecoder::rankSegmentFollowing(size_t segmentIndex, std::vector<std::string>& segmentWords) const {
+  std::lock_guard<std::mutex> lock(refineMutex_);
   if (!sentences_ || segmentIndex >= pendingFollowing_.size()) return false;
   PendingFollowing& pending = pendingFollowing_[segmentIndex];
   if (!pending.ready) return false;

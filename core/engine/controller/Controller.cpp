@@ -17,6 +17,33 @@ namespace ProjectKey {
 
 namespace {
 
+// How long a key that sends the composition waits for its background rerank, past which it sends the text as shown.
+constexpr std::chrono::milliseconds kRefineJoinLimit{30};
+
+// Keys that delete, cancel or move the cursor, sending nothing: they act on the composition as shown, and drop
+// its background rerank rather than wait for it.
+bool LeavesCompositionUnsent(const KeyEvent& event) {
+  if (event.control || event.alt || event.win) return false;
+  switch (event.key) {
+    case Key::kBackspace:
+    case Key::kForwardDelete:
+    case Key::kEscape:
+    case Key::kLeft:
+    case Key::kRight:
+    case Key::kHome:
+    case Key::kEnd:
+      return true;
+    default:
+      return false;
+  }
+}
+
+// Keys that open the candidate list or move in it: startChoosingAt settles the rerank only if they open it.
+bool MovesInCandidates(const KeyEvent& event) {
+  if (event.control || event.alt || event.win) return false;
+  return event.key == Key::kUp || event.key == Key::kDown || event.key == Key::kPageUp || event.key == Key::kPageDown;
+}
+
 // Whether text outside ASCII is a character, unlike a function key's, which macOS names in Unicode's private use area.
 bool IsTypedCharacter(const std::string& text) {
   size_t i = 0;
@@ -58,12 +85,15 @@ Controller::Controller(Environment& environment, Client& client, bool personal)
   makeComposer();
 }
 
+Controller::~Controller() { env_.refines->drop(refineGeneration_); }
+
 bool Controller::privateJapanese() const {
   return JapaneseModeActive(env_) && env_.settings->flag(Setting::kJapanesePrivate);
 }
 
 void Controller::setPersonalEnabled(bool enabled) {
   if (personal_ == enabled) return;
+  env_.refines->drop(refineGeneration_);
   personal_ = enabled;
   lastJapaneseText_.clear();
   lastJapaneseKana_.clear();
@@ -109,6 +139,7 @@ void Controller::makeComposer() {
                     japanese && env_.settings->flag(Setting::kJapaneseTraditional),
                     env_.models, env_.userPhrasesVersion};
   if (composer_ && next == spec_) return;
+  env_.refines->drop(refineGeneration_);  // a rerank shows its result in the composer it was made from
   spec_ = next;
   japanese_ = japanese;
   mandarin_.reset();
@@ -170,6 +201,7 @@ std::unique_ptr<IComposer> Controller::makeMandarin() const {
 
 void Controller::learn(const std::string& committed) {
   if (!spec_.rememberChoices || !personal_ || !env_.personal || japanese_) return;  // the personal model is Mandarin's
+  env_.refines->cancel();
   env_.personal->learn(committed);
   env_.personalDirty = true;
   SavePersonal(env_, /*force=*/false);
@@ -233,6 +265,7 @@ void Controller::reset() {
   if (env_.typingStats) env_.typingStats->flush(true);
   forgetEnglishRun();
   dictation_.interrupt();
+  dropRefine();
   composer_->clear();
   choosing_ = false;
   clearTransientState();
@@ -309,7 +342,9 @@ bool Controller::handleKey(const KeyEvent& event) {
       dictation_.escape(std::chrono::steady_clock::now())) {
     return true;
   }
+  keyDeadline_ = std::chrono::steady_clock::now() + kRefineJoinLimit;
   bool handled = handleKeyEvent(event);
+  keyDeadline_.reset();
   // Sent or dropped, the composition Tab made of English gives way to 英 (Setting::kTabSwitchesMode).
   if (backToEnglish_ && composer_->isEmpty() && !associated_) setMode(InputMode::kEnglish);
   flushDictation();
@@ -323,7 +358,51 @@ void Controller::setDeferredRerank(bool deferred) {
 
 void Controller::refine() {
   // Not under an open candidate list, whose words are those of the text as it stands.
-  if (!choosing_ && composer_->refine()) refresh();
+  if (choosing_) return;
+  if (env_.refines->background() && (env_.refines->current(refineGeneration_) || submitRefine())) return;
+  const bool pending = composer_->refinePending();
+  const std::vector<Segment> shown = composer_->segments();
+  if (composer_->refine() || pending) showRefined(shown);
+}
+
+// Drawn again only where the rerank changes it: with the segments as they were, at most the row of guesses,
+// which is ranked anew.
+void Controller::showRefined(const std::vector<Segment>& shown) {
+  sameComposition_ = composer_->segments() == shown;
+  if (!sameComposition_ || rowSegment_) refresh();
+  sameComposition_ = false;
+}
+
+bool Controller::submitRefine() {
+  IComposer::RefineJob job = composer_->refineJob();
+  if (!job) return false;
+  refineGeneration_ = env_.refines->submit(std::move(job), [this](RefineCoordinator::Apply apply) { onRefineReady(std::move(apply)); });
+  return true;
+}
+
+void Controller::onRefineReady(RefineCoordinator::Apply apply) {
+  refineGeneration_ = 0;
+  // As in refine(), and not once the composition is gone. The composer shows nothing if it changed meanwhile.
+  if (choosing_ || composer_->isEmpty()) return;
+  const std::vector<Segment> shown = composer_->segments();
+  apply();
+  showRefined(shown);
+}
+
+// In the background, the rerank waits kRefineJoinLimit at most, and the text goes as shown if it is not done;
+// either way no result of it shows after. A key's waits share that limit: Enter settles as it arrives and again
+// as it commits.
+bool Controller::settleRefine() {
+  if (!env_.refines->background()) return composer_->refine();
+  if (env_.refines->current(refineGeneration_) || submitRefine()) {
+    const uint64_t generation = std::exchange(refineGeneration_, 0);
+    const auto now = std::chrono::steady_clock::now();
+    const auto limit = keyDeadline_ ? std::max(*keyDeadline_, now) - now : std::chrono::steady_clock::duration(kRefineJoinLimit);
+    if (RefineCoordinator::Apply apply = env_.refines->join(generation, limit)) return apply();
+    env_.refines->drop(generation);
+    return false;
+  }
+  return composer_->refine();  // nothing to rerank, or a composer that reranks only in refine()
 }
 
 bool Controller::handleKeyEvent(const KeyEvent& original) {
@@ -339,7 +418,15 @@ bool Controller::handleKeyEvent(const KeyEvent& original) {
     char c = SingleCharacter(original);
     return c >= 0x20 && c <= 0x7e && !digitsPick() && composer_->isReadingKey(c);
   };
-  if (!defersRefine()) refine();  // what the front end has not asked for yet: the key acts on the text as the sentence model has it
+  if (!env_.refines->background()) {
+    if (!defersRefine()) refine();  // what the front end has not asked for yet: the key acts on the text as the sentence model has it
+  } else if (defersRefine() || LeavesCompositionUnsent(original)) {
+    env_.refines->drop(refineGeneration_);  // its rerank is of the text before the key
+  } else if (choosing_) {
+    env_.refines->drop(refineGeneration_);
+  } else if (!MovesInCandidates(original) && settleRefine()) {
+    refresh();
+  }
   KeyEvent event = original;
   shiftAlone_ = false;
   dictation_.interrupt();
@@ -528,6 +615,7 @@ void Controller::updateRomanOffers() {
 
 void Controller::sendRoman(std::string word, bool learn) {
   if (learn && roman_.known && personal_ && spec_.rememberChoices && env_.userChoices) {
+    env_.refines->cancelAndWait();
     env_.userChoices->observe("", "", "latin:" + Lowercase(roman_.keys), word, roman_.offers.front());
     env_.userChoicesDirty = true;
     SaveUserChoices(env_, false);
@@ -827,7 +915,7 @@ void Controller::commitOverflow() {
   int limit = env_.settings->get(Setting::kCompositionLimit);
   if (limit <= 0 || !romanized() || choosing_ || selectAnchor_ || roman_.literal || roman_.preferred) return;
   if (composer_->cursor() != composer_->readingCount()) return;  // the user is correcting an earlier word
-  composer_->refine();
+  settleRefine();
   size_t count = composer_->overflow(static_cast<size_t>(limit));
   if (!count) return;
   std::vector<std::string> sent;
@@ -849,7 +937,7 @@ void Controller::commit() {
   }
   roman_ = {};
   flushKana();
-  if (!choosing_) composer_->refine();
+  if (!choosing_) settleRefine();
   bool listOpen = choosing_ && !symbolReading_.empty();
   dropSymbolList();  // leaving the app with a list open sends nothing of it
   if (!composer_->isEmpty()) {
@@ -869,7 +957,7 @@ void Controller::commit() {
 
 void Controller::commitSentence() {
   composer_->endOpenSyllable();  // 為 for ㄨㄟ typed last without a tone, where 簡拼 is off
-  composer_->refine();           // that walk dropped the deferred reranking the text was shown with
+  settleRefine();                // that walk dropped the deferred reranking the text was shown with
   commitWithAssociated(composer_->text() + composer_->pendingReading());
 }
 

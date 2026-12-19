@@ -30,6 +30,7 @@ class Controller {
   // Without personal, it neither ranks by nor learns from Environment::personal (for an app
   // that could read what the user typed elsewhere back from the candidates).
   Controller(Environment& environment, Client& client, bool personal = true);
+  ~Controller();
 
   // A key press; true when the input method takes it, false when the app should.
   bool handleKey(const KeyEvent& event);
@@ -90,9 +91,15 @@ class Controller {
   // Deferred reranking (Composer::setDeferredRerank), for a front end that can change the composition
   // after a key: once it has shown a key's result and refinePending() holds, it calls refine(), which
   // shows the composition again if the sentence model changed it. The next key refines first by itself.
+  // Once the front end sets Environment::refines' post, refine() queues the rerank in the background instead,
+  // and its result shows when post has RefineCoordinator::deliver() called: the keys that only type, delete
+  // or move in the composition no longer wait for it, and those that send text wait kRefineJoinLimit at most.
   void setDeferredRerank(bool deferred);
   bool refinePending() const { return composer_->refinePending(); }
   void refine();
+  // Drops this controller's rerank, queued, running or done but not shown, where it is not to show (a field out of
+  // focus); refinePending() stays, so the next refine() or Enter reranks the composition anew.
+  void dropRefine() { env_.refines->drop(std::exchange(refineGeneration_, 0)); }
 
   bool isComposing() const { return !composer_->isEmpty(); }
   // A syllable is still being typed: Space gives it tone 1.
@@ -278,6 +285,13 @@ class Controller {
   // Text the composition put in the document, for what the user typed (Environment::personal).
   void learn(const std::string& committed);
   void rememberCommitted(const std::string& text);
+  // The rerank of the composition as shown, before its text is sent: whether that changed it.
+  bool settleRefine();
+  bool submitRefine();
+  void onRefineReady(RefineCoordinator::Apply apply);
+  void showRefined(const std::vector<Segment>& shown);
+  uint64_t refineGeneration_ = 0;  // of the background rerank of the composition as shown, while current
+  std::optional<std::chrono::steady_clock::time_point> keyDeadline_;  // of settleRefine's waits, in handleKey
   void refresh();
   // A romanization's composition: the syllables as their letters, spaced apart, but the words
   // picked from the candidates and punctuation as they are; the proof row has the sentence.
@@ -323,6 +337,7 @@ class Controller {
     std::string page;
   };
   std::optional<PinnedRow> pinnedRow_;
+  bool sameComposition_ = false;  // refresh() after a rerank that left the segments as shown: the panel only, if it changed
   std::string shown_;  // the composition as last shown, pending reading included
   struct ComposerSpec {
     bool personal = true;

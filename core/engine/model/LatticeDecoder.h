@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <functional>
 #include <string>
 #include <unordered_map>
@@ -32,6 +33,7 @@ struct Segment {
   size_t length = 0;    // in composer units
   bool doubtful = false;
   bool chosen = false;  // picked from the candidates
+  bool operator==(const Segment&) const = default;
 };
 
 struct SentenceAlternative {
@@ -105,7 +107,10 @@ class LatticeDecoder {
   static constexpr double kSentenceProposalGain = -1.5;
   static constexpr double kSentenceFunctionWorse = 2.0;
   static constexpr double kSentenceProposalMargin = 0.2;
-  static constexpr int kSentenceProposalRounds = 2;
+  // One round of tries, in one batch of the model's (SentenceModel::run, 32 rows on every platform): a second round
+  // and longer batches won 4 sentences of 5,700 for a quarter of the slowest keys' batches.
+  static constexpr int kSentenceProposalRounds = 1;
+  static constexpr size_t kSentenceTryPrefixes = 32;
   static constexpr double kSentencePairGap = 5.0;
   static constexpr double kSentenceSkipGap = 3.0;
   static constexpr double kSentenceSwapMargin = 0.05;
@@ -134,12 +139,18 @@ class LatticeDecoder {
   void setSentenceModel(std::shared_ptr<const SentenceModel> sentences);
   void setDeferredRerank(bool deferred) { deferRerank_ = deferred; }
   void setUserChoices(std::shared_ptr<UserChoices> userChoices);
-  void setProfile(DecodeProfile profile) { profile_ = profile; }
+  void setProfile(DecodeProfile profile) {
+    std::lock_guard<std::mutex> lock(refineMutex_);
+    profile_ = profile;
+  }
   bool refinePending() const { return refinePending_; }
   void clearMemory();
+  std::shared_ptr<LatticeDecoder> newRefiner() const;
 
   double wordScore(uint32_t first, uint32_t second, uint32_t word, double unigramScore) const;
-  DecodeResult decode(const Lattice& lattice);
+  // A refining lattice (Lattice::refining) can be decoded on another thread than the key walks, with `cancel`:
+  // the decode throws Cancelled once it goes stale.
+  DecodeResult decode(const Lattice& lattice, const CancelToken* cancel = nullptr);
   // Lazily applies right-context sentence-model candidate ranking for a non-final segment when
   // its candidate list is opened, avoiding speculative forward passes during normal typing.
   bool rankSegmentFollowing(size_t segmentIndex, std::vector<std::string>& segmentWords) const;
@@ -207,6 +218,9 @@ class LatticeDecoder {
   std::vector<WalkMemo> memo_;
   std::vector<std::string> memoReadings_;
   DecodeProfile memoProfile_ = DecodeProfile::kDefault;
+  // Held by a refining decode, and by everything else but a key walk: a decoder that refines in the background
+  // (ZhuyinComposer's) is otherwise only used by the main thread.
+  mutable std::mutex refineMutex_;
 };
 
 }  // namespace ProjectKey

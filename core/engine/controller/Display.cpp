@@ -53,6 +53,7 @@ bool Controller::proofVisible() const {
 void Controller::showPanel(PanelContent content) {
   content.gridAligned = content.expanded || env_.settings->flag(Setting::kRowWidth);
   content.vertical = env_.settings->flag(Setting::kVertical);
+  if (sameComposition_ && panel_ == content) return;
   panel_ = content;
   client_.showPanel(content);
 }
@@ -324,7 +325,7 @@ void Controller::refresh() {
   } else if (!japanese_ && !romanized() && !roman_.preferred) {
     shownInApp.pendingZhuyin = openUnits + static_cast<uint32_t>(reading.size());
   }
-  client_.setComposition(shownInApp);
+  if (!sameComposition_) client_.setComposition(shownInApp);
   replacing_ = 0;
 
   // The words there in a row without digits (selectedRow -1): those keys still type

@@ -5,16 +5,21 @@
 #include "SentenceModelFile.h"
 #include "TestDirectory.h"
 #include <algorithm>
+#include <atomic>
 #include <cassert>
+#include <chrono>
 #include <climits>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <map>
 #include <exception>
+#include <random>
 #include <set>
 #include <sstream>
+#include <thread>
 #include <tuple>
 #include <vector>
 
@@ -91,6 +96,7 @@ class FakeClient : public Client {
       before.resize(before.size() - composition.replaceBefore);
       committed = ProjectKey::ToUtf8(before);
     }
+    draws++;
     marked = composition.text;
     caret = composition.caret;
     panelCaret = composition.panelCaret();
@@ -99,7 +105,9 @@ class FakeClient : public Client {
     typedCaret = composition.typedCaret;
     sentence = composition.sentence;
   }
+  int draws = 0;  // of the composition and the panel
   void showPanel(const PanelContent& content) override {
+    draws++;
     panel = content;
     panelVisible = true;
   }
@@ -3804,6 +3812,193 @@ int main(int argc, char** argv) {
     assert(Joined(localClient.panel.segments) == "候選自");
     assert(localCtrl.handleKey(Special(ProjectKey::Key::kSpace)));
     assert(localClient.committed == "候選自");
+  }
+  // Background reranking (RefineCoordinator), its post a count of the calls to deliver() due. Keys typed while
+  // reranks run drop them, a rerank shows only over the composition it was made from, Enter sends what reranking
+  // after every key sends, and a rerank due while the candidate list is open changes neither the list nor the text.
+  {
+    std::string sentencePath = (TestRoot() / "ControllerTest-sentence-background.bin").string();
+    WriteSentenceModel(sentencePath, {"候", "選", "字", "自"}, "自");
+    auto favoring = std::make_shared<ProjectKey::SentenceModel>();
+    assert(favoring->load(sentencePath));
+    MemorySettings localSettings;
+    std::atomic<int> posts{0};
+    Environment synchronous, background;
+    for (Environment* local : {&synchronous, &background}) {
+      local->settings = &localSettings;
+      local->lm = env.lm;
+      local->sentences = favoring;
+    }
+    FakeClient synchronousClient, backgroundClient;
+    Controller synchronousCtrl(synchronous, synchronousClient), backgroundCtrl(background, backgroundClient);
+    synchronousCtrl.setDeferredRerank(true);
+    backgroundCtrl.setDeferredRerank(true);
+    background.refines->setPost([&] { posts++; });
+    auto deliver = [&] {
+      if (posts.exchange(0)) background.refines->deliver();
+    };
+    auto settle = [&] {  // the worker goes idle before it posts, so deliver() is not left to the post
+      background.refines->waitIdle();
+      posts = 0;
+      background.refines->deliver();
+    };
+    std::mt19937 random(7);
+    const std::vector<std::string> sentences = {"c.4vm03y4", "c.4vm03y4c.4vm03y4", "vul3ru04c.4vm03", "y4c.4vm03y4vul3"};
+    for (int round = 0; round < 300; round++) {
+      for (char key : sentences[round % sentences.size()]) {
+        KeyEvent event = Press(std::string(1, key));
+        assert(synchronousCtrl.handleKey(event) && backgroundCtrl.handleKey(event));
+        if (synchronousCtrl.refinePending()) synchronousCtrl.refine();
+        if (backgroundCtrl.refinePending()) backgroundCtrl.refine();  // queues it
+        // The front end's main loop gets to the post at once, a little later, after the next key, or once the
+        // rerank is done, when the composition is the one reranking after every key shows.
+        switch (random() % 4) {
+          case 0:
+            deliver();
+            break;
+          case 1:
+            std::this_thread::sleep_for(std::chrono::microseconds(random() % 400));
+            deliver();
+            break;
+          case 2:
+            break;
+          default:
+            settle();
+            assert(backgroundClient.marked == synchronousClient.marked);
+        }
+      }
+      settle();
+      assert(synchronousCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
+      assert(backgroundCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
+      assert(backgroundClient.committed == synchronousClient.committed);
+      deliver();
+      assert(backgroundClient.marked.empty());
+    }
+    for (int round = 0; round < 50; round++) {
+      Type(backgroundCtrl, "c.4vm03y4");
+      backgroundCtrl.refine();
+      if (round % 2) background.refines->waitIdle();  // done, but not yet delivered, as the list opens: it shows first
+      assert(backgroundCtrl.handleKey(Special(ProjectKey::Key::kDown)));
+      std::vector<std::string> listed = backgroundCtrl.candidates();
+      std::string shown = backgroundClient.marked;
+      assert(round % 2 == 0 || shown == "候選自");
+      settle();
+      assert(backgroundCtrl.candidates() == listed && backgroundClient.marked == shown);
+      EscapeAll(backgroundCtrl, backgroundClient);
+    }
+    // The controllers of several apps share the Environment's coordinator. The newest rerank of all wins, a key
+    // drops only its own controller's, and a controller gone gets nothing, even of a rerank done before it went.
+    FakeClient firstClient, secondClient, thirdClient;
+    Controller first(background, firstClient), second(background, secondClient);
+    first.setDeferredRerank(true);
+    second.setDeferredRerank(true);
+    for (int round = 0; round < 50; round++) {
+      Type(first, "c.4vm03y4");
+      first.refine();
+      Type(second, "c.4vm03y4");
+      second.refine();  // in place of first's
+      settle();
+      assert(secondClient.marked == "候選自" && first.refinePending());
+      first.refine();
+      settle();
+      assert(firstClient.marked == "候選自" && !first.refinePending());
+      EscapeAll(first, firstClient);
+      EscapeAll(second, secondClient);
+
+      Type(first, "c.4vm03y4");
+      first.refine();
+      Type(second, "c.");  // starts a composition, then a reading key
+      settle();
+      assert(firstClient.marked == "候選自");
+      EscapeAll(first, firstClient);
+      EscapeAll(second, secondClient);
+
+      auto third = std::make_unique<Controller>(background, thirdClient);
+      third->setDeferredRerank(true);
+      Type(*third, "c.4vm03y4");
+      third->refine();
+      std::string shown = thirdClient.marked;
+      if (round % 2) background.refines->waitIdle();
+      third.reset();
+      settle();
+      assert(thirdClient.marked == shown);
+    }
+    // A rerank draws only what it changes: nothing where it leaves the segments as they were.
+    FakeClient rowClient;
+    Controller rowCtrl(background, rowClient);
+    rowCtrl.setDeferredRerank(true);
+    Type(rowCtrl, "c.4vm03");
+    rowCtrl.refine();
+    int draws = rowClient.draws;
+    settle();
+    assert(!rowCtrl.refinePending() && rowClient.draws == draws && rowClient.marked == "候選");
+    Type(rowCtrl, "y4");
+    rowCtrl.refine();
+    draws = rowClient.draws;
+    settle();
+    assert(rowClient.draws > draws && rowClient.marked == "候選自");
+    EscapeAll(rowCtrl, rowClient);
+    // As does a rerank on the caller's thread, which is how Windows runs it.
+    FakeClient syncRowClient;
+    Controller syncRowCtrl(synchronous, syncRowClient);
+    syncRowCtrl.setDeferredRerank(true);
+    Type(syncRowCtrl, "c.4vm03");
+    draws = syncRowClient.draws;
+    assert(syncRowCtrl.refinePending());
+    syncRowCtrl.refine();
+    assert(!syncRowCtrl.refinePending() && syncRowClient.draws == draws && syncRowClient.marked == "候選");
+    Type(syncRowCtrl, "y4");
+    draws = syncRowClient.draws;
+    syncRowCtrl.refine();
+    assert(syncRowClient.draws > draws && syncRowClient.marked == "候選自");
+    EscapeAll(syncRowCtrl, syncRowClient);
+    // A rerank done while its field is out of focus is dropped, neither shown when it comes back nor sent by
+    // its Enter: the field reranks anew. Another field's rerank stays.
+    for (bool reranked : {false, true}) {  // the first Enter learns 候選自
+      Type(rowCtrl, "c.4vm03y4");
+      const std::string shown = rowClient.marked;
+      assert(reranked || shown == "候選字");
+      rowCtrl.refine();
+      background.refines->waitIdle();  // done, not yet delivered
+      rowCtrl.dropRefine();
+      settle();
+      assert(rowClient.marked == shown && rowCtrl.refinePending());
+      if (reranked) {
+        rowCtrl.refine();
+        settle();
+        assert(rowClient.marked == "候選自");
+      }
+      rowClient.committed.clear();
+      assert(rowCtrl.handleKey(Special(ProjectKey::Key::kReturn)) && rowClient.committed == "候選自");
+    }
+    Type(first, "c.4vm03y4");
+    first.refine();
+    rowCtrl.dropRefine();
+    settle();
+    assert(firstClient.marked == "候選自");
+    EscapeAll(first, firstClient);
+
+    // Keep the worker busy past Enter's deadline. Learning must not wait for it either.
+    localSettings.set(Setting::kRememberChoices, 1);
+    background.personal = std::make_shared<PersonalModel>();
+    FakeClient timeoutClient;
+    Controller timeoutCtrl(background, timeoutClient);
+    timeoutCtrl.setDeferredRerank(true);
+    Type(timeoutCtrl, "c.4vm03y4");
+    const std::string fallback = timeoutClient.marked;
+    assert(fallback == "候選字" && timeoutCtrl.refinePending());
+    std::promise<void> started, release;
+    background.refines->submit([&](const CancelToken&) {
+      started.set_value();
+      assert(release.get_future().wait_for(std::chrono::seconds(5)) == std::future_status::ready);
+      return RefineCoordinator::Apply{};
+    }, {});
+    started.get_future().wait();
+    assert(timeoutCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
+    release.set_value();
+    settle();
+    assert(timeoutClient.committed == fallback && timeoutClient.marked.empty());
+    assert(!background.personal->empty());
   }
   // With digit picking, the row shown while typing is numbered and a digit takes its word; a digit
   // with nothing composed is the app's.

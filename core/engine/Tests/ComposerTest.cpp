@@ -765,7 +765,8 @@ int main(int argc, char** argv) {
   particleModel.reset();
   std::remove(particlePath.c_str());
   // ㄈㄨˋ ㄉㄜ˙: the word 附得 is a walk path cut before the model reads, and 負得 (得 for the walk's 的) is
-  // adopted after the paths. Proposed from 負得, 附得 is read on its own walk score, not taken for 負得.
+  // adopted after the paths. That takes the one round of proposals (kSentenceProposalRounds): 附得, proposed
+  // only from 負得, is not read.
   std::string cutPath = tempPath("ComposerTest-sentence-cut.bin");
   WriteSentenceModel(cutPath, {"負", "父", "復", "富", "副", "付", "附", "婦", "複", "覆", "赴", "的", "得", "地"}, "得");
   auto cutModel = std::make_shared<ProjectKey::SentenceModel>();
@@ -773,7 +774,7 @@ int main(int argc, char** argv) {
   Composer cut(lm, contextModel);
   cut.setSentenceModel(cutModel);
   type(cut, "zj42k7");
-  assert(cut.text() == "附得");
+  assert(cut.text() == "負得");
   cut.setSentenceModel(nullptr);
   cutModel.reset();
   std::remove(cutPath.c_str());

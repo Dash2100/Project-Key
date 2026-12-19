@@ -17,6 +17,7 @@
 #include "common/Client.h"
 #include "common/Settings.h"
 #include "common/Utf8.h"
+#include "controller/RefineCoordinator.h"
 #include "model/Bigram.h"
 #include "model/CharModel.h"
 #include "model/Lexicon.h"
@@ -134,6 +135,10 @@ struct Environment {
   // The candidates stay open while typing (iOS): the syllable still open shows as its Zhuyin even
   // while choosing, and choosing starts at the first candidate.
   bool candidatesAlwaysOpen = false;
+  // Reranks in the background once the front end sets its post (Controller::refine), for every controller of
+  // the environment and its copies. Its job reads the models, the learned words and the lexicon above: what
+  // changes them stops it first (cancelAndWait).
+  std::shared_ptr<RefineCoordinator> refines = std::make_shared<RefineCoordinator>();
 };
 
 // Whether 繁體中文 is on: itself, or as the one left when 簡體中文 and 日文 are off too.

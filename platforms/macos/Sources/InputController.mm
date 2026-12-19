@@ -784,6 +784,14 @@ ProjectKey::Environment &SharedEnvironment() {
                                              DISPATCH_MEMORYPRESSURE_WARN | DISPATCH_MEMORYPRESSURE_CRITICAL, dispatch_get_main_queue());
     dispatch_source_set_event_handler(gMemoryPressure, ^{ ProjectKey::ReleaseModelPages(*env); });
     dispatch_resume(gMemoryPressure);
+    // The sentence reranks run in the background (Controller::refine), each result shown on the main queue.
+    // deliver() hands it to its own controller only while that controller lives and the rerank is its newest.
+    std::weak_ptr<ProjectKey::RefineCoordinator> refines = env->refines;
+    env->refines->setPost([refines] {
+      dispatch_async(dispatch_get_main_queue(), ^{
+        if (auto coordinator = refines.lock()) coordinator->deliver();
+      });
+    });
     return env;
   }();
   return *environment;
@@ -1656,7 +1664,7 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
   _client->refreshPanelAnchor(revision);
 }
 
-// The key's text is on its way to the app: the sentence model reads it after (Controller::refine).
+// The key's text is on its way to the app: the sentence model reads it after, in the background (Controller::refine).
 - (void)refineAfterKey {
   if (!_controller->refinePending()) return;
   __weak PKInputController *owner = self;

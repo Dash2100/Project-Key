@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -22,7 +23,10 @@ class PersonalModel {
   // user typed that context.
   double blend(double base, uint32_t first, uint32_t second, uint32_t next) const;
   // Changes whenever the counts do, so scores kept elsewhere can be dropped.
-  uint64_t version() const { return version_; }
+  uint64_t version() const {
+    std::lock_guard<std::mutex> lock(countsMutex_);
+    return version_;
+  }
 
   // One "count<TAB>three characters" line per triple, '^' for the boundary, after a "#<TAB>number"
   // line of the triples learned since the last halving. A missing file loads as empty; unreadable
@@ -50,6 +54,8 @@ class PersonalModel {
   static constexpr uint64_t kHalfLife = 100000;
 
  private:
+  // Commits may learn while a cancelled worker finishes a blend. Other edits require an idle worker.
+  mutable std::mutex countsMutex_;
   void add(uint64_t triple, uint32_t count);
   void rebuild();
   void halve();

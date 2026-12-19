@@ -7,6 +7,7 @@
 
 #include "common/ScratchBuffer.h"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -18,6 +19,15 @@
 #include "MemoryMappedFile.h"
 
 namespace ProjectKey {
+
+// A rerank run in the background (RefineCoordinator) goes stale once a newer one starts: the model then stops it
+// before its next batch, or within one after any two layers, by throwing Cancelled.
+struct CancelToken {
+  const std::atomic<uint64_t>* active = nullptr;
+  uint64_t generation = 0;
+  bool isStale() const { return active && active->load(std::memory_order_acquire) != generation; }
+};
+struct Cancelled {};
 
 class SentenceModel {
  public:
@@ -80,6 +90,7 @@ class SentenceModel {
     Scratch scratch;
     unsigned call = 0;
     size_t computed = 0;  // nodes run, for measurements
+    const CancelToken* cancel = nullptr;  // while a background rerank reads through the cache
     void clear() {
       nodes.clear();
       ScratchBuffer<float>().swap(keySlab);
@@ -136,7 +147,8 @@ class SentenceModel {
 
   bool loadFp16(const uint8_t* base, size_t size);
   bool loadInt8(const uint8_t* base, size_t size);
-  void run(Node* const* nodes, const uint32_t* tokens, int rows, Cache& cache) const;
+  // False when the cache's CancelToken went stale part way: the nodes' states are then incomplete.
+  bool run(Node* const* nodes, const uint32_t* tokens, int rows, Cache& cache) const;
   void assignSlots(Node* const* nodes, int rows, Cache& cache) const;
   // The cache's [CLS] node, copied from what load() read: every composition starts there.
   Node& root(Cache& cache) const;

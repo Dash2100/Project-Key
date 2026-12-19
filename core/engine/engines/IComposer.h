@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -63,6 +64,12 @@ class IComposer {
   virtual void setOpenWord(bool openWord) = 0;
   virtual bool refinePending() const = 0;
   virtual bool refine() = 0;
+  // The rerank refine() would do, as a job for another thread (RefineCoordinator) that touches nothing of the
+  // composer's. It returns what shows its result, to call on the composer's thread: true if the text changed, and
+  // nothing shown if the composition changed in the meantime. Empty when there is nothing to rerank, or when the
+  // composer reranks only in refine().
+  using RefineJob = std::function<std::function<bool()>(const CancelToken&)>;
+  virtual RefineJob refineJob() { return {}; }
   virtual void setUserChoices(std::shared_ptr<UserChoices> userChoices) = 0;
   virtual bool forgetLearnedWord(const Segment& segment, const std::string& value, bool fromEnd = false) = 0;
   virtual void setProfile(Profile profile) = 0;
