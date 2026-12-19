@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "Common/Protocol.h"
 #include "Common/Win.h"
 
 using Microsoft::WRL::ComPtr;
@@ -19,8 +20,8 @@ using namespace Layout;
 
 namespace {
 
-constexpr wchar_t kCandidateClass[] = L"IME_Candidate_Window";  // the class name the IME requirements ask for
-constexpr wchar_t kBadgeClass[] = L"ProjectKeyModeBadge";
+using Protocol::kBadgeClass;
+using Protocol::kCandidateClass;
 constexpr UINT_PTR kAnimationTimer = 1;
 constexpr UINT_PTR kAutoHideTimer = 2;
 constexpr UINT kFrameMs = 16;  // 60 FPS for software WARP animations

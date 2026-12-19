@@ -81,6 +81,11 @@ struct Place {
   bool scrolls = false;    // it takes the wheel too (kScrolled); absent from text services from before it
 };
 
+// The server's window classes: the candidates (the name the IME requirements ask for), and the mode badge.
+// The text service mirrors them in apps whose windows sit above the desktop's (TextService/Mirror.h).
+constexpr const wchar_t* kCandidateClass = L"IME_Candidate_Window";
+constexpr const wchar_t* kBadgeClass = L"ProjectKeyModeBadge";
+
 // Posted to Place::clicks: wParam the PanelHit kind, lParam its row (high word) and index (low word).
 constexpr const wchar_t* kClickMessage = L"ProjectKeyCandidateClick";
 // kClickMessage's wParam for the wheel, with the rows in lParam; any other is a Metrics::PanelHit::Kind.

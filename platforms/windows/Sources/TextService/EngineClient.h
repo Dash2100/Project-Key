@@ -27,6 +27,11 @@ class EngineClient {
   // is a new session on the server, which knows nothing of a composition the
   // old one left in the document.
   bool takeNewSession() { return std::exchange(newSession_, false); }
+  // The connected server's process, or 0.
+  DWORD serverProcess() const {
+    ULONG server = 0;
+    return pipe_ != INVALID_HANDLE_VALUE && GetNamedPipeServerProcessId(pipe_, &server) ? server : 0;
+  }
 
  private:
   bool connect();

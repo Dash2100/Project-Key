@@ -19,6 +19,7 @@
 #include "common/PanelMetrics.h"
 #include "TextService/CandidateList.h"
 #include "TextService/EngineClient.h"
+#include "TextService/Mirror.h"
 
 namespace ProjectKey {
 
@@ -122,6 +123,9 @@ class TextService : public ITfTextInputProcessorEx,
   // Takes the server's clicks on the candidates (Protocol::kClickMessage) on this thread.
   static LRESULT CALLBACK ClickProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
   HWND clickWindow_ = nullptr;
+  // In an immersive app (TF_TMF_IMMERSIVEMODE), the server's windows shown again above the app's.
+  bool immersive_ = false;
+  Mirror mirror_;
   // On clickWindow_: asks the server to rerank (Protocol::Request::kRefine) once a key's reply is drawn,
   // and polls dictation (kDictationTimer).
   static constexpr UINT_PTR kRefineTimer = 1;

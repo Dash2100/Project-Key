@@ -195,6 +195,12 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr* threadMgr, TfClientId clientI
   threadMgr_ = threadMgr;
   threadMgr_->AddRef();
   clientId_ = clientId;
+  ITfThreadMgrEx* threadMgrEx = nullptr;
+  if (SUCCEEDED(threadMgr_->QueryInterface(IID_ITfThreadMgrEx, reinterpret_cast<void**>(&threadMgrEx)))) {
+    DWORD flags = 0;
+    immersive_ = SUCCEEDED(threadMgrEx->GetActiveFlags(&flags)) && (flags & TF_TMF_IMMERSIVEMODE);
+    threadMgrEx->Release();
+  }
   ITfSource* source = nullptr;
   if (SUCCEEDED(threadMgr_->QueryInterface(IID_ITfSource, reinterpret_cast<void**>(&source)))) {
     source->AdviseSink(IID_ITfThreadMgrEventSink, static_cast<ITfThreadMgrEventSink*>(this), &threadMgrCookie_);
@@ -291,8 +297,10 @@ STDMETHODIMP TextService::Deactivate() {
   // or on another thread, where DestroyWindow fails.
   if (clickWindow_) DestroyWindow(clickWindow_);
   clickWindow_ = nullptr;
-  // Fails while another thread's text service keeps one; else a newer DLL loaded later registers its own.
+  mirror_.stop();
+  // Fail while another thread's text service keeps one; else a newer DLL loaded later registers its own.
   UnregisterClassW(L"ProjectKeyClicks", gInstance);
+  UnregisterClassW(L"ProjectKeyMirror", gInstance);
   ITfSource* source = nullptr;
   if (threadMgr_ && SUCCEEDED(threadMgr_->QueryInterface(IID_ITfSource, reinterpret_cast<void**>(&source)))) {
     source->UnadviseSink(threadMgrCookie_);
@@ -361,6 +369,7 @@ STDMETHODIMP TextService::OnKillThreadFocus() {
   if (composition_) request(compositionContext_, {Protocol::Request::kDeactivate});
   if (candidateList_) candidateList_->end(threadMgr_);
   hideWindows();
+  mirror_.stop();
   return S_OK;
 }
 
@@ -996,6 +1005,10 @@ void TextService::place(const RECT* anchor, HWND window, bool appDraws) {
   // The field's own window, which the server checks is this process's: in WebView2 and UWP apps
   // its root belongs to another process.
   message.place.window = reinterpret_cast<uintptr_t>(window ? window : owner);
+  DWORD ownerProcess = 0;
+  if (immersive_ && window && GetWindowThreadProcessId(owner, &ownerProcess) && ownerProcess == GetCurrentProcessId()) {
+    mirror_.follow(owner, engine_.serverProcess());
+  }
   message.place.appDraws = appDraws;
   message.place.clicks = reinterpret_cast<uintptr_t>(clickWindow_);
   message.place.scrolls = true;

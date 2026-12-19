@@ -200,7 +200,7 @@ if (-not (Test-Path $Icon)) {
   [IO.File]::WriteAllBytes($Icon, $ico.ToArray())
 }
 Invoke-Native rc.exe /nologo /c65001 /i $Obj "/fo$Obj\ProjectKey.res" "$PSScriptRoot\Sources\TextService\ProjectKey.rc"
-$dllSources = 'Dll', 'TextService', 'EngineClient', 'CandidateList', 'DisplayAttributes', 'LangBarButton' |
+$dllSources = 'Dll', 'TextService', 'EngineClient', 'CandidateList', 'DisplayAttributes', 'LangBarButton', 'Mirror' |
   ForEach-Object { "$PSScriptRoot\Sources\TextService\$_.cpp" }
 $dllObjects = @(Compile 'textservice' $dllSources)
 Invoke-Native link.exe @LinkFlags /DLL "/DEF:$PSScriptRoot\Sources\TextService\ProjectKey.def" "/OUT:$Out\ProjectKey.dll" `
