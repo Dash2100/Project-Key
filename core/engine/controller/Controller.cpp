@@ -361,7 +361,16 @@ void Controller::refine() {
   if (choosing_) return;
   if (env_.refines->background() && (env_.refines->current(refineGeneration_) || submitRefine())) return;
   const bool pending = composer_->refinePending();
-  if (composer_->refine() || (pending && rowSegment_)) refresh();  // the row shown while typing is ranked anew
+  const std::vector<Segment> shown = composer_->segments();
+  if (composer_->refine() || pending) showRefined(shown);
+}
+
+// Drawn again only where the rerank changes it: with the segments as they were, at most the row of guesses,
+// which is ranked anew.
+void Controller::showRefined(const std::vector<Segment>& shown) {
+  sameComposition_ = composer_->segments() == shown;
+  if (!sameComposition_ || rowSegment_) refresh();
+  sameComposition_ = false;
 }
 
 bool Controller::submitRefine() {
@@ -377,10 +386,7 @@ void Controller::onRefineReady(RefineCoordinator::Apply apply) {
   if (choosing_ || composer_->isEmpty()) return;
   const std::vector<Segment> shown = composer_->segments();
   apply();
-  // Drawn again only where it changes: with the segments as they were, at most the row of guesses does.
-  sameComposition_ = composer_->segments() == shown;
-  if (!sameComposition_ || rowSegment_) refresh();
-  sameComposition_ = false;
+  showRefined(shown);
 }
 
 // In the background, the rerank waits kRefineJoinLimit at most, and the text goes as shown if it is not done;

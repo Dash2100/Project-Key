@@ -3936,6 +3936,20 @@ int main(int argc, char** argv) {
     settle();
     assert(rowClient.draws > draws && rowClient.marked == "候選自");
     EscapeAll(rowCtrl, rowClient);
+    // As does a rerank on the caller's thread, which is how Windows runs it.
+    FakeClient syncRowClient;
+    Controller syncRowCtrl(synchronous, syncRowClient);
+    syncRowCtrl.setDeferredRerank(true);
+    Type(syncRowCtrl, "c.4vm03");
+    draws = syncRowClient.draws;
+    assert(syncRowCtrl.refinePending());
+    syncRowCtrl.refine();
+    assert(!syncRowCtrl.refinePending() && syncRowClient.draws == draws && syncRowClient.marked == "候選");
+    Type(syncRowCtrl, "y4");
+    draws = syncRowClient.draws;
+    syncRowCtrl.refine();
+    assert(syncRowClient.draws > draws && syncRowClient.marked == "候選自");
+    EscapeAll(syncRowCtrl, syncRowClient);
     // A rerank done while its field is out of focus is dropped, neither shown when it comes back nor sent by
     // its Enter: the field reranks anew. Another field's rerank stays.
     for (bool reranked : {false, true}) {  // the first Enter learns 候選自
