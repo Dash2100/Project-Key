@@ -1,6 +1,6 @@
 <p align="center">
   <strong>Project Key Kaname Project（PKKP）</strong><br>
-  Project Key 的新架構研究計畫：目標對於降低按鍵延遲與記憶體用量，提升選字正確率。，將於不久的將來推出！！
+  Project Key 的新架構研究計畫：目標對於降低按鍵延遲與記憶體用量，提升選字正確率，將於不久的將來推出！！
 </p>
 
 <p align="center">
