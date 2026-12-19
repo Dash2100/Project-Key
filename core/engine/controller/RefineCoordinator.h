@@ -14,6 +14,10 @@
 #include <thread>
 #include <utility>
 
+#ifdef __APPLE__
+#include <pthread/qos.h>
+#endif
+
 #include "engines/IComposer.h"
 #include "model/SentenceModel.h"
 
@@ -120,6 +124,10 @@ class RefineCoordinator {
   }
 
   void work() {
+#ifdef __APPLE__
+    // A key may wait for it: work the user is waiting on, which macOS runs ahead of default and utility work.
+    pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
+#endif
     std::unique_lock<std::mutex> lock(mutex_);
     for (;;) {
       changed_.wait(lock, [&] { return stopping_ || queued_; });
