@@ -287,6 +287,7 @@ class Controller {
   bool submitRefine();
   void onRefineReady(RefineCoordinator::Apply apply);
   uint64_t refineGeneration_ = 0;  // of the background rerank of the composition as shown, while current
+  std::optional<std::chrono::steady_clock::time_point> keyDeadline_;  // of settleRefine's waits, in handleKey
   void refresh();
   // A romanization's composition: the syllables as their letters, spaced apart, but the words
   // picked from the candidates and punctuation as they are; the proof row has the sentence.

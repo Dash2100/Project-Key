@@ -83,7 +83,7 @@ class RefineCoordinator {
 
   // The result of the job of `generation`, waiting up to `limit` for it to finish; empty when it did not, or
   // went stale. The worker is then idle if the result is there; otherwise the job may still run.
-  Apply join(uint64_t generation, std::chrono::milliseconds limit) {
+  Apply join(uint64_t generation, std::chrono::steady_clock::duration limit) {
     std::unique_lock<std::mutex> lock(mutex_);
     changed_.wait_for(lock, limit, [&] {
       return finished_ || !current(generation) || (!running_ && !queued_);

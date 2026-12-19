@@ -342,7 +342,9 @@ bool Controller::handleKey(const KeyEvent& event) {
       dictation_.escape(std::chrono::steady_clock::now())) {
     return true;
   }
+  keyDeadline_ = std::chrono::steady_clock::now() + kRefineJoinLimit;
   bool handled = handleKeyEvent(event);
+  keyDeadline_.reset();
   // Sent or dropped, the composition Tab made of English gives way to 英 (Setting::kTabSwitchesMode).
   if (backToEnglish_ && composer_->isEmpty() && !associated_) setMode(InputMode::kEnglish);
   flushDictation();
@@ -377,12 +379,15 @@ void Controller::onRefineReady(RefineCoordinator::Apply apply) {
 }
 
 // In the background, the rerank waits kRefineJoinLimit at most, and the text goes as shown if it is not done;
-// either way no result of it shows after.
+// either way no result of it shows after. A key's waits share that limit: Enter settles as it arrives and again
+// as it commits.
 bool Controller::settleRefine() {
   if (!env_.refines->background()) return composer_->refine();
   if (env_.refines->current(refineGeneration_) || submitRefine()) {
     const uint64_t generation = std::exchange(refineGeneration_, 0);
-    if (RefineCoordinator::Apply apply = env_.refines->join(generation, kRefineJoinLimit)) return apply();
+    const auto now = std::chrono::steady_clock::now();
+    const auto limit = keyDeadline_ ? std::max(*keyDeadline_, now) - now : std::chrono::steady_clock::duration(kRefineJoinLimit);
+    if (RefineCoordinator::Apply apply = env_.refines->join(generation, limit)) return apply();
     env_.refines->drop(generation);
     return false;
   }
