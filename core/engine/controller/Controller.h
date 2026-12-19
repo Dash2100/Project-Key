@@ -333,6 +333,7 @@ class Controller {
     std::string page;
   };
   std::optional<PinnedRow> pinnedRow_;
+  bool sameComposition_ = false;  // refresh() after a rerank that left the segments as shown: the panel only, if it changed
   std::string shown_;  // the composition as last shown, pending reading included
   struct ComposerSpec {
     bool personal = true;

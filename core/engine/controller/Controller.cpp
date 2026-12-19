@@ -375,7 +375,12 @@ void Controller::onRefineReady(RefineCoordinator::Apply apply) {
   refineGeneration_ = 0;
   // As in refine(), and not once the composition is gone. The composer shows nothing if it changed meanwhile.
   if (choosing_ || composer_->isEmpty()) return;
-  if (apply() || rowSegment_) refresh();
+  const std::vector<Segment> shown = composer_->segments();
+  apply();
+  // Drawn again only where it changes: with the segments as they were, at most the row of guesses does.
+  sameComposition_ = composer_->segments() == shown;
+  if (!sameComposition_ || rowSegment_) refresh();
+  sameComposition_ = false;
 }
 
 // In the background, the rerank waits kRefineJoinLimit at most, and the text goes as shown if it is not done;

@@ -33,6 +33,7 @@ struct Segment {
   size_t length = 0;    // in composer units
   bool doubtful = false;
   bool chosen = false;  // picked from the candidates
+  bool operator==(const Segment&) const = default;
 };
 
 struct SentenceAlternative {

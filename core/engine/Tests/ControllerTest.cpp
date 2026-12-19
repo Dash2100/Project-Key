@@ -95,6 +95,7 @@ class FakeClient : public Client {
       before.resize(before.size() - composition.replaceBefore);
       committed = ProjectKey::ToUtf8(before);
     }
+    draws++;
     marked = composition.text;
     caret = composition.caret;
     panelCaret = composition.panelCaret();
@@ -103,7 +104,9 @@ class FakeClient : public Client {
     typedCaret = composition.typedCaret;
     sentence = composition.sentence;
   }
+  int draws = 0;  // of the composition and the panel
   void showPanel(const PanelContent& content) override {
+    draws++;
     panel = content;
     panelVisible = true;
   }
@@ -3918,6 +3921,21 @@ int main(int argc, char** argv) {
       settle();
       assert(thirdClient.marked == shown);
     }
+    // A rerank draws only what it changes: nothing where it leaves the segments as they were.
+    FakeClient rowClient;
+    Controller rowCtrl(background, rowClient);
+    rowCtrl.setDeferredRerank(true);
+    Type(rowCtrl, "c.4vm03");
+    rowCtrl.refine();
+    int draws = rowClient.draws;
+    settle();
+    assert(!rowCtrl.refinePending() && rowClient.draws == draws && rowClient.marked == "候選");
+    Type(rowCtrl, "y4");
+    rowCtrl.refine();
+    draws = rowClient.draws;
+    settle();
+    assert(rowClient.draws > draws && rowClient.marked == "候選自");
+    EscapeAll(rowCtrl, rowClient);
   }
   // With digit picking, the row shown while typing is numbered and a digit takes its word; a digit
   // with nothing composed is the app's.
