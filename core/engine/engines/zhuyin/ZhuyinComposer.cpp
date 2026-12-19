@@ -1661,7 +1661,7 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
     return;
   }
 
-  enum class EdgeKind { kZhuyin, kZhuyinPhrase, kOpenZhuyin, kMixed, kEnglish, kSkipSoftSpace, kSkip };
+  enum class EdgeKind { kZhuyin, kZhuyinPhrase, kOpenZhuyin, kNumber, kMixed, kEnglish, kSkipSoftSpace, kSkip };
   struct Edge {
     size_t from = 0;
     size_t to = 0;
@@ -1963,6 +1963,29 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
     }
   }
 
+  // Preserve digits otherwise overwritten by a following complete syllable (12 + 2u03).
+  // Only consecutive numeric initials (ㄅ ㄉ ㄓ) can safely be recovered here.
+  // A vowel or tone may belong to a real reading. Never split all-digit syllables like 187.
+  if (mixedConfig_.englishEnabled && !abbreviated_ && !omitTones_ && layout == BopomofoKeyboardLayout::StandardLayout()) {
+    for (size_t i = 0; i + 2 < N; ++i) {
+      if (!canStartRun[i] || (i == 0 && hasCap) || (hasSingleZhuyin[i] && !singleZhuyin[i].overwritten)) continue;
+      for (size_t j = i; j + 1 < N && j - i < 32 && std::string_view("125").find(rawKeys[j]) != std::string_view::npos; ++j) {
+        size_t next = j + 1;
+        if (next - i < 2 || !hasSingleZhuyin[next]) continue;
+        if (!layout->syllableFromKeySequence(rawKeys.substr(next, 1)).hasConsonant()) continue;
+        const Edge& syllable = singleZhuyin[next];
+        if (!syllable.toned || syllable.overwritten ||
+            rawKeys.find_first_not_of("0123456789 ", next) >= syllable.to) continue;
+        Edge number;
+        number.from = i;
+        number.to = next;
+        number.kind = EdgeKind::kNumber;
+        number.score = -0.25;
+        edges.push_back(std::move(number));
+      }
+    }
+  }
+
   // MixedWord edges: prefix + 1..4 clean toned Zhuyin syllables (e.g. cp+ㄓˊ -> CP值, 3c+ㄔㄢˇ-ㄆㄧㄣˇ -> 3C產品).
   if (mixedConfig_.mixedWords) {
     for (size_t i = 0; i < N; i++) {
@@ -2209,7 +2232,7 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
   }
 
   bool hasMixedEdge = std::any_of(bestEdges.begin(), bestEdges.end(), [](const Edge& e) {
-    return e.kind == EdgeKind::kMixed || e.kind == EdgeKind::kEnglish;
+    return e.kind == EdgeKind::kNumber || e.kind == EdgeKind::kMixed || e.kind == EdgeKind::kEnglish;
   });
   bool gridChanged = hasMixedEdge || hasMixedSlotInRun;
 
@@ -2259,6 +2282,14 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
           if (k == 0) carry.clear();
           insertReading(e.readings[k], "", SlotMeta{rk, e.subToned[k], e.subOverwritten[k], false, false, {}});
         }
+        continue;
+      }
+      if (e.kind == EdgeKind::kNumber) {
+        // Keep each digit editable even after the following syllable is deleted.
+        for (size_t j = e.from; j < e.to; ++j) {
+          insertReading(kLiteral + rawKeys.substr(j, 1), "", SlotMeta{"", true, false, true, false, {}});
+        }
+        carry.clear();
         continue;
       }
       MixedSlot m = e.mixed;

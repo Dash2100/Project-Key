@@ -1702,6 +1702,9 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
                       block:^BOOL {
                         if (client) gFocused = self;
                         self->_client->setClient(client);
+                        // Ordinary key releases do no input work. Avoid a synchronous IMK
+                        // lookup, but refresh privacy policy before any dictation release.
+                        if (event.type == NSEventTypeKeyUp && !self->_heldDictationBinding) return NO;
                         [self syncContextPolicy:client];
                         if (event.type == NSEventTypeFlagsChanged) {
                           [self handleFlagsChanged:event];

@@ -94,8 +94,9 @@
 
 namespace {
 
-NSEvent *Key(NSString *characters, unsigned short keyCode = 0, NSEventModifierFlags flags = 0) {
-  return [NSEvent keyEventWithType:NSEventTypeKeyDown
+NSEvent *Key(NSString *characters, unsigned short keyCode = 0, NSEventModifierFlags flags = 0,
+             NSEventType type = NSEventTypeKeyDown) {
+  return [NSEvent keyEventWithType:type
                           location:NSZeroPoint
                      modifierFlags:flags
                          timestamp:0
@@ -581,9 +582,11 @@ int main() {
     assert(![controller handleEvent:nil client:client]);
     assert(client.marked.length == 0);
 
-    // Single bundleIdentifier lookup per handleEvent: (no redundant XPC round-trips).
+    // Check privacy on key down, without another XPC round-trip on ordinary release.
     client.bundleLookupCount = 0;
     assert(![controller handleEvent:Key(@"\x7f", kVK_Delete) client:client]);
+    assert(client.bundleLookupCount == 1);
+    assert(![controller handleEvent:Key(@"\x7f", kVK_Delete, 0, NSEventTypeKeyUp) client:client]);
     assert(client.bundleLookupCount == 1);
 
     // Track the insertion point on the same line, across wraps and after cursor movement.

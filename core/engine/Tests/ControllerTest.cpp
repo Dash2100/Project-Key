@@ -4943,6 +4943,26 @@ int main(int argc, char** argv) {
       assert(engCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
       return engClient.committed;
     };
+    int previousAbbreviated = settings.get(Setting::kAbbreviated);
+    settings.set(Setting::kAbbreviated, 0);
+    // A numeric prefix must survive the next syllable even when its initial is a digit.
+    assert(typeAndReturn("5k4ke7532l4122u03104") == "這個只到12點半");
+    assert(typeAndReturn("5k4ke7532l4122u03014") == "這個只到12點半");
+    Type(engCtrl, "122u03");
+    assert(engClient.marked == "12點");
+    for (const char* remaining : {"12", "1", ""}) {
+      assert(engCtrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+      assert(engClient.marked == remaining);
+    }
+    assert(typeAndReturn("187") == "吧");
+    assert(typeAndReturn("817") == "吧");
+    assert(typeAndReturn("hk4g4") == "測試");
+    assert(typeAndReturn("u3xu,42u03t/6vu04") == "以列點呈現");
+    assert(typeAndReturn("bearer ") == "bearer");
+    assert(typeAndReturn("stop ") == "stop");
+    assert(typeAndReturn("ke7") == "個");
+    assert(typeAndReturn("k27") == "的");
+    settings.set(Setting::kAbbreviated, previousAbbreviated);
     assert(typeAndReturn("open json") == "open JSON");
     assert(typeAndReturn("fix ui bug") == "fix UI bug");
     assert(typeAndReturn("run vm") == "run VM");
