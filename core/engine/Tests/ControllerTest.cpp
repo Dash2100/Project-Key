@@ -4981,8 +4981,10 @@ int main(int argc, char** argv) {
     assert(typeAndReturn("cp56") == "CP值");
 
     // #68: a domain is one word, though its period is ㄡ, as typed and with Zhuyin before and after it.
-    for (int abbreviated : {1, 0}) {
-      settings.set(Setting::kAbbreviated, abbreviated);
+    // 簡拼, tones, then 省略聲調.
+    for (int mode : {0, 1, 2}) {
+      settings.set(Setting::kAbbreviated, mode == 0);
+      settings.set(Setting::kOmitTones, mode == 2);
       for (const char* domain : {"example.com", "example.com.tw", "www.example.com", "github.com", "my-site.com"}) {
         engClient.marked.clear();
         engCtrl.reset();
@@ -4994,7 +4996,23 @@ int main(int argc, char** argv) {
       for (const char* keys : {"3.14", "v1.2.3", "a..com", "-abc.com", ".com"}) {
         assert(!Contains(typeAndReturn(keys), "."));
       }
+      // Without tones, keys that are Zhuyin syllables all through stay Zhuyin (g.hk is 手冊), one-key
+      // syllables and one running past the domain included, and the domain is a candidate.
+      if (mode != 1) {
+        assert(typeAndReturn("g.hkji3") == "手冊我");
+        assert(typeAndReturn("ru.jpji3") == "就問我");
+        assert(typeAndReturn("jig.hkt86") == "我手冊查");
+        assert(typeAndReturn("qu0mg.hkji3") == "片語手冊我");
+        for (const char* keys : {"ut.ai50", "vu.tvup", "u.me/"}) assert(!Contains(typeAndReturn(keys), "."));
+      }
+      if (mode == 0) {
+        engCtrl.reset();
+        Type(engCtrl, "t.co");
+        const auto& row = engClient.panel.rows.at(0);
+        assert(std::find(row.begin(), row.end(), "t.co") != row.end());
+      }
     }
+    settings.remove(Setting::kOmitTones);
     settings.set(Setting::kAbbreviated, 1);
     settings.set(Setting::kMixedInput, 0);
     assert(typeAndReturn("example.com") != "example.com");

@@ -150,6 +150,7 @@ class ZhuyinComposer final : public GridComposer {
   bool cachedIsEnglish(const std::string& text) const;
   std::optional<std::string> englishOf(const std::string& typed, char cap) const;
   bool isZhuyinOnly(const std::string& keys) const;
+  bool spellsSyllables(const std::string& keys, size_t through) const;
   std::string decodeSyllableReading(const std::string& keys) const;
   std::string decodeSyllableWord(const std::string& keys) const;
   std::string reorderedReading(std::string_view symbols, char tone) const;

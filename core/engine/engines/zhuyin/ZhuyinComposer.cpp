@@ -1466,6 +1466,29 @@ bool ZhuyinComposer::isZhuyinOnly(const std::string& keys) const {
   return true;
 }
 
+// Whether keys split into Zhuyin syllables, one-key ones (ㄧ, ㄕ) included, through `through` keys or
+// with the last one running past it.
+bool ZhuyinComposer::spellsSyllables(const std::string& keys, size_t through) const {
+  const BopomofoKeyboardLayout* layout = reading_.keyboardLayout();
+  auto isSyllable = [&](const std::string& piece) {
+    if (isSyllableKeys(piece)) return true;
+    if (piece.size() != 1) return false;
+    BopomofoSyllable lone = layout->syllableFromKeySequence(piece);
+    return !lone.isEmpty() && layout->keySequenceFromSyllable(lone) == piece &&
+           dictionary_->hasUnigrams(lone.composedString() + kAnyTone);
+  };
+  size_t limit = std::min(keys.size(), through + 3);
+  std::vector<bool> reaches(limit + 1);
+  reaches[0] = true;
+  for (size_t end = 1; end <= limit; end++) {
+    for (size_t start = end >= 4 ? end - 4 : 0; start < end && !reaches[end]; start++) {
+      reaches[end] = reaches[start] && isSyllable(keys.substr(start, end - start));
+    }
+    if (end >= through && reaches[end]) return true;
+  }
+  return false;
+}
+
 std::string ZhuyinComposer::decodeSyllableReading(const std::string& keys) const {
   if (keys.empty()) return "";
   std::string body = keys.back() == ' ' ? keys.substr(0, keys.size() - 1) : keys;
@@ -1999,12 +2022,22 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
         if (full.size() < 2) continue;
         if (typed.find_first_of(".-") != std::string::npos) {
           if (!IsDomain(full)) continue;
+          // Typed without tones, keys that are Zhuyin syllables all through are Chinese (g.hk is 手冊,
+          // ut.ai50 一籌莫展) unless a label is an English word of four letters or more (jig is 我手); the domain then stays a
+          // runner-up.
+          bool zhuyin = (abbreviated_ || omitTones_) && !cap && spellsSyllables(rawKeys.substr(i), j - i);
+          for (size_t start = 0; zhuyin;) {
+            size_t end = full.find_first_of(".-", start);
+            if (end == std::string::npos) break;  // the top-level domain
+            if (end - start >= 4 && englishOf(full.substr(start, end - start), 0)) zhuyin = false;
+            start = end + 1;
+          }
           // As typed, not a brand's case (github.com).
           Edge de;
           de.from = i;
           de.to = j;
           de.kind = EdgeKind::kEnglish;
-          de.score = (cap ? 0.35 : 0.05) + 0.03 * static_cast<double>(std::min<size_t>(j - i, 12));
+          de.score = zhuyin ? -13.0 : (cap ? 0.35 : 0.05) + 0.03 * static_cast<double>(std::min<size_t>(j - i, 12));
           de.mixed.rawKeys = slice;
           de.mixed.pureEnglish = true;
           de.mixed.hasLeadingCapital = (cap != 0);
