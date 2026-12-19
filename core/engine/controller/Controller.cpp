@@ -201,7 +201,7 @@ std::unique_ptr<IComposer> Controller::makeMandarin() const {
 
 void Controller::learn(const std::string& committed) {
   if (!spec_.rememberChoices || !personal_ || !env_.personal || japanese_) return;  // the personal model is Mandarin's
-  env_.refines->cancelAndWait();
+  env_.refines->cancel();
   env_.personal->learn(committed);
   env_.personalDirty = true;
   SavePersonal(env_, /*force=*/false);

@@ -343,8 +343,7 @@ ZhuyinComposer::ZhuyinComposer(std::shared_ptr<Lexicon> lm, std::shared_ptr<cons
                    bigram && bigram->isLoaded() && chars && chars->isLoaded() ? chars : nullptr, charWeight,
                    personal),
       chars_(bigram_ && chars && chars->isLoaded() ? chars : nullptr),
-      refiner_(std::make_shared<LatticeDecoder>(lm_, bigram_, userModel_, contextWeight, trigramWeight, chars_,
-                                                charWeight, std::move(personal))),
+      refiner_(decoder_.newRefiner()),
       abbreviated_(abbreviated),
       omitTones_(omitTones),
       fuzzy_(fuzzy),
@@ -933,7 +932,9 @@ void ZhuyinComposer::clear() {
     if (chars_) chars_->releasePages();
     if (sentences_) sentences_->releasePages();
   }
-  refiner_->clearMemory();
+  // A running job owns its decoder until it exits. Never take its decode lock here.
+  if (refiner_.use_count() > 1) refiner_ = decoder_.newRefiner();
+  else refiner_->clearMemory();
   releaseMemory();
 }
 

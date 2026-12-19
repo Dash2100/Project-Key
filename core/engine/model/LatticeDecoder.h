@@ -145,6 +145,7 @@ class LatticeDecoder {
   }
   bool refinePending() const { return refinePending_; }
   void clearMemory();
+  std::shared_ptr<LatticeDecoder> newRefiner() const;
 
   double wordScore(uint32_t first, uint32_t second, uint32_t word, double unigramScore) const;
   // A refining lattice (Lattice::refining) can be decoded on another thread than the key walks, with `cancel`:

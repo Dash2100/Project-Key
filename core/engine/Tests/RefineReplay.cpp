@@ -121,13 +121,13 @@ int main(int argc, char** argv) {
   settings.set(Setting::kMixedInput, 0);
   settings.set(Setting::kZhuyinToEnglish, 0);
   settings.set(Setting::kAssociatedPhrases, 0);
+  std::atomic<bool> posted{false};
   Environment env;
   env.settings = &settings;
   env.lm = lm;
   env.bigram = bigram;
   env.chars = chars;
   env.sentences = sentences;
-  std::atomic<bool> posted{false};
   if (mode != "sync") env.refines->setPost([&] { posted = true; });
   SentClient client;
   Controller controller(env, client, /*personal=*/false);

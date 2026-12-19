@@ -200,6 +200,16 @@ void LatticeDecoder::setUserChoices(std::shared_ptr<UserChoices> userChoices) {
   userChoices_ = std::move(userChoices);
 }
 
+// Copy configuration from the foreground decoder, leaving context and caches behind.
+std::shared_ptr<LatticeDecoder> LatticeDecoder::newRefiner() const {
+  auto fresh = std::make_shared<LatticeDecoder>(lexicon_, bigram_, userModel_, contextWeight_, trigramWeight_,
+                                                 chars_, charWeight_, personal_);
+  fresh->profile_ = profile_;
+  fresh->sentences_ = sentences_;
+  fresh->userChoices_ = userChoices_;
+  return fresh;
+}
+
 void LatticeDecoder::clearMemory() {
   std::lock_guard<std::mutex> lock(refineMutex_);
   hanBefore_.clear();

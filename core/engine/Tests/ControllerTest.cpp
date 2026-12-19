@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <map>
 #include <exception>
 #include <random>
@@ -3821,6 +3822,7 @@ int main(int argc, char** argv) {
     auto favoring = std::make_shared<ProjectKey::SentenceModel>();
     assert(favoring->load(sentencePath));
     MemorySettings localSettings;
+    std::atomic<int> posts{0};
     Environment synchronous, background;
     for (Environment* local : {&synchronous, &background}) {
       local->settings = &localSettings;
@@ -3831,7 +3833,6 @@ int main(int argc, char** argv) {
     Controller synchronousCtrl(synchronous, synchronousClient), backgroundCtrl(background, backgroundClient);
     synchronousCtrl.setDeferredRerank(true);
     backgroundCtrl.setDeferredRerank(true);
-    std::atomic<int> posts{0};
     background.refines->setPost([&] { posts++; });
     auto deliver = [&] {
       if (posts.exchange(0)) background.refines->deliver();
@@ -3866,6 +3867,7 @@ int main(int argc, char** argv) {
             assert(backgroundClient.marked == synchronousClient.marked);
         }
       }
+      settle();
       assert(synchronousCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
       assert(backgroundCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
       assert(backgroundClient.committed == synchronousClient.committed);
@@ -3975,6 +3977,28 @@ int main(int argc, char** argv) {
     settle();
     assert(firstClient.marked == "候選自");
     EscapeAll(first, firstClient);
+
+    // Keep the worker busy past Enter's deadline. Learning must not wait for it either.
+    localSettings.set(Setting::kRememberChoices, 1);
+    background.personal = std::make_shared<PersonalModel>();
+    FakeClient timeoutClient;
+    Controller timeoutCtrl(background, timeoutClient);
+    timeoutCtrl.setDeferredRerank(true);
+    Type(timeoutCtrl, "c.4vm03y4");
+    const std::string fallback = timeoutClient.marked;
+    assert(fallback == "候選字" && timeoutCtrl.refinePending());
+    std::promise<void> started, release;
+    background.refines->submit([&](const CancelToken&) {
+      started.set_value();
+      assert(release.get_future().wait_for(std::chrono::seconds(5)) == std::future_status::ready);
+      return RefineCoordinator::Apply{};
+    }, {});
+    started.get_future().wait();
+    assert(timeoutCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
+    release.set_value();
+    settle();
+    assert(timeoutClient.committed == fallback && timeoutClient.marked.empty());
+    assert(!background.personal->empty());
   }
   // With digit picking, the row shown while typing is numbered and a digit takes its word; a digit
   // with nothing composed is the app's.

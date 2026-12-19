@@ -43,6 +43,7 @@ bool ParseTriple(const std::string& text, uint64_t& triple) {
 }  // namespace
 
 void PersonalModel::learn(const std::string& text) {
+  std::lock_guard<std::mutex> lock(countsMutex_);
   uint64_t learned = 0;
   std::vector<uint32_t> run;
   auto endRun = [&] {
@@ -104,6 +105,7 @@ void PersonalModel::rebuild() {
 }
 
 double PersonalModel::blend(double base, uint32_t first, uint32_t second, uint32_t next) const {
+  std::lock_guard<std::mutex> lock(countsMutex_);
   auto count = [](const auto& map, auto key) -> double {
     auto it = map.find(key);
     return it == map.end() ? 0 : it->second;

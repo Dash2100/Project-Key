@@ -78,11 +78,12 @@ class RefineCoordinator {
     changed_.wait(lock, [&] { return !running_ && !queued_; });
   }
   // Every controller's job, before what any job reads changes: the learned words, the lexicon.
+  void cancel() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    invalidate();
+  }
   void cancelAndWait() {
-    {
-      std::lock_guard<std::mutex> lock(mutex_);
-      invalidate();
-    }
+    cancel();
     waitIdle();
   }
 
