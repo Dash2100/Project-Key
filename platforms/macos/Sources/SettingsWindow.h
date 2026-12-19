@@ -19,6 +19,7 @@ FOUNDATION_EXPORT NSString *const PKAssociatedPhrasesKey;  // 聯想詞: after a
 FOUNDATION_EXPORT NSString *const PKRememberChoicesKey;  // the user override model
 FOUNDATION_EXPORT NSString *const PKEnglishModeKey;      // 英文模式: 英 can be switched to, by the two keys below
 FOUNDATION_EXPORT NSString *const PKShiftToggleKey;      // a lone Shift switches 中/英
+FOUNDATION_EXPORT NSString *const PKShiftSideKey;        // which Shift switches (Setting::kShiftSide)
 FOUNDATION_EXPORT NSString *const PKFullWidthToggleKey;  // ⇧ Space switches full-width
 FOUNDATION_EXPORT NSString *const PKModePerAppKey;       // each app keeps its language, script and width
 FOUNDATION_EXPORT NSString *const PKShowModeOnFocusKey;

@@ -1650,7 +1650,8 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
       if (event.modifierFlags & (NSEventModifierFlagControl | NSEventModifierFlagCommand | NSEventModifierFlagOption)) {
         _controller->handleOtherModifier();
       } else {
-        _controller->handleShift(event.modifierFlags & NSEventModifierFlagShift);
+        _controller->handleShift(event.modifierFlags & NSEventModifierFlagShift,
+                                 event.keyCode == kVK_RightShift ? ProjectKey::ShiftKey::kRight : ProjectKey::ShiftKey::kLeft);
       }
       break;
     default:

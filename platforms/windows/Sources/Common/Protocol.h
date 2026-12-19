@@ -28,7 +28,7 @@ constexpr uint32_t kFirstFramed = 5;
 
 enum class Request : uint8_t {
   kKeyDown = 1,       // KeyEvent
-  kShift = 2,         // bool down
+  kShift = 2,         // bool down; KeyEvent::physicalKey says which Shift (ShiftSide)
   kCapsLock = 3,
   kOtherModifier = 4,
   kDeactivate = 5,    // focus left: commit
@@ -270,6 +270,12 @@ inline PanelContent ReadPanel(Reader& r) {
   p.pageLabel = r.str();
   p.expanded = r.boolean();
   return p;
+}
+
+// The Shift a kShift is from, by the Linux input codes the text service gives KeyEvent::physicalKey.
+constexpr uint8_t kLeftShiftCode = 42, kRightShiftCode = 54;
+inline ShiftKey ShiftSide(const KeyEvent& key) {
+  return key.physicalKey == kRightShiftCode ? ShiftKey::kRight : key.physicalKey == kLeftShiftCode ? ShiftKey::kLeft : ShiftKey::kEither;
 }
 
 struct Message {

@@ -18,6 +18,7 @@ NSString *const PKAssociatedPhrasesKey = @"AssociatedPhrases";
 NSString *const PKRememberChoicesKey = @"RememberChoices";
 NSString *const PKEnglishModeKey = @"EnglishMode";
 NSString *const PKShiftToggleKey = @"ShiftToggle";
+NSString *const PKShiftSideKey = @"ShiftSide";
 NSString *const PKFullWidthToggleKey = @"FullWidthToggle";
 NSString *const PKModePerAppKey = @"ModePerApp";
 NSString *const PKShowModeOnFocusKey = @"ShowModeOnFocus";

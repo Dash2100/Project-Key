@@ -110,6 +110,8 @@ enum class AddWordCursor { SelectionEnd, CompositionEnd, Stay };  // Setting::kA
 FCITX_CONFIG_ENUM_NAME_WITH_I18N(AddWordCursor, N_("移到選取尾端"), N_("移到句尾"), N_("停在原地"));
 enum class SelectionKeys { Digits, HomeRow, LeftHand, Custom };  // Setting::kSelectionKeys, as SelectionKeys names them
 FCITX_CONFIG_ENUM_NAME_WITH_I18N(SelectionKeys, N_("123456789"), N_("asdfghjkl"), N_("asdfgzxcvb"), N_("自訂"));
+enum class ShiftSide { Either, Left, Right };  // Setting::kShiftSide, as ShiftKey
+FCITX_CONFIG_ENUM_NAME_WITH_I18N(ShiftSide, N_("左右皆可"), N_("左 Shift"), N_("右 Shift"));
 enum class PunctuationKey { Shift, Ctrl };  // Setting::kControlPunctuation
 FCITX_CONFIG_ENUM_NAME_WITH_I18N(PunctuationKey, N_("Shift"), N_("Ctrl"));
 enum class RowWidth { Auto, Fixed };  // Setting::kRowWidth
@@ -225,6 +227,8 @@ FCITX_CONFIGURATION(
     fcitx::Option<bool> englishMode{this, "EnglishMode", "英文", DefaultFlag(Setting::kEnglishMode)};
     fcitx::Option<bool> capsLockToggle{this, "CapsLockToggle", "Caps Lock 切換英文", DefaultFlag(Setting::kCapsLockToggle)};
     fcitx::Option<bool> shiftToggle{this, "ShiftToggle", "單按 Shift 切換語言", DefaultFlag(Setting::kShiftToggle)};
+    fcitx::OptionWithAnnotation<ShiftSide, ShiftSideI18NAnnotation> shiftSide{
+        this, "ShiftSide", "切換語言的 Shift", static_cast<ShiftSide>(Settings::DefaultValue(Setting::kShiftSide))};
     fcitx::Option<bool> fullWidthToggle{this, "FullWidthToggle", "Shift+Space 切換全形", DefaultFlag(Setting::kFullWidthToggle)};
     fcitx::OptionWithAnnotation<PunctuationKey, PunctuationKeyI18NAnnotation> controlPunctuation{
         this, "ControlPunctuation", "標點組合鍵", static_cast<PunctuationKey>(Settings::DefaultValue(Setting::kControlPunctuation))};
@@ -299,6 +303,7 @@ class ConfigSettings : public Settings {
       case Setting::kRememberChoices: return *config_.rememberChoices;
       case Setting::kEnglishMode: return *config_.englishMode;
       case Setting::kShiftToggle: return *config_.shiftToggle;
+      case Setting::kShiftSide: return static_cast<int>(*config_.shiftSide);
       case Setting::kFullWidthToggle: return *config_.fullWidthToggle;
       case Setting::kControlPunctuation: return static_cast<int>(*config_.controlPunctuation);
       case Setting::kModePerApp: return *config_.modePerApp;
@@ -1186,7 +1191,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
           if (mods.test(fcitx::KeyState::Ctrl) || mods.test(fcitx::KeyState::Alt) || mods.test(fcitx::KeyState::Super))
             session->controller.handleOtherModifier();
           else
-            session->controller.handleShift(!event.isRelease());
+            session->controller.handleShift(!event.isRelease(), sym == FcitxKey_Shift_R ? ShiftKey::kRight : ShiftKey::kLeft);
           event.filter();  // the app still gets the key
         });
     caretWatcher_ = instance_->watchEvent(
@@ -1246,7 +1251,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
       case FcitxKey_Shift_L:
       case FcitxKey_Shift_R:
         controller.setCapsLock(key.states().test(fcitx::KeyState::CapsLock));
-        controller.handleShift(!event.isRelease());
+        controller.handleShift(!event.isRelease(), sym == FcitxKey_Shift_R ? ShiftKey::kRight : ShiftKey::kLeft);
         return;
       case FcitxKey_Caps_Lock:
         if (!event.isRelease()) {

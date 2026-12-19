@@ -187,6 +187,13 @@
           <tk:SettingsCard x:Name="ShiftToggleCard" Header="單按 Shift 切換語言" Description="單按回到上次使用的語言，連按可輪流切換已啟用的語言">
             <ToggleSwitch x:Name="ShiftToggle" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
+          <tk:SettingsCard x:Name="ShiftSideCard" Header="切換語言的 Shift">
+            <ComboBox x:Name="ShiftSide" MinWidth="160">
+              <ComboBoxItem x:Name="ShiftSideEither" Content="左右皆可" />
+              <ComboBoxItem x:Name="ShiftSideLeft" Content="左 Shift" />
+              <ComboBoxItem x:Name="ShiftSideRight" Content="右 Shift" />
+            </ComboBox>
+          </tk:SettingsCard>
           <TextBlock x:Name="Localized84" Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="繁簡切換" />
           <tk:SettingsCard x:Name="SimplifiedToggleCard" Header="快捷鍵切換繁簡" Description="繁體中文與簡體中文都啟用時可用">
             <ToggleSwitch x:Name="SimplifiedToggle" OffContent="關閉" OnContent="開啟" />

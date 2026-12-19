@@ -454,6 +454,7 @@ std::wstring SettingsWindow::DiagnosticsReport() {
   };
   for (auto [key, fallback] : flags) lines.push_back(key + std::wstring(L": ") + (Read(key, fallback) ? L"true" : L"false"));
   choice(L"Japanese", 0, {L"關閉", L"羅馬字", L"注音", L"かな"});
+  choice(L"ShiftSide", 0, {L"左右皆可", L"左 Shift", L"右 Shift"});
   choice(L"ControlPunctuation", 1, {L"Shift", L"Ctrl"});
   choice(L"SpeechModel", 0, {L"台灣黑熊", L"Qwen3-ASR"});
   choice(L"CandidatePosition", 0, {L"游標後", L"游標前"});

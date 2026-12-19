@@ -765,7 +765,7 @@ bool RowEnabled(const Row& row, Value value) {
   if (key == "TraditionalChinese") return !onlyTraditional;
   if (key == "Simplified") return !onlySimplified;
   if (key == "SimplifiedToggle" || key == "SimplifiedKey") return canSwitchScript;
-  if (key == "ShiftToggle") return canShift;
+  if (key == "ShiftToggle" || key == "ShiftSide") return canShift;
   if (key == "ModePerApp") return canRemember;
   if (key == "DigitPicks") return hasPinyin && typingCandidates;
   if (key == "CompositionLimit" || key == "ShuangpinKeys") return hasPinyin;
@@ -951,6 +951,7 @@ inline const std::vector<Group>& Groups() {
        {
            {Row::kHeading, "", "切換語言"},
            {Row::kToggle, "ShiftToggle", "單按 Shift 切換語言", "單按回到上次使用的語言，連按可輪流切換已啟用的語言"},
+           {Row::kChoice, "ShiftSide", "切換語言的 Shift", nullptr, {"左右皆可", "左 Shift", "右 Shift"}, {}, "ShiftToggle"},
            {Row::kHeading, "", "繁簡切換"},
            {Row::kToggle, "SimplifiedToggle", "快捷鍵切換繁簡", "繁體中文與簡體中文都啟用時可用"},
            {Row::kShortcut, "SimplifiedKey", "繁簡切換鍵", nullptr, {}, {}, "SimplifiedToggle"},

@@ -422,6 +422,7 @@ struct SettingsForm: View {
   @AppStorage(PKRememberChoicesKey) private var rememberChoices = true
   @AppStorage(PKEnglishModeKey) private var englishMode = true
   @AppStorage(PKShiftToggleKey) private var shiftToggle = true
+  @AppStorage(PKShiftSideKey) private var shiftSide = 0
   @AppStorage(PKFullWidthToggleKey) private var fullWidthToggle = true
   @AppStorage(PKModePerAppKey) private var modePerApp = false
   @AppStorage(PKShowModeOnFocusKey) private var showModeOnFocus = true
@@ -566,6 +567,7 @@ struct SettingsForm: View {
     ]
     for (key, value) in flags { lines.append("\(key): \(value)") }
     choice("Japanese", japanese, ["關閉", "羅馬字", "注音", "かな"])
+    choice("ShiftSide", shiftSide, ["左右皆可", "左 Shift", "右 Shift"])
     choice("ControlPunctuation", controlPunctuation, ["Shift", "Ctrl"])
     choice("SpeechModel", speechModel, ["台灣黑熊", "Qwen3-ASR"])
     choice("CandidatePosition", candidatePosition, ["游標後", "游標前"])
@@ -872,6 +874,12 @@ struct SettingsForm: View {
           Text(ui("單按回到上次使用的語言，連按可輪流切換已啟用的語言"))
         }
         .disabled(!canShift)
+        Picker(ui("切換語言的 ⇧"), selection: $shiftSide) {
+          Text(ui("左右皆可")).tag(0)
+          Text(ui("左 ⇧")).tag(1)
+          Text(ui("右 ⇧")).tag(2)
+        }
+        .disabled(!canShift || !shiftToggle)
       }
       Section(ui("繁簡切換")) {
         Toggle(isOn: $simplifiedToggle) {
@@ -2883,6 +2891,10 @@ private let interfaceMessages: [String: [String]] = [
   "日文傳統變換": ["日语传统变换", "Traditional conversion", "従来の変換"],
   "切換語言": ["切换语言", "Switch languages", "言語切り替え"],
   "單按 Shift 切換語言": ["轻按 Shift 切换语言", "Tap Shift to switch languages", "Shift で言語を切り替え"],
+  "切換語言的 Shift": ["切换语言的 Shift", "Shift key for switching", "切り替えに使う Shift"],
+  "左右皆可": ["左右皆可", "Either", "左右どちらでも"],
+  "左 Shift": ["左 Shift", "Left Shift", "左 Shift"],
+  "右 Shift": ["右 Shift", "Right Shift", "右 Shift"],
   "繁簡切換": ["繁简切换", "Chinese script", "繁体字・簡体字"],
   "快捷鍵切換繁簡": ["快捷键切换繁简", "Switch scripts with a shortcut", "ショートカットで字体を切り替え"],
   "繁簡切換鍵": ["繁简切换键", "Script shortcut", "字体切り替えキー"],
@@ -3208,6 +3220,9 @@ private let interfaceMessages: [String: [String]] = [
   "1 億次": ["1 亿次", "100 million", "1 億回"],
   "⇪ 切換英文": ["⇪ 切换英语", "Switch to English with ⇪", "⇪ で英語に切り替え"],
   "單按 ⇧ 切換語言": ["轻按 ⇧ 切换语言", "Tap ⇧ to switch languages", "⇧ で言語を切り替え"],
+  "切換語言的 ⇧": ["切换语言的 ⇧", "⇧ key for switching", "切り替えに使う ⇧"],
+  "左 ⇧": ["左 ⇧", "Left ⇧", "左 ⇧"],
+  "右 ⇧": ["右 ⇧", "Right ⇧", "右 ⇧"],
   "跨語言轉換（⇥）": ["跨语言转换（⇥）", "Language conversion (⇥)", "言語変換（⇥）"],
   "切換英文與上次使用的語言。關閉 ⇧ 切換時可輪流切換所有語言": ["切换英语与上次使用的语言。关闭 ⇧ 切换时可轮流切换所有语言", "Switch between English and the previous language. Cycle through all languages if ⇧ switching is off.", "英語と前の言語を切り替えます。⇧ 切り替えがオフの場合は全言語を順番に切り替えます"],
   "多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 ⇥ 轉換": ["多一个“あ”模式：打罗马字、注音或かな成假名与汉字，打错中、日模式时按 ⇥ 转换", "Use Romaji, Zhuyin or kana to enter Japanese. Press ⇥ to correct the input mode.", "ローマ字、注音、かなで日本語を入力。入力モードを間違えたら ⇥ で変換します"],

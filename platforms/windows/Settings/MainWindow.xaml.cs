@@ -233,6 +233,10 @@ public sealed partial class MainWindow : Window {
       ShiftToggleCard.Header = tr("單按 Shift 切換語言");
       ShiftToggle.OffContent = tr("關閉");
       ShiftToggle.OnContent = tr("開啟");
+      ShiftSideCard.Header = tr("切換語言的 Shift");
+      ShiftSideEither.Content = tr("左右皆可");
+      ShiftSideLeft.Content = tr("左 Shift");
+      ShiftSideRight.Content = tr("右 Shift");
       Localized84.Text = tr("繁簡切換");
       SimplifiedToggleCard.Description = tr("繁體中文與簡體中文都啟用時可用");
       SimplifiedToggleCard.Header = tr("快捷鍵切換繁簡");
@@ -445,6 +449,7 @@ public sealed partial class MainWindow : Window {
     Bind(EnglishMode, "EnglishMode");
     Bind(CapsLockToggle, "CapsLockToggle", false);
     Bind(ShiftToggle, "ShiftToggle");
+    Bind(ShiftSide, "ShiftSide", 0);
     Bind(FullWidthToggle, "FullWidthToggle");
     Bind(ControlPunctuation, "ControlPunctuation", 1);
     Bind(ModePerApp, "ModePerApp", false);
@@ -510,6 +515,7 @@ public sealed partial class MainWindow : Window {
       // Keep the last language on, but allow switching between Japanese layouts.
       if (Japanese.Items.Count > 0 && Japanese.ContainerFromIndex(0) is ComboBoxItem off) off.IsEnabled = chinese;
       ShiftToggleCard.IsEnabled = canShift;
+      ShiftSideCard.IsEnabled = canShift && ShiftToggle.IsOn;
       JapanesePrivateCard.Visibility = JapaneseTraditionalCard.Visibility = japaneseOn ? Visibility.Visible : Visibility.Collapsed;
       CapsLockToggleCard.Visibility = englishMode ? Visibility.Visible : Visibility.Collapsed;
       EnglishToZhuyinCard.IsEnabled = englishMode;
@@ -536,7 +542,7 @@ public sealed partial class MainWindow : Window {
       ProofPreviewCard.IsEnabled = ChoosingProofCard.IsEnabled = doubtfulInput && !InputWindow.IsOn;
       RowWidthCard.IsEnabled = Vertical.SelectedIndex == 0;
     }
-    foreach (var toggle in new[] { TraditionalChinese, Simplified, SimplifiedToggle, EnglishMode, BoBan, Abbreviated, FullWidthToggle,
+    foreach (var toggle in new[] { TraditionalChinese, Simplified, SimplifiedToggle, ShiftToggle, EnglishMode, BoBan, Abbreviated, FullWidthToggle,
                                  Dictation, TypingCandidates, AssociatedPhrases, InputWindow, ZhuyinToEnglish, EnglishToZhuyin, ShowModeBadge })
       toggle.Toggled += (_, _) => UpdateAvailability();
     foreach (var box in new[] { Japanese, InputMethod, SimplifiedInputMethod, Vertical })
@@ -828,6 +834,7 @@ public sealed partial class MainWindow : Window {
     ];
     foreach (var (key, fallback) in flags) lines.Add(key + ": " + (Read(key, fallback) != 0 ? "true" : "false"));
     Choice("Japanese", 0, ["關閉", "羅馬字", "注音", "かな"]);
+    Choice("ShiftSide", 0, ["左右皆可", "左 Shift", "右 Shift"]);
     Choice("ControlPunctuation", 1, ["Shift", "Ctrl"]);
     Choice("SpeechModel", 0, ["台灣黑熊", "Qwen3-ASR"]);
     Choice("CandidatePosition", 0, ["游標後", "游標前"]);
@@ -2497,6 +2504,10 @@ internal static class InterfaceLanguage {
     ["日文傳統變換"] = new[] { "日语传统变换", "Traditional conversion", "従来の変換" },
     ["切換語言"] = new[] { "切换语言", "Switch languages", "言語切り替え" },
     ["單按 Shift 切換語言"] = new[] { "轻按 Shift 切换语言", "Tap Shift to switch languages", "Shift で言語を切り替え" },
+    ["切換語言的 Shift"] = new[] { "切换语言的 Shift", "Shift key for switching", "切り替えに使う Shift" },
+    ["左右皆可"] = new[] { "左右皆可", "Either", "左右どちらでも" },
+    ["左 Shift"] = new[] { "左 Shift", "Left Shift", "左 Shift" },
+    ["右 Shift"] = new[] { "右 Shift", "Right Shift", "右 Shift" },
     ["繁簡切換"] = new[] { "繁简切换", "Chinese script", "繁体字・簡体字" },
     ["快捷鍵切換繁簡"] = new[] { "快捷键切换繁简", "Switch scripts with a shortcut", "ショートカットで字体を切り替え" },
     ["繁簡切換鍵"] = new[] { "繁简切换键", "Script shortcut", "字体切り替えキー" },
@@ -2822,6 +2833,9 @@ internal static class InterfaceLanguage {
     ["1 億次"] = new[] { "1 亿次", "100 million", "1 億回" },
     ["⇪ 切換英文"] = new[] { "⇪ 切换英语", "Switch to English with ⇪", "⇪ で英語に切り替え" },
     ["單按 ⇧ 切換語言"] = new[] { "轻按 ⇧ 切换语言", "Tap ⇧ to switch languages", "⇧ で言語を切り替え" },
+    ["切換語言的 ⇧"] = new[] { "切换语言的 ⇧", "⇧ key for switching", "切り替えに使う ⇧" },
+    ["左 ⇧"] = new[] { "左 ⇧", "Left ⇧", "左 ⇧" },
+    ["右 ⇧"] = new[] { "右 ⇧", "Right ⇧", "右 ⇧" },
     ["跨語言轉換（⇥）"] = new[] { "跨语言转换（⇥）", "Language conversion (⇥)", "言語変換（⇥）" },
     ["切換英文與上次使用的語言。關閉 ⇧ 切換時可輪流切換所有語言"] = new[] { "切换英语与上次使用的语言。关闭 ⇧ 切换时可轮流切换所有语言", "Switch between English and the previous language. Cycle through all languages if ⇧ switching is off.", "英語と前の言語を切り替えます。⇧ 切り替えがオフの場合は全言語を順番に切り替えます" },
     ["多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 ⇥ 轉換"] = new[] { "多一个“あ”模式：打罗马字、注音或かな成假名与汉字，打错中、日模式时按 ⇥ 转换", "Use Romaji, Zhuyin or kana to enter Japanese. Press ⇥ to correct the input mode.", "ローマ字、注音、かなで日本語を入力。入力モードを間違えたら ⇥ で変換します" },

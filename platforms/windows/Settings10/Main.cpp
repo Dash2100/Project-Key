@@ -707,6 +707,8 @@ void SettingsWindow::BuildMode() {
   Group(page, "切換語言");
   auto shiftToggle = Toggle();
   cards_[L"ShiftToggle"] = AddCard(page, "單按 Shift 切換語言", "單按回到上次使用的語言，連按可輪流切換已啟用的語言", shiftToggle);
+  auto shiftSide = Combo({"左右皆可", "左 Shift", "右 Shift"});
+  cards_[L"ShiftSide"] = AddCard(page, "切換語言的 Shift", nullptr, shiftSide);
   Group(page, "繁簡切換");
   auto simplifiedToggle = Toggle();
   ToggleButton simplifiedKey;
@@ -732,6 +734,7 @@ void SettingsWindow::BuildMode() {
   cards_[L"TabSwitchesMode"] = AddCard(page, "轉換後切換語言", nullptr, tabSwitchesMode);
 
   Bind(shiftToggle, L"ShiftToggle");
+  Bind(shiftSide, L"ShiftSide", 0);
   Bind(simplifiedToggle, L"SimplifiedToggle", false);
   BindHotkey(simplifiedKey, kSimplifiedKeyValue, kSimplifiedModifiersValue, kDefaultSimplifiedVk, kDefaultSimplifiedMods, false);
   Bind(fullWidthToggle, L"FullWidthToggle");
@@ -1089,6 +1092,7 @@ void SettingsWindow::BindAvailability() {
     // The last language stays on; the Japanese layouts still switch.
     japanese_.Items().GetAt(0).as<ComboBoxItem>().IsEnabled(chinese);
     card(L"ShiftToggle").Enable(canShift);
+    card(L"ShiftSide").Enable(canShift && on(L"ShiftToggle"));
     card(L"JapanesePrivate").Show(japaneseOn);
     card(L"JapaneseTraditional").Show(japaneseOn);
     card(L"CapsLockToggle").Show(englishMode);
@@ -1122,7 +1126,7 @@ void SettingsWindow::BindAvailability() {
     card(L"ChoosingProof").Enable(doubtfulInput && !on(L"InputWindow"));
     card(L"RowWidth").Enable(combos_.at(L"Vertical").SelectedIndex() == 0);
   };
-  for (const wchar_t* name : {L"TraditionalChinese", L"Simplified", L"SimplifiedToggle", L"EnglishMode", L"BoBan", L"Abbreviated",
+  for (const wchar_t* name : {L"TraditionalChinese", L"Simplified", L"SimplifiedToggle", L"ShiftToggle", L"EnglishMode", L"BoBan", L"Abbreviated",
                               L"FullWidthToggle", L"Dictation", L"TypingCandidates", L"AssociatedPhrases", L"InputWindow",
                               L"ZhuyinToEnglish", L"EnglishToZhuyin", L"ShowModeBadge"}) {
     if (auto toggle = toggles_.find(name); toggle != toggles_.end()) toggle->second.Toggled([update](auto&&, auto&&) { update(); });
