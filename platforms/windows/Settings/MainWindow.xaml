@@ -526,18 +526,18 @@
                 </Grid.ColumnDefinitions>
               </Grid>
             </StackPanel>
-            <StackPanel x:Name="IssueReporterGroup" Visibility="Collapsed" Spacing="6">
-              <TextBlock x:Name="Translated72" Margin="0,6,0,0" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" Text="問題回報與建議" />
-              <Grid x:Name="IssueReporterGrid" ColumnSpacing="8" RowSpacing="8">
+            <StackPanel x:Name="ExtraHelpGroup" Visibility="Collapsed" Spacing="6">
+              <TextBlock x:Name="ExtraHelpTitle" Margin="0,6,0,0" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" Text="額外協助" />
+              <Grid x:Name="ExtraHelpGrid" ColumnSpacing="8" RowSpacing="8">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="*" />
                   <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
               </Grid>
             </StackPanel>
-            <StackPanel x:Name="ExtraHelpGroup" Visibility="Collapsed" Spacing="6">
-              <TextBlock x:Name="ExtraHelpTitle" Margin="0,6,0,0" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" Text="額外協助" />
-              <Grid x:Name="ExtraHelpGrid" ColumnSpacing="8" RowSpacing="8">
+            <StackPanel x:Name="IssueReporterGroup" Visibility="Collapsed" Spacing="6">
+              <TextBlock x:Name="Translated72" Margin="0,6,0,0" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" Text="問題回報與建議" />
+              <Grid x:Name="IssueReporterGrid" ColumnSpacing="8" RowSpacing="8">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="*" />
                   <ColumnDefinition Width="*" />

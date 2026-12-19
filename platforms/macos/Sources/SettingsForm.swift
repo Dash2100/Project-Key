@@ -1392,7 +1392,7 @@ struct SettingsForm: View {
       if !Contributor.all.isEmpty {
         Section(ui("貢獻者")) {
           VStack(alignment: .leading, spacing: 14) {
-            ForEach([("程式碼貢獻", "code"), ("問題回報與建議", "issue"), ("額外協助", "extra")], id: \.1) { title, role in
+            ForEach([("程式碼貢獻", "code"), ("額外協助", "extra"), ("問題回報與建議", "issue")], id: \.1) { title, role in
               let group = Contributor.all.filter { $0.role == role }
               if !group.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {

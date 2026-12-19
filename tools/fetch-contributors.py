@@ -103,15 +103,15 @@ def main() -> int:
         return 0
 
     people: list[tuple[dict, str]] = [(p, "code") for p in contributors]
+    # Keep manual credits separate even if GitHub also lists the user.
+    extra_login = "chiakich"
+    people.append(({"type": "User", "login": extra_login,
+                    "avatar_url": f"https://github.com/{extra_login}.png"}, "extra"))
     try:
         people.extend((p, "issue") for p in fetch_completed_issue_reporters())
     except Exception as exc:
         print(f"warning: could not fetch completed issue reporters ({exc}); using code contributors only", file=sys.stderr)
 
-    # Keep manual credits separate even if GitHub also lists the user.
-    extra_login = "chiakich"
-    people.append(({"type": "User", "login": extra_login,
-                    "avatar_url": f"https://github.com/{extra_login}.png"}, "extra"))
 
     rows: list[str] = []
     seen_logins: set[str] = set()
