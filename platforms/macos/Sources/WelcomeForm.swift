@@ -28,8 +28,9 @@ final class InputSourceState: ObservableObject {
     for token in observers { center.removeObserver(token) }
   }
 
+  // Only the input method itself counts: its Bopomofo mode reads enabled before it is added.
   static func isEnabledNow() -> Bool {
-    let filter = [kTISPropertyBundleID as String: PKInputMethodBundleID] as CFDictionary
+    let filter = [kTISPropertyInputSourceID as String: PKInputMethodBundleID] as CFDictionary
     let sources = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource] ?? []
     return sources.contains { Property(of: $0, kTISPropertyInputSourceIsEnabled) == true }
   }
@@ -47,7 +48,7 @@ final class InputSourceState: ObservableObject {
   }
 
   func refresh() {
-    enabled = sources.contains { Property(of: $0, kTISPropertyInputSourceIsEnabled) == true }
+    enabled = Self.isEnabledNow()
     selected = Property(of: TISCopyCurrentKeyboardInputSource().takeRetainedValue(), kTISPropertyBundleID) == bundleID
   }
 

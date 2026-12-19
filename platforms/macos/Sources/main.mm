@@ -13,9 +13,10 @@
 #include "model/UserChoices.h"
 
 // Whether Project Key is already an enabled input source, checked without loading SwiftUI.
+// Only the input method itself counts: its Bopomofo mode reads enabled before it is added.
 static bool IsInputSourceEnabled(NSString *bundleID) {
   if (!bundleID.length) return true;
-  NSDictionary *filter = @{(__bridge NSString *)kTISPropertyBundleID : bundleID};
+  NSDictionary *filter = @{(__bridge NSString *)kTISPropertyInputSourceID : bundleID};
   CFArrayRef list = TISCreateInputSourceList((__bridge CFDictionaryRef)filter, true);
   if (!list) return false;
   bool enabled = false;
