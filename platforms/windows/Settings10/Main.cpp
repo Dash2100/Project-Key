@@ -653,7 +653,7 @@ void SettingsWindow::BuildInputs() {
   cards_[L"Abbreviated"] = AddCard(page, "簡拼", "ㄨㄇ 成「我們」", abbreviated);
   cards_[L"FuzzySounds"] = AddCard(page, "近似音", "ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出", fuzzySounds);
   cards_[L"MixedInput"] = AddCard(page, "中英混打", "中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub", mixedInput);
-  cards_[L"CjkSpacing"] = AddCard(page, "中英間加空格", "送出時在中文與英文、數字之間加空格，如「用 GitHub 第 3 版」", cjkSpacing);
+  cards_[L"CjkSpacing"] = AddCard(page, "中英間加空格", nullptr, cjkSpacing);
   Bind(abbreviated, L"Abbreviated", false);
   Bind(fuzzySounds, L"FuzzySounds", false);
   Bind(mixedInput, L"MixedInput", true);
@@ -724,7 +724,7 @@ void SettingsWindow::BuildMode() {
   auto controlPunctuation = Combo({"Shift", "Ctrl"});
   AddCard(page, "標點組合鍵", "中文模式下搭配標點鍵輸入全形標點；選 Ctrl 時，Shift+標點鍵輸入半形", controlPunctuation);
   auto halfWidthPunctuation = Toggle();
-  cards_[L"HalfWidthPunctuation"] = AddCard(page, "半形標點", "中文模式的 ，。（）＝ 等打成半形；「」、 不變", halfWidthPunctuation);
+  cards_[L"HalfWidthPunctuation"] = AddCard(page, "半形標點", nullptr, halfWidthPunctuation);
   Group(page, "表情符號");
   auto emojiList = Toggle();
   ToggleButton emojiKey;

@@ -150,7 +150,7 @@
           <tk:SettingsCard x:Name="MixedInputCard" Header="中英混打" Description="中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub">
             <ToggleSwitch x:Name="MixedInput" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
-          <tk:SettingsCard x:Name="CjkSpacingCard" Header="中英間加空格" Description="送出時在中文與英文、數字之間加空格，如「用 GitHub 第 3 版」">
+          <tk:SettingsCard x:Name="CjkSpacingCard" Header="中英間加空格">
             <ToggleSwitch x:Name="CjkSpacing" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
         </StackPanel>
@@ -215,7 +215,7 @@
               <x:String>Ctrl</x:String>
             </ComboBox>
           </tk:SettingsCard>
-          <tk:SettingsCard x:Name="HalfWidthPunctuationCard" Header="半形標點" Description="中文模式的 ，。（）＝ 等打成半形；「」、 不變">
+          <tk:SettingsCard x:Name="HalfWidthPunctuationCard" Header="半形標點">
             <ToggleSwitch x:Name="HalfWidthPunctuation" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
           <TextBlock x:Name="Localized95" Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="表情符號" />

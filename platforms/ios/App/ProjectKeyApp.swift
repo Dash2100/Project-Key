@@ -101,10 +101,7 @@ struct ContentView: View {
             Text("中英混打")
             Text("中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub")
           }
-          Toggle(isOn: $cjkSpacing) {
-            Text("中英間加空格")
-            Text("送出時在中文與英文、數字之間加空格，如「用 GitHub 第 3 版」")
-          }
+          Toggle("中英間加空格", isOn: $cjkSpacing)
           Toggle(isOn: $associatedPhrases) {
             Text("聯想詞")
             Text("開啟時，送出後列出常接在後面的詞，如「輸入」之後的「法」")

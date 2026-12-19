@@ -832,10 +832,7 @@ struct SettingsForm: View {
           Text(ui("中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub"))
         }
         .disabled(!chineseSentence)
-        Toggle(isOn: $cjkSpacing) {
-          Text(ui("中英間加空格"))
-          Text(ui("送出時在中文與英文、數字之間加空格，如「用 GitHub 第 3 版」"))
-        }
+        Toggle(ui("中英間加空格"), isOn: $cjkSpacing)
         .disabled(!chinese)
       }
     case .english:
@@ -914,10 +911,7 @@ struct SettingsForm: View {
           Text(ui("標點組合鍵"))
           Text(ui("中文模式下搭配標點鍵輸入全形標點；選 ⌃ 時，⇧ 加標點鍵輸入半形"))
         }
-        Toggle(isOn: $halfWidthPunctuation) {
-          Text(ui("半形標點"))
-          Text(ui("中文模式的 ，。（）＝ 等打成半形；「」、 不變"))
-        }
+        Toggle(ui("半形標點"), isOn: $halfWidthPunctuation)
         .disabled(!chinese)
       }
       Section(ui("表情符號")) {
@@ -2991,7 +2985,6 @@ private let interfaceMessages: [String: [String]] = [
   "ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出": ["ㄓ/ㄗ、ㄣ/ㄥ 等的字也显示", "Include similar sounds such as ㄓ/ㄗ and ㄣ/ㄥ", "ㄓ/ㄗ、ㄣ/ㄥ などの類似音も表示します"],
   "中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub": ["中文模式直接输入英语与中英混合词，如 USB线、CP值、GitHub", "Type English and mixed terms such as USB線, CP值 and GitHub in Chinese mode", "中国語モードで英語や USB線、CP值、GitHub などを入力できます"],
   "中英間加空格": ["中英间加空格", "Space between Chinese and English", "中英文の間にスペース"],
-  "送出時在中文與英文、數字之間加空格，如「用 GitHub 第 3 版」": ["提交时在中文与英语、数字之间加空格，如“用 GitHub 第 3 版”", "Add a space between Chinese and English letters or digits when committing, as in 用 GitHub 第 3 版.", "確定時に中国語と英数字の間にスペースを入れます。例：用 GitHub 第 3 版"],
   "關閉後，切換語言時會略過英文": ["关闭后，切换语言时会略过英语", "Skip English when disabled", "オフの場合は英語をスキップします"],
   "切換英文與上次使用的語言。關閉 Shift 切換時可輪流切換所有語言": ["切换英语与上次使用的语言。关闭 Shift 切换时可轮流切换所有语言", "Switch between English and the previous language. Cycle through all languages if Shift switching is off.", "英語と前の言語を切り替えます。Shift 切り替えがオフの場合は全言語を順番に切り替えます"],
   "開頭可當注音時，「up next」列在「next」前": ["开头可当注音时，“up next”列在“next”前", "Rank “up next” before “next” when the first letters also match Zhuyin.", "先頭が注音としても読める場合に「next」より「up next」を優先します"],
@@ -3003,7 +2996,6 @@ private let interfaceMessages: [String: [String]] = [
   "全形時英數與符號打成全形": ["全角时英数与符号打成全角", "Use full-width letters, numbers and symbols.", "英数字と記号を全角で入力します"],
   "中文模式下搭配標點鍵輸入全形標點；選 Ctrl 時，Shift+標點鍵輸入半形": ["中文模式下搭配标点键输入全角标点；选 Ctrl 时，Shift+标点键输入半角", "Hold this key for full-width punctuation. With Ctrl selected, Shift produces half-width punctuation.", "このキーで全角の句読点を入力します。Ctrl 選択時は Shift で半角になります"],
   "半形標點": ["半角标点", "Half-width punctuation", "半角の句読点"],
-  "中文模式的 ，。（）＝ 等打成半形；「」、 不變": ["中文模式的 ，。（）＝ 等打成半角；“”、 不变", "Type ，。（）＝ and the like half-width in Chinese mode; 「」、 stay as they are.", "中国語モードで ，。（）＝ などを半角で入力します。「」、 はそのままです"],
   "用英文輸入 ji3，按 Tab 成「我」，開日文時 kitte 成「切手」": ["用英语输入 ji3，按 Tab 成“我”，开日语时 kitte 成“切手”", "Type ji3 in English and press Tab for 我, or kitte for 切手 with Japanese enabled.", "英語で ji3 と入力し Tab で「我」に変換。日本語が有効なら kitte で「切手」に変換します"],
   "中文或日文（羅馬字）模式打的 hello 按 Tab 成英文，注音也列入候選": ["中文或日语（罗马字）模式打的 hello 按 Tab 成英语，注音也列入候选", "Press Tab to convert hello to English in Chinese or Romaji mode. Zhuyin is also offered.", "中国語・ローマ字モードで hello を Tab で英語に変換。注音も候補に表示します"],
   "按住語音輸入鍵說話，放開後輸入；連按兩下則持續錄音": ["按住语音输入键说话，放开后输入；连双击则持续录音", "Hold to speak and release to insert. Double-tap for continuous recording.", "押しながら話し、離すと入力します。連続録音は二度押しします"],
