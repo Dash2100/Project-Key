@@ -2,6 +2,12 @@
 
 以 InputMethodKit 實作的注音與拼音輸入法，候選視窗會依游標處文字大小縮放（以 14 pt 為原尺寸，介於 0.8 至 1.25 倍），於 macOS 26 以上支援 Liquid Glass 外觀。組字與按鍵邏輯位於 `../../core/engine`，與其他平台共用；`Sources/InputController.mm` 負責將按鍵與畫面銜接至 IMK。
 
+## App Sandbox
+
+輸入法和設定 App 都啟用 App Sandbox，語音子程序繼承輸入法的限制。兩個 App 都能連線查詢更新，設定 App 也會下載模型。只有輸入法可在使用者授權後錄音。
+
+兩個 App 透過沙盒例外共用 `org.projectkey.SharedSettings` 偏好設定和 `~/Library/Application Support/ProjectKey/` 下的詞庫、學習紀錄與模型。輸入法可讀取 `~/Applications/Project Key 設定.app/`，設定 App 可讀取 `~/Library/Input Methods/ProjectKey.app/`。更新時，設定 App 會下載並核對安裝套件的 SHA-256，再交由 macOS 安裝程式完成安裝。
+
 ## 建置與安裝
 
 發行版（Apple 晶片）：
@@ -10,7 +16,7 @@
 brew install --cask koukeneko/tap/project-key
 ```
 
-亦可自 GitHub 發行版下載 `ProjectKey-<版本>-macos.pkg`，安裝至 `~/Library/Input Methods` 與 `~/Applications`，無須管理員密碼。下載 `ProjectKey-<版本>-macos.zip` 者，解壓後打開 `ProjectKey.app` 即詢問是否安裝，與 `.pkg` 同樣裝至 `~/Library/Input Methods` 與 `~/Applications`。發行版已以 Developer ID 簽章並經公證；自行建置為 ad-hoc 簽章。`platforms/macos/package.sh` 於 `build.sh` 之後產生 `.pkg`。
+亦可自 GitHub 發行版下載 `ProjectKey-<版本>-macos.pkg`，安裝至 `~/Library/Input Methods` 與 `~/Applications`，無須管理員密碼。下載 `ProjectKey-<版本>-macos.zip` 者，解壓後打開 `ProjectKey.app` 可選擇下載同版本的 `.pkg`，再開啟套件完成安裝。發行版已以 Developer ID 簽章並經公證；自行建置為 ad-hoc 簽章。`platforms/macos/package.sh` 於 `build.sh` 之後產生 `.pkg`。
 
 自行建置須具備 Xcode（或 Command Line Tools）與 CMake，系統須為 macOS 13 以上：
 

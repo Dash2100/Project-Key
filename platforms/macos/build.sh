@@ -146,11 +146,11 @@ cp -R ../../core/data/contributors "$SETTINGS/Contents/Resources/"
 cp ../../core/data/changelog.json "$SETTINGS/Contents/Resources/"
 cp Resources/AppIcon.icns ../linux/fcitx-projectkey.svg "$SETTINGS/Contents/Resources/"
 # shellcheck disable=SC2086
-codesign --force $SIGN "$SETTINGS"
+codesign --force $SIGN --entitlements Resources/SettingsApp/ProjectKeySettings.entitlements "$SETTINGS"
 echo "built $SETTINGS"
 
-# A copy inside the input method, which installs it beside itself when opened from a release zip
-# (InstallFromOutside in Sources/main.mm). Nested code is signed before the bundle that holds it.
+# A copy inside the input method, available even if the standalone copy is missing.
+# Nested code is signed before the bundle that holds it.
 mkdir -p "$APP/Contents/Helpers"
 cp -R "$SETTINGS" "$APP/Contents/Helpers/"
 if [ -n "${PROJECTKEY_LLAMA:-}" ]; then
@@ -158,7 +158,7 @@ if [ -n "${PROJECTKEY_LLAMA:-}" ]; then
   c++ $CXXFLAGS $SPEECH_CXXFLAGS $CORE/speech/SpeechModel.cpp $CORE/speech/BlackBear.cpp $CORE/speech/SpeechHelper.cpp $LLAMA_LIBS \
     -framework Accelerate -o "$APP/Contents/Helpers/ProjectKeySpeech"
   # shellcheck disable=SC2086
-  codesign --force $SIGN "$APP/Contents/Helpers/ProjectKeySpeech"
+  codesign --force $SIGN --entitlements Resources/ProjectKeySpeech.entitlements "$APP/Contents/Helpers/ProjectKeySpeech"
   echo "built $APP/Contents/Helpers/ProjectKeySpeech"
 fi
 # shellcheck disable=SC2086

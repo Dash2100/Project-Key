@@ -54,6 +54,15 @@ static NSTimer *gDictationTimer;
 
 namespace {
 
+// Sandboxed senders can only post distributed notifications with nil userInfo.
+void PostSettingsReply(NSString *name, NSDictionary *info) {
+  NSData *data = [NSJSONSerialization dataWithJSONObject:info options:0 error:nil];
+  if (!data) return;
+  NSString *payload = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+  [NSDistributedNotificationCenter.defaultCenter postNotificationName:name object:payload userInfo:nil deliverImmediately:YES];
+}
+
+
 NSString *String(const std::string &s) {
   return [[NSString alloc] initWithBytes:s.data() length:s.size() encoding:NSUTF8StringEncoding] ?: @"";
 }
@@ -104,7 +113,7 @@ PKPanelContent *Content(const ProjectKey::PanelContent &panel) {
 // Settings in NSUserDefaults, under the names Settings::Name gives.
 ProjectKey::HotkeyBinding ReadHotkeyBinding(NSString *keyCodeKey, NSString *modifiersKey, uint16_t defaultKeyCode,
                                             NSEventModifierFlags defaultModifiers) {
-  NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+  NSUserDefaults *defaults = PKDefaults();
   NSNumber *code = [defaults objectForKey:keyCodeKey];
   NSNumber *mods = [defaults objectForKey:modifiersKey];
   return {
@@ -130,18 +139,18 @@ class DefaultsSettings : public ProjectKey::Settings {
  public:
   std::optional<int> stored(ProjectKey::Setting setting) const override {
     NSString *name = @(Name(setting));
-    if (![NSUserDefaults.standardUserDefaults objectForKey:name]) return std::nullopt;
-    int value = static_cast<int>([NSUserDefaults.standardUserDefaults integerForKey:name]);
+    if (![PKDefaults() objectForKey:name]) return std::nullopt;
+    int value = static_cast<int>([PKDefaults() integerForKey:name]);
     if (setting == ProjectKey::Setting::kEmojiList && value != 0 && !ProjectKey::IsDefaultEmojiHotkey(EmojiHotkey())) {
       return 0;  // custom EmojiKey: ~ types ～ as normal punctuation
     }
     return value;
   }
   void set(ProjectKey::Setting setting, int value) override {
-    [NSUserDefaults.standardUserDefaults setInteger:value forKey:@(Name(setting))];
+    [PKDefaults() setInteger:value forKey:@(Name(setting))];
   }
   std::string customSelectionKeys() const override {
-    NSString *keys = [NSUserDefaults.standardUserDefaults stringForKey:@(ProjectKey::kCustomSelectionKeys)];
+    NSString *keys = [PKDefaults() stringForKey:@(ProjectKey::kCustomSelectionKeys)];
     return keys ? keys.UTF8String : "";
   }
 };
@@ -480,7 +489,7 @@ class TabEventTap {
 
   void sync() {
     if (!NSBundle.mainBundle.bundleIdentifier) return;  // tests never install a system tap
-    bool want = [NSUserDefaults.standardUserDefaults boolForKey:PKTabInterceptKey];
+    bool want = [PKDefaults() boolForKey:PKTabInterceptKey];
     if (!want || !AXIsProcessTrusted()) {
       stop();
       return;
@@ -540,10 +549,7 @@ class TabEventTap {
       @"accessibility" : @(PKAccessibilityGranted()),
       @"active" : @(isActive()),
     };
-    [NSDistributedNotificationCenter.defaultCenter postNotificationName:PKTabPermissionStatusNotification
-                                                                 object:nil
-                                                               userInfo:info
-                                                     deliverImmediately:YES];
+    PostSettingsReply(PKTabPermissionStatusNotification, info);
   }
 
  private:
@@ -708,10 +714,7 @@ static void PublishMicrophones() {
 #ifdef PROJECTKEY_ADVANCED_MODEL
   for (const std::string &name : ProjectKey::Microphone::Names()) [names addObject:@(name.c_str())];
 #endif
-  [NSDistributedNotificationCenter.defaultCenter postNotificationName:PKMicrophonesNotification
-                                                               object:nil
-                                                             userInfo:@{@"names" : names}
-                                                   deliverImmediately:YES];
+  PostSettingsReply(PKMicrophonesNotification, @{@"names" : names});
 }
 
 // Composers keep the model pages they read between compositions (FileReads::kComposersKeepPages); they go
@@ -1343,7 +1346,7 @@ ProjectKey::KeyEvent KeyEventFrom(NSEvent *event) {
     if (event.keyCode == kDigitKeys[i]) key.digitKey = static_cast<char>('1' + i);
   }
   key.isP = event.keyCode == kVK_ANSI_P;
-  if ([NSUserDefaults.standardUserDefaults boolForKey:PKEmojiListKey]) {
+  if ([PKDefaults() boolForKey:PKEmojiListKey]) {
     ProjectKey::HotkeyBinding emoji = EmojiHotkey();
     if (!ProjectKey::IsDefaultEmojiHotkey(emoji) &&
         ProjectKey::MatchesShortcut(emoji, event.keyCode, event.modifierFlags)) {
@@ -1537,7 +1540,7 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
   NSMenu *menu = [[NSMenu alloc] init];
   const ProjectKey::Settings &settings = *SharedEnvironment().settings;
   std::string release = gNewerRelease && settings.flag(ProjectKey::Setting::kCheckForUpdates) ? gNewerRelease.UTF8String : "";
-  NSInteger choice = [NSUserDefaults.standardUserDefaults integerForKey:@"InterfaceLanguage"];
+  NSInteger choice = [PKDefaults() integerForKey:@"InterfaceLanguage"];
   NSString *locale = NSLocale.preferredLanguages.firstObject;
   int language = choice ? (int)choice - 1 : [locale hasPrefix:@"ja"] ? 3 : ![locale hasPrefix:@"zh"] ? 2 : [locale containsString:@"Hans"] ? 1 : 0;
   for (const ProjectKey::MenuItem &item : ProjectKey::InputMenu(ProjectKey::SwitchesScript(settings),

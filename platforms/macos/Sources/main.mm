@@ -87,85 +87,23 @@ static bool IsInputSourceEnabled(NSString *bundleID) {
 }
 @end
 
-// Opened from where its zip was unpacked (Downloads, or the read-only copy Gatekeeper runs it
-// from), the input method installs itself and the settings app it carries in Contents/Helpers as
-// the pkg and install.sh do: an input method runs only from an Input Methods folder. True when it
-// was outside one, and this process is done.
+// Let macOS Installer write to the two installation directories outside the sandbox.
 static bool InstallFromOutside(NSBundle *bundle) {
   NSString *path = bundle.bundleURL.URLByStandardizingPath.path;
-  NSString *home = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Input Methods"];
-  NSString *homePrefix = [home stringByAppendingString:@"/"];
-  if ([path hasPrefix:homePrefix] || [path hasPrefix:@"/Library/Input Methods/"]) return false;
+  NSString *home = [PKAccountHome() stringByAppendingPathComponent:@"Library/Input Methods"];
+  if ([path hasPrefix:[home stringByAppendingString:@"/"]] || [path hasPrefix:@"/Library/Input Methods/"]) return false;
   [NSApplication sharedApplication];
   [NSApp activateIgnoringOtherApps:YES];
   NSAlert *ask = [[NSAlert alloc] init];
-  ask.messageText = @"將 Project Key 安裝到輸入法資料夾？";
-  [ask addButtonWithTitle:@"安裝"];
+  ask.messageText = @"下載 Project Key 安裝程式？";
+  ask.informativeText = @"請打開下載的 .pkg 檔，依照指示安裝輸入法和設定 App。";
+  [ask addButtonWithTitle:@"下載"];
   [ask addButtonWithTitle:@"取消"];
-  if ([ask runModal] != NSAlertFirstButtonReturn) return true;
-
-  NSFileManager *files = NSFileManager.defaultManager;
-  NSURL *settings = [bundle.bundleURL URLByAppendingPathComponent:@"Contents/Helpers/Project Key 設定.app" isDirectory:YES];
-  NSString *settingsID = [NSBundle bundleWithURL:settings].bundleIdentifier;
-  // A running copy keeps the old binary loaded, as install.sh's pkill says.
-  std::vector<pid_t> stopped;
-  for (NSString *identifier in @[ bundle.bundleIdentifier, settingsID ?: @"" ]) {
-    if (!identifier.length) continue;
-    for (NSRunningApplication *app in [NSRunningApplication runningApplicationsWithBundleIdentifier:identifier]) {
-      if (app.processIdentifier != getpid()) {
-        kill(app.processIdentifier, SIGTERM);
-        stopped.push_back(app.processIdentifier);
-      }
-    }
+  if ([ask runModal] == NSAlertFirstButtonReturn) {
+    NSString *version = bundle.infoDictionary[@"CFBundleShortVersionString"];
+    NSString *url = [NSString stringWithFormat:@"https://github.com/KoukeNeko/Project-Key/releases/download/v%@/ProjectKey-%@-macos.pkg", version, version];
+    [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:url]];
   }
-  for (int wait = 0; wait < 20 && !stopped.empty(); wait++) {
-    bool alive = false;
-    for (pid_t pid : stopped) {
-      if (kill(pid, 0) == 0) alive = true;
-    }
-    if (!alive) break;
-    usleep(50000);
-  }
-  NSString *applications = [NSHomeDirectory() stringByAppendingPathComponent:@"Applications"];
-  NSURL *dest = [NSURL fileURLWithPath:[home stringByAppendingPathComponent:@"ProjectKey.app"] isDirectory:YES];
-  NSURL *stage = [NSURL fileURLWithPath:[home stringByAppendingPathComponent:@"ProjectKey.app.staging"] isDirectory:YES];
-  NSURL *settingsDest = [NSURL fileURLWithPath:[applications stringByAppendingPathComponent:settings.lastPathComponent] isDirectory:YES];
-  NSURL *settingsStage = [NSURL fileURLWithPath:[applications stringByAppendingPathComponent:@"Project Key 設定.app.staging"] isDirectory:YES];
-  NSError *error = nil;
-  [files removeItemAtURL:stage error:nil];
-  [files removeItemAtURL:settingsStage error:nil];
-  // Stage copies before replacing existing bundles so a copy failure never deletes the working install.
-  // Use moveItemAtURL on first-time install because replaceItemAtURL fails with NSFileNoSuchFileError when dest is absent.
-  auto installStaged = [&](NSURL *src, NSURL *staged, NSURL *target) -> bool {
-    if (![files copyItemAtURL:src toURL:staged error:&error]) return false;
-    if ([files fileExistsAtPath:target.path]) {
-      return [files replaceItemAtURL:target withItemAtURL:staged backupItemName:nil options:0 resultingItemURL:nil error:&error];
-    }
-    return [files moveItemAtURL:staged toURL:target error:&error];
-  };
-  bool copied = [files createDirectoryAtPath:home withIntermediateDirectories:YES attributes:nil error:&error] &&
-                installStaged(bundle.bundleURL, stage, dest);
-  if (copied && settingsID) {
-    copied = [files createDirectoryAtPath:applications withIntermediateDirectories:YES attributes:nil error:&error] &&
-             installStaged(settings, settingsStage, settingsDest);
-  }
-  [files removeItemAtURL:stage error:nil];
-  [files removeItemAtURL:settingsStage error:nil];
-  OSStatus status = copied ? RegisterInputSource(bundle, dest) : noErr;
-  if (!copied || status != noErr) {
-    NSAlert *failed = [[NSAlert alloc] init];
-    failed.messageText = @"無法安裝";
-    failed.informativeText = copied ? [NSString stringWithFormat:@"無法註冊輸入法（%d）", (int)status] : error.localizedDescription;
-    [failed runModal];
-    return true;
-  }
-  // As the Homebrew cask does: the system starts an input method only once it is out of quarantine.
-  NSMutableArray<NSString *> *xattrArgs = [NSMutableArray arrayWithObjects:@"-dr", @"com.apple.quarantine", dest.path, nil];
-  if (settingsID) [xattrArgs addObject:settingsDest.path];
-  NSTask *unquarantine = [NSTask launchedTaskWithLaunchPath:@"/usr/bin/xattr" arguments:xattrArgs];
-  [unquarantine waitUntilExit];
-  NSTask *open = [NSTask launchedTaskWithLaunchPath:@"/usr/bin/open" arguments:@[ @"-g", dest.path ]];
-  [open waitUntilExit];
   return true;
 }
 

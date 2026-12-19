@@ -101,12 +101,14 @@ FOUNDATION_EXPORT NSString *const PKQueryMicrophonesNotification;     // setting
 FOUNDATION_EXPORT NSString *const PKMicrophonesNotification;          // ProjectKey.app replies with their names
 FOUNDATION_EXPORT NSString *const PKOpenSettingsNotification;          // ProjectKey.app asks Project Key 設定.app to show settings
 FOUNDATION_EXPORT NSString *const PKOpenWelcomeNotification;           // ProjectKey.app asks Project Key 設定.app to show welcome
-// The input method's defaults: the standard ones in the input method, its domain in the settings app.
+// Shared preferences for both sandboxed apps. Tests use standard defaults.
 FOUNDATION_EXPORT NSUserDefaults *PKDefaults(void);
 // The input method's bundle: this one, or the installed one in the settings app (nil when not installed).
 FOUNDATION_EXPORT NSBundle *_Nullable PKInputMethodBundle(void);
 // What is wrong with 自訂選字鍵 (ProjectKey::SelectionKeysError); nil when they can pick.
 FOUNDATION_EXPORT NSString *_Nullable PKSelectionKeysError(NSString *keys);
+// The account home, even when the input method runs in its sandbox container.
+FOUNDATION_EXPORT NSString *PKAccountHome(void);
 // ~/Library/Application Support/ProjectKey: personal.txt, phrases.txt and the downloaded models.
 FOUNDATION_EXPORT NSURL *PKSupportDirectory(void);
 FOUNDATION_EXPORT void PKEnableStorage(void);
