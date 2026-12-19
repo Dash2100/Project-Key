@@ -450,7 +450,7 @@ std::wstring SettingsWindow::DiagnosticsReport() {
       {L"EmojiList", 0},          {L"EnglishToZhuyin", 1},  {L"ZhuyinToEnglish", 1},    {L"TabSwitchesMode", 1},
       {L"Dictation", 0},          {L"NextDoubtful", 1},     {L"AssociatedPhrases", 0},  {L"KeypadPicks", 1},
       {L"TypingCandidates", 1},   {L"ShowModeBadge", 1},    {L"ShowWidthFill", 1},      {L"InputWindow", 0},
-      {L"RememberChoices", 1},    {L"HalfWidthPunctuation", 0},
+      {L"RememberChoices", 1},    {L"HalfWidthPunctuation", 0}, {L"CjkSpacing", 0},
   };
   for (auto [key, fallback] : flags) lines.push_back(key + std::wstring(L": ") + (Read(key, fallback) ? L"true" : L"false"));
   choice(L"Japanese", 0, {L"關閉", L"羅馬字", L"注音", L"かな"});

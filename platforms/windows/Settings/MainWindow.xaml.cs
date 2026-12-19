@@ -204,6 +204,10 @@ public sealed partial class MainWindow : Window {
       MixedInputCard.Description = tr("中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub");
       MixedInput.OffContent = tr("關閉");
       MixedInput.OnContent = tr("開啟");
+      CjkSpacingCard.Header = tr("中英間加空格");
+      CjkSpacingCard.Description = tr("送出時在中文與英文、數字之間加空格，如「用 GitHub 第 3 版」");
+      CjkSpacing.OffContent = tr("關閉");
+      CjkSpacing.OnContent = tr("開啟");
       Localized61.Text = tr("英文設定");
       Localized62.Header = tr("啟用");
       Localized62.Description = tr("關閉後，切換語言時會略過英文");
@@ -468,6 +472,7 @@ public sealed partial class MainWindow : Window {
     Bind(ZhuyinToEnglish, "ZhuyinToEnglish");
     Bind(EnglishPhraseFirst, "EnglishPhraseFirst", false);
     Bind(MixedInput, "MixedInput", true);
+    Bind(CjkSpacing, "CjkSpacing", false);
     Bind(TabSwitchesMode, "TabSwitchesMode");
     Bind(Dictation, "Dictation", false);
     Bind(TraditionalChinese, "TraditionalChinese");
@@ -521,7 +526,7 @@ public sealed partial class MainWindow : Window {
       if (Japanese.Items.Count > 0 && Japanese.ContainerFromIndex(0) is ComboBoxItem off) off.IsEnabled = chinese;
       ShiftToggleCard.IsEnabled = canShift;
       ShiftSideCard.IsEnabled = canShift && ShiftToggle.IsOn;
-      HalfWidthPunctuationCard.IsEnabled = chinese;
+      HalfWidthPunctuationCard.IsEnabled = CjkSpacingCard.IsEnabled = chinese;
       JapanesePrivateCard.Visibility = JapaneseTraditionalCard.Visibility = japaneseOn ? Visibility.Visible : Visibility.Collapsed;
       CapsLockToggleCard.Visibility = englishMode ? Visibility.Visible : Visibility.Collapsed;
       EnglishToZhuyinCard.IsEnabled = englishMode;
@@ -814,6 +819,7 @@ public sealed partial class MainWindow : Window {
       ("Abbreviated", 0),
       ("FuzzySounds", 0),
       ("MixedInput", 1),
+      ("CjkSpacing", 0),
       ("CapsLockToggle", 0),
       ("EnglishPhraseFirst", 0),
       ("JapanesePrivate", 0),
@@ -2596,6 +2602,8 @@ internal static class InterfaceLanguage {
     ["ㄨㄇ 成「我們」"] = new[] { "ㄨㄇ 成“我们”", "Type ㄨㄇ for 我們", "ㄨㄇ で「我們」を入力" },
     ["ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出"] = new[] { "ㄓ/ㄗ、ㄣ/ㄥ 等的字也显示", "Include similar sounds such as ㄓ/ㄗ and ㄣ/ㄥ", "ㄓ/ㄗ、ㄣ/ㄥ などの類似音も表示します" },
     ["中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub"] = new[] { "中文模式直接输入英语与中英混合词，如 USB线、CP值、GitHub", "Type English and mixed terms such as USB線, CP值 and GitHub in Chinese mode", "中国語モードで英語や USB線、CP值、GitHub などを入力できます" },
+    ["中英間加空格"] = new[] { "中英间加空格", "Space between Chinese and English", "中英文の間にスペース" },
+    ["送出時在中文與英文、數字之間加空格，如「用 GitHub 第 3 版」"] = new[] { "提交时在中文与英语、数字之间加空格，如“用 GitHub 第 3 版”", "Add a space between Chinese and English letters or digits when committing, as in 用 GitHub 第 3 版.", "確定時に中国語と英数字の間にスペースを入れます。例：用 GitHub 第 3 版" },
     ["關閉後，切換語言時會略過英文"] = new[] { "关闭后，切换语言时会略过英语", "Skip English when disabled", "オフの場合は英語をスキップします" },
     ["切換英文與上次使用的語言。關閉 Shift 切換時可輪流切換所有語言"] = new[] { "切换英语与上次使用的语言。关闭 Shift 切换时可轮流切换所有语言", "Switch between English and the previous language. Cycle through all languages if Shift switching is off.", "英語と前の言語を切り替えます。Shift 切り替えがオフの場合は全言語を順番に切り替えます" },
     ["開頭可當注音時，「up next」列在「next」前"] = new[] { "开头可当注音时，“up next”列在“next”前", "Rank “up next” before “next” when the first letters also match Zhuyin.", "先頭が注音としても読める場合に「next」より「up next」を優先します" },

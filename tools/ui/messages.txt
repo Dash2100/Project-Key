@@ -154,6 +154,8 @@ Space 選字　　Enter 送出　　單按 Shift 切換語言|Space: choose    E
 ㄨㄇ 成「我們」|Type ㄨㄇ for 我們|ㄨㄇ で「我們」を入力
 ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出|Include similar sounds such as ㄓ/ㄗ and ㄣ/ㄥ|ㄓ/ㄗ、ㄣ/ㄥ などの類似音も表示します
 中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub|Type English and mixed terms such as USB線, CP值 and GitHub in Chinese mode|中国語モードで英語や USB線、CP值、GitHub などを入力できます
+中英間加空格|Space between Chinese and English|中英文の間にスペース
+送出時在中文與英文、數字之間加空格，如「用 GitHub 第 3 版」|Add a space between Chinese and English letters or digits when committing, as in 用 GitHub 第 3 版.|確定時に中国語と英数字の間にスペースを入れます。例：用 GitHub 第 3 版
 關閉後，切換語言時會略過英文|Skip English when disabled|オフの場合は英語をスキップします
 切換英文與上次使用的語言。關閉 Shift 切換時可輪流切換所有語言|Switch between English and the previous language. Cycle through all languages if Shift switching is off.|英語と前の言語を切り替えます。Shift 切り替えがオフの場合は全言語を順番に切り替えます
 開頭可當注音時，「up next」列在「next」前|Rank “up next” before “next” when the first letters also match Zhuyin.|先頭が注音としても読める場合に「next」より「up next」を優先します

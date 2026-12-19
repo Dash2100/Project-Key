@@ -150,6 +150,9 @@
           <tk:SettingsCard x:Name="MixedInputCard" Header="中英混打" Description="中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub">
             <ToggleSwitch x:Name="MixedInput" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
+          <tk:SettingsCard x:Name="CjkSpacingCard" Header="中英間加空格" Description="送出時在中文與英文、數字之間加空格，如「用 GitHub 第 3 版」">
+            <ToggleSwitch x:Name="CjkSpacing" OffContent="關閉" OnContent="開啟" />
+          </tk:SettingsCard>
         </StackPanel>
         <StackPanel x:Name="EnglishPage" Spacing="4" Visibility="Collapsed">
           <TextBlock x:Name="Localized61" Margin="0,0,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="英文設定" />

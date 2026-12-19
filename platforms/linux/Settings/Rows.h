@@ -772,7 +772,7 @@ bool RowEnabled(const Row& row, Value value) {
   if (key == "BoBan") return hasZhuyin;
   if (key == "SpaceAction") return zhuyinSentence;
   if (key == "OmitTones") return canOmitTones;
-  if (key == "FuzzySounds" || key == "HalfWidthPunctuation") return chinese;
+  if (key == "FuzzySounds" || key == "HalfWidthPunctuation" || key == "CjkSpacing") return chinese;
   if (key == "Abbreviated" || key == "AssociatedPhrases" || key == "MixedInput") return chineseSentence;
   if (key == "KeypadPicks") return canPickByKeypad;
   if (key == kCustomSelectionKeys) return value("SelectionKeys") == "自訂";
@@ -924,6 +924,7 @@ inline const std::vector<Group>& Groups() {
            {Row::kToggle, "Abbreviated", "簡拼", "ㄨㄇ 成「我們」"},
            {Row::kToggle, "FuzzySounds", "近似音", "ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出"},
            {Row::kToggle, "MixedInput", "中英混打", "中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub"},
+           {Row::kToggle, "CjkSpacing", "中英間加空格", "送出時在中文與英文、數字之間加空格，如「用 GitHub 第 3 版」"},
        }, "語言"},
       {"英文", "Ａ",
        {

@@ -406,6 +406,7 @@ struct SettingsForm: View {
   @AppStorage(PKAbbreviatedKey) private var abbreviated = false
   @AppStorage(PKFuzzySoundsKey) private var fuzzySounds = false
   @AppStorage(PKMixedInputKey) private var mixedInput = true
+  @AppStorage(PKCjkSpacingKey) private var cjkSpacing = false
   @AppStorage(PKEmojiListKey) private var emojiList = false
   @AppStorage(PKEmojiKeyCodeKey) private var emojiKeyCode = Int(kVK_ANSI_Grave)
   @AppStorage(PKEmojiModifiersKey) private var emojiModifiers = Int(NSEvent.ModifierFlags.shift.rawValue)
@@ -540,6 +541,7 @@ struct SettingsForm: View {
       ("Abbreviated", abbreviated),
       ("FuzzySounds", fuzzySounds),
       ("MixedInput", mixedInput),
+      ("CjkSpacing", cjkSpacing),
       ("CapsLockToggle", capsLockToggle),
       ("EnglishPhraseFirst", englishPhraseFirst),
       ("JapanesePrivate", japanesePrivate),
@@ -830,6 +832,11 @@ struct SettingsForm: View {
           Text(ui("中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub"))
         }
         .disabled(!chineseSentence)
+        Toggle(isOn: $cjkSpacing) {
+          Text(ui("中英間加空格"))
+          Text(ui("送出時在中文與英文、數字之間加空格，如「用 GitHub 第 3 版」"))
+        }
+        .disabled(!chinese)
       }
     case .english:
       Section(ui("英文")) {
@@ -2983,6 +2990,8 @@ private let interfaceMessages: [String: [String]] = [
   "ㄨㄇ 成「我們」": ["ㄨㄇ 成“我们”", "Type ㄨㄇ for 我們", "ㄨㄇ で「我們」を入力"],
   "ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出": ["ㄓ/ㄗ、ㄣ/ㄥ 等的字也显示", "Include similar sounds such as ㄓ/ㄗ and ㄣ/ㄥ", "ㄓ/ㄗ、ㄣ/ㄥ などの類似音も表示します"],
   "中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub": ["中文模式直接输入英语与中英混合词，如 USB线、CP值、GitHub", "Type English and mixed terms such as USB線, CP值 and GitHub in Chinese mode", "中国語モードで英語や USB線、CP值、GitHub などを入力できます"],
+  "中英間加空格": ["中英间加空格", "Space between Chinese and English", "中英文の間にスペース"],
+  "送出時在中文與英文、數字之間加空格，如「用 GitHub 第 3 版」": ["提交时在中文与英语、数字之间加空格，如“用 GitHub 第 3 版”", "Add a space between Chinese and English letters or digits when committing, as in 用 GitHub 第 3 版.", "確定時に中国語と英数字の間にスペースを入れます。例：用 GitHub 第 3 版"],
   "關閉後，切換語言時會略過英文": ["关闭后，切换语言时会略过英语", "Skip English when disabled", "オフの場合は英語をスキップします"],
   "切換英文與上次使用的語言。關閉 Shift 切換時可輪流切換所有語言": ["切换英语与上次使用的语言。关闭 Shift 切换时可轮流切换所有语言", "Switch between English and the previous language. Cycle through all languages if Shift switching is off.", "英語と前の言語を切り替えます。Shift 切り替えがオフの場合は全言語を順番に切り替えます"],
   "開頭可當注音時，「up next」列在「next」前": ["开头可当注音时，“up next”列在“next”前", "Rank “up next” before “next” when the first letters also match Zhuyin.", "先頭が注音としても読める場合に「next」より「up next」を優先します"],

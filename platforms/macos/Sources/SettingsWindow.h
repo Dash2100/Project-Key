@@ -50,6 +50,7 @@ FOUNDATION_EXPORT NSString *const PKJucheKey;
 FOUNDATION_EXPORT NSString *const PKEnglishPhraseFirstKey;
 FOUNDATION_EXPORT NSString *const PKTabSwitchesModeKey;  // 轉換後切換語言 (Setting::kTabSwitchesMode)
 FOUNDATION_EXPORT NSString *const PKMixedInputKey;       // 中英混打 (Setting::kMixedInput)
+FOUNDATION_EXPORT NSString *const PKCjkSpacingKey;       // 中英間加空格 (Setting::kCjkSpacing)
 FOUNDATION_EXPORT NSString *const PKControlPunctuationKey;
 FOUNDATION_EXPORT NSString *const PKHalfWidthPunctuationKey;  // 半形標點 (Setting::kHalfWidthPunctuation)
 FOUNDATION_EXPORT NSString *const PKCompositionLimitKey;
