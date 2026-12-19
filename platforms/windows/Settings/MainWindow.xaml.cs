@@ -2750,7 +2750,7 @@ internal static class InterfaceLanguage {
     ["貢獻者"] = new[] { "贡献者", "Contributors", "貢献者" },
     ["程式碼貢獻"] = new[] { "代码贡献", "Code contributions", "コードの貢献" },
     ["問題回報與建議"] = new[] { "问题回报与建议", "Bug reports and feedback", "不具合報告とご意見" },
-    ["額外協助"] = new[] { "额外协助", "Additional help", "その他のご協力" },
+    ["額外協助"] = new[] { "额外协助", "Additional help", "特別協力" },
     ["讀不到設定：Fcitx5 沒有在執行，或沒有安裝 Project Key。"] = new[] { "读不到设置：Fcitx5 未运行，或没有安装 Project Key。", "Settings unavailable. Start Fcitx5 or install Project Key.", "設定を読み込めません。Fcitx5 を起動するか、Project Key をインストールしてください。" },
     ["歡迎視窗"] = new[] { "欢迎窗口", "Welcome window", "ようこそ画面" },
     ["大小"] = new[] { "大小", "Size", "サイズ" },
