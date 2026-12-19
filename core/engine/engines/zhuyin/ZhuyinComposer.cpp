@@ -571,6 +571,12 @@ bool ZhuyinComposer::startsSyllable(char key) const {
   BopomofoSyllable open = reading_.syllable();
   BopomofoSyllable joined = layout->syllableFromKeySequence(layout->keySequenceFromSyllable(open) + key);
   if (joined.hasToneMarker()) return false;
+  // A key that spells one syllable in order with the keys before it continues that syllable, whatever it
+  // reads alone (許氏's n is ㄋ or ㄣ and e ㄧ or ㄝ: ne is ㄋㄧ, not ㄣ then ㄧ).
+  if (layout->keySequenceFromSyllable(joined) == layout->keySequenceFromSyllable(open) + key &&
+      dictionary_->hasUnigrams(joined.composedString() + kAnyTone)) {
+    return false;
+  }
   BopomofoSyllable typed = layout->syllableFromKeySequence(std::string(1, key));
   auto lastPlace = [](const BopomofoSyllable& s) { return s.hasVowel() ? 3 : s.hasMiddleVowel() ? 2 : s.hasConsonant() ? 1 : 0; };
   if (!abbreviated_ && !omitTones_ && lastPlace(typed) == lastPlace(open)) return false;
@@ -1655,6 +1661,10 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
     if (!abbreviated_ && !dictionary_->hasUnigrams(open.composedString() + kAnyTone)) return false;
     BopomofoSyllable joined = layout->syllableFromKeySequence(layout->keySequenceFromSyllable(open) + key);
     if (joined.hasToneMarker()) return false;
+    if (layout->keySequenceFromSyllable(joined) == layout->keySequenceFromSyllable(open) + key &&
+        dictionary_->hasUnigrams(joined.composedString() + kAnyTone)) {
+      return false;  // as startsSyllable
+    }
     BopomofoSyllable typed = layout->syllableFromKeySequence(std::string(1, key));
     auto lastPlace = [](const BopomofoSyllable& s) {
       return s.hasVowel() ? 3 : s.hasMiddleVowel() ? 2 : s.hasConsonant() ? 1 : 0;

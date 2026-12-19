@@ -2990,6 +2990,19 @@ int main(int argc, char** argv) {
     EscapeAll(controller, client);
     settings.remove(Setting::kKeyboardLayout);
   }
+  // 許氏 keys that read otherwise alone (n ㄣ, e ㄧ, g ㄜ, m ㄢ) join the syllable they spell in order
+  // with the keys before them, with 簡拼 or without (#70).
+  for (int on : {0, 1}) {
+    settings.set(Setting::kAbbreviated, on);
+    Type(controller, "e03rm,6su3");  // 感覺你 in 大千
+    std::string text = client.marked;
+    EscapeAll(controller, client);
+    settings.set(Setting::kKeyboardLayout, 2);
+    Type(controller, "gmfjuednef");
+    assert(client.marked == text);
+    EscapeAll(controller, client);
+    settings.remove(Setting::kKeyboardLayout);
+  }
   settings.set(Setting::kAbbreviated, abbreviated);
 
   // 漢語拼音: letters then a tone digit, and the layout's punctuation (, for ，). In English mode
