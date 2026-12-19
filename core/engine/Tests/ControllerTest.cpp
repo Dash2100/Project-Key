@@ -1028,6 +1028,25 @@ int main(int argc, char** argv) {
     bool handled = controller.handleKey(Shifted(mark));
     assert(client.marked.empty() && HasSuffix(client.committed, handled ? word + mark : word));
   }
+  // #73 半形標點: a mark with a half-width form goes into the composition as it, for Ctrl's punctuation and
+  // Shift's; one without stays as it is, and the composition goes on after them.
+  settings.set(Setting::kHalfWidthPunctuation, 1);
+  {
+    Type(controller, "rup ");
+    std::string word = client.marked;
+    assert(controller.handleKey(control(",")) && controller.handleKey(control(".")) && controller.handleKey(control("'")));
+    assert(HasSuffix(client.marked, ",.、"));
+    settings.set(Setting::kControlPunctuation, 0);
+    assert(controller.handleKey(Shifted("<")) && controller.handleKey(Shifted(">")) && controller.handleKey(Press("=")) &&
+           controller.handleKey(Shifted("(")) && controller.handleKey(Shifted(")")) && controller.handleKey(Press("[")));
+    assert(HasSuffix(client.marked, ",.、,.=()「"));
+    Type(controller, "su3");
+    assert(client.marked.size() > word.size() + 12 && !HasSuffix(client.marked, "「"));
+    assert(controller.handleKey(Special(ProjectKey::Key::kReturn)));
+    assert(client.committed.find(word + ",.、,.=()「") != std::string::npos && client.marked.empty());
+    settings.set(Setting::kControlPunctuation, 1);
+  }
+  settings.remove(Setting::kHalfWidthPunctuation);
 
   auto sameAsShift = [&](auto setup, bool keepComposing = false) {
     settings.set(Setting::kControlPunctuation, 0);

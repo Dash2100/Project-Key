@@ -889,7 +889,14 @@ bool Controller::handleComposing(const KeyEvent& event) {
     // With Ctrl's punctuation, Shift's marks type themselves, as Microsoft 注音's do.
     bool shiftTypesItself = !event.control && CurrentMode(env_) == InputMode::kChinese &&
                             env_.settings->flag(Setting::kControlPunctuation) && std::string_view("<>\"?:!").find(key) != std::string_view::npos;
-    if (!shiftTypesItself && composer_->insertPunctuation(key, event.control)) {
+    // 半形標點: the mark goes into the composition half-width, where it has such a form.
+    std::string halfWidth;
+    if (CurrentMode(env_) == InputMode::kChinese && env_.settings->flag(Setting::kHalfWidthPunctuation)) {
+      std::string reading = composer_->punctuationReading(key, event.control);
+      if (!reading.empty()) halfWidth = HalfWidthPunctuation(env_.lm->getUnigrams(reading).front().value());
+    }
+    if (!shiftTypesItself &&
+        (halfWidth.empty() ? composer_->insertPunctuation(key, event.control) : composer_->insertLiteral(halfWidth))) {
       // A romanization's punctuation sends the sentence with it, as pinyin input methods do: the
       // composition shows letters, so punctuation kept in it would open the window for itself.
       if (romanized() || boBan()) {

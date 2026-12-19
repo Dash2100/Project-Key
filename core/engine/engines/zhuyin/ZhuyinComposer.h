@@ -53,6 +53,7 @@ class ZhuyinComposer final : public GridComposer {
   KeyResult completeWithFirstTone() override;
   bool insertPunctuation(char key, bool control = false) override;
   bool hasPunctuation(char key, bool control = false) const override { return !punctuationReading(key, control).empty(); }
+  std::string punctuationReading(char key, bool control = false) const override;
   bool insertSymbols(const std::string& reading, const std::string& letters = "") override;
   bool insertLiteral(const std::string& text) override;
   bool backspace() override;
@@ -127,7 +128,6 @@ class ZhuyinComposer final : public GridComposer {
     MixedSlot mixed;
   };
 
-  std::string punctuationReading(char key, bool control) const;
   KeyResult insertPendingSyllable(const Formosa::Mandarin::BopomofoReadingBuffer& untoned,
                                   const std::string& sylKeys, bool sylOverwritten, bool deferWalk = false);
   bool startsSyllable(char key) const;

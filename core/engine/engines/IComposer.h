@@ -40,6 +40,8 @@ class IComposer {
   virtual KeyResult completeWithFirstTone() = 0;
   virtual bool insertPunctuation(char key, bool control = false) = 0;
   virtual bool hasPunctuation(char key, bool control = false) const = 0;
+  // The reading of the marks a punctuation key types, as the language model has them; empty for none.
+  virtual std::string punctuationReading(char key, bool control = false) const = 0;
   virtual bool insertSymbols(const std::string& reading, const std::string& letters = "") = 0;
   virtual bool insertLiteral(const std::string& text) = 0;
   virtual bool backspace() = 0;

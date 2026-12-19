@@ -91,6 +91,7 @@ enum class Setting {
   kJapanesePrivate,      // Disable learning, typing statistics and reconversion in Japanese.
   kJapaneseTraditional,  // Show kana until explicit conversion.
   kShiftSide,            // 切換語言的 Shift, with kShiftToggle on: the ShiftKey whose tap switches; the other side's taps do not
+  kHalfWidthPunctuation,  // 半形標點: in 中, a mark with a half-width form (HalfWidthPunctuation) goes into the composition in that form
   kCount,               // not a setting: how many there are, for a platform that registers every default
 };
 
