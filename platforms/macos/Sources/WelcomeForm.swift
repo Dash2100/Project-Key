@@ -93,9 +93,9 @@ struct WelcomeForm: View {
   private func ui(_ source: String) -> String { interfaceText(source, interfaceLanguage) }
 
   @ObservedObject var inputSource: InputSourceState
-  @ObservedObject var models: ModelsUpdater
+  let models: PKModels
   @State var tried = ""
-  var checksModels = true  // off in the preview, which downloads nothing
+
   @FocusState private var trying: Bool
   @State private var switched = false  // Project Key has been in use since the window opened
   let showSettings: () -> Void
@@ -166,12 +166,12 @@ struct WelcomeForm: View {
       .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.04)))
       .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color(nsColor: .separatorColor).opacity(0.6)))
 
-      // The newest 選字模型 is downloaded.
+      // The selection model ships with the app.
       VStack(spacing: 0) {
         HStack {
           Text(ui("選字模型")).font(.system(size: 14))
           Spacer()
-          ModelsState(updater: models).foregroundStyle(.secondary)
+          Text(ui(bundledModelStatus(models))).foregroundStyle(.secondary)
         }
         .padding(.horizontal, 14)
         .frame(minHeight: 44)
@@ -201,11 +201,7 @@ struct WelcomeForm: View {
       switched = true
       tried = ""  // typed with another input method before the switch: .disabled does not stop keys
     }
-    .task {
-      guard checksModels else { return }
-      await models.check()
-      if case .available(let release) = models.state { models.download(release) }
-    }
+
   }
 
   // 0 not yet, 1 the step to do now, 2 done.
@@ -336,11 +332,11 @@ final class WelcomeWindow: NSObject {
   // After installing (Homebrew opens the app), while Project Key is not an enabled input source.
   @MainActor @objc static func showIfNeeded(models: PKModels) {
     if InputSourceState.isEnabledNow() { return }
-    show(models: ModelsUpdater.shared(for: models))
+    show(models: models)
   }
 
   // From the settings window's 關於, whatever the state.
-  @MainActor static func show(models: ModelsUpdater) {
+  @MainActor static func show(models: PKModels) {
     if let window {
       NSApp.activate(ignoringOtherApps: true)
       window.makeKeyAndOrderFront(nil)
@@ -365,14 +361,13 @@ final class WelcomeWindow: NSObject {
 
   // The window's states as PNGs, for `ProjectKey --preview`.
   @MainActor @objc static func preview(into dir: String, models: PKModels) {
-    let updater = ModelsUpdater.shared(for: models)
     let states: [(String, Bool, Bool, String)] = [
       ("welcome-add", false, false, ""), ("welcome-switch", true, false, ""),
       ("welcome-try", true, true, ""), ("welcome-done", true, true, "我們把舊的程式重構成模組"),
     ]
     for (name, enabled, selected, tried) in states {
-      let form = WelcomeForm(inputSource: InputSourceState(enabled: enabled, selected: selected), models: updater,
-                             tried: tried, checksModels: false, showSettings: {}, close: {})
+      let form = WelcomeForm(inputSource: InputSourceState(enabled: enabled, selected: selected), models: models,
+                             tried: tried, showSettings: {}, close: {})
       let view = NSHostingView(rootView: form.background(Color(nsColor: .windowBackgroundColor)).environment(\.controlActiveState, .key))
       let window = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
       window.contentView = view

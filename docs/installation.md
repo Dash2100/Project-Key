@@ -49,7 +49,7 @@ iOS 版尚無可用版本。[原始碼建置說明](../platforms/ios/README.md)�
 
 ### 桌面版初次設定
 
-安裝後開啟歡迎視窗，按「加入」即可加入系統輸入法並自動下載最新的選字模型（Linux 安裝指令與 Windows 安裝程式已自動加入）。
+安裝後開啟歡迎視窗，按「加入」即可加入系統輸入法（Linux 安裝指令與 Windows 安裝程式已自動加入）。
 
 ## 更新與移除
 
@@ -59,7 +59,7 @@ iOS 版尚無可用版本。[原始碼建置說明](../platforms/ios/README.md)�
 | Windows | 執行新版安裝程式，或 `scoop update project-key` | 「設定 > 應用程式」移除 Project Key，或 `scoop uninstall project-key` |
 | Linux | 再執行一次安裝指令（或 `apt`／`dnf upgrade`） | `curl -fsSL https://raw.githubusercontent.com/KoukeNeko/Project-Key/main/platforms/linux/uninstall.sh \| sh` |
 
-有新版本時輸入法選單會提示更新；選字模型可於設定的「關於 > 選字模型」直接更新。自訂詞、排除詞、選字紀錄與設定於更新與移除後皆保留。
+有新版本時輸入法選單會提示更新。macOS 選字模型隨程式更新，語音模型可獨立下載。其他平台的選字模型可於設定的「關於 > 選字模型」直接更新。自訂詞、排除詞、選字紀錄與設定於更新與移除後皆保留。
 
 ## 相容性與從原始碼建置
 

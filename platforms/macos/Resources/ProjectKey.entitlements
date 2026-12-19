@@ -8,9 +8,6 @@
 	<array>
 		<string>org.projectkey.SharedSettings</string>
 	</array>
-	<!-- Check GitHub for updates. -->
-	<key>com.apple.security.network.client</key>
-	<true/>
 	<!-- Share existing dictionaries, learning records and models with Settings. -->
 	<key>com.apple.security.temporary-exception.files.home-relative-path.read-write</key>
 	<array>

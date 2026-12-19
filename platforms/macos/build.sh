@@ -139,6 +139,7 @@ c++ $CXXFLAGS -fobjc-arc -ISources Sources/SettingsApp/main.mm Sources/SettingsW
   $CORE/model/LearningRecords.cpp $CORE/model/UserChoices.cpp $CORE/model/PersonalModel.cpp $BUILD/SettingsForm.o $STORAGE_LINK \
   -framework Cocoa -framework QuartzCore -framework Carbon -framework ApplicationServices -o "$SETTINGS/Contents/MacOS/ProjectKeySettings"
 cp Resources/SettingsApp/Info.plist "$SETTINGS/Contents/"
+. ./build-updater.sh
 for key in CFBundleShortVersionString CFBundleVersion; do  # the input method's, which it updates with
   plutil -replace $key -string "$(plutil -extract $key raw Resources/Info.plist)" "$SETTINGS/Contents/Info.plist"
 done

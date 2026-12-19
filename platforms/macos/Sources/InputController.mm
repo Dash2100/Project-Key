@@ -35,7 +35,6 @@
 #include "common/InputMenu.h"
 #include "common/InterfaceMessages.h"
 #include "model/Models.h"
-#include "common/Update.h"
 
 using ProjectKey::Key;
 
@@ -154,11 +153,6 @@ class DefaultsSettings : public ProjectKey::Settings {
     return keys ? keys.UTF8String : "";
   }
 };
-
-// Newer models the settings window downloads, beside personal.txt.
-NSURL *DownloadedModels() {
-  return [PKSupportDirectory() URLByAppendingPathComponent:@"models" isDirectory:YES];
-}
 
 // A speech model the settings window downloads, beside the models: in SpeechFolder's folder (core/engine/controller/Controller.h).
 NSURL *DownloadedSpeech(NSString *folder) {
@@ -384,71 +378,17 @@ class Dictation {
 #endif
 };
 
-// Switches env to the newest models. The tests run from a bare executable without a bundle and
-// must not pick up the user's downloads.
-bool UseNewestModels(ProjectKey::Environment &env) {
-  std::string downloaded = NSBundle.mainBundle.bundleIdentifier ? DownloadedModels().fileSystemRepresentation : "";
-  return ProjectKey::UseNewestModels(env, NSBundle.mainBundle.resourcePath.fileSystemRepresentation, downloaded);
+bool LoadBundledModels(ProjectKey::Environment &env) {
+  return ProjectKey::UseNewestModels(env, NSBundle.mainBundle.resourcePath.fileSystemRepresentation, {});
 }
 
 // The release the background check found newer than this one, offered in the input menu; nil for none.
 NSString *gNewerRelease;
 
-// Asks GitHub for the latest release via an out-of-process curl call so the persistent IMK
-// process never loads CFNetwork, BoringSSL, or NSURLCache into its footprint.
-// A failed check finds nothing: it is tried again with the next.
-void CheckForUpdate(const ProjectKey::Settings &settings) {
-  if (!settings.flag(ProjectKey::Setting::kCheckForUpdates)) return;
-  NSString *version = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"";
-  std::string current = version.UTF8String ?: "";
-  dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-    int outPipe[2] = {-1, -1};
-    if (pipe(outPipe) != 0) return;
-    fcntl(outPipe[0], F_SETFD, FD_CLOEXEC);
-    fcntl(outPipe[1], F_SETFD, FD_CLOEXEC);
-    posix_spawn_file_actions_t actions;
-    posix_spawn_file_actions_init(&actions);
-    posix_spawn_file_actions_adddup2(&actions, outPipe[1], STDOUT_FILENO);
-    posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
-    posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
-    char *argv[] = {
-        const_cast<char *>("/usr/bin/curl"),
-        const_cast<char *>("-fsSL"),
-        const_cast<char *>("--max-time"),
-        const_cast<char *>("15"),
-        const_cast<char *>("-A"),
-        const_cast<char *>("ProjectKey"),  // GitHub rejects requests without a User-Agent
-        const_cast<char *>(ProjectKey::kLatestRelease),
-        nullptr,
-    };
-    pid_t pid = -1;
-    int rc = posix_spawn(&pid, "/usr/bin/curl", &actions, nullptr, argv, *_NSGetEnviron());
-    posix_spawn_file_actions_destroy(&actions);
-    close(outPipe[1]);
-    if (rc != 0) {
-      close(outPipe[0]);
-      return;
-    }
-    constexpr size_t kMaxResponseBytes = 256 * 1024;
-    std::string body;
-    char buf[4096];
-    for (;;) {
-      ssize_t n = read(outPipe[0], buf, sizeof(buf));
-      if (n < 0 && errno == EINTR) continue;
-      if (n <= 0) break;
-      if (body.size() < kMaxResponseBytes) {
-        body.append(buf, std::min(static_cast<size_t>(n), kMaxResponseBytes - body.size()));
-      }
-    }
-    close(outPipe[0]);
-    int status = 0;
-    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
-    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0 || body.empty()) return;
-    std::optional<std::string> newer = ProjectKey::NewerRelease(body, current);
-    NSString *found = newer ? String(*newer) : nil;
-    dispatch_async(dispatch_get_main_queue(), ^{
-      gNewerRelease = found;
-    });
+void CheckForUpdate() {
+  if (![PKDefaults() boolForKey:PKCheckForUpdatesKey]) return;
+  PKCheckRelease(^(NSString *version, NSString *, NSNumber *) {
+    if (version) gNewerRelease = version.length ? version : nil;
   });
 }
 
@@ -731,7 +671,7 @@ ProjectKey::Environment &SharedEnvironment() {
   static ProjectKey::Environment *environment = [] {
     [PKSettingsWindow registerDefaults];
     auto *env = new ProjectKey::Environment();
-    if (!UseNewestModels(*env)) NSLog(@"Project Key: cannot load data.txt");
+    if (!LoadBundledModels(*env)) NSLog(@"Project Key: cannot load data.txt");
     env->userModel = ProjectKey::NewUserModel();
     // What the user typed, learned on this Mac only. Only the installed input method learns:
     // the tests run from a bare executable without a bundle and must not touch the user's file.
@@ -751,7 +691,6 @@ ProjectKey::Environment &SharedEnvironment() {
         if (![NSFileManager.defaultManager fileExistsAtPath:String(env->personalPath)]) ProjectKey::ClearChoices(*env);
       }];
       [center addObserverForName:PKReloadModelsNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *) {
-        if (!UseNewestModels(*env)) NSLog(@"Project Key: cannot load the downloaded models");
         ProjectKey::DiagLog::Shared().record(ProjectKey::DiagEvent::kReloadModels);
         Dictation::Shared().sync(env->settings->flag(ProjectKey::Setting::kDictation));
       }];
@@ -759,14 +698,11 @@ ProjectKey::Environment &SharedEnvironment() {
     }
     static DefaultsSettings settings;
     env->settings = &settings;
-    // Only the installed input method checks for updates and keeps Qwen3-ASR; the tests run without a bundle.
+    // Only the installed input method keeps Qwen3-ASR; the tests run without a bundle.
     if (NSBundle.mainBundle.bundleIdentifier) {
       ProjectKey::KeepQwen3ASR(settings, [](int model) {
         return !ProjectKey::NewestDownload(DownloadedSpeech(@(ProjectKey::SpeechFolder(model))).fileSystemRepresentation).empty();
       });
-      CheckForUpdate(settings);
-      NSTimeInterval interval = std::chrono::duration<double>(ProjectKey::kUpdateCheckInterval).count();
-      [NSTimer scheduledTimerWithTimeInterval:interval repeats:YES block:^(NSTimer *) { CheckForUpdate(settings); }];
     }
     env->columnsSpannedBy = [](const std::string &candidate) {
       return static_cast<int>([PKCandidatePanel columnsSpannedBy:String(candidate)]);
@@ -1809,6 +1745,10 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
 @end
 
 void PKStartInputServices(void) {
+  if (NSBundle.mainBundle.bundleIdentifier) {
+    CheckForUpdate();
+    [NSTimer scheduledTimerWithTimeInterval:86400 repeats:YES block:^(NSTimer *) { CheckForUpdate(); }];
+  }
   // Settings may ask for devices before the first IMK session creates SharedEnvironment.
   [NSDistributedNotificationCenter.defaultCenter addObserverForName:PKQueryMicrophonesNotification
       object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *) {

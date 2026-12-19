@@ -48,8 +48,7 @@ BOOL PKForgetTyped(NSArray<NSString *> *triples) {
 namespace {
 
 std::filesystem::path ModelsDirectory() {
-  return ProjectKey::ModelsDirectory(PKInputMethodBundle().resourcePath.fileSystemRepresentation,
-                                     [PKSupportDirectory() URLByAppendingPathComponent:@"models"].fileSystemRepresentation);
+  return PKInputMethodBundle().resourcePath.fileSystemRepresentation ?: "";
 }
 
 void Post(NSString *name) {
@@ -64,7 +63,7 @@ BOOL PKClearLearning(void) {
   return cleared;
 }
 
-// The models the input method loads: the newest of its own and the downloaded ones.
+// The models the input method loads: the bundled selection models.
 @interface PKInstalledModels : NSObject <PKModels>
 @end
 
@@ -75,14 +74,6 @@ BOOL PKClearLearning(void) {
 - (BOOL)loaded {
   std::error_code error;
   return std::filesystem::exists(ModelsDirectory() / "bigram.bin", error) && std::filesystem::exists(ModelsDirectory() / "chars.bin", error);
-}
-- (NSURL *)downloads {
-  return [PKSupportDirectory() URLByAppendingPathComponent:@"models" isDirectory:YES];
-}
-// A running input method switches to them now; one started later picks them up anyway.
-- (BOOL)reload {
-  Post(PKReloadModelsNotification);
-  return YES;
 }
 - (BOOL)advancedSupported {
 #ifdef PROJECTKEY_ADVANCED_MODEL  // build.sh builds the input method and this app alike
@@ -117,12 +108,6 @@ BOOL PKClearLearning(void) {
 - (BOOL)loaded {
   NSBundle *imBundle = PKInputMethodBundle();
   return [imBundle pathForResource:@"bigram" ofType:@"bin"] && [imBundle pathForResource:@"chars" ofType:@"bin"];
-}
-- (NSURL *)downloads {
-  return [NSURL fileURLWithPath:NSTemporaryDirectory()];
-}
-- (BOOL)reload {
-  return NO;
 }
 - (BOOL)advancedSupported {
   return NO;

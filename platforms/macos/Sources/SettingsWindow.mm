@@ -1,6 +1,7 @@
 #include <pwd.h>
 #include <unistd.h>
 #import "SettingsWindow.h"
+#import "Updater/Client.h"
 
 #import <ApplicationServices/ApplicationServices.h>
 #import <Carbon/Carbon.h>
@@ -8,6 +9,10 @@
 #include "model/LearningFile.h"
 #include "common/InterfaceMessages.h"
 #include "common/Settings.h"
+
+void PKCheckRelease(void (^completion)(NSString *, NSString *, NSNumber *)) {
+  PKProbe(completion);
+}
 
 NSString *const PKProofPreviewKey = @"ProofPreview";
 NSString *const PKChoosingProofKey = @"ChoosingProof";

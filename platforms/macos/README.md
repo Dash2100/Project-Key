@@ -4,9 +4,9 @@
 
 ## App Sandbox
 
-輸入法和設定 App 都啟用 App Sandbox，語音子程序繼承輸入法的限制。兩個 App 都能連線查詢更新，設定 App 也會下載模型。只有輸入法可在使用者授權後錄音。
+輸入法和設定 App 都啟用 App Sandbox，語音子程序繼承輸入法的限制。輸入法與語音子程序沒有對外網路權限。輸入法啟動時及每天透過獨立的沙盒 XPC 服務查詢更新，設定 App 可下載更新及語音模型。只有輸入法可在使用者授權後錄音。
 
-兩個 App 透過沙盒例外共用 `org.projectkey.SharedSettings` 偏好設定和 `~/Library/Application Support/ProjectKey/` 下的詞庫、學習紀錄與模型。輸入法可讀取 `~/Applications/Project Key 設定.app/`，設定 App 可讀取 `~/Library/Input Methods/ProjectKey.app/`。更新時，設定 App 會下載並核對安裝套件的 SHA-256，再交由 macOS 安裝程式完成安裝。
+兩個 App 透過沙盒例外共用 `org.projectkey.SharedSettings` 偏好設定和 `~/Library/Application Support/ProjectKey/` 下的詞庫、學習紀錄與模型。輸入法可讀取 `~/Applications/Project Key 設定.app/`，設定 App 可讀取 `~/Library/Input Methods/ProjectKey.app/`。XPC 服務使用 Sparkle 2 驗證更新清單簽章和套件版本。設定 App 依清單核對下載套件的 SHA-256，再交由 macOS 安裝程式完成安裝。
 
 ## 建置與安裝
 
@@ -42,3 +42,11 @@ platforms/macos/install.sh   # 安裝到 ~/Library/Input Methods 並向系統註
 - `ProjectKey --preview <資料夾>`：將候選視窗數個狀態繪製為 PNG 供設計檢查。
 - `ProjectKey --selftest`：檢查模型載入與基本組字。
 - 目前僅編譯本機架構（未產出 Universal binary）。
+
+## 模型與更新發版
+
+選字模型隨 macOS 版本發行。舊版下載的 `models/` 目錄會保留，但不再載入。黑熊及 Qwen 語音模型仍由設定 App 分別下載至 `blackbear/` 和 `speech/`，可個別移除。
+
+首次發版前，使用建置後的 `build/sparkle/bin/generate_keys --account ProjectKey` 建立專用金鑰並安全備份。用同一帳號的 `-x` 選項匯出私鑰，將檔案內容存為 GitHub Actions secret `SPARKLE_PRIVATE_KEY`，不要提交私鑰。後續版本須沿用同一把金鑰。發版流程從私鑰導出公鑰，在公證完成後簽署套件及 `appcast.xml`，一併上傳到 GitHub Releases。背景檢查只讀取最新正式版的清單。
+
+本機建置可將 `generate_keys --account ProjectKey -p` 的結果設為 `SPARKLE_PUBLIC_KEY`。未設定時無法驗證更新，仍可從 GitHub 手動下載。XPC 只使用 Sparkle 的資訊查詢，安裝由使用者在 macOS 安裝程式中確認，保留目前使用者的安裝位置。

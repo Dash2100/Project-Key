@@ -29,6 +29,7 @@ jobs:
       - run: platforms/macos/build.sh
         env:
           PROJECTKEY_LLAMA: ${{ github.workspace }}/llama.cpp
+      - run: python3 platforms/macos/Tests/UpdateServiceTest.py
       - run: platforms/macos/build/ProjectKey.app/Contents/MacOS/ProjectKey --selftest
       - name: Package macOS artifact
         run: |

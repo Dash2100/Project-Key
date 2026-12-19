@@ -481,7 +481,7 @@ struct SettingsForm: View {
   @StateObject private var tabPermissions = TabPermissionState()
   @StateObject private var microphones = MicrophoneList()
   @AppStorage(PKMicrophoneKey) private var microphone = ""
-  @ObservedObject var models: ModelsUpdater
+  let models: PKModels
   // The speech models PKSpeechModelKey chooses between, in its order.
   @ObservedObject var blackBear: ModelsUpdater
   @ObservedObject var qwen: ModelsUpdater
@@ -685,7 +685,7 @@ struct SettingsForm: View {
   private var newerReleaseNotes: ChangelogRelease? {
     let target: String
     switch update {
-    case .available(let version, _), .installable(let version, _): target = version
+    case .installable(let version, _): target = version
     default: return nil
     }
     return releases.first { $0.version == target }
@@ -693,9 +693,7 @@ struct SettingsForm: View {
 
   private func runUpdateCheck() async {
     update = .checking
-    let result = await checkForUpdate()
-    update = result.state
-    if !result.releases.isEmpty { releases = result.releases }
+    update = await checkForUpdate()
   }
 
   private var englishLabel: Color { englishMode ? .primary : Color(nsColor: .disabledControlTextColor) }
@@ -734,7 +732,10 @@ struct SettingsForm: View {
     .frame(width: min(940, (NSScreen.main?.visibleFrame.width ?? 972) - 32),
            height: min(740, (NSScreen.main?.visibleFrame.height ?? 788) - 48))
     .task { await runUpdateCheck() }
-    .task { await models.check() }
+    .task {
+      let history = await releaseHistory()
+      if !history.isEmpty { releases = history }
+    }
     .task {
       if blackBear.supported {
         await blackBear.check()
@@ -1287,7 +1288,7 @@ struct SettingsForm: View {
               case .current:
                 Text(ui("已是最新版本 v") + currentVersion).font(.headline)
                 Text(ui("目前沒有可用的更新")).font(.caption).foregroundStyle(.secondary)
-              case .available(let version, _), .installable(let version, _):
+              case .installable(let version, _):
                 Text(ui("有新版本可更新 v") + version).font(.headline)
                 Text(ui("目前版本 v") + currentVersion + " · " + ui(isHomebrewCaskInstalled() ? "由 Homebrew 管理" : "直接安裝（pkg／zip）"))
                   .font(.caption).foregroundStyle(.secondary)
@@ -1310,8 +1311,6 @@ struct SettingsForm: View {
               ProgressView().controlSize(.small)
             case .current:
               Button(ui("檢查更新")) { Task { await runUpdateCheck() } }
-            case .available(let version, let page):
-              Link(ui("下載") + " " + version, destination: page)
             case .installable(let version, let file):
               if isHomebrewCaskInstalled() {
                 Button(ui(copiedBrewCommand ? "已複製 brew 指令" : "複製 brew 指令")) {
@@ -1353,7 +1352,7 @@ struct SettingsForm: View {
           Text(ui("自動檢查更新"))
           Text(ui("每日在背景檢查新版本，有更新時於輸入法選單提示"))
         }
-        LabeledContent(ui("選字模型")) { ModelsState(updater: models) }
+        LabeledContent(ui("選字模型")) { Text(ui(bundledModelStatus(models))) }
       }
       if !releases.isEmpty {
         Section(ui("歷史更新紀錄")) {
@@ -1446,7 +1445,7 @@ struct SettingsForm: View {
           }
           Button(ui("取消"), role: .cancel) {}
         } message: {
-          Text(ui("設定將改回預設值。「一併刪除資料」另刪除自訂詞、排除詞、選字紀錄與打字統計，無法復原；下載的選字模型保留。"))
+          Text(ui("設定將改回預設值。「一併刪除資料」另刪除自訂詞、排除詞、選字紀錄與打字統計，無法復原；下載的語音模型保留。"))
         }
       }
     }
@@ -1805,13 +1804,11 @@ private let currentVersion = PKInputMethodBundle()?.object(forInfoDictionaryKey:
 
 private enum UpdateState {
   case checking, current, failed
-  case available(String, URL)                  // only its page: the release has no macOS package GitHub gives a SHA-256 for
   case installable(String, ModelsUpdater.File)  // its macOS package
   case installing(Double)                       // the fraction downloaded; 1 while it is put in place
   case installerOpened, installFailed
 }
 
-// The newest GitHub release, which brew and scoop install from. A newer one is offered as an update.
 // 主題色's or 切換提示色's swatches: (for 切換提示色, 跟隨主題色 and 白,) 跟隨系統, the presets
 // (PanelMetrics.h's), and 自訂, which opens the color panel.
 private struct ThemeColors: View {
@@ -2038,7 +2035,6 @@ private struct GitHubReleaseEntry: Decodable {
   let html_url: URL
   let published_at: String?
   let body: String?
-  let assets: [ModelsUpdater.File]
 }
 
 private func cleanMarkdownInline(_ input: String) -> String {
@@ -2105,27 +2101,36 @@ private func parseZhHantReleaseBody(_ body: String, version: String, date: Strin
   return ChangelogRelease(version: version, date: date, summary: summary, url: url, sections: sections)
 }
 
-private func checkForUpdate() async -> (state: UpdateState, releases: [ChangelogRelease]) {
+private func checkForUpdate() async -> UpdateState {
+  await withCheckedContinuation { continuation in
+    PKCheckRelease { version, digest, size in
+      guard let version else { return continuation.resume(returning: .failed) }
+      guard !version.isEmpty else { return continuation.resume(returning: .current) }
+      let name = "ProjectKey-\(version)-macos.pkg"
+      guard let digest, let size,
+            let url = URL(string: "https://github.com/KoukeNeko/Project-Key/releases/download/v\(version)/\(name)") else {
+        return continuation.resume(returning: .failed)
+      }
+      continuation.resume(returning: .installable(version, .init(name: name, size: size.int64Value,
+        digest: "sha256:" + digest, browser_download_url: url)))
+    }
+  }
+}
+
+private func releaseHistory() async -> [ChangelogRelease] {
   let api = URL(string: "https://api.github.com/repos/KoukeNeko/Project-Key/releases?per_page=30")!
   guard let (data, response) = try? await URLSession.shared.data(for: requestWithUserAgent(api)),
         (response as? HTTPURLResponse)?.statusCode == 200,
         let entries = try? JSONDecoder().decode([GitHubReleaseEntry].self, from: data) else {
-    return (.failed, [])
+    return []
   }
   let appReleases = entries.filter { !$0.draft && !$0.prerelease && $0.tag_name.hasPrefix("v") && !$0.tag_name.contains("-") }
-  guard let newest = appReleases.first else { return (.failed, []) }
-  let latest = String(newest.tag_name.dropFirst())
   let history: [ChangelogRelease] = appReleases.compactMap { entry in
     let ver = String(entry.tag_name.dropFirst())
     let date = String((entry.published_at ?? "").prefix(10))
     return parseZhHantReleaseBody(entry.body ?? "", version: ver, date: date, url: entry.html_url.absoluteString)
   }
-  guard latest.compare(currentVersion, options: .numeric) == .orderedDescending else { return (.current, history) }
-  // Only a verified package can be handed off to Installer.
-  if let pkg = newest.assets.first(where: { $0.name == "ProjectKey-\(latest)-macos.pkg" && $0.digest != nil }) {
-    return (.installable(latest, pkg), history)
-  }
-  return (.available(latest, newest.html_url), history)
+  return history
 }
 
 // Keep the verified package available until Installer has finished reading it.
@@ -2152,12 +2157,11 @@ private func installUpdate(_ file: ModelsUpdater.File, progress: @escaping @Main
   }
 }
 
-// Models (tools/bigram-trainer) newer than the ones in use, from the GitHub releases
-// fetch-models.sh publishes as models-YYYY-MM-DD, downloaded when the user asks or by the welcome
-// window; the advanced model (core/engine/AdvancedModel.h) from advanced-YYYY-MM-DD releases and the
-// speech model (core/engine/speech/SpeechModel.h) from speech-YYYY-MM-DD ones, which can also be removed.
-// GitHub gives each file's SHA-256. One of each for all settings and welcome windows, so a download
-// outlives the window.
+func bundledModelStatus(_ models: PKModels) -> String {
+  models.loaded ? (models.version.isEmpty ? "已安裝" : models.version) : "未安裝"
+}
+
+// Speech downloads outlive individual settings windows.
 @MainActor
 final class ModelsUpdater: ObservableObject {
   struct Release {
@@ -2176,76 +2180,43 @@ final class ModelsUpdater: ObservableObject {
   }
 
   // speech: in its folder, SpeechFolder's (core/engine/controller/Controller.h), from <folder>-YYYY-MM-DD releases.
-  enum Kind: Equatable { case models, speech(String) }
-
-  private static var shared: ModelsUpdater?
   private static var sharedSpeech: [String: ModelsUpdater] = [:]
 
-  static func shared(for models: PKModels) -> ModelsUpdater {
-    if let shared { return shared }
-    let made = ModelsUpdater(models: models)
-    shared = made
-    return made
-  }
   static func speech(_ folder: String, for models: PKModels) -> ModelsUpdater {
     if let made = sharedSpeech[folder] { return made }
-    let made = ModelsUpdater(models: models, kind: .speech(folder))
+    let made = ModelsUpdater(models: models, folder: folder)
     sharedSpeech[folder] = made
     return made
   }
   @Published private(set) var state = State.current
   private let models: PKModels
-  private let kind: Kind
+  private let folder: String
 
-  init(models: PKModels, kind: Kind = .models) {
+  private init(models: PKModels, folder: String) {
     self.models = models
-    self.kind = kind
+    self.folder = folder
   }
 
-  private var prefix: String {
-    switch kind {
-    case .models: "models-"
-    case .speech(let folder): folder + "-"
-    }
-  }
-  private var required: [String] {
-    switch kind {
-    case .models: ["data.txt", "bigram.bin", "chars.bin"]
-    case .speech: ["speech.gguf", "speech-encoder.gguf"]
-    }
-  }
+  private var prefix: String { folder + "-" }
+  private let required = ["speech.gguf", "speech-encoder.gguf"]
   var hasInstalledVersion: Bool { !version.isEmpty }
-  private var version: String {
-    switch kind {
-    case .models: models.version
-    case .speech(let folder): models.speechVersion(in: folder)
-    }
-  }
-  private var downloads: URL {
-    switch kind {
-    case .models: models.downloads
-    case .speech(let folder): models.speechDownloads(in: folder)
-    }
-  }
-  // The advanced and speech models' rows are shown only where the input method can run what they download.
-  var supported: Bool { kind == .models || models.advancedSupported }
+  private var version: String { models.speechVersion(in: folder) }
+  private var downloads: URL { models.speechDownloads(in: folder) }
+  var supported: Bool { models.advancedSupported }
   var removable: Bool {
     if case .downloading(_) = state { return false }
-    return kind != .models && (!version.isEmpty || incomplete)
+    return (!version.isEmpty || incomplete)
   }
 
   var incomplete: Bool {
-    guard kind != .models, let entries = try? FileManager.default.contentsOfDirectory(atPath: downloads.path) else { return false }
+    guard let entries = try? FileManager.default.contentsOfDirectory(atPath: downloads.path) else { return false }
     return entries.contains { $0.range(of: #"^\d{4}-\d{2}-\d{2}\.partial$"#, options: .regularExpression) != nil }
   }
 
   // What the row says while nothing newer is offered.
   var installed: String {
-    if kind != .models {
-      if !version.isEmpty { return "已下載 " + version }
-      return incomplete ? "下載未完成" : "未下載"
-    }
-    return models.loaded ? (models.version.isEmpty ? "已安裝" : models.version) : "未安裝"
+    if !version.isEmpty { return "已下載 " + version }
+    return incomplete ? "下載未完成" : "未下載"
   }
 
   func check() async {
@@ -2263,7 +2234,7 @@ final class ModelsUpdater: ObservableObject {
     guard let (data, response) = try? await URLSession.shared.data(for: requestWithUserAgent(api)),
           (response as? HTTPURLResponse)?.statusCode == 200,
           let releases = try? JSONDecoder().decode([GitHubRelease].self, from: data) else {
-      if kind != .models && version.isEmpty { state = .checkFailed }
+      if version.isEmpty { state = .checkFailed }
       return
     }
     // The metadata is fetched: the date and file names become paths, so they must stay inside the folder.
@@ -2276,7 +2247,7 @@ final class ModelsUpdater: ObservableObject {
           && required.allSatisfy { name in release.assets.contains { $0.name == name && $0.digest != nil && isSafe($0) } }
     }
     guard let newest = complete.max(by: { $0.tag_name < $1.tag_name }) else {
-      if kind != .models && version.isEmpty { state = .checkFailed }
+      if version.isEmpty { state = .checkFailed }
       return
     }
     let date = String(newest.tag_name.dropFirst(prefix.count))
@@ -2294,8 +2265,7 @@ final class ModelsUpdater: ObservableObject {
     return Darwin.open(downloads.path + ".lock", O_CREAT | O_RDWR | O_CLOEXEC | O_EXLOCK | O_NONBLOCK, 0o600)
   }
 
-  // Removes every advanced or speech model downloaded and has the input method drop it, then offers the
-  // newest again; false when one could not be removed.
+  // Remove only this speech model’s versions, then refresh its download offer.
   func remove() async -> Bool {
     let lock = lockDownloads()
     guard lock >= 0 else { return false }
@@ -2348,12 +2318,8 @@ final class ModelsUpdater: ObservableObject {
         } else {
           try fileManager.moveItem(at: partial, to: target)
         }
-        if kind != .models {
-          models.reloadAdvanced()  // it loads in the background; a file it cannot load leaves the walk's choices
-          state = .current
-        } else {
-          state = models.reload() ? .current : .failed
-        }
+        models.reloadAdvanced()
+        state = .current
       } catch {
         try? fileManager.removeItem(at: partial)
         state = .failed
@@ -2747,8 +2713,7 @@ final class SettingsFormFactory: NSObject {
   }
 
   @MainActor @objc static func makeView(clearChoices: @escaping () -> Void, models: PKModels) -> NSView {
-    let updater = ModelsUpdater.shared(for: models)
-    let view = NSHostingView(rootView: SettingsForm(models: updater, blackBear: ModelsUpdater.speech("blackbear", for: models),
+    let view = NSHostingView(rootView: SettingsForm(models: models, blackBear: ModelsUpdater.speech("blackbear", for: models),
                                                     qwen: ModelsUpdater.speech("speech", for: models),
                                                     clearChoices: clearChoices).defaultAppStorage(PKDefaults()))
     // The window takes its toolbar and title from the split view, as a SwiftUI window would.
@@ -3064,7 +3029,7 @@ private let interfaceMessages: [String: [String]] = [
   "恢復設定": ["恢复设置", "Reset settings", "設定をリセット"],
   "一併刪除資料": ["一并删除数据", "Also delete data", "データも削除"],
   "恢復原廠設定？": ["恢撤销厂设置？", "Restore default settings?", "設定を初期状態に戻しますか？"],
-  "設定將改回預設值。「一併刪除資料」另刪除自訂詞、排除詞、選字紀錄與打字統計，無法復原；下載的選字模型保留。": ["设置将改回默认值。“一并删除数据”另删除自定义词、排除词、选字记录与打字统计，无法撤销；下载的选字模型保留。", "Settings will return to their defaults. “Also delete data” permanently deletes custom and excluded words, selection history and typing statistics. Downloaded models are kept.", "設定を初期状態に戻します。「データも削除」を選ぶと登録単語、除外単語、選択履歴、入力統計も削除され、復元できません。ダウンロード済みのモデルは残ります。"],
+  "設定將改回預設值。「一併刪除資料」另刪除自訂詞、排除詞、選字紀錄與打字統計，無法復原；下載的語音模型保留。": ["设置将改回默认值。“一并删除数据”另删除自定义词、排除词、选字记录与打字统计，无法撤销；下载的语音模型保留。", "Settings will return to their defaults. “Also delete data” permanently deletes custom and excluded words, selection history and typing statistics. Downloaded speech models are kept.", "設定を初期状態に戻します。「データも削除」を選ぶと登録単語、除外単語、選択履歴、入力統計も削除され、復元できません。ダウンロード済みの音声モデルは残ります。"],
   "重設": ["重置", "Reset", "リセット"],
   "取消": ["取消", "Cancel", "キャンセル"],
   "好": ["确定", "OK", "OK"],

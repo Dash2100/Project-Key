@@ -92,6 +92,13 @@ jobs:
             echo "::warning::the certificate has no Developer ID Installer identity: the pkg goes out unsigned and not notarized"
           fi
           echo "$ASC_KEY" | base64 --decode > "$RUNNER_TEMP/AuthKey.p8"
+      - name: Derive Sparkle verification key
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          : "${SPARKLE_PRIVATE_KEY:?Configure the Sparkle signing key before releasing}"
+          public=$(printf '%s\n' "$SPARKLE_PRIVATE_KEY" | swift platforms/macos/Sources/Updater/PublicKey.swift)
+          echo "SPARKLE_PUBLIC_KEY=$public" >> "$GITHUB_ENV"
       - run: platforms/macos/build.sh --require-models
         env:
           PROJECTKEY_LLAMA: ${{ github.workspace }}/llama.cpp
@@ -118,12 +125,17 @@ jobs:
         run: |
           xcrun notarytool submit ProjectKey-*-macos.pkg --key "$RUNNER_TEMP/AuthKey.p8" --key-id "$KEY_ID" --issuer "$ISSUER" --wait
           xcrun stapler staple ProjectKey-*-macos.pkg
+      - name: Sign final package and update feed
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: platforms/macos/appcast.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: macos
           path: |
             ProjectKey-*-macos.zip
             ProjectKey-*-macos.pkg
+            appcast.xml
 
   windows:
     needs: version
@@ -341,13 +353,13 @@ jobs:
             done < SHA256SUMS
           } >> notes.md
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" ProjectKey-*.zip ProjectKey-*-setup.exe ProjectKey-*.pkg *.pkg.tar.zst *.opensuse-*.rpm SHA256SUMS platforms/linux/install.sh --clobber
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" ProjectKey-*.zip ProjectKey-*-setup.exe ProjectKey-*.pkg *.pkg.tar.zst *.opensuse-*.rpm SHA256SUMS appcast.xml platforms/linux/install.sh --clobber
             if [ -f "$notes" ]; then gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file notes.md; fi
           else
             flags=()
             if [ "$PRERELEASE" = true ]; then flags=(--prerelease --latest=false); fi
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Project Key ${TAG#v}" "${flags[@]}" \
-              "${from[@]}" ProjectKey-*.zip ProjectKey-*-setup.exe ProjectKey-*.pkg *.pkg.tar.zst *.opensuse-*.rpm SHA256SUMS platforms/linux/install.sh
+              "${from[@]}" ProjectKey-*.zip ProjectKey-*-setup.exe ProjectKey-*.pkg *.pkg.tar.zst *.opensuse-*.rpm SHA256SUMS appcast.xml platforms/linux/install.sh
           fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

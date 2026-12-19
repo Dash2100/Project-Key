@@ -69,15 +69,14 @@ FOUNDATION_EXPORT NSString *const PKDictationKeyCodeKey;   // 語音輸入鍵: k
 FOUNDATION_EXPORT NSString *const PKDictationModifiersKey; // 語音輸入鍵: NSEventModifierFlags (default 0)
 FOUNDATION_EXPORT NSString *const PKMicrophoneKey;         // 麥克風: the name of the one dictation records from (Microphone::Names); none for the default
 FOUNDATION_EXPORT NSString *const PKSpeechModelKey;        // 語音模型: 0 台灣黑熊 BlackBear-ASR, 1 Qwen3-ASR (Setting::kSpeechModel)
-FOUNDATION_EXPORT NSString *const PKCheckForUpdatesKey;    // the input method asks GitHub for a newer release daily, offered in its menu
+FOUNDATION_EXPORT NSString *const PKCheckForUpdatesKey;    // the update service checks for a newer release daily, offered in its menu
 
-// The dictionary and context models the engine uses, and where the settings window puts a
-// newer release for it (core/engine/model/Models.h).
+FOUNDATION_EXPORT void PKCheckRelease(void (^completion)(NSString *_Nullable, NSString *_Nullable, NSNumber *_Nullable));
+
+// Bundled selection models and optional speech downloads.
 @protocol PKModels <NSObject>
 @property(readonly, copy) NSString *version;  // models-version.txt of the models in use; empty when they have none
 @property(readonly) BOOL loaded;              // bigram.bin and chars.bin are in use
-@property(readonly, copy) NSURL *downloads;
-- (BOOL)reload;  // switches to the newest release in downloads; NO when it cannot be loaded
 // The speech models for dictation (core/engine/speech/SpeechModel.h), each downloaded apart from them into
 // its own folder (SpeechFolder in core/engine/controller/Controller.h) as they are; nothing bundles them.
 @property(readonly) BOOL advancedSupported;  // this input method was built with llama.cpp (speech model)
@@ -92,7 +91,7 @@ FOUNDATION_EXPORT NSString *const PKInputMethodBundleID;
 FOUNDATION_EXPORT NSString *const PKSettingsAppBundleID;
 // What the settings app and input method post to each other, as distributed notifications.
 FOUNDATION_EXPORT NSString *const PKClearChoicesNotification;  // after removing personal.txt
-FOUNDATION_EXPORT NSString *const PKReloadModelsNotification;  // after downloading models, or the advanced model or removing it
+FOUNDATION_EXPORT NSString *const PKReloadModelsNotification;  // after a speech model download, removal or selection change
 FOUNDATION_EXPORT NSString *const PKSyncTabInterceptNotification;      // settings toggled TabIntercept
 FOUNDATION_EXPORT NSString *const PKQueryTabPermissionNotification;    // settings app asks ProjectKey.app for permission state
 FOUNDATION_EXPORT NSString *const PKRequestTabPermissionNotification;  // settings app asks ProjectKey.app to prompt macOS permissions
