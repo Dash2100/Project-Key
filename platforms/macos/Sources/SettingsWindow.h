@@ -147,7 +147,7 @@ FOUNDATION_EXPORT BOOL PKIsInputMethodRunning(void);
 FOUNDATION_EXPORT BOOL PKAccessibilityGranted(void);
 FOUNDATION_EXPORT BOOL PKTabEventTapActive(void);
 FOUNDATION_EXPORT NSURL *_Nullable PKInputMethodBundleURL(void);
-FOUNDATION_EXPORT void PKStartTabInterceptService(void);
+FOUNDATION_EXPORT void PKStartInputServices(void);
 FOUNDATION_EXPORT void PKRequestTabPermissions(void);
 FOUNDATION_EXPORT void PKNotifyTabInterceptChanged(void);
 FOUNDATION_EXPORT void PKQueryTabPermissions(void);

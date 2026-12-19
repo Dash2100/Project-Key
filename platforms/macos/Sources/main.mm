@@ -282,9 +282,9 @@ int main(int argc, const char *argv[]) {
     }
     [NSApplication sharedApplication];
     [PKSettingsWindow registerDefaults];
-    // Start Tab interception observers at launch so Project Key 設定.app can query or request
+    // Start microphone and Tab observers at launch so Project Key 設定.app can query or request
     // permissions even before the first IMK typing session initializes SharedEnvironment().
-    PKStartTabInterceptService();
+    PKStartInputServices();
     PKAppDelegate *delegate = [[PKAppDelegate alloc] init];  // NSApp holds its delegate weakly
     NSApp.delegate = delegate;
     if (!IsInputSourceEnabled(bundle.bundleIdentifier)) PKLaunchSettingsApp(YES);

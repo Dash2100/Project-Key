@@ -20,7 +20,14 @@
 	<array>
 		<string>/Applications/Project Key 設定.app/</string>
 	</array>
-	<!-- The hardened runtime blocks the microphone (core/engine/speech/Microphone.h) without it. -->
+	<!-- Allow IMKServer to register only the InputMethodConnectionName in Info.plist. -->
+	<key>com.apple.security.temporary-exception.mach-register.global-name</key>
+	<array>
+		<string>org.projectkey.inputmethod.ProjectKey_Connection</string>
+	</array>
+	<!-- Microphone capture under App Sandbox and the hardened runtime, respectively. -->
+	<key>com.apple.security.device.microphone</key>
+	<true/>
 	<key>com.apple.security.device.audio-input</key>
 	<true/>
 </dict>

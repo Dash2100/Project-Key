@@ -839,7 +839,7 @@ int main() {
     assert(![controller handleInterceptedTabWithShift:NO]);
 
     // Bare test executables have no bundle identifier: Tab intercept service stays inactive.
-    PKStartTabInterceptService();
+    PKStartInputServices();
     assert(!PKTabEventTapActive());
 
     // Hotkey matching helpers: lone modifiers (distinguishing left/right), function keys, and combos.

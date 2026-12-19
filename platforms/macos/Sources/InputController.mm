@@ -755,9 +755,6 @@ ProjectKey::Environment &SharedEnvironment() {
         ProjectKey::DiagLog::Shared().record(ProjectKey::DiagEvent::kReloadModels);
         Dictation::Shared().sync(env->settings->flag(ProjectKey::Setting::kDictation));
       }];
-      [center addObserverForName:PKQueryMicrophonesNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *) {
-        PublishMicrophones();
-      }];
       TabEventTap::Shared().startObservers();
     }
     static DefaultsSettings settings;
@@ -1811,7 +1808,12 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
 
 @end
 
-void PKStartTabInterceptService(void) {
+void PKStartInputServices(void) {
+  // Settings may ask for devices before the first IMK session creates SharedEnvironment.
+  [NSDistributedNotificationCenter.defaultCenter addObserverForName:PKQueryMicrophonesNotification
+      object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *) {
+        PublishMicrophones();
+      }];
   TabEventTap::Shared().startObservers();
 }
 
