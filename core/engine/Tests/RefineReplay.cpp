@@ -1,7 +1,8 @@
 // Replays Zhuyin keys (tools/fair-eval's, one sentence a line, standard layout) through Controller as a front end
 // that reranks in the background does (Environment::refines): the keys come one right after another, each followed
 // by the front end's refine(), so the reranks of all but the last are mostly dropped, and Enter waits for the last
-// (Controller::settleRefine). Prints what each Enter sent and how long it took, a tab between them.
+// (Controller::settleRefine). Prints what each Enter sent and how long it took, a tab between them, and on stderr
+// how long the tone keys (with their refine()) and the Enters took.
 // With "sync", the front end reranks after each key in refine() instead, as before Environment::refines; with
 // "pause", Enter comes once the last rerank has shown.
 // With "cancel", it measures instead how long a rerank takes to stop once dropped (RefineCoordinator::cancelAndWait),
@@ -134,12 +135,16 @@ int main(int argc, char** argv) {
   auto runPosted = [&] {
     if (posted.exchange(false)) env.refines->deliver();
   };
-  std::vector<double> enters;
+  std::vector<double> enters, tones;
   for (std::string line; std::getline(std::cin, line);) {
     for (char key : line) {
       runPosted();
+      auto start = Clock::now();
       controller.handleKey(KeyFor(key));
       if (controller.refinePending()) controller.refine();
+      if (key == ' ' || key == '3' || key == '4' || key == '6' || key == '7') {
+        tones.push_back(std::chrono::duration<double, std::milli>(Clock::now() - start).count());
+      }
     }
     if (mode == "pause") {
       env.refines->waitIdle();
@@ -156,6 +161,7 @@ int main(int argc, char** argv) {
     std::fflush(stdout);
     client.sent.clear();
   }
+  Report("tone", tones);
   Report("enter", enters);
   std::fprintf(stderr, "enter past 30 ms: %zu\n",
                static_cast<size_t>(std::count_if(enters.begin(), enters.end(), [](double ms) { return ms >= 30; })));

@@ -85,7 +85,7 @@ Controller::Controller(Environment& environment, Client& client, bool personal)
   makeComposer();
 }
 
-Controller::~Controller() { env_.refines->cancelAndWait(); }
+Controller::~Controller() { env_.refines->drop(refineGeneration_); }
 
 bool Controller::privateJapanese() const {
   return JapaneseModeActive(env_) && env_.settings->flag(Setting::kJapanesePrivate);
@@ -93,7 +93,7 @@ bool Controller::privateJapanese() const {
 
 void Controller::setPersonalEnabled(bool enabled) {
   if (personal_ == enabled) return;
-  env_.refines->cancelAndWait();
+  env_.refines->drop(refineGeneration_);
   personal_ = enabled;
   lastJapaneseText_.clear();
   lastJapaneseKana_.clear();
@@ -139,7 +139,7 @@ void Controller::makeComposer() {
                     japanese && env_.settings->flag(Setting::kJapaneseTraditional),
                     env_.models, env_.userPhrasesVersion};
   if (composer_ && next == spec_) return;
-  env_.refines->cancelAndWait();  // a rerank shows its result in the composer it was made from
+  env_.refines->drop(refineGeneration_);  // a rerank shows its result in the composer it was made from
   spec_ = next;
   japanese_ = japanese;
   mandarin_.reset();
@@ -265,7 +265,7 @@ void Controller::reset() {
   if (env_.typingStats) env_.typingStats->flush(true);
   forgetEnglishRun();
   dictation_.interrupt();
-  env_.refines->invalidate();
+  env_.refines->drop(refineGeneration_);
   composer_->clear();
   choosing_ = false;
   clearTransientState();
@@ -358,7 +358,8 @@ void Controller::refine() {
   // Not under an open candidate list, whose words are those of the text as it stands.
   if (choosing_) return;
   if (env_.refines->background() && (env_.refines->current(refineGeneration_) || submitRefine())) return;
-  if (composer_->refine()) refresh();
+  const bool pending = composer_->refinePending();
+  if (composer_->refine() || (pending && rowSegment_)) refresh();  // the row shown while typing is ranked anew
 }
 
 bool Controller::submitRefine() {
@@ -372,21 +373,19 @@ void Controller::onRefineReady(RefineCoordinator::Apply apply) {
   refineGeneration_ = 0;
   // As in refine(), and not once the composition is gone. The composer shows nothing if it changed meanwhile.
   if (choosing_ || composer_->isEmpty()) return;
-  if (apply()) refresh();
+  if (apply() || rowSegment_) refresh();
 }
 
 // In the background, the rerank waits kRefineJoinLimit at most, and the text goes as shown if it is not done;
-// either way nothing runs in the background after.
+// either way no result of it shows after.
 bool Controller::settleRefine() {
   if (!env_.refines->background()) return composer_->refine();
   if (env_.refines->current(refineGeneration_) || submitRefine()) {
-    RefineCoordinator::Apply apply = env_.refines->join(refineGeneration_, kRefineJoinLimit);
-    refineGeneration_ = 0;
-    if (apply) return apply();
-    env_.refines->cancelAndWait();
+    const uint64_t generation = std::exchange(refineGeneration_, 0);
+    if (RefineCoordinator::Apply apply = env_.refines->join(generation, kRefineJoinLimit)) return apply();
+    env_.refines->drop(generation);
     return false;
   }
-  env_.refines->cancelAndWait();
   return composer_->refine();  // nothing to rerank, or a composer that reranks only in refine()
 }
 
@@ -406,9 +405,9 @@ bool Controller::handleKeyEvent(const KeyEvent& original) {
   if (!env_.refines->background()) {
     if (!defersRefine()) refine();  // what the front end has not asked for yet: the key acts on the text as the sentence model has it
   } else if (defersRefine() || LeavesCompositionUnsent(original)) {
-    env_.refines->invalidate();  // its rerank is of the text before the key
+    env_.refines->drop(refineGeneration_);  // its rerank is of the text before the key
   } else if (choosing_) {
-    env_.refines->cancelAndWait();
+    env_.refines->drop(refineGeneration_);
   } else if (!MovesInCandidates(original) && settleRefine()) {
     refresh();
   }

@@ -3881,6 +3881,43 @@ int main(int argc, char** argv) {
       assert(backgroundCtrl.candidates() == listed && backgroundClient.marked == shown);
       EscapeAll(backgroundCtrl, backgroundClient);
     }
+    // The controllers of several apps share the Environment's coordinator. The newest rerank of all wins, a key
+    // drops only its own controller's, and a controller gone gets nothing, even of a rerank done before it went.
+    FakeClient firstClient, secondClient, thirdClient;
+    Controller first(background, firstClient), second(background, secondClient);
+    first.setDeferredRerank(true);
+    second.setDeferredRerank(true);
+    for (int round = 0; round < 50; round++) {
+      Type(first, "c.4vm03y4");
+      first.refine();
+      Type(second, "c.4vm03y4");
+      second.refine();  // in place of first's
+      settle();
+      assert(secondClient.marked == "候選自" && first.refinePending());
+      first.refine();
+      settle();
+      assert(firstClient.marked == "候選自" && !first.refinePending());
+      EscapeAll(first, firstClient);
+      EscapeAll(second, secondClient);
+
+      Type(first, "c.4vm03y4");
+      first.refine();
+      Type(second, "c.");  // starts a composition, then a reading key
+      settle();
+      assert(firstClient.marked == "候選自");
+      EscapeAll(first, firstClient);
+      EscapeAll(second, secondClient);
+
+      auto third = std::make_unique<Controller>(background, thirdClient);
+      third->setDeferredRerank(true);
+      Type(*third, "c.4vm03y4");
+      third->refine();
+      std::string shown = thirdClient.marked;
+      if (round % 2) background.refines->waitIdle();
+      third.reset();
+      settle();
+      assert(thirdClient.marked == shown);
+    }
   }
   // With digit picking, the row shown while typing is numbered and a digit takes its word; a digit
   // with nothing composed is the app's.

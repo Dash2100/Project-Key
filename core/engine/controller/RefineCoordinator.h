@@ -60,22 +60,24 @@ class RefineCoordinator {
     return generation != 0 && active_.load(std::memory_order_acquire) == generation;
   }
 
-  // Drops the queued and finished job, and makes a running one stale.
-  void invalidate() {
+  // Drops the job of `generation` if it is the newest, queued, running or finished: its ready is never called.
+  // Each controller drops only its own: the coordinator is the Environment's, shared by every controller. A
+  // stale job may outlive its controller: it reads only its lattice and the decoder it holds.
+  void drop(uint64_t generation) {
     std::lock_guard<std::mutex> lock(mutex_);
-    active_.fetch_add(1, std::memory_order_acq_rel);
-    queued_ = nullptr;
-    finished_ = nullptr;
-    ready_ = nullptr;
+    if (current(generation)) invalidate();
   }
   // Until no job is queued or runs: a stale one stops within one batch of the model's two layers.
   void waitIdle() {
     std::unique_lock<std::mutex> lock(mutex_);
     changed_.wait(lock, [&] { return !running_ && !queued_; });
   }
-  // Before what a job reads changes: the learned words, the lexicon, the composer it shows its result in.
+  // Every controller's job, before what any job reads changes: the learned words, the lexicon.
   void cancelAndWait() {
-    invalidate();
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      invalidate();
+    }
     waitIdle();
   }
 
@@ -105,6 +107,13 @@ class RefineCoordinator {
   }
 
  private:
+  void invalidate() {  // under mutex_
+    active_.fetch_add(1, std::memory_order_acq_rel);
+    queued_ = nullptr;
+    finished_ = nullptr;
+    ready_ = nullptr;
+  }
+
   void work() {
     std::unique_lock<std::mutex> lock(mutex_);
     for (;;) {

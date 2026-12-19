@@ -755,7 +755,9 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice, const CancelToken* c
   static const bool rerankAllKeys = std::getenv("PK_RERANK_ALL_KEYS") != nullptr;
   bool cascadeGated = lattice.readingShown && !lattice.isRomanized && !rerankAllKeys;
   bool multiUnit = path.size() > 1 || (path.size() == 1 && choices[path[0]].unitCount > 1) || n > 1;
-  if (deferRerank_ && !lattice.refining && sentences_ && !cascadeGated && (multiUnit || !sentenceBefore_.empty())) {
+  // Deferred, a walk leaves the sentence model, its cache included, to the refining decoder: even a lone
+  // syllable's words, ranked by it below.
+  if (deferRerank_ && !lattice.refining && sentences_ && !cascadeGated) {
     refinePending_ = true;
     cascadeGated = true;
   }

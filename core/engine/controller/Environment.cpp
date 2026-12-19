@@ -137,20 +137,19 @@ std::optional<std::pair<std::filesystem::file_time_type, std::uintmax_t>> FileSt
 }
 
 void ReloadLearning(Environment& env) {
-  env.refines->cancelAndWait();
-  if (ReloadLearningFile(env.userChoices, env.userChoicesPath, env.userChoicesStamp, env.userChoicesDirty) && env.userModel) {
+  RefineCoordinator* refines = env.refines.get();
+  if (ReloadLearningFile(env.userChoices, env.userChoicesPath, env.userChoicesStamp, env.userChoicesDirty, refines) && env.userModel) {
     *env.userModel = *NewUserModel();  // it may hold a deleted choice too
   }
-  if (ReloadLearningFile(env.pinyinUserChoices, PinyinUserChoicesPath(env), env.pinyinUserChoicesStamp, env.pinyinUserChoicesDirty) &&
+  if (ReloadLearningFile(env.pinyinUserChoices, PinyinUserChoicesPath(env), env.pinyinUserChoicesStamp, env.pinyinUserChoicesDirty, refines) &&
       env.pinyinUserModel) {
     *env.pinyinUserModel = *NewUserModel();
   }
-  ReloadLearningFile(env.personal, env.personalPath, env.personalStamp, env.personalDirty);
+  ReloadLearningFile(env.personal, env.personalPath, env.personalStamp, env.personalDirty, refines);
 }
 
 void ReloadUserPhrases(Environment& env) {
   if (env.userPhrasesPath.empty()) return;
-  env.refines->cancelAndWait();
   using Stamp = decltype(env.userPhrasesStamp);
   auto stampOf = FileStamp;
   Romanization romanization = RomanizationOf(KeyboardLayoutInUse(env));
@@ -159,6 +158,7 @@ void ReloadUserPhrases(Environment& env) {
     if (stamp == known && excludedStamp == excludedKnown && (lexicon.isJapanese() || romanization == env.userPhrasesRomanization)) return;
     known = stamp;
     excludedKnown = excludedStamp;
+    env.refines->cancelAndWait();  // the reranks in the background read the lexicon
     lexicon.loadUserPhrases(path, excludedPath, lexicon.isJapanese() ? Romanization::kNone : romanization);
     env.userPhrasesVersion++;
   };
