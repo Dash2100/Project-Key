@@ -153,6 +153,12 @@ int main() {
   assert(Protocol::ReadMessage(bytes, readMessage) && readMessage.type == Protocol::Request::kShift && readMessage.context == "abc");
   // A text service from before the wheel (1 byte less) gets no kScrolled.
   assert(readMessage.refines && !readMessage.place.scrolls);
+  // #73: a kShift says which Shift it is from; one without (an older text service's) may be either.
+  assert(Protocol::ShiftSide(readMessage.key) == ShiftKey::kEither);
+  Protocol::Message rightShift{Protocol::Request::kShift, {}, true};
+  rightShift.key.physicalKey = Protocol::kRightShiftCode;
+  Protocol::Message readRightShift;
+  assert(Protocol::ReadMessage(Protocol::WriteMessage(rightShift), readRightShift) && Protocol::ShiftSide(readRightShift.key) == ShiftKey::kRight);
   Protocol::Message scrolls{Protocol::Request::kPlace};
   scrolls.place.scrolls = true;
   Protocol::Message readScrolls;

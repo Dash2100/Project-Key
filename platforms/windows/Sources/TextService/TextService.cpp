@@ -84,6 +84,15 @@ UINT ResolveEventVk(WPARAM wParam, LPARAM lParam) {
   return ResolveVirtualKey(vk, scan, extended, IsDown(VK_RSHIFT), IsDown(VK_LSHIFT));
 }
 
+// A kShift's event: the Caps Lock state, and which Shift it is (Protocol::ShiftSide).
+KeyEvent ShiftEvent(WPARAM wParam, LPARAM lParam) {
+  KeyEvent k;
+  k.capsLock = (GetKeyState(VK_CAPITAL) & 1) != 0;
+  UINT vk = ResolveEventVk(wParam, lParam);
+  k.physicalKey = vk == VK_RSHIFT ? Protocol::kRightShiftCode : vk == VK_LSHIFT ? Protocol::kLeftShiftCode : 0;
+  return k;
+}
+
 bool IsSettingsRecording() {
   HWND fg = GetForegroundWindow();
   HWND active = GetActiveWindow();
@@ -555,11 +564,8 @@ void TextService::keyDown(ITfContext* context, WPARAM wParam, LPARAM lParam, BOO
         const auto mods = CurrentModifierKeys();
         if (mods.lctrl || mods.rctrl || mods.lalt || mods.ralt || mods.win)
           engine_.send({Protocol::Request::kOtherModifier});
-        else {
-          KeyEvent k;
-          k.capsLock = (GetKeyState(VK_CAPITAL) & 1) != 0;
-          request(context, {Protocol::Request::kShift, k, true});
-        }
+        else
+          request(context, {Protocol::Request::kShift, ShiftEvent(wParam, lParam), true});
       }
       return;
     case VK_CAPITAL:
@@ -623,9 +629,7 @@ void TextService::keyUp(ITfContext* context, WPARAM wParam, LPARAM lParam, BOOL*
     return;
   }
   if (wParam != VK_SHIFT || !context || keyboardDisabled(context)) return;
-  KeyEvent k;
-  k.capsLock = (GetKeyState(VK_CAPITAL) & 1) != 0;
-  request(context, {Protocol::Request::kShift, k, false});
+  request(context, {Protocol::Request::kShift, ShiftEvent(wParam, lParam), false});
 }
 
 thread_local TextService* TextService::dictatingService_ = nullptr;

@@ -765,14 +765,14 @@ bool RowEnabled(const Row& row, Value value) {
   if (key == "TraditionalChinese") return !onlyTraditional;
   if (key == "Simplified") return !onlySimplified;
   if (key == "SimplifiedToggle" || key == "SimplifiedKey") return canSwitchScript;
-  if (key == "ShiftToggle") return canShift;
+  if (key == "ShiftToggle" || key == "ShiftSide") return canShift;
   if (key == "ModePerApp") return canRemember;
   if (key == "DigitPicks") return hasPinyin && typingCandidates;
   if (key == "CompositionLimit" || key == "ShuangpinKeys") return hasPinyin;
   if (key == "BoBan") return hasZhuyin;
   if (key == "SpaceAction") return zhuyinSentence;
   if (key == "OmitTones") return canOmitTones;
-  if (key == "FuzzySounds") return chinese;
+  if (key == "FuzzySounds" || key == "HalfWidthPunctuation" || key == "CjkSpacing") return chinese;
   if (key == "Abbreviated" || key == "AssociatedPhrases" || key == "MixedInput") return chineseSentence;
   if (key == "KeypadPicks") return canPickByKeypad;
   if (key == kCustomSelectionKeys) return value("SelectionKeys") == "自訂";
@@ -924,6 +924,7 @@ inline const std::vector<Group>& Groups() {
            {Row::kToggle, "Abbreviated", "簡拼", "ㄨㄇ 成「我們」"},
            {Row::kToggle, "FuzzySounds", "近似音", "ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出"},
            {Row::kToggle, "MixedInput", "中英混打", "中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub"},
+           {Row::kToggle, "CjkSpacing", "中英間加空格", "送出時在中文與英文、數字之間加空格，如「用 GitHub 第 3 版」"},
        }, "語言"},
       {"英文", "Ａ",
        {
@@ -951,6 +952,7 @@ inline const std::vector<Group>& Groups() {
        {
            {Row::kHeading, "", "切換語言"},
            {Row::kToggle, "ShiftToggle", "單按 Shift 切換語言", "單按回到上次使用的語言，連按可輪流切換已啟用的語言"},
+           {Row::kChoice, "ShiftSide", "切換語言的 Shift", nullptr, {"左右皆可", "左 Shift", "右 Shift"}, {}, "ShiftToggle"},
            {Row::kHeading, "", "繁簡切換"},
            {Row::kToggle, "SimplifiedToggle", "快捷鍵切換繁簡", "繁體中文與簡體中文都啟用時可用"},
            {Row::kShortcut, "SimplifiedKey", "繁簡切換鍵", nullptr, {}, {}, "SimplifiedToggle"},
@@ -958,6 +960,7 @@ inline const std::vector<Group>& Groups() {
            {Row::kToggle, "FullWidthToggle", "Shift+Space 切換全形", "全形時英數與符號打成全形"},
            {Row::kHeading, "", "標點符號"},
            {Row::kChoice, "ControlPunctuation", "標點組合鍵", "中文模式下搭配標點鍵輸入全形標點；選 Ctrl 時，Shift+標點鍵輸入半形", {"Shift", "Ctrl"}},
+           {Row::kToggle, "HalfWidthPunctuation", "半形標點", "中文模式的 ，。（）＝ 等打成半形；「」、 不變"},
            {Row::kHeading, "", "表情符號"},
            {Row::kToggle, "EmojiList", "表情符號表"},
            {Row::kShortcut, "EmojiKey", "表情符號表鍵", nullptr, {}, {}, "EmojiList"},

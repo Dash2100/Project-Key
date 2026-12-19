@@ -38,6 +38,7 @@
 #include "engines/japanese/JapaneseComposer.h"
 #include "Mandarin/Mandarin.h"
 #include "controller/LearningStore.h"
+#include "controller/Typing.h"
 #include "model/LearningRecords.h"
 #include "common/PhraseFile.h"
 #include "common/Utf8.h"
@@ -1028,6 +1029,25 @@ int main(int argc, char** argv) {
     bool handled = controller.handleKey(Shifted(mark));
     assert(client.marked.empty() && HasSuffix(client.committed, handled ? word + mark : word));
   }
+  // #73 半形標點: a mark with a half-width form goes into the composition as it, for Ctrl's punctuation and
+  // Shift's; one without stays as it is, and the composition goes on after them.
+  settings.set(Setting::kHalfWidthPunctuation, 1);
+  {
+    Type(controller, "rup ");
+    std::string word = client.marked;
+    assert(controller.handleKey(control(",")) && controller.handleKey(control(".")) && controller.handleKey(control("'")));
+    assert(HasSuffix(client.marked, ",.、"));
+    settings.set(Setting::kControlPunctuation, 0);
+    assert(controller.handleKey(Shifted("<")) && controller.handleKey(Shifted(">")) && controller.handleKey(Press("=")) &&
+           controller.handleKey(Shifted("(")) && controller.handleKey(Shifted(")")) && controller.handleKey(Press("[")));
+    assert(HasSuffix(client.marked, ",.、,.=()「"));
+    Type(controller, "su3");
+    assert(client.marked.size() > word.size() + 12 && !HasSuffix(client.marked, "「"));
+    assert(controller.handleKey(Special(ProjectKey::Key::kReturn)));
+    assert(client.committed.find(word + ",.、,.=()「") != std::string::npos && client.marked.empty());
+    settings.set(Setting::kControlPunctuation, 1);
+  }
+  settings.remove(Setting::kHalfWidthPunctuation);
 
   auto sameAsShift = [&](auto setup, bool keepComposing = false) {
     settings.set(Setting::kControlPunctuation, 0);
@@ -1250,6 +1270,34 @@ int main(int argc, char** argv) {
   controller.handleShift(true);
   controller.reset();
   controller.handleShift(false);
+  assert(!controller.englishMode());
+
+  // #73: with the right Shift chosen, the left is only a Shift, as in a game that uses it; a Shift a
+  // platform cannot tell the side of still switches.
+  settings.set(Setting::kShiftSide, static_cast<int>(ShiftKey::kRight));
+  controller.handleShift(true, ShiftKey::kLeft);
+  controller.handleShift(false, ShiftKey::kLeft);
+  assert(!controller.englishMode());
+  controller.handleShift(true, ShiftKey::kRight);
+  controller.handleShift(false, ShiftKey::kRight);
+  assert(controller.englishMode());
+  // The left pressed while the right is held ends the tap.
+  controller.handleShift(true, ShiftKey::kRight);
+  controller.handleShift(true, ShiftKey::kLeft);
+  controller.handleShift(false, ShiftKey::kLeft);
+  controller.handleShift(false, ShiftKey::kRight);
+  assert(controller.englishMode());
+  TapShift(controller);
+  assert(!controller.englishMode());
+  settings.set(Setting::kShiftSide, static_cast<int>(ShiftKey::kLeft));
+  controller.handleShift(true, ShiftKey::kRight);
+  controller.handleShift(false, ShiftKey::kRight);
+  assert(!controller.englishMode());
+  controller.handleShift(true, ShiftKey::kLeft);
+  controller.handleShift(false, ShiftKey::kLeft);
+  assert(controller.englishMode());
+  TapShift(controller);
+  settings.remove(Setting::kShiftSide);
   assert(!controller.englishMode());
 
   // With each app's own mode, a focus brings back what its app left: 英 in one, 中 and full-width in
@@ -3416,6 +3464,16 @@ int main(int argc, char** argv) {
       assert(app.committed == sent && app.marked.empty());
     }
   }
+  // 中英間加空格 (#74): a space between Han and ASCII letters or digits, once; URLs and e-mail addresses untouched.
+  assert(CjkSpaced("這台iPhone很好用") == "這台 iPhone 很好用");
+  assert(CjkSpaced("支援ARM64架構") == "支援 ARM64 架構");
+  assert(CjkSpaced("第3版，使用v1.2.3") == "第 3 版，使用 v1.2.3");
+  assert(CjkSpaced("請看example.com.tw說明") == "請看 example.com.tw 說明");
+  assert(CjkSpaced("我用 GitHub。") == "我用 GitHub。" && CjkSpaced(CjkSpaced("CP值")) == "CP 值");
+  assert(CjkSpaced("https://example.com/中文2") == "https://example.com/中文2" && CjkSpaced("寄到a@b.tw給我") == "寄到a@b.tw給我");
+  assert(CjkSpaced("ＧＰＵ很快") == "ＧＰＵ很快");  // full-width letters are not ASCII
+  assert(CjkSpaced("CP值", "這台iPhone的") == " CP 值" && CjkSpaced("。", "的") == "。" && CjkSpaced("很好", "ok，") == "很好");
+
   // #40 over hundreds of sentences (MixedInput.tsv): test both continuous typing (zero |, zero selection,
   // zero Tab) and segment-by-segment candidate placement across abbreviated=0 and abbreviated=1.
   {
@@ -3483,9 +3541,14 @@ int main(int argc, char** argv) {
         return parts;
       };
 
-      // Mode A: Continuous typing (strip |, zero selection, zero Tab) in abbreviated=0.
+      // Mode A: Continuous typing (strip |, zero selection, zero Tab) in abbreviated=0; every other case with
+      // 中英間加空格 (#73, #74), which spaces what is sent.
       if (abbreviated == 0) {
+        bool spacing = false;
         for (const auto& [keys, word, sent] : cases) {
+          spacing = !spacing;
+          prefs.set(Setting::kCjkSpacing, spacing);
+          if (spacing) input.reset();  // the app's text starts anew, which it says by moving the caret
           app.committed.clear();
           std::string wholeKeys;
           wholeKeys.reserve(keys.size());
@@ -3497,12 +3560,27 @@ int main(int argc, char** argv) {
           std::string expected = sent;
           if (keys == "ok|ao6jp4wu6") expected = "OK沒問題";   // mixed-words.txt exact compound
           if (keys == "q9 5l4fu;3cjo4") expected = "拍照搶會";  // cjo4=ㄏㄨㄟˋ (C位 is runner-up #1)
+          if (spacing) expected = CjkSpaced(expected);
           if (app.committed != expected) {
             std::fprintf(stderr, "MixedInput continuous mismatch (abbr=0): keys='%s' got='%s' expected='%s'\n",
                          wholeKeys.c_str(), app.committed.c_str(), expected.c_str());
           }
           assert(app.committed == expected && app.marked.empty() && !local.englishMode);
         }
+        // Sending the whole sentence (as Tab does) spaces it too.
+        prefs.set(Setting::kCjkSpacing, 1);
+        prefs.set(Setting::kReturnAction, 1);
+        input.reset();
+        app.committed.clear();
+        type("ji3m/4github");
+        assert(input.handleKey(Special(ProjectKey::Key::kReturn)) && app.committed == "我用 GitHub");
+        // What is sent next is spaced from it, and so is a capital the app types after it.
+        type("ji3");
+        assert(input.handleKey(Special(ProjectKey::Key::kReturn)) && app.committed == "我用 GitHub 我");
+        type("K");
+        assert(app.committed == "我用 GitHub 我 K");
+        prefs.remove(Setting::kReturnAction);
+        prefs.remove(Setting::kCjkSpacing);
       }
 
       // Mode B: Segment-by-segment candidate placement & pure-Zhuyin safety in both abbreviated=0 and abbreviated=1.

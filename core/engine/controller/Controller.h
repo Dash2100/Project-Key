@@ -37,8 +37,9 @@ class Controller {
   // Pure in-memory check of whether a plain or shifted Tab may be consumed right now
   // (used by macOS's CGEventTap to avoid IPC on unrelated Tabs).
   bool willHandleTab(bool shift) const;
-  // Shift pressed or released: a press and release with no key in between switches 中/英.
-  void handleShift(bool down);
+  // Shift pressed or released: a press and release with no key in between switches 中/英, when it is
+  // the side Setting::kShiftSide allows.
+  void handleShift(bool down, ShiftKey key = ShiftKey::kEither);
   // Caps Lock pressed: switches 中/英 when Setting::kCapsLockToggle is on, or updates the A/a case indicator when off.
   void setCapsLock(bool on) { env_.capsLock = on; }
   void handleCapsLock(std::optional<bool> on = std::nullopt);
@@ -285,6 +286,9 @@ class Controller {
   // Text the composition put in the document, for what the user typed (Environment::personal).
   void learn(const std::string& committed);
   void rememberCommitted(const std::string& text);
+  // What a composition made, sent to the app and remembered as sent: in 中, spaced (Setting::kCjkSpacing), also
+  // from the text it sent just before, while the caret has stayed after it. learn() takes it as the composition had it.
+  void sendComposed(const std::string& text);
   // The rerank of the composition as shown, before its text is sent: whether that changed it.
   bool settleRefine();
   bool submitRefine();

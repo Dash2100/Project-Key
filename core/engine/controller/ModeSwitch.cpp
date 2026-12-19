@@ -161,10 +161,12 @@ void Controller::handleCapsLock(std::optional<bool> on) {
   }
 }
 
-void Controller::handleShift(bool down) {
+void Controller::handleShift(bool down, ShiftKey key) {
   if (down) dictation_.interrupt();
-  // A Shift tap switches between enabled languages.
-  if (!SwitchesMode(*env_.settings, Setting::kShiftToggle)) {
+  // A Shift tap switches between enabled languages; the other side's, with one side chosen, is only a Shift.
+  int side = env_.settings->get(Setting::kShiftSide);
+  bool switches = side == static_cast<int>(ShiftKey::kEither) || key == ShiftKey::kEither || static_cast<int>(key) == side;
+  if (!SwitchesMode(*env_.settings, Setting::kShiftToggle) || !switches) {
     shiftAlone_ = false;
   } else if (down) {
     shiftAlone_ = true;

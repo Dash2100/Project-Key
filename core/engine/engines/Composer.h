@@ -81,6 +81,9 @@ class Composer final : public IComposer {
   bool hasPunctuation(char key, bool control = false) const override {
     return impl_->hasPunctuation(key, control);
   }
+  std::string punctuationReading(char key, bool control = false) const override {
+    return impl_->punctuationReading(key, control);
+  }
   bool insertSymbols(const std::string& reading, const std::string& letters = "") override {
     return impl_->insertSymbols(reading, letters);
   }

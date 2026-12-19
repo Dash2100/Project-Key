@@ -649,13 +649,15 @@ void SettingsWindow::BuildInputs() {
   Bind(omitTones, L"OmitTones", false);
 
   Group(page, "中文共用");
-  auto abbreviated = Toggle(), fuzzySounds = Toggle(), mixedInput = Toggle();
+  auto abbreviated = Toggle(), fuzzySounds = Toggle(), mixedInput = Toggle(), cjkSpacing = Toggle();
   cards_[L"Abbreviated"] = AddCard(page, "簡拼", "ㄨㄇ 成「我們」", abbreviated);
   cards_[L"FuzzySounds"] = AddCard(page, "近似音", "ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出", fuzzySounds);
   cards_[L"MixedInput"] = AddCard(page, "中英混打", "中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub", mixedInput);
+  cards_[L"CjkSpacing"] = AddCard(page, "中英間加空格", "送出時在中文與英文、數字之間加空格，如「用 GitHub 第 3 版」", cjkSpacing);
   Bind(abbreviated, L"Abbreviated", false);
   Bind(fuzzySounds, L"FuzzySounds", false);
   Bind(mixedInput, L"MixedInput", true);
+  Bind(cjkSpacing, L"CjkSpacing", false);
 }
 
 void SettingsWindow::BuildEnglish() {
@@ -707,6 +709,8 @@ void SettingsWindow::BuildMode() {
   Group(page, "切換語言");
   auto shiftToggle = Toggle();
   cards_[L"ShiftToggle"] = AddCard(page, "單按 Shift 切換語言", "單按回到上次使用的語言，連按可輪流切換已啟用的語言", shiftToggle);
+  auto shiftSide = Combo({"左右皆可", "左 Shift", "右 Shift"});
+  cards_[L"ShiftSide"] = AddCard(page, "切換語言的 Shift", nullptr, shiftSide);
   Group(page, "繁簡切換");
   auto simplifiedToggle = Toggle();
   ToggleButton simplifiedKey;
@@ -719,6 +723,8 @@ void SettingsWindow::BuildMode() {
   Group(page, "標點符號");
   auto controlPunctuation = Combo({"Shift", "Ctrl"});
   AddCard(page, "標點組合鍵", "中文模式下搭配標點鍵輸入全形標點；選 Ctrl 時，Shift+標點鍵輸入半形", controlPunctuation);
+  auto halfWidthPunctuation = Toggle();
+  cards_[L"HalfWidthPunctuation"] = AddCard(page, "半形標點", "中文模式的 ，。（）＝ 等打成半形；「」、 不變", halfWidthPunctuation);
   Group(page, "表情符號");
   auto emojiList = Toggle();
   ToggleButton emojiKey;
@@ -732,10 +738,12 @@ void SettingsWindow::BuildMode() {
   cards_[L"TabSwitchesMode"] = AddCard(page, "轉換後切換語言", nullptr, tabSwitchesMode);
 
   Bind(shiftToggle, L"ShiftToggle");
+  Bind(shiftSide, L"ShiftSide", 0);
   Bind(simplifiedToggle, L"SimplifiedToggle", false);
   BindHotkey(simplifiedKey, kSimplifiedKeyValue, kSimplifiedModifiersValue, kDefaultSimplifiedVk, kDefaultSimplifiedMods, false);
   Bind(fullWidthToggle, L"FullWidthToggle");
   Bind(controlPunctuation, L"ControlPunctuation", 1);
+  Bind(halfWidthPunctuation, L"HalfWidthPunctuation", false);
   Bind(emojiList, L"EmojiList", false);
   // 表情符號表's description names the key that opens it.
   auto updateEmoji = [emojiList, emojiListCard, emojiKeyCard] {
@@ -1089,6 +1097,7 @@ void SettingsWindow::BindAvailability() {
     // The last language stays on; the Japanese layouts still switch.
     japanese_.Items().GetAt(0).as<ComboBoxItem>().IsEnabled(chinese);
     card(L"ShiftToggle").Enable(canShift);
+    card(L"ShiftSide").Enable(canShift && on(L"ShiftToggle"));
     card(L"JapanesePrivate").Show(japaneseOn);
     card(L"JapaneseTraditional").Show(japaneseOn);
     card(L"CapsLockToggle").Show(englishMode);
@@ -1106,6 +1115,8 @@ void SettingsWindow::BindAvailability() {
       card(L"Microphone").Enable(on(L"Dictation"));
     }
     card(L"FuzzySounds").Enable(chinese);
+    card(L"HalfWidthPunctuation").Enable(chinese);
+    card(L"CjkSpacing").Enable(chinese);
     card(L"EnglishPhraseFirst").Show(on(L"ZhuyinToEnglish"));
     card(L"TabSwitchesMode").Enable(englishMode && (on(L"ZhuyinToEnglish") || on(L"EnglishToZhuyin")));
     card(L"DigitPicks").Enable(hasPinyin && typingCandidates);
@@ -1122,7 +1133,7 @@ void SettingsWindow::BindAvailability() {
     card(L"ChoosingProof").Enable(doubtfulInput && !on(L"InputWindow"));
     card(L"RowWidth").Enable(combos_.at(L"Vertical").SelectedIndex() == 0);
   };
-  for (const wchar_t* name : {L"TraditionalChinese", L"Simplified", L"SimplifiedToggle", L"EnglishMode", L"BoBan", L"Abbreviated",
+  for (const wchar_t* name : {L"TraditionalChinese", L"Simplified", L"SimplifiedToggle", L"ShiftToggle", L"EnglishMode", L"BoBan", L"Abbreviated",
                               L"FullWidthToggle", L"Dictation", L"TypingCandidates", L"AssociatedPhrases", L"InputWindow",
                               L"ZhuyinToEnglish", L"EnglishToZhuyin", L"ShowModeBadge"}) {
     if (auto toggle = toggles_.find(name); toggle != toggles_.end()) toggle->second.Toggled([update](auto&&, auto&&) { update(); });

@@ -567,7 +567,7 @@ void Serve(HANDLE pipe) {
         case Protocol::Request::kKeyDown: recorder.reply.handled = controller->handleKey(message.key); break;
         case Protocol::Request::kShift:
           controller->setCapsLock(message.key.capsLock);
-          controller->handleShift(message.down);
+          controller->handleShift(message.down, Protocol::ShiftSide(message.key));
           break;
         case Protocol::Request::kCapsLock:
           controller->handleCapsLock(message.key.capsLock);
