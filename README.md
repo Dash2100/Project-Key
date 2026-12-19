@@ -1,4 +1,9 @@
 <p align="center">
+  <strong>Project Key Kaname Project（PKKP）</strong><br>
+  Project Key 的新架構研究計畫：目標對於降低按鍵延遲與記憶體用量，提升選字正確率。，將於不久的將來推出！！
+</p>
+
+<p align="center">
   <img alt="Project Key：整句「我們把舊的程式重構成模組」，可能選錯的「程式」以底線標出，下方為候選列" src=".github/assets/hero.png" width="780">
 </p>
 
