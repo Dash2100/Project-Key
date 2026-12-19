@@ -265,7 +265,7 @@ void Controller::reset() {
   if (env_.typingStats) env_.typingStats->flush(true);
   forgetEnglishRun();
   dictation_.interrupt();
-  env_.refines->drop(refineGeneration_);
+  dropRefine();
   composer_->clear();
   choosing_ = false;
   clearTransientState();

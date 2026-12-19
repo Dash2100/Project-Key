@@ -3936,6 +3936,31 @@ int main(int argc, char** argv) {
     settle();
     assert(rowClient.draws > draws && rowClient.marked == "候選自");
     EscapeAll(rowCtrl, rowClient);
+    // A rerank done while its field is out of focus is dropped, neither shown when it comes back nor sent by
+    // its Enter: the field reranks anew. Another field's rerank stays.
+    for (bool reranked : {false, true}) {  // the first Enter learns 候選自
+      Type(rowCtrl, "c.4vm03y4");
+      const std::string shown = rowClient.marked;
+      assert(reranked || shown == "候選字");
+      rowCtrl.refine();
+      background.refines->waitIdle();  // done, not yet delivered
+      rowCtrl.dropRefine();
+      settle();
+      assert(rowClient.marked == shown && rowCtrl.refinePending());
+      if (reranked) {
+        rowCtrl.refine();
+        settle();
+        assert(rowClient.marked == "候選自");
+      }
+      rowClient.committed.clear();
+      assert(rowCtrl.handleKey(Special(ProjectKey::Key::kReturn)) && rowClient.committed == "候選自");
+    }
+    Type(first, "c.4vm03y4");
+    first.refine();
+    rowCtrl.dropRefine();
+    settle();
+    assert(firstClient.marked == "候選自");
+    EscapeAll(first, firstClient);
   }
   // With digit picking, the row shown while typing is numbered and a digit takes its word; a digit
   // with nothing composed is the app's.

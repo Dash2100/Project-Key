@@ -1128,9 +1128,12 @@ class Engine : public fcitx::InputMethodEngineV2 {
     environment_.refines->setPost([this] {
       refineDispatcher_.schedule([this] {
         fcitx::InputContext* ic = refining_.get();
-        // Only into a field that is still there and focused; leaving one resets its controller, which drops the rerank.
-        if (!ic || !ic->hasFocus()) return;
-        Active active(ic->propertyFor(&factory_));
+        if (!ic) return;  // its controller went with it, and dropped the rerank
+        Session* session = ic->propertyFor(&factory_);
+        // Only into a focused field. Leaving one resets its controller, which drops the rerank; one out of focus
+        // without that drops it here, so that it is neither left waiting to show nor sent unseen by an Enter later.
+        if (!ic->hasFocus()) return session->controller.dropRefine();
+        Active active(session);
         environment_.refines->deliver();
       });
     });

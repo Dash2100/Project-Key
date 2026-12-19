@@ -97,6 +97,9 @@ class Controller {
   void setDeferredRerank(bool deferred);
   bool refinePending() const { return composer_->refinePending(); }
   void refine();
+  // Drops this controller's rerank, queued, running or done but not shown, where it is not to show (a field out of
+  // focus); refinePending() stays, so the next refine() or Enter reranks the composition anew.
+  void dropRefine() { env_.refines->drop(std::exchange(refineGeneration_, 0)); }
 
   bool isComposing() const { return !composer_->isEmpty(); }
   // A syllable is still being typed: Space gives it tone 1.
