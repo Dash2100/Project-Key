@@ -1252,6 +1252,34 @@ int main(int argc, char** argv) {
   controller.handleShift(false);
   assert(!controller.englishMode());
 
+  // #73: with the right Shift chosen, the left is only a Shift, as in a game that uses it; a Shift a
+  // platform cannot tell the side of still switches.
+  settings.set(Setting::kShiftSide, static_cast<int>(ShiftKey::kRight));
+  controller.handleShift(true, ShiftKey::kLeft);
+  controller.handleShift(false, ShiftKey::kLeft);
+  assert(!controller.englishMode());
+  controller.handleShift(true, ShiftKey::kRight);
+  controller.handleShift(false, ShiftKey::kRight);
+  assert(controller.englishMode());
+  // The left pressed while the right is held ends the tap.
+  controller.handleShift(true, ShiftKey::kRight);
+  controller.handleShift(true, ShiftKey::kLeft);
+  controller.handleShift(false, ShiftKey::kLeft);
+  controller.handleShift(false, ShiftKey::kRight);
+  assert(controller.englishMode());
+  TapShift(controller);
+  assert(!controller.englishMode());
+  settings.set(Setting::kShiftSide, static_cast<int>(ShiftKey::kLeft));
+  controller.handleShift(true, ShiftKey::kRight);
+  controller.handleShift(false, ShiftKey::kRight);
+  assert(!controller.englishMode());
+  controller.handleShift(true, ShiftKey::kLeft);
+  controller.handleShift(false, ShiftKey::kLeft);
+  assert(controller.englishMode());
+  TapShift(controller);
+  settings.remove(Setting::kShiftSide);
+  assert(!controller.englishMode());
+
   // With each app's own mode, a focus brings back what its app left: 英 in one, 中 and full-width in
   // another, which starts in 中 and half-width.
   {

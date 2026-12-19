@@ -50,6 +50,7 @@ int Settings::DefaultValue(Setting setting) {
     case Setting::kEnglishPhraseFirst:
     case Setting::kAddWordCursor:
     case Setting::kSelectionKeys:
+    case Setting::kShiftSide:
       return 0;
     case Setting::kControlPunctuation:
 #ifdef __APPLE__
@@ -89,6 +90,7 @@ const char* Settings::Name(Setting setting) {
     case Setting::kFuzzySounds: return "FuzzySounds";
     case Setting::kRememberChoices: return "RememberChoices";
     case Setting::kShiftToggle: return "ShiftToggle";
+    case Setting::kShiftSide: return "ShiftSide";
     case Setting::kFullWidthToggle: return "FullWidthToggle";
     case Setting::kCapsLockToggle: return "CapsLockToggle";
     case Setting::kEnglishToZhuyin: return "EnglishToZhuyin";

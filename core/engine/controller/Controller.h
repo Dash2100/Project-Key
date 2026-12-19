@@ -37,8 +37,9 @@ class Controller {
   // Pure in-memory check of whether a plain or shifted Tab may be consumed right now
   // (used by macOS's CGEventTap to avoid IPC on unrelated Tabs).
   bool willHandleTab(bool shift) const;
-  // Shift pressed or released: a press and release with no key in between switches 中/英.
-  void handleShift(bool down);
+  // Shift pressed or released: a press and release with no key in between switches 中/英, when it is
+  // the side Setting::kShiftSide allows.
+  void handleShift(bool down, ShiftKey key = ShiftKey::kEither);
   // Caps Lock pressed: switches 中/英 when Setting::kCapsLockToggle is on, or updates the A/a case indicator when off.
   void setCapsLock(bool on) { env_.capsLock = on; }
   void handleCapsLock(std::optional<bool> on = std::nullopt);
