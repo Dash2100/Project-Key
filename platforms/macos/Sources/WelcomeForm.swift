@@ -72,6 +72,7 @@ struct WelcomeForm: View {
   @State var tried = ""
   var checksModels = true  // off in the preview, which downloads nothing
   @FocusState private var trying: Bool
+  @State private var switched = false  // Project Key has been in use since the window opened
   let showSettings: () -> Void
   let close: () -> Void
 
@@ -79,7 +80,7 @@ struct WelcomeForm: View {
 
   private var step: Step {
     if !inputSource.enabled { return .add }
-    if !inputSource.selected && tried.isEmpty { return .switchTo }
+    if !inputSource.selected && !switched { return .switchTo }
     return tried.isEmpty ? .tryIt : .done
   }
 
@@ -168,6 +169,12 @@ struct WelcomeForm: View {
     .animation(.easeOut(duration: 0.2), value: step)
     .onChange(of: step) { step in
       if step == .tryIt { trying = true }  // the switch landed: type here next
+    }
+    .onAppear { switched = inputSource.selected }
+    .onChange(of: inputSource.selected) { selected in
+      guard selected, !switched else { return }
+      switched = true
+      tried = ""  // typed with another input method before the switch: .disabled does not stop keys
     }
     .task {
       guard checksModels else { return }
