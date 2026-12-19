@@ -4,6 +4,7 @@
 // which calls deliver() there. Every member but the worker's own runs on the main thread.
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -84,10 +85,14 @@ class RefineCoordinator {
   // The result of the job of `generation`, waiting up to `limit` for it to finish; empty when it did not, or
   // went stale. The worker is then idle if the result is there; otherwise the job may still run.
   Apply join(uint64_t generation, std::chrono::steady_clock::duration limit) {
+    using Clock = std::chrono::steady_clock;
     std::unique_lock<std::mutex> lock(mutex_);
-    changed_.wait_for(lock, limit, [&] {
-      return finished_ || !current(generation) || (!running_ && !queued_);
-    });
+    auto settled = [&] { return finished_ || !current(generation) || (!running_ && !queued_); };
+    // In short waits: macOS wakes a timed wait up to half its length late, 40 ms for 30.
+    const Clock::time_point deadline = Clock::now() + limit;
+    for (Clock::time_point now = Clock::now(); !settled() && now < deadline; now = Clock::now()) {
+      changed_.wait_for(lock, std::min<Clock::duration>(deadline - now, std::chrono::milliseconds(1)));
+    }
     if (!finished_ || finishedGeneration_ != generation || !current(generation)) return nullptr;
     ready_ = nullptr;
     return std::exchange(finished_, nullptr);
