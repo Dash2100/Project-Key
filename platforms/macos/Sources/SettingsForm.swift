@@ -1284,8 +1284,10 @@ struct SettingsForm: View {
                 Text(ui("目前版本 v") + currentVersion + " · " + ui(isHomebrewCaskInstalled() ? "由 Homebrew 管理" : "直接安裝（pkg／zip）"))
                   .font(.caption).foregroundStyle(.secondary)
               case .installing(let fraction):
-                Text(ui(fraction < 1 ? "正在下載更新…" : "正在安裝並重啟輸入法…")).font(.headline)
-                Text(fraction < 1 ? ui("進度 ") + "\(Int(fraction * 100))%" : ui("驗證 SHA-256 並套用新版")).font(.caption).foregroundStyle(.secondary)
+                Text(ui(fraction < 1 ? "正在下載更新…" : "正在開啟安裝程式…")).font(.headline)
+                Text(fraction < 1 ? ui("進度 ") + "\(Int(fraction * 100))%" : ui("驗證 SHA-256")).font(.caption).foregroundStyle(.secondary)
+              case .installerOpened:
+                Text(ui("請在安裝程式中完成更新")).font(.headline)
               case .installFailed:
                 Text(ui("無法完成更新")).font(.headline)
                 Text(ui("請重試，或前往下載頁手動安裝")).font(.caption).foregroundStyle(.secondary)
@@ -1312,10 +1314,10 @@ struct SettingsForm: View {
               }
               Button(ui("更新到 ") + version) {
                 update = .installing(0)
-                Task { update = await installUpdate(file, progress: { update = .installing($0) }) ? .current : .installFailed }
+                Task { update = await installUpdate(file, progress: { update = .installing($0) }) ? .installerOpened : .installFailed }
               }
               .buttonStyle(.borderedProminent)
-            case .installing:
+            case .installing, .installerOpened:
               EmptyView()
             case .installFailed, .failed:
               Button(ui("重試")) { Task { await runUpdateCheck() } }
@@ -1440,6 +1442,11 @@ struct SettingsForm: View {
   }
 }
 
+private func settingsReply(_ note: Notification) -> [AnyHashable: Any]? {
+  guard let payload = note.object as? String else { return note.userInfo }
+  return (try? JSONSerialization.jsonObject(with: Data(payload.utf8))) as? [String: Any]
+}
+
 // Tracks Accessibility permissions and CGEventTap state of ProjectKey.app (both inside
 // ProjectKey.app and when opened from the standalone Project Key 設定.app).
 @MainActor
@@ -1469,7 +1476,7 @@ private final class TabPermissionState: ObservableObject {
       object: nil,
       queue: .main
     ) { [weak self] note in
-      let info = note.userInfo
+      let info = settingsReply(note)
       let ax = (info?["accessibility"] as? NSNumber)?.boolValue ?? false
       let active = (info?["active"] as? NSNumber)?.boolValue ?? false
       Task { @MainActor [weak self] in
@@ -1562,7 +1569,7 @@ private final class MicrophoneList: ObservableObject {
 
   init() {
     observer = DistributedNotificationCenter.default().addObserver(forName: .PKMicrophones, object: nil, queue: .main) { [weak self] note in
-      let names = note.userInfo?["names"] as? [String] ?? []
+      let names = settingsReply(note)?["names"] as? [String] ?? []
       Task { @MainActor [weak self] in self?.names = names }
     }
   }
@@ -1787,10 +1794,10 @@ private let currentVersion = PKInputMethodBundle()?.object(forInfoDictionaryKey:
 
 private enum UpdateState {
   case checking, current, failed
-  case available(String, URL)                  // only its page: the release has no macOS zip GitHub gives a SHA-256 for
-  case installable(String, ModelsUpdater.File)  // its macOS zip
+  case available(String, URL)                  // only its page: the release has no macOS package GitHub gives a SHA-256 for
+  case installable(String, ModelsUpdater.File)  // its macOS package
   case installing(Double)                       // the fraction downloaded; 1 while it is put in place
-  case installFailed
+  case installerOpened, installFailed
 }
 
 // The newest GitHub release, which brew and scoop install from. A newer one is offered as an update.
@@ -2103,28 +2110,23 @@ private func checkForUpdate() async -> (state: UpdateState, releases: [Changelog
     return parseZhHantReleaseBody(entry.body ?? "", version: ver, date: date, url: entry.html_url.absoluteString)
   }
   guard latest.compare(currentVersion, options: .numeric) == .orderedDescending else { return (.current, history) }
-  // Prefer the notarized user-domain pkg (installed without admin password); fall back to the macOS zip.
+  // Only a verified package can be handed off to Installer.
   if let pkg = newest.assets.first(where: { $0.name == "ProjectKey-\(latest)-macos.pkg" && $0.digest != nil }) {
     return (.installable(latest, pkg), history)
-  }
-  if let zip = newest.assets.first(where: { $0.name == "ProjectKey-\(latest)-macos.zip" && $0.digest != nil }) {
-    return (.installable(latest, zip), history)
   }
   return (.available(latest, newest.html_url), history)
 }
 
-// Downloads the release's notarized macOS pkg (preferred) or macOS zip, checks its SHA-256,
-// installs into the user's home domain (~/Library/Input Methods & ~/Applications, no admin password),
-// registers it, and restarts the input method.
+// Keep the verified package available until Installer has finished reading it.
 @MainActor
 private func installUpdate(_ file: ModelsUpdater.File, progress: @escaping @MainActor (Double) -> Void) async -> Bool {
   let fileManager = FileManager.default
-  guard let bundle = PKInputMethodBundle()?.bundleURL else { return false }
   do {
-    // On the bundle's volume, so the new one moves into place rather than being copied.
-    let work = try fileManager.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: bundle, create: true)
-    defer { try? fileManager.removeItem(at: work) }
+    let work = try fileManager.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+      .appendingPathComponent("Updates", isDirectory: true)
+    try fileManager.createDirectory(at: work, withIntermediateDirectories: true)
     let archive = work.appendingPathComponent(file.name)
+    try? fileManager.removeItem(at: archive)
     let response = try await fetch(file.browser_download_url, to: archive) { received in
       progress(min(0.99, Double(received) / Double(max(file.size, 1))))
     }
@@ -2133,68 +2135,10 @@ private func installUpdate(_ file: ModelsUpdater.File, progress: @escaping @Main
       throw URLError(.badServerResponse)
     }
     progress(1)
-    if file.name.hasSuffix(".pkg") {
-      // package.sh builds a CurrentUserHomeDirectory pkg whose postinstall stops, registers, and reopens ProjectKey.app.
-      try await run("/usr/sbin/installer", ["-pkg", archive.path, "-target", "CurrentUserHomeDirectory"])
-      try? fileManager.removeItem(at: work)
-      return true
-    }
-    let app = work.appendingPathComponent("ProjectKey.app")
-    try await run("/usr/bin/ditto", ["-x", "-k", archive.path, work.path])
-    // Verify bundle code-signature integrity before stripping quarantine and replacing the installed app.
-    try await run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path])
-    // Ad-hoc signed and not notarized: Gatekeeper refuses it while quarantined (as the cask's postflight says).
-    try? await run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", app.path])
-    _ = try fileManager.replaceItemAt(bundle, withItemAt: app)
-    updateSettingsApp(from: bundle, work: work)
-    try await run(bundle.appendingPathComponent("Contents/MacOS/ProjectKey").path, ["--register"])
-    try? fileManager.removeItem(at: work)
+    return NSWorkspace.shared.open(archive)
   } catch {
     return false
   }
-  // Opened again once the old input method quits, as the cask's postflight opens it after installing.
-  let reopen = Process()
-  reopen.executableURL = URL(fileURLWithPath: "/bin/sh")
-  reopen.arguments = ["-c", "sleep 1; /usr/bin/open -g \"$0\"", bundle.path]
-  try? reopen.run()
-  // The settings app: the input method quits as install.sh stops it, and this window stays.
-  for app in NSRunningApplication.runningApplications(withBundleIdentifier: PKInputMethodBundleID) { app.terminate() }
-  return true
-}
-
-// The settings app the input method carries (Contents/Helpers) in place of the one in ~/Applications,
-// where the pkg and install.sh put it. The input method is already replaced, so a failure here is
-// only logged: the old settings app still opens it.
-private func updateSettingsApp(from bundle: URL, work: URL) {
-  let fileManager = FileManager.default
-  let helper = bundle.appendingPathComponent("Contents/Helpers/Project Key 設定.app", isDirectory: true)
-  guard fileManager.fileExists(atPath: helper.path) else { return }
-  let applications = fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Applications", isDirectory: true)
-  let settings = applications.appendingPathComponent(helper.lastPathComponent, isDirectory: true)
-  let copy = work.appendingPathComponent(helper.lastPathComponent, isDirectory: true)
-  do {
-    try fileManager.copyItem(at: helper, to: copy)
-    try fileManager.createDirectory(at: applications, withIntermediateDirectories: true)
-    if fileManager.fileExists(atPath: settings.path) {
-      _ = try fileManager.replaceItemAt(settings, withItemAt: copy)
-    } else {
-      try fileManager.moveItem(at: copy, to: settings)
-    }
-  } catch {
-    NSLog("Project Key: cannot update %@: %@", settings.path, error.localizedDescription)
-  }
-}
-
-// Runs a program to its end; throws when it fails.
-private func run(_ program: String, _ arguments: [String]) async throws {
-  try await Task.detached {
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: program)
-    process.arguments = arguments
-    try process.run()
-    process.waitUntilExit()
-    guard process.terminationStatus == 0 else { throw CocoaError(.executableLoad) }
-  }.value
 }
 
 // Models (tools/bigram-trainer) newer than the ones in use, from the GitHub releases
@@ -3199,7 +3143,8 @@ private let interfaceMessages: [String: [String]] = [
   "複製指令": ["复制指令", "Copy command", "コマンドをコピー"],
   "已複製": ["已复制", "Copied", "コピーしました"],
   "正在下載更新…": ["正在下载更新…", "Downloading update…", "アップデートをダウンロード中…"],
-  "正在安裝並重啟輸入法…": ["正在安装并重启输入法…", "Installing and restarting the input method…", "インストールして入力メソッドを再起動中…"],
+  "正在開啟安裝程式…": ["正在打开安装程序…", "Opening Installer…", "インストーラを開いています…"],
+  "請在安裝程式中完成更新": ["请在安装程序中完成更新", "Complete the update in Installer", "インストーラで更新を完了してください"],
   "無法完成更新": ["无法完成更新", "Couldn’t finish updating", "更新を完了できません"],
   "請重試，或前往下載頁手動安裝": ["请重试，或前往下载页手动安装", "Try again or install manually from the downloads page.", "再試行するか、ダウンロードページから手動でインストールしてください。"],
   "複製 brew 指令": ["复制 brew 指令", "Copy brew command", "brew コマンドをコピー"],
@@ -3279,7 +3224,7 @@ private let interfaceMessages: [String: [String]] = [
   "選單鍵": ["菜单键", "Menu key", "メニューキー"],
   "羅馬字": ["罗马字", "Romaji", "ローマ字"],
   "按 %s 開啟；~ 直接打出～": ["按 %s 开启；~ 直接打出～", "Press %s to open. The ~ key types ～.", "%s で開きます。~ キーで ～ を入力します。"],
-  "驗證 SHA-256 並套用新版": ["验证 SHA-256 并应用新版", "Verifying SHA-256 and applying the update", "SHA-256 を検証してアップデートを適用中"],
+  "驗證 SHA-256": ["验证 SHA-256", "Verifying SHA-256", "SHA-256 を検証中"],
   "進度 ": ["进度 ", "Progress: ", "進行状況："],
   "左 ": ["左 ", "Left ", "左"],
   "右 ": ["右 ", "Right ", "右"],

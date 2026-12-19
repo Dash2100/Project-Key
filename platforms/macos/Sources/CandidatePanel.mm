@@ -1,3 +1,4 @@
+#import "SettingsWindow.h"
 #import "CandidatePanel.h"
 
 #import <QuartzCore/QuartzCore.h>
@@ -68,7 +69,7 @@ CGFloat Ease(CGFloat t) {
 // A color choice's theme (主題色's or 切換提示色's), read at each show as the appearance is;
 // 跟隨系統 takes the system's accent color.
 Colors::Theme ThemeFrom(NSString *choiceKey, NSString *customKey) {
-  NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+  NSUserDefaults *defaults = PKDefaults();
   NSInteger choice = [defaults integerForKey:choiceKey];
   uint32_t system = Colors::kNoColor, custom = Colors::kNoColor;
   if (choice == Colors::kSystemTheme) {
@@ -87,14 +88,14 @@ Colors::Theme CurrentTheme() {
 }
 
 BOOL UsesGlass() {
-  return PKGlassAvailable() && [NSUserDefaults.standardUserDefaults integerForKey:PKAppearanceKey] == 1;
+  return PKGlassAvailable() && [PKDefaults() integerForKey:PKAppearanceKey] == 1;
 }
 
 // The whole window is drawn at the shared metrics and scaled, so it keeps its proportions: to the
 // size the settings give, or, as 自動, to the text being typed into (14 pt text, common on web
 // pages, keeps the metrics as designed).
 CGFloat ScaleFor(PKPanelContent *content) {
-  NSInteger percent = [NSUserDefaults.standardUserDefaults integerForKey:PKCandidateSizeKey];
+  NSInteger percent = [PKDefaults() integerForKey:PKCandidateSizeKey];
   if (percent > 0) return percent / 100.0;
   if (content.textSize <= 0) return 1;
   return std::clamp<CGFloat>(content.textSize / 14, 0.8, 1.25);
@@ -103,7 +104,7 @@ CGFloat ScaleFor(PKPanelContent *content) {
 // 淺色, or 自動 while the system is in light mode; read at each show, so a switch of the system's
 // mode takes effect with the next candidates.
 BOOL UsesLight() {
-  NSInteger appearance = [NSUserDefaults.standardUserDefaults integerForKey:PKAppearanceKey];
+  NSInteger appearance = [PKDefaults() integerForKey:PKAppearanceKey];
   if (appearance != 3) return appearance == 2;
   NSAppearance *system = NSApp ? NSApp.effectiveAppearance : NSAppearance.currentDrawingAppearance;
   return ![[system bestMatchFromAppearancesWithNames:@[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ]] isEqualToString:NSAppearanceNameDarkAqua];
@@ -1274,7 +1275,7 @@ static NSRect Beside(NSRect badge, NSRect rect) {
   _mode.hidden = !mode;
   _label.hidden = mode.has_value();
   if (mode) {
-    NSInteger choice = [NSUserDefaults.standardUserDefaults integerForKey:PKBadgeColorKey];
+    NSInteger choice = [PKDefaults() integerForKey:PKBadgeColorKey];
     Colors::Theme theme = choice == Colors::kFollowTheme ? CurrentTheme() : ThemeFrom(PKBadgeColorKey, PKCustomBadgeColorKey);
     _mode.glyph = @(mode->glyph.c_str());
     _mode.fillFraction = mode->fill;

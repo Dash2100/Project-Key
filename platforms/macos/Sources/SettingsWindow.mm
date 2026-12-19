@@ -1,3 +1,5 @@
+#include <pwd.h>
+#include <unistd.h>
 #import "SettingsWindow.h"
 
 #import <ApplicationServices/ApplicationServices.h>
@@ -88,11 +90,26 @@ static BOOL InSettingsApp(void) {
   return identifier && ![identifier isEqualToString:PKInputMethodBundleID];
 }
 
+static NSString *const PKSettingsDomain = @"org.projectkey.SharedSettings";
+
 NSUserDefaults *PKDefaults(void) {
   static NSUserDefaults *defaults;
   static dispatch_once_t once;
   dispatch_once(&once, ^{
-    defaults = InSettingsApp() ? [[NSUserDefaults alloc] initWithSuiteName:PKInputMethodBundleID] : NSUserDefaults.standardUserDefaults;
+    if (!NSBundle.mainBundle.bundleIdentifier) {
+      defaults = NSUserDefaults.standardUserDefaults;
+      return;
+    }
+    defaults = [[NSUserDefaults alloc] initWithSuiteName:PKSettingsDomain];
+    // Only the input method can read its previous container's defaults.
+    if (!InSettingsApp() && ![defaults boolForKey:@"MigratedInputMethodDefaults"]) {
+      NSDictionary *old = [NSUserDefaults.standardUserDefaults persistentDomainForName:PKInputMethodBundleID];
+      NSDictionary *existing = [defaults persistentDomainForName:PKSettingsDomain];
+      for (NSString *key in old) {
+        if (!existing[key]) [defaults setObject:old[key] forKey:key];
+      }
+      [defaults setBool:YES forKey:@"MigratedInputMethodDefaults"];
+    }
   });
   return defaults;
 }
@@ -109,16 +126,23 @@ NSBundle *PKInputMethodBundle(void) {
     }
   }
   // Where install.sh, package.sh and the Homebrew cask put it.
-  NSString *installed = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Input Methods/ProjectKey.app"];
+  NSString *installed = [PKAccountHome() stringByAppendingPathComponent:@"Library/Input Methods/ProjectKey.app"];
   if (NSBundle *bundle = [NSBundle bundleWithPath:installed]) return bundle;
   return [NSBundle bundleWithPath:@"/Library/Input Methods/ProjectKey.app"];
+}
+
+NSString *PKAccountHome(void) {
+  struct passwd entry, *result = nullptr;
+  char buffer[16384];
+  if (getpwuid_r(getuid(), &entry, buffer, sizeof(buffer), &result) == 0 && result) return @(entry.pw_dir);
+  return NSHomeDirectory();
 }
 
 NSURL *PKSupportDirectory(void) {
   if (const char *overrideDir = getenv("PROJECTKEY_DATA_DIR"); overrideDir && overrideDir[0] != '\0') {
     return [NSURL fileURLWithPath:@(overrideDir) isDirectory:YES];
   }
-  NSURL *support = [NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
+  NSURL *support = [NSURL fileURLWithPath:[PKAccountHome() stringByAppendingPathComponent:@"Library/Application Support"] isDirectory:YES];
   return [support URLByAppendingPathComponent:@"ProjectKey" isDirectory:YES];
 }
 
@@ -166,7 +190,9 @@ void PKShowDataFolder(void) {
 
 void PKRestoreSettings(void) {
   NSUserDefaults *defaults = PKDefaults();
-  for (NSString *key in [defaults persistentDomainForName:PKInputMethodBundleID]) [defaults removeObjectForKey:key];
+  for (NSString *key in [defaults persistentDomainForName:PKSettingsDomain]) {
+    if (![key isEqualToString:@"MigratedInputMethodDefaults"]) [defaults removeObjectForKey:key];
+  }
 }
 
 NSString *PKSelectionKeysError(NSString *keys) {
@@ -248,7 +274,7 @@ void PKRevealInputMethodInFinder(void) {
 
 static NSURL *SettingsAppURL(void) {
   NSFileManager *files = NSFileManager.defaultManager;
-  NSString *installed = [NSHomeDirectory() stringByAppendingPathComponent:@"Applications/Project Key 設定.app"];
+  NSString *installed = [PKAccountHome() stringByAppendingPathComponent:@"Applications/Project Key 設定.app"];
   if ([files fileExistsAtPath:installed]) return [NSURL fileURLWithPath:installed isDirectory:YES];
   NSURL *helper = [NSBundle.mainBundle.bundleURL URLByAppendingPathComponent:@"Contents/Helpers/Project Key 設定.app" isDirectory:YES];
   if (helper && [files fileExistsAtPath:helper.path]) return helper;
