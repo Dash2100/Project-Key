@@ -948,7 +948,7 @@ inline const std::vector<Group>& Groups() {
            {Row::kHeading, "", "日期"},
            {Row::kToggle, "Juche", "主體紀元", "今天、今年等日期也列出北韓紀年，如 主體115年"},
        }, "共用設定"},
-      {"快捷鍵", "preferences-desktop-keyboard-shortcuts-symbolic",
+      {"快捷鍵", "input-keyboard-symbolic",
        {
            {Row::kHeading, "", "切換語言"},
            {Row::kToggle, "ShiftToggle", "單按 Shift 切換語言", "單按回到上次使用的語言，連按可輪流切換已啟用的語言"},
