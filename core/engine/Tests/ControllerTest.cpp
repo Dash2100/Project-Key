@@ -51,6 +51,7 @@
 #include "common/TypingStats.h"
 #include "common/PhraseFile.h"
 #include "common/Update.h"
+#include "OnScreenKeyboard.h"
 
 using namespace ProjectKey;
 
@@ -370,6 +371,9 @@ int main(int argc, char** argv) {
   assert(InputMenu(false, false, false, "", false).front().command == MenuCommand::kSettings);
   assert(titles(InputMenu(false, false, false, "", true)) == "全形||設定…|編輯自訂詞…|編輯排除詞…|");
   assert(titles(InputMenu(true, true, true, "1.2.3", true)) == "✓簡體中文|✓全形||更新到 1.2.3|設定…|編輯自訂詞…|編輯排除詞…|");
+  assert(titles(InputMenu(false, false, false, "", false, true, false)) == "螢幕鍵盤||設定…|編輯自訂詞…|編輯排除詞…|");
+  assert(titles(InputMenu(true, true, true, "1.2.3", true, true, true)) ==
+         "✓簡體中文|✓全形|✓螢幕鍵盤||更新到 1.2.3|設定…|編輯自訂詞…|編輯排除詞…|");
 
   // 語音模型 台灣黑熊 without it downloaded becomes the Qwen3-ASR downloaded, as an install from before 台灣黑熊 has.
   {
@@ -5049,6 +5053,71 @@ int main(int argc, char** argv) {
     settings.set(Setting::kMixedInput, 0);
     assert(typeAndReturn("example.com") != "example.com");
     settings.remove(Setting::kMixedInput);
+  }
+
+  // On-screen keyboard (#38): layout dimensions, key-to-event mapping, and composing a full Chinese
+  // sentence ("今天天氣") using only on-screen keyboard taps.
+  {
+    int savedLayout = settings.get(Setting::kKeyboardLayout);
+    settings.set(Setting::kKeyboardLayout, 0);  // 大千注音
+    ClearChoices(env);
+
+    auto zhuyinRows = OskMainRows(OskPage::kZhuyin, false);
+    assert(zhuyinRows.size() == OskMetrics::kMainRowCount);
+    for (const auto& row : zhuyinRows) assert(row.size() == OskMetrics::kMainColumnCount);
+    assert(OskMainRows(OskPage::kPinyin, false).size() == OskMetrics::kMainRowCount);
+    assert(OskMainRows(OskPage::kEnglish, true)[1][0].label == "Q");
+    assert(OskMainRows(OskPage::kSymbols, false).size() == OskMetrics::kMainRowCount);
+    assert(OskBottomRow(OskPage::kZhuyin, false).size() == 7);
+    assert(OskBottomRow(OskPage::kZhuyin, true).back().label == "送出 ⏎");
+    assert(!OskIdlePunctuations().empty());
+
+    auto findKey = [&](const std::string& label) -> OskKey {
+      for (const auto& row : zhuyinRows) {
+        for (const auto& key : row) {
+          if (key.label == label) return key;
+        }
+      }
+      for (const auto& key : OskBottomRow(OskPage::kZhuyin, controller.isComposing())) {
+        if (key.label == label) return key;
+      }
+      assert(false && "expected on-screen key not found");
+      return {};
+    };
+    auto tapOsk = [&](const OskKey& key) {
+      OskTapResult tap = OskTapForKey(key, OskPage::kZhuyin, false);
+      assert(tap.hasKeyEvent);
+      controller.handleKey(tap.keyEvent);
+    };
+
+    client.committed.clear();
+    // Type "今天天氣": ㄐㄧㄣ(space) ㄊㄧㄢ(space) ㄊㄧㄢ(space) ㄑㄧˋ
+    for (const std::string& sym : {"ㄐ", "ㄧ", "ㄣ"}) tapOsk(findKey(sym));
+    tapOsk(OskBottomRow(OskPage::kZhuyin, true)[3]);  // Space (tone 1)
+    for (const std::string& sym : {"ㄊ", "ㄧ", "ㄢ"}) tapOsk(findKey(sym));
+    tapOsk(OskBottomRow(OskPage::kZhuyin, true)[3]);  // Space (tone 1)
+    for (const std::string& sym : {"ㄊ", "ㄧ", "ㄢ"}) tapOsk(findKey(sym));
+    tapOsk(OskBottomRow(OskPage::kZhuyin, true)[3]);  // Space (tone 1)
+    for (const std::string& sym : {"ㄑ", "ㄧ", "ˋ"}) tapOsk(findKey(sym));
+    assert(controller.isComposing());
+    tapOsk(OskBottomRow(OskPage::kZhuyin, true).back());  // Return (commit)
+    assert(!controller.isComposing());
+    assert(client.committed == "今天天氣");
+
+    // Also verify selecting a candidate with Space + clickCandidate using only on-screen taps.
+    client.committed.clear();
+    for (const std::string& sym : {"ㄊ", "ㄧ", "ㄢ"}) tapOsk(findKey(sym));
+    tapOsk(OskBottomRow(OskPage::kZhuyin, true)[3]);  // Space (tone 1)
+    for (const std::string& sym : {"ㄑ", "ㄧ", "ˋ"}) tapOsk(findKey(sym));
+    tapOsk(OskBottomRow(OskPage::kZhuyin, true)[3]);  // Space opens candidates
+    assert(client.panelVisible && !client.panel.rows.empty() && client.panel.rows[0].size() > 1);
+    std::string chosen = client.panel.rows[0][1];
+    controller.clickCandidate(0, 1);
+    tapOsk(OskBottomRow(OskPage::kZhuyin, true).back());  // Return (commit)
+    assert(!controller.isComposing());
+    assert(client.committed == chosen);
+
+    settings.set(Setting::kKeyboardLayout, savedLayout);
   }
 
   std::printf("ControllerTest passed\n");

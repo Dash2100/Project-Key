@@ -1475,6 +1475,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
       case MenuCommand::kEditExcluded:
         EditUserFile("exclude-phrases.txt");
         return;
+      case MenuCommand::kOnScreenKeyboard:
       case MenuCommand::kSeparator:
         return;
     }

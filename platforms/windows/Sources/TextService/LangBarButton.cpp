@@ -210,6 +210,7 @@ STDMETHODIMP LangBarButton::OnMenuSelect(UINT id) {
     case MenuCommand::kFullWidth:
       if (service_) service_->toggleFullWidth();
       break;
+    case MenuCommand::kOnScreenKeyboard:
     case MenuCommand::kSeparator:
       break;
   }

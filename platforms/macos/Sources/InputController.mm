@@ -17,6 +17,7 @@
 
 #import "CandidatePanel.h"
 #import "Hotkey.h"
+#import "OnScreenKeyboardPanel.h"
 #import "SettingsWindow.h"
 #include <crt_externs.h>
 #include <fcntl.h>
@@ -45,6 +46,8 @@ using ProjectKey::Key;
 - (BOOL)dictate:(ProjectKey::DictationStep)step;
 - (BOOL)willInterceptTabWithShift:(BOOL)shift;
 - (BOOL)handleInterceptedTabWithShift:(BOOL)shift;
+- (void)toggleOnScreenKeyboard:(id)sender;
+- (void)handleOnScreenKeyboardTap:(const ProjectKey::OskTapResult &)tap;
 @end
 
 // Dictation and TabEventTap track whichever IMK controller currently holds focus.
@@ -921,6 +924,12 @@ class ClientAdapter : public ProjectKey::Client {
     PKCandidatePanel.shared.scrolled = ^BOOL(NSInteger rows) {
       return [owner scrollCandidates:rows];
     };
+    if (PKOnScreenKeyboard.shared.visible) {
+      [PKOnScreenKeyboard.shared updatePanel:Content(panel)];
+      [PKCandidatePanel.shared hide];
+      [PKCandidatePanel.proof hide];
+      return;
+    }
     CGFloat textSize = 0;
     // LINE can report a plausible but stale position for index zero during keyDown.
     // Both manual selection and the independent window’s placeholder need the post-layout position.
@@ -1002,6 +1011,9 @@ class ClientAdapter : public ProjectKey::Client {
     deferredPanel_.reset();
     deferredHint_.reset();
     deferredRetried_ = false;
+    if (PKOnScreenKeyboard.shared.visible) {
+      [PKOnScreenKeyboard.shared updatePanel:nil];
+    }
     [PKCandidatePanel.shared hide];
     [PKCandidatePanel.proof hide];
   }
@@ -1460,7 +1472,8 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
   switch (command) {
     case ProjectKey::MenuCommand::kSimplified: return @selector(toggleSimplified:);
     case ProjectKey::MenuCommand::kFullWidth: return @selector(toggleFullWidth:);
-    case ProjectKey::MenuCommand::kUpdate:  // the settings window's 關於 installs it
+    case ProjectKey::MenuCommand::kOnScreenKeyboard: return @selector(toggleOnScreenKeyboard:);
+    case ProjectKey::MenuCommand::kUpdate:  // the settings window installs it
     case ProjectKey::MenuCommand::kSettings: return @selector(showSettings:);
     case ProjectKey::MenuCommand::kEditPhrases: return @selector(editUserPhrases:);
     case ProjectKey::MenuCommand::kEditExcluded: return @selector(editExcludedPhrases:);
@@ -1478,7 +1491,8 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
   int language = choice ? (int)choice - 1 : [locale hasPrefix:@"ja"] ? 3 : ![locale hasPrefix:@"zh"] ? 2 : [locale containsString:@"Hans"] ? 1 : 0;
   for (const ProjectKey::MenuItem &item : ProjectKey::InputMenu(ProjectKey::SwitchesScript(settings),
                                                                 ProjectKey::WritesSimplified(SharedEnvironment()), SharedEnvironment().fullWidth, release,
-                                                                settings.flag(ProjectKey::Setting::kFullWidthToggle))) {
+                                                                settings.flag(ProjectKey::Setting::kFullWidthToggle), /*keyboardOffered=*/true,
+                                                                PKOnScreenKeyboard.shared.visible)) {
     if (item.command == ProjectKey::MenuCommand::kSeparator) {
       [menu addItem:NSMenuItem.separatorItem];
       continue;
@@ -1487,6 +1501,83 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
     added.state = item.checked ? NSControlStateValueOn : NSControlStateValueOff;
   }
   return menu;
+}
+
+- (void)toggleOnScreenKeyboard:(id)sender {
+  if (_hasServer && [self client]) _client->setClient([self client]);
+  gFocused = self;
+  PKOnScreenKeyboard *osk = PKOnScreenKeyboard.shared;
+  __weak PKInputController *fallback = self;
+  osk.onTap = ^(const ProjectKey::OskTapResult &tap) {
+    PKInputController *target = gFocused ?: fallback;
+    if (target) [target handleOnScreenKeyboardTap:tap];
+  };
+  osk.onCandidateClicked = ^(NSInteger row, NSInteger index) {
+    PKInputController *target = gFocused ?: fallback;
+    if (target) [target clickCandidateRow:row index:index];
+  };
+  osk.onClosed = ^{
+    [PKOnScreenKeyboard.shared updatePanel:nil];
+  };
+  const int layout = SharedEnvironment().settings->get(ProjectKey::Setting::kKeyboardLayout);
+  [osk syncLayoutForRomanization:(layout >= 5)];
+  [osk toggle];
+  if (osk.visible) {
+    if (_controller->panel()) {
+      [osk updatePanel:Content(*_controller->panel())];
+      [PKCandidatePanel.shared hide];
+      [PKCandidatePanel.proof hide];
+    } else {
+      [osk updatePanel:nil];
+    }
+  } else {
+    [osk updatePanel:nil];
+  }
+}
+
+- (void)deleteBackwardInClient {
+  id client = _client->client;
+  if (!client) return;
+  @try {
+    NSRange sel = [client selectedRange];
+    if (sel.location != NSNotFound) {
+      if (sel.length > 0) {
+        [client insertText:@"" replacementRange:sel];
+        return;
+      }
+      if (sel.location > 0) {
+        [client insertText:@"" replacementRange:NSMakeRange(sel.location - 1, 1)];
+        return;
+      }
+    }
+  } @catch (NSException *exception) {
+    NSLog(@"Project Key: on-screen backspace failed: %@", exception);
+  }
+}
+
+- (void)handleOnScreenKeyboardTap:(const ProjectKey::OskTapResult &)tap {
+  [self runProtected:"onScreenKeyboardTap"
+               block:^BOOL {
+                 if (self->_hasServer && !self->_client->client && [self client]) self->_client->setClient([self client]);
+                 [self syncContextPolicy:self->_client->client];
+                 if (tap.hasKeyEvent) {
+                   BOOL handled = self->_controller->handleKey(tap.keyEvent);
+                   [self refineAfterKey];
+                   if (!handled) {
+                     if (tap.keyEvent.key == Key::kBackspace) {
+                       [self deleteBackwardInClient];
+                     } else if (!tap.directText.empty()) {
+                       self->_client->insertText(tap.directText);
+                     }
+                   }
+                   return YES;
+                 }
+                 if (!tap.directText.empty()) {
+                   if (self->_controller->isComposing()) self->_controller->deactivate();
+                   self->_client->insertText(tap.directText);
+                 }
+                 return YES;
+               }];
 }
 
 - (void)toggleSimplified:(id)sender {

@@ -7,6 +7,7 @@
 
 #import "../Sources/CandidatePanel.h"
 #import "../Sources/Hotkey.h"
+#import "../Sources/OnScreenKeyboardPanel.h"
 #import "../Sources/SettingsWindow.h"
 
 #include "../Sources/IntlDataCache.h"
@@ -18,6 +19,7 @@
 @interface PKInputController : IMKInputController
 - (BOOL)willInterceptTabWithShift:(BOOL)shift;
 - (BOOL)handleInterceptedTabWithShift:(BOOL)shift;
+- (void)toggleOnScreenKeyboard:(id)sender;
 @end
 
 @interface FakeClient : NSObject
@@ -926,6 +928,56 @@ int main() {
     for (NSString *key in @[PKKeyboardLayoutKey, PKTypingCandidatesKey, PKDigitPicksKey, PKCompositionLimitKey]) {
       [prefs removeObjectForKey:key];
     }
+    // On-screen keyboard (#38): menu toggle, full Zhuyin sentence typing + commit, idle punctuation,
+    // idle backspace, ABC + Shift page, and ensuring hardware typing is unaffected when hidden.
+    {
+      [prefs setInteger:0 forKey:@"ProofPreview"];  // exercise the composing keyboard with its proof row visible
+      FakeClient *oskClient = [FakeClient new];
+      PKInputController *oskController = [[PKInputController alloc] init];
+      [oskController activateServer:oskClient];
+      // Prime client binding as a focused field does.
+      assert(![oskController handleEvent:Key(@"", 0) client:oskClient]);
+
+      NSMenu *initialMenu = [oskController menu];
+      NSMenuItem *oskItem = [initialMenu itemWithTitle:@"螢幕鍵盤"];
+      assert(oskItem != nil);
+      assert(oskItem.action == @selector(toggleOnScreenKeyboard:));
+      assert(oskItem.state == NSControlStateValueOff);
+      assert(!PKOnScreenKeyboard.shared.visible);
+
+      [oskController toggleOnScreenKeyboard:nil];
+      assert(PKOnScreenKeyboard.shared.visible);
+      assert([[oskController menu] itemWithTitle:@"螢幕鍵盤"].state == NSControlStateValueOn);
+
+      PKOnScreenKeyboard *osk = PKOnScreenKeyboard.shared;
+      // Avoid 今天, which can expand to a date macro.
+      for (NSString *k in @[ @"ㄉ", @"ㄧ", @"ㄢ", @"ˋ", @"ㄋ", @"ㄠ", @"ˇ" ]) {
+        assert([osk tapKeyWithLabel:k]);
+      }
+      assert(oskClient.marked.length > 0);
+      assert(!PKCandidatePanel.shared.visible);
+      assert([osk tapKeyWithLabel:@"送出 ⏎"]);
+      assert(!oskClient.marked.length);
+      assert([oskClient.committed isEqualToString:@"電腦"]);
+
+      assert([osk tapIdlePunctuation:@"！"]);
+      assert([oskClient.committed isEqualToString:@"電腦！"]);
+      assert([osk tapKeyWithLabel:@"⌫"]);
+      assert([oskClient.committed isEqualToString:@"電腦"]);
+
+      assert([osk tapKeyWithLabel:@"ABC"]);
+      assert([osk tapKeyWithLabel:@"⇧"]);
+      assert([osk tapKeyWithLabel:@"H"]);
+      assert([osk tapKeyWithLabel:@"i"]);
+      assert([oskClient.committed isEqualToString:@"電腦Hi"]);
+      assert([osk tapKeyWithLabel:@"中"]);
+
+      [oskController toggleOnScreenKeyboard:nil];
+      assert(!PKOnScreenKeyboard.shared.visible);
+      assert([[oskController menu] itemWithTitle:@"螢幕鍵盤"].state == NSControlStateValueOff);
+      [prefs removeObjectForKey:@"ProofPreview"];
+    }
+
     // Keypad keys type themselves even without the numeric pad flag, as Deskflow sends them;
     // the digit row stays Zhuyin.
     FakeClient *keypadClient = [FakeClient new];
