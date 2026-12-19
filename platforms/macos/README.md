@@ -22,7 +22,7 @@ platforms/macos/install.sh   # 安裝到 ~/Library/Input Methods 並向系統註
 - 納入上下文模型：先執行 `tools/bigram-trainer/fetch-models.sh` 再執行 `build.sh`。
 - 納入語音輸入：以 `PROJECTKEY_LLAMA=<llama.cpp 路徑> platforms/macos/build.sh` 建置。
 
-安裝後開啟歡迎視窗，按「加入」即加入輸入方式；亦可於「系統設定 > 鍵盤 > 輸入方式」加入 Project Key；該清單若無 Project Key，結束「系統設定」，刪除 `$(getconf DARWIN_USER_CACHE_DIR)com.apple.Keyboard-Settings.extension/` 內的 `com.apple.IntlDataCache.le` 與 `com.apple.IntlDataCache.le.kbdx` 後重新開啟，系統即重建該清單。移除方式為刪除 `~/Library/Input Methods/ProjectKey.app` 與 `~/Applications/Project Key 設定.app`，再自輸入方式清單移除。
+安裝後開啟歡迎視窗，按「加入」並於「系統設定」詢問時按「允許」，即加入輸入方式；亦可於「系統設定 > 鍵盤 > 輸入方式」加入 Project Key；該清單若無 Project Key，結束「系統設定」，刪除 `$(getconf DARWIN_USER_CACHE_DIR)com.apple.Keyboard-Settings.extension/` 內的 `com.apple.IntlDataCache.le` 與 `com.apple.IntlDataCache.le.kbdx` 後重新開啟，系統即重建該清單。移除方式為刪除 `~/Library/Input Methods/ProjectKey.app` 與 `~/Applications/Project Key 設定.app`，再自輸入方式清單移除。
 
 ## 文件與詳細說明
 
