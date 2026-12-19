@@ -1122,6 +1122,16 @@ class Engine : public fcitx::InputMethodEngineV2 {
       return gActive && gActive->ownPanel() ? panel_.span(candidate) : Span(candidate);
     };
     environment_.appTypesUnhandledKeys = true;  // a key the engine does not filter reaches the app
+    // The sentence reranks run in the background (Controller::refine), each result shown on the main loop, for the
+    // session that asked last: deliver() hands it to its controller only while that is the newest rerank of all.
+    refineDispatcher_.attach(&instance_->eventLoop());
+    environment_.refines->setPost([this] {
+      refineDispatcher_.schedule([this] {
+        fcitx::InputContext* ic = refining_.get();
+        Active active(ic ? ic->propertyFor(&factory_) : nullptr);
+        environment_.refines->deliver();
+      });
+    });
     instance_->inputContextManager().registerProperty("projectkey", &factory_);
     panel_.clicked = [this](fcitx::InputContext& ic, const Metrics::PanelHit& hit) {
       Session* session = ic.propertyFor(&factory_);
@@ -1313,6 +1323,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
         if (fcitx::InputContext* context = ic.get()) {
           Session* refining = context->propertyFor(&factory_);
           Active active(refining);
+          refining_ = context->watch();
           refining->controller.refine();
         }
         refined_.reset();
@@ -1562,6 +1573,8 @@ class Engine : public fcitx::InputMethodEngineV2 {
   Config config_;
   ConfigSettings settings_;
   Panel panel_;  // before the sessions that show it
+  fcitx::EventDispatcher refineDispatcher_;  // before environment_, whose rerank thread posts to it until it goes
+  fcitx::TrackableObjectReference<fcitx::InputContext> refining_;  // whose rerank the dispatcher delivers
   Environment environment_;
   Session::Dictate dictate_ = [this](DictationStep step, fcitx::InputContext& ic) { return dictate(step, ic); };  // before factory_, whose sessions hold a ref to it
   fcitx::FactoryFor<Session> factory_;
