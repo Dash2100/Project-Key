@@ -806,8 +806,7 @@ void Controller::pick(int index, bool moveOn) {
       }
     }
     std::string text = before + candidates_[index] + after;
-    insertText(text);
-    rememberCommitted(text);
+    sendComposed(text);
     learn(text);
     composer_->clear();
     choosing_ = false;

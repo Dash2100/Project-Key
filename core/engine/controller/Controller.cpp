@@ -207,6 +207,12 @@ void Controller::learn(const std::string& committed) {
   SavePersonal(env_, /*force=*/false);
 }
 
+void Controller::sendComposed(const std::string& text) {
+  std::string sent = !japanese_ && env_.settings->flag(Setting::kCjkSpacing) ? CjkSpaced(text, recentText_) : text;
+  insertText(sent);
+  rememberCommitted(sent);
+}
+
 void Controller::rememberCommitted(const std::string& text) {
   lastJapaneseText_.clear();
   lastJapaneseKana_.clear();
@@ -858,6 +864,7 @@ bool Controller::handleComposing(const KeyEvent& event) {
         if (before.empty() && !client_.knowsTextBeforeCaret()) before = recentText_;
         composer_->setTextBefore(before);
         if (capital_ && zhuyinComposer()) zhuyinComposer()->setLeadingCapital(capital_);
+        if (capital_) recentText_ = std::string(1, capital_);  // what the app typed right before the composition
       }
       if (run) {
         roman_.keys += key;
@@ -907,10 +914,14 @@ bool Controller::handleComposing(const KeyEvent& event) {
       return true;
     }
   }
-  // Otherwise the key types itself.
+  // Otherwise the key types itself, after the composition is sent; with 中英間加空格, a letter or digit
+  // after the Han sent just before it is spaced from it.
+  if (!empty) commit();
+  if (!env_.fullWidth && !japanese_ && env_.settings->flag(Setting::kCjkSpacing) &&
+      CjkSpaced(std::string(1, key), recentText_).starts_with(' ')) {
+    insertText(" ");
+  }
   if (empty) return typeFullWidth(key);
-  // Commit, then type the character after it.
-  commit();
   recentText_.clear();
   if (typeFullWidth(key)) return true;
   if (env_.appTypesUnhandledKeys) return false;
@@ -928,8 +939,7 @@ void Controller::commitOverflow() {
   std::vector<std::string> sent;
   for (size_t i = 0; i < count; i++) sent.push_back(composer_->typedLetters(i));
   std::string text = composer_->popFront(count);
-  insertText(text);
-  rememberCommitted(text);
+  sendComposed(text);
   // Defer personal.txt learning until the full sentence is explicitly confirmed (avoiding half-baked overflow pollution).
   pendingLearn_ += text;
   roman_.keys = KeysAfter(roman_.keys, sent, RomanizationOf(spec_.keyboardLayout) >= Romanization::kMicrosoft);
@@ -950,8 +960,7 @@ void Controller::commit() {
   if (!composer_->isEmpty()) {
     // A pending reading alone commits nothing but still ends the composition.
     std::string text = kanaForm_.empty() ? composer_->text() : std::exchange(kanaForm_, "");
-    insertText(text);
-    rememberCommitted(text);
+    sendComposed(text);
     learn(std::exchange(pendingLearn_, "") + text);
     composer_->clear();
   } else if (listOpen) {
@@ -1016,8 +1025,7 @@ void Controller::commitWithAssociated(const std::string& text) {
       for (size_t i = 0; i < scored.size(); i++) phrases[i] = std::move(scored[i].second);
     }
   }
-  insertText(text);
-  rememberCommitted(text);
+  sendComposed(text);
   learn(std::exchange(pendingLearn_, "") + text);
   composer_->clear();
   commit();

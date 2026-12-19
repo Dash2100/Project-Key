@@ -286,6 +286,9 @@ class Controller {
   // Text the composition put in the document, for what the user typed (Environment::personal).
   void learn(const std::string& committed);
   void rememberCommitted(const std::string& text);
+  // What a composition made, sent to the app and remembered as sent: in 中, spaced (Setting::kCjkSpacing), also
+  // from the text it sent just before, while the caret has stayed after it. learn() takes it as the composition had it.
+  void sendComposed(const std::string& text);
   // The rerank of the composition as shown, before its text is sent: whether that changed it.
   bool settleRefine();
   bool submitRefine();

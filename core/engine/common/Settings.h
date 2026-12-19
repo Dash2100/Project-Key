@@ -92,6 +92,7 @@ enum class Setting {
   kJapaneseTraditional,  // Show kana until explicit conversion.
   kShiftSide,            // 切換語言的 Shift, with kShiftToggle on: the ShiftKey whose tap switches; the other side's taps do not
   kHalfWidthPunctuation,  // 半形標點: in 中, a mark with a half-width form (HalfWidthPunctuation) goes into the composition in that form
+  kCjkSpacing,           // 中英間加空格: what a composition sends in 中 has a space between Han and ASCII letters or digits (CjkSpaced)
   kCount,               // not a setting: how many there are, for a platform that registers every default
 };
 
