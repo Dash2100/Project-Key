@@ -49,6 +49,7 @@
 #include "model/Models.h"
 #include "common/PanelMetrics.h"
 #include "common/TypingStats.h"
+#include "common/PhraseFile.h"
 #include "common/Update.h"
 
 using namespace ProjectKey;
@@ -73,8 +74,7 @@ class MemorySettings : public Settings {
 };
 
 std::string ReadFileText(const std::string& path) {
-  std::ifstream in(path);
-  return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  return ReadWholeFile(path);
 }
 
 class FakeClient : public Client {
@@ -1976,10 +1976,9 @@ int main(int argc, char** argv) {
       ClearChoices(env);  // the word, not the choice remembered, now comes first
       assert(typed("kanji") == word);
       assert(!std::filesystem::exists(env.userPhrasesPath));  // the Mandarin file is not written
-      std::ifstream added(dir / "japanese-phrases.txt");
+      std::istringstream added(ReadWholeFile(Utf8(dir / "japanese-phrases.txt")));
       std::string line;
       assert(std::getline(added, line) && line == word + " か-ん-じ");
-      added.close();
       // Edited elsewhere (the settings' 編輯…), the file is read again at the next composition.
       std::ofstream(dir / "japanese-phrases.txt") << "カン字 か-ん-じ\n";
       assert(typed("kanji") == "カン字");

@@ -57,9 +57,21 @@ bool InAppContainer() {
   return result;
 }
 
-bool LaunchSettings(const std::wstring& directory) {
+int InterfaceLanguageIndex() {
+  DWORD value = 0, size = sizeof(value);
+  if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\ProjectKey", L"InterfaceLanguage", RRF_RT_REG_DWORD,
+                   nullptr, &value, &size) == ERROR_SUCCESS && value >= 1 && value <= 4)
+    return static_cast<int>(value - 1);
+  LANGID id = GetUserDefaultUILanguage();
+  if (PRIMARYLANGID(id) == LANG_JAPANESE) return 3;
+  if (PRIMARYLANGID(id) != LANG_CHINESE) return 2;
+  return SUBLANGID(id) == SUBLANG_CHINESE_SIMPLIFIED || SUBLANGID(id) == SUBLANG_CHINESE_SINGAPORE;
+}
+
+
+bool LaunchSettings(const std::wstring& directory, const wchar_t* option) {
   std::wstring path = directory + SettingsExe();
-  HANDLE process = LaunchUnpackaged(path.c_str(), L"\"" + path + L"\"");
+  HANDLE process = LaunchUnpackaged(path.c_str(), L"\"" + path + L"\"" + option);
   if (!process) return false;
   CloseHandle(process);
   return true;

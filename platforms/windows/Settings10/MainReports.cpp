@@ -1,11 +1,11 @@
 // What the settings window reads back to the user: 打字統計, 學習紀錄, the user's word files and 自我診斷,
-// each through the engine's own code (common/TypingStats.h, model/LearningRecords.h, common/PhraseHeader.h).
+// each through the engine's own code (common/TypingStats.h, model/LearningRecords.h, model/LearningFile.h).
 #include "Main.h"
 
 #include <algorithm>
 #include <fstream>
 
-#include "common/PhraseHeader.h"
+#include "model/LearningFile.h"
 #include "common/TypingStats.h"
 #include "model/LearningRecords.h"
 
@@ -178,17 +178,21 @@ void SettingsWindow::LoadStats() {
   std::error_code error;
   bool saved = fs::exists(path, error);
   clearStats_.IsEnabled(saved);
-  if (!saved) {
+  if (!saved && !error) {
     statsReport_.Children().Append(StatText(Tr("尚無統計。開啟後打字，再切回這裡更新。")));
     return;
   }
   try {
+    LearningFile::lastFailure = nullptr;
     TypingStats stats(Utf8(path));
     if (!stats.saved()) throw std::runtime_error("unreadable");
     ShowStats(statsReport_, stats.dashboard(statsShape_.SelectedIndex(), statsLegends_.SelectedIndex()));
   } catch (const std::exception&) {
     statsReport_.Children().Clear();
-    statsReport_.Children().Append(StatText(Tr("無法讀取統計")));
+    statsReport_.Children().Append(StatText(Tr(LearningFile::lastFailure ? LearningFile::lastFailure : "無法讀取統計")));
+    Button retry = TextButton("重試");
+    retry.Click([this](auto&&, auto&&) { LoadStats(); });
+    statsReport_.Children().Append(retry);
   }
 }
 
@@ -261,16 +265,28 @@ fire_and_forget SettingsWindow::ManageLearning() {
     scroll.Visibility(rows ? Visibility::Visible : Visibility::Collapsed);
     message.Visibility(rows ? Visibility::Collapsed : Visibility::Visible);
   };
-  auto reload = [state] {
+  Button retry = TextButton("重試");
+  message.TextWrapping(TextWrapping::Wrap);
+  auto reload = [state, retry, message, search, tabs, clear] {
+    LearningFile::lastFailure = nullptr;
+    bool ok = false;
     try {
       state->choices = LearningRecords::Choices(state->folder);
       state->typed = LearningRecords::TypedText(state->folder);
-      return true;
+      ok = !LearningFile::lastFailure;
     } catch (const std::exception&) {
+      ok = false;
+    }
+    retry.Visibility(ok ? Visibility::Collapsed : Visibility::Visible);
+    search.IsEnabled(ok);
+    tabs.IsEnabled(ok);
+    clear.IsEnabled(ok);
+    if (!ok) {
       state->choices.clear();
       state->typed.clear();
-      return false;
+      message.Text(Tr(LearningFile::lastFailure ? LearningFile::lastFailure : "無法讀取紀錄"));
     }
+    return ok;
   };
   // false when a file could not be written.
   auto forget = [state, reload](const std::vector<LearningRecords::Choice>& choices, const std::vector<LearningRecords::Typed>& typed) {
@@ -333,6 +349,12 @@ fire_and_forget SettingsWindow::ManageLearning() {
   auto fill = [=] {
     std::string query = to_string(search.Text());
     list.Children().Clear();
+    if (retry.Visibility() == Visibility::Visible) {
+      deleteMatches.IsEnabled(false);
+      scroll.Visibility(Visibility::Collapsed);
+      message.Visibility(Visibility::Visible);
+      return;
+    }
     int matches = 0;
     if (!showingTyped()) {
       for (const auto& choice : state->choices) {
@@ -408,12 +430,12 @@ fire_and_forget SettingsWindow::ManageLearning() {
   StackPanel content;
   content.Spacing(12);
   content.Width(480);
-  for (const UIElement& child : {UIElement(tabs), UIElement(search), UIElement(scroll), UIElement(message), UIElement(actions)}) {
+  for (const UIElement& child : {UIElement(tabs), UIElement(search), UIElement(scroll), UIElement(message), UIElement(retry), UIElement(actions)}) {
     content.Children().Append(child);
   }
-  bool read = reload();
+  auto retryToken = retry.Click([reload, fill](auto&&, auto&&) { reload(); fill(); });
+  reload();
   fill();
-  if (!read) showMessage(Tr("無法讀取紀錄"));
   ContentDialog dialog;
   dialog.XamlRoot(root.XamlRoot());
   dialog.Title(box_value(Tr("學習紀錄")));
@@ -421,6 +443,7 @@ fire_and_forget SettingsWindow::ManageLearning() {
   dialog.CloseButtonText(Tr("完成"));
   dialog.DefaultButton(ContentDialogButton::Close);
   co_await dialog.ShowAsync();
+  retry.Click(retryToken);
 }
 
 // Only fixed labels and typed values: registry strings may hold personal data.
@@ -512,27 +535,54 @@ fire_and_forget SettingsWindow::ShowDiagnostics() {
   co_await dialog.ShowAsync();
 }
 
-// Opens one of the user's word files in their editor, made first with its header when missing; the
-// engine reads it again on the next composition after a save.
-void SettingsWindow::OpenUserFile(Button button, const wchar_t* name, std::string_view header) {
-  fs::path file = UserData() / name;
-  std::error_code error;
-  if (!fs::exists(file, error)) {
-    fs::create_directories(UserData(), error);
-    std::ofstream out(file, std::ios::binary);  // UTF-8 without a BOM, as the engine reads it
-    out << header;
-    if (!out) {
-      button.Content(box_value(Tr("無法開啟")));
-      return;
-    }
-  } else {
-    try {
-      MigratePhraseHeader(file, std::string(header));
-    } catch (const std::exception&) {
-      // A file that cannot be rewritten still opens.
-    }
+fire_and_forget SettingsWindow::OpenUserFile(Button button, const wchar_t* name, std::string_view header, const char* title) {
+  auto path = ProjectKey::Utf8(UserData() / name);
+  std::string original;
+  while (!LearningFile::Read(path, original, true, LearningFile::Format::Phrases)) {
+    ContentDialog error;
+    error.XamlRoot(button.XamlRoot());
+    error.Title(box_value(Tr(title)));
+    error.Content(box_value(Tr(LearningFile::lastFailure ? LearningFile::lastFailure : "無法開啟")));
+    error.PrimaryButtonText(Tr("重試"));
+    error.CloseButtonText(Tr("取消"));
+    if (co_await error.ShowAsync() != ContentDialogResult::Primary) co_return;
   }
-  if (!Open(file.wstring())) button.Content(box_value(Tr("無法開啟")));
+  TextBox editor;
+  editor.AcceptsReturn(true);
+  editor.TextWrapping(TextWrapping::Wrap);
+  editor.Height(340);
+  editor.IsSpellCheckEnabled(false);
+  editor.IsTextPredictionEnabled(false);
+  editor.Text(to_hstring(original.empty() ? std::string(header) : original));
+  ContentDialog dialog;
+  dialog.XamlRoot(root.XamlRoot());
+  dialog.Title(box_value(Tr(title)));
+  TextBlock warning = StatText(L"");
+  warning.Visibility(Visibility::Collapsed);
+  StackPanel content;
+  content.Spacing(8);
+  content.Children().Append(warning);
+  content.Children().Append(editor);
+  dialog.Content(content);
+  dialog.PrimaryButtonText(Tr("儲存"));
+  dialog.CloseButtonText(Tr("取消"));
+  dialog.PrimaryButtonClick([path, original, editor, warning](ContentDialog const& sender, ContentDialogButtonClickEventArgs args) {
+    std::string text = to_string(editor.Text());
+    // XAML uses carriage returns for paragraph breaks.
+    std::string normalized;
+    for (size_t i = 0; i < text.size(); ++i) {
+      if (text[i] == '\r' && i + 1 < text.size() && text[i + 1] == '\n') continue;
+      normalized += text[i] == '\r' ? '\n' : text[i];
+    }
+    LearningFile::lastFailure = nullptr;
+    if (normalized.find('\0') != std::string::npos || !LearningFile::UpdatePhrases(path, original, normalized)) {
+      args.Cancel(true);
+      warning.Text(Tr(LearningFile::lastFailure ? LearningFile::lastFailure : "無法儲存"));
+      warning.Visibility(Visibility::Visible);
+      sender.PrimaryButtonText(Tr("重試"));
+    }
+  });
+  co_await dialog.ShowAsync();
 }
 
 }  // namespace ProjectKey::Settings10

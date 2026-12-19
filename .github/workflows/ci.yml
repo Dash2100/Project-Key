@@ -103,7 +103,8 @@ jobs:
       - run: python3 tools/fetch-contributors.py
         env:
           GITHUB_TOKEN: ${{ github.token }}
-      - run: sudo apt-get update && sudo apt-get install -y ninja-build libfcitx5core-dev libfcitx5config-dev libfcitx5utils-dev fcitx5-modules-dev libxcb1-dev libxcb-xkb-dev libcairo2-dev libpango1.0-dev qt6-base-dev libadwaita-1-dev libsoup-3.0-dev libjson-glib-dev
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build libfcitx5core-dev libfcitx5config-dev libfcitx5utils-dev fcitx5-modules-dev libxcb1-dev libxcb-xkb-dev libcairo2-dev libpango1.0-dev qt6-base-dev libadwaita-1-dev libsoup-3.0-dev libsecret-1-dev libssl-dev libjson-glib-dev gnome-keyring dbus-daemon
+      - run: platforms/linux/test-storage.sh
       - run: tools/bigram-trainer/fetch-models.sh
       # The dictionary every platform ships, against the faults that reached McBopomofo's users.
       - run: python3 tools/check-dictionary.py tools/bigram-trainer/.cache/data.txt
@@ -134,7 +135,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates git curl build-essential cmake ninja-build python3 pkg-config \
             libfcitx5core-dev libfcitx5config-dev libfcitx5utils-dev fcitx5-modules-dev libxcb1-dev libxcb-xkb-dev libcairo2-dev \
-            libpango1.0-dev libwayland-dev qt6-base-dev libadwaita-1-dev libsoup-3.0-dev libjson-glib-dev
+            libpango1.0-dev libwayland-dev qt6-base-dev libadwaita-1-dev libsoup-3.0-dev libsecret-1-dev libssl-dev libjson-glib-dev
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: python3 tools/fetch-contributors.py
         env:

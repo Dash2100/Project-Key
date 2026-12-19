@@ -21,7 +21,9 @@ NSData *PKTypingReport(NSInteger shape, NSInteger legends) {
 }
 
 NSData *PKLearningReport(void) {
+  ProjectKey::LearningFile::lastFailure = nullptr;
   auto json = ProjectKey::LearningRecords::Report(PKSupportDirectory().fileSystemRepresentation);
+  if (ProjectKey::LearningFile::lastFailure) return nil;
   return [NSData dataWithBytes:json.data() length:json.size()];
 }
 
@@ -166,7 +168,7 @@ static void ShowSettingsWindow(void (^clearChoices)(void), id<PKModels> models) 
 
 void PKShowSettings(void) {
   ShowSettingsWindow(^{
-    for (NSString *name in @[ @"personal.txt", @"choices.txt" ]) {
+    for (NSString *name in @[ @"personal.txt", @"choices.txt", @"pinyin-choices.txt" ]) {
       NSURL *file = [PKSupportDirectory() URLByAppendingPathComponent:name];
       NSError *error = nil;
       if (![NSFileManager.defaultManager removeItemAtURL:file error:&error] && !(error.domain == NSCocoaErrorDomain && error.code == NSFileNoSuchFileError)) {
@@ -218,6 +220,7 @@ int main(int argc, const char *argv[]) {
       if (strcmp(argv[i], "--welcome") == 0) welcomeOnly = true;
     }
     NSApplication *app = NSApplication.sharedApplication;
+    PKEnableStorage();
     static PKSettingsApp *delegate = [[PKSettingsApp alloc] init];
     app.delegate = delegate;
     NSMenu *appMenu = [[NSMenu alloc] init];

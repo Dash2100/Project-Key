@@ -38,6 +38,7 @@
 #include "controller/Controller.h"
 #include "model/Models.h"
 #include "common/Update.h"
+#include "model/LearningFile.h"
 
 using namespace ProjectKey;
 
@@ -841,6 +842,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR arguments, int) {
     KeepQwen3ASR(gSettings, [](int model) { return !NewestDownload(UserData() + Widen(SpeechFolder(model))).empty(); });
   }
   Dictation::Shared().turn(gSettings.flag(Setting::kDictation));
+  Panels::Start();
+  LearningFile::notifyFailure = [](const std::string& path, const char* reason) {
+    const auto name = Path(path).filename();
+    const char* category = name == "typing-stats.txt" ? "打字統計" :
+                           name == "phrases.txt" ? "自訂詞" :
+                           name == "exclude-phrases.txt" ? "排除詞" :
+                           name == "japanese-phrases.txt" ? "日文自訂詞" :
+                           name == "japanese-exclude-phrases.txt" ? "日文排除詞" : "學習紀錄";
+    Panels::NotifyStorageFailure(category, reason);
+  };
   gEnvironment.userModel = NewUserModel();
   // What the user typed, learned on this PC only, beside other per-user app data.
   if (!UserData().empty()) {
@@ -852,12 +863,22 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR arguments, int) {
   if (!gEnvironment.personalPath.empty()) gEnvironment.personal->load(gEnvironment.personalPath);
   gEnvironment.userChoices = std::make_shared<UserChoices>();
   if (!gEnvironment.userChoicesPath.empty()) gEnvironment.userChoices->load(gEnvironment.userChoicesPath);
+  // Migrate legacy pinyin history even if the user never switches modes.
+  ProjectKey::EnsurePinyinLearning(gEnvironment);
+  if (!gEnvironment.userPhrasesPath.empty()) {
+    std::string data;
+    for (const auto& path : {gEnvironment.userPhrasesPath, ExcludedPhrasesPath(gEnvironment),
+                             JapanesePhrasesPath(gEnvironment), JapaneseExcludedPath(gEnvironment)}) {
+      if (!LearningFile::Read(path, data, true, LearningFile::Format::Phrases)) Log(L"Cannot load protected phrase file");
+    }
+    if (!LearningFile::Read(Narrow(UserData() + L"typing-stats.txt"), data, true, LearningFile::Format::Statistics))
+      Log(L"Cannot load protected typing statistics");
+  }
   gEnvironment.settings = &gSettings;
   gEnvironment.hintWindow = true;
   gFonts = std::make_unique<Layout::Fonts>();
   gEnvironment.columnsSpannedBy = [](const std::string& candidate) { return gFonts->ok() ? gFonts->span(candidate) : 1; };
   std::thread(CheckForUpdates).detach();
-  Panels::Start();
   // Starting up read the whole dictionary and much else once; typing reads back the little it needs.
   SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1));
 

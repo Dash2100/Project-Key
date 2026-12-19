@@ -79,8 +79,10 @@ inline const wchar_t* SettingsExe() {
   return WindowsBuild() >= kWindows11Build ? L"Settings\\ProjectKeySettings.exe" : L"Settings10\\ProjectKeySettings.exe";
 }
 
+int InterfaceLanguageIndex();
+
 // Starts the settings window installed in `directory` (with a trailing backslash).
-bool LaunchSettings(const std::wstring& directory);
+bool LaunchSettings(const std::wstring& directory, const wchar_t* option = L"");
 
 // 設定 → 個人化 → 色彩's 輔色 as 0xRRGGBB, or Metrics::Colors::kNoColor before Windows has one; read
 // each time, so a change of it takes effect with the next key.

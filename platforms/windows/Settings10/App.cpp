@@ -27,7 +27,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
   // install.ps1 opens the welcome window after every install; it is for the first one.
   if (welcome && IsAdded()) return 0;
   // Opened again while open: bring the open window forward instead.
-  if (!installing && !welcome) {
+  if (!installing && !welcome && !has(L"--edit-phrases") && !has(L"--edit-excluded")) {
     if (HWND open = FindWindowW(kSettingsClass, nullptr)) {
       if (IsIconic(open)) ShowWindow(open, SW_RESTORE);
       SetForegroundWindow(open);
@@ -38,7 +38,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
   auto xaml = Hosting::WindowsXamlManager::InitializeForCurrentThread();
   if (installing) OpenSetup(package);
   else if (welcome) OpenWelcome();
-  else OpenSettings();
+  else OpenSettings(has(L"--edit-phrases") ? L"phrases.txt" : has(L"--edit-excluded") ? L"exclude-phrases.txt" : nullptr);
   int code = RunWindows();
   xaml.Close();
   return code;

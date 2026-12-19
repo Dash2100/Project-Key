@@ -43,7 +43,9 @@ add_subdirectory("${MCBOPOMOFO}/Source/Engine" mcbopomofo EXCLUDE_FROM_ALL)
 target_compile_options(McBopomofoLMLib PRIVATE "SHELL:-include iterator")
 
 # What it learns, which the settings windows also list and delete (core/engine/model/LearningRecords.h).
-add_library(learning STATIC "${CORE}/model/PersonalModel.cpp" "${CORE}/model/UserChoices.cpp" "${CORE}/model/LearningRecords.cpp")
+pkg_check_modules(STORAGE REQUIRED IMPORTED_TARGET libsecret-1 libcrypto)
+add_library(learning STATIC Sources/Storage.cpp "${CORE}/model/PersonalModel.cpp" "${CORE}/model/UserChoices.cpp" "${CORE}/model/LearningRecords.cpp")
+target_link_libraries(learning PRIVATE PkgConfig::STORAGE)
 target_include_directories(learning PUBLIC "${CORE}" PRIVATE "${MCBOPOMOFO}/Source/Engine")  # CharModel.h includes MemoryMappedFile.h
 # The engine shared with macOS, Windows and iOS.
 add_library(engine STATIC "${CORE}/model/Lexicon.cpp" "${CORE}/model/LatticeDecoder.cpp" "${CORE}/model/CharModel.cpp" "${CORE}/engines/Composer.cpp" "${CORE}/engines/GridComposer.cpp" "${CORE}/engines/zhuyin/ZhuyinComposer.cpp" "${CORE}/engines/pinyin/Reading.cpp" "${CORE}/engines/pinyin/PinyinIndex.cpp" "${CORE}/engines/pinyin/PinyinComposer.cpp" "${CORE}/engines/japanese/JapaneseComposer.cpp" "${CORE}/model/Bigram.cpp" "${CORE}/model/SentenceModel.cpp" "${CORE}/model/MixedWords.cpp" "${CORE}/model/EnglishWords.cpp" "${CORE}/controller/Controller.cpp" "${CORE}/controller/Environment.cpp" "${CORE}/controller/DictationController.cpp" "${CORE}/controller/ModeSwitch.cpp" "${CORE}/controller/CandidateGrid.cpp" "${CORE}/controller/Display.cpp" "${CORE}/common/Settings.cpp" "${CORE}/model/InputMacro.cpp")

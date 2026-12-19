@@ -12,9 +12,9 @@ Source0:        pk.tar.gz
 BuildRequires:  cmake, /usr/bin/ninja, gcc-c++, python3, git, curl, pkgconf-pkg-config
 BuildRequires:  fcitx5-devel, libxcb-devel, cairo-devel, pango-devel, wayland-devel
 BuildRequires:  cmake(Qt6Widgets), cmake(Qt6DBus), cmake(Qt6Network)
-BuildRequires:  libadwaita-devel, pkgconfig(libsoup-3.0), json-glib-devel
+BuildRequires:  pkgconfig(libsecret-1), pkgconfig(libcrypto), libadwaita-devel, pkgconfig(libsoup-3.0), json-glib-devel
 Requires:       fcitx5, fcitx5-projectkey-data = %{data_version}-3
-Recommends:     google-noto-sans-cjk-fonts
+Recommends:     google-noto-sans-cjk-fonts, /usr/bin/notify-send
 %if 0%{?suse_version}
 # openSUSE's fcitx5 brings none of its toolkits' modules, which apps on GNOME need (install.sh).
 Recommends:     fcitx5-gtk3, fcitx5-gtk4, fcitx5-qt6

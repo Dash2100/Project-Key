@@ -335,6 +335,7 @@ int main(int argc, const char *argv[]) {
       return 0;
     }
     if (InstallFromOutside(bundle)) return 0;
+    PKEnableStorage();
     NSString *connection = bundle.infoDictionary[@"InputMethodConnectionName"];
     IMKServer *server = [[IMKServer alloc] initWithName:connection bundleIdentifier:bundle.bundleIdentifier];
     if (!server) {

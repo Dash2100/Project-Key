@@ -285,6 +285,7 @@ JIS かな（d：し）|JIS kana (d → し)|JIS かな（d → し）
 好|OK|OK
 重試|Retry|再試行
 無法開啟|Couldn’t open|開けません
+儲存|Save|保存
 無法儲存|Couldn’t save|保存できません
 Fcitx5 沒有回應，設定沒有改變。|Fcitx5 didn’t respond. Settings are unchanged.|Fcitx5 が応答しないため、設定は変更されませんでした。
 找不到資料夾|Folder not found|フォルダが見つかりません
@@ -298,6 +299,7 @@ Fcitx5 沒有回應，設定沒有改變。|Fcitx5 didn’t respond. Settings ar
 僅在本機產生。分享前請確認內容。|Generated locally. Review before sharing.|端末内で生成されます。共有前に内容を確認してください。
 無法複製|Copy failed|コピーできませんでした
 版本|Version|バージョン
+隱私權政策|Privacy Policy|プライバシーポリシー
 授權|License|ライセンス
 引擎與詞庫|Engine and dictionaries|エンジンと辞書
 貢獻者|Contributors|貢献者
@@ -473,3 +475,10 @@ macOS 27.3 不支援直接拖進清單；請先在系統設定按「+」，再�
 沒有紀錄|No history|履歴はありません
 無法刪除|Couldn't delete|削除できません
 無法讀取紀錄|Couldn't read history|履歴を読み込めません
+無法讀取檔案。請確認存取權限，關閉占用檔案的程式後重試。|Couldn’t read the file. Check permissions, close any app using it, and retry.|ファイルを読み込めません。アクセス権を確認し、使用中のアプリを閉じて再試行してください。
+無法解密，原檔已保留。請使用原電腦的 Windows 帳戶，或從備份還原。|Couldn’t decrypt the file. The original is intact. Use the original Windows account on the same PC or restore a backup.|復号できません。元のファイルは保持されています。元の PC と Windows アカウントを使用するか、バックアップから復元してください。
+檔案格式異常，原檔已保留。請確認版本或從備份還原。|Unrecognized file format. The original is intact. Check the version or restore a backup.|ファイル形式を認識できません。元のファイルは保持されています。バージョンを確認するか、バックアップから復元してください。
+加密轉換失敗，原檔仍為明文。請確認寫入權限及磁碟空間後重試。|Encryption failed. The original is still in plain text. Check write permissions and free disk space, then retry.|暗号化に失敗し、元のファイルは平文のままです。書き込み権限とディスクの空き容量を確認して再試行してください。
+變更尚未儲存。請確認寫入權限及磁碟空間後重試。|Changes haven’t been saved. Check write permissions and free disk space, then retry.|変更を保存できません。書き込み権限とディスクの空き容量を確認して再試行してください。
+詞庫已在其他視窗或輸入法中更新。請先複製變更，再重新開啟詞庫。|The dictionary changed elsewhere. Copy your edits before reopening it.|辞書が別の場所で更新されました。変更内容をコピーしてから辞書を開き直してください。
+無法解密，原檔已保留。請解鎖原帳戶的鑰匙圈，或從備份還原。|Couldn’t decrypt the file. The original is intact. Unlock the original account’s keyring or restore a backup.|復号できません。元のファイルは保持されています。元のアカウントのキーリングを解除するか、バックアップから復元してください。

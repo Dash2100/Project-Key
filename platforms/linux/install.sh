@@ -167,7 +167,7 @@ build_deb() {
     apt-get install -y --no-install-recommends ca-certificates git curl make build-essential dpkg-dev debhelper \
       fakeroot cmake ninja-build g++ python3 pkg-config libfcitx5core-dev libfcitx5config-dev libfcitx5utils-dev \
       fcitx5-modules-dev libxcb1-dev libxcb-xkb-dev libcairo2-dev libpango1.0-dev libwayland-dev qt6-base-dev \
-      libadwaita-1-dev libsoup-3.0-dev libjson-glib-dev '"$qt5"
+      libadwaita-1-dev libsoup-3.0-dev libsecret-1-dev libssl-dev libjson-glib-dev '"$qt5"
   fetch_source
   step "建置套件（下載詞庫與模型，需要數分鐘）"
   # Ubuntu builds with debug symbols and LTO can exceed 5 GiB during dh_install.
@@ -189,12 +189,12 @@ build_rpm() {  # $1: dnf or zypper
   if [ "$1" = zypper ]; then
     as_root '
       zypper -n install rpm-build make tar gzip findutils git curl cmake ninja gcc-c++ python3 pkgconf-pkg-config \
-        fcitx5-devel libxcb-devel cairo-devel pango-devel wayland-devel qt6-base-devel libadwaita-devel \
+        fcitx5-devel libxcb-devel cairo-devel pango-devel wayland-devel qt6-base-devel libsecret-devel openssl-devel libadwaita-devel \
         libsoup-devel json-glib-devel'
   else
     as_root '
       dnf install -y rpm-build make tar gzip findutils git curl cmake ninja-build gcc-c++ python3 pkgconf-pkg-config \
-        fcitx5-devel libxcb-devel cairo-devel pango-devel wayland-devel qt6-qtbase-devel libadwaita-devel \
+        fcitx5-devel libxcb-devel cairo-devel pango-devel wayland-devel qt6-qtbase-devel libsecret-devel openssl-devel libadwaita-devel \
         libsoup3-devel json-glib-devel'
   fi
   fetch_source
@@ -214,7 +214,7 @@ build_arch() {
   step "安裝建置所需的套件"
   as_root '
     pacman -S --noconfirm --needed base-devel git cmake ninja python curl fcitx5 libxcb cairo \
-      pango wayland qt6-base libadwaita libsoup3 json-glib'
+      pango wayland qt6-base libsecret openssl libnotify libadwaita libsoup3 json-glib'
   fetch_source
   step "建置套件（下載詞庫與模型，需要數分鐘）"
   # Built without -s and -i, which would run sudo themselves: the dependencies are in place, and

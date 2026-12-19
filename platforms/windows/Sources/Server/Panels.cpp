@@ -1,6 +1,9 @@
 #include "Server/Panels.h"
 
 #include <windows.h>
+#include <shellapi.h>
+#include <map>
+#include "common/InterfaceMessages.h"
 
 #include <algorithm>
 #include <deque>
@@ -57,7 +60,27 @@ void Run(std::function<void()> work) {
   }
 }
 
+constexpr UINT kStorageEvent = WM_APP + 1;
+constexpr UINT_PTR kRemoveIcon = 1;
+
+void RemoveStorageIcon(HWND hwnd) {
+  KillTimer(hwnd, kRemoveIcon);
+  NOTIFYICONDATAW icon{sizeof(icon)};
+  icon.hWnd = hwnd;
+  icon.uID = 1;
+  Shell_NotifyIconW(NIM_DELETE, &icon);
+}
+
 LRESULT CALLBACK WorkProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
+  if (message == WM_TIMER && wParam == kRemoveIcon) {
+    RemoveStorageIcon(hwnd);
+    return 0;
+  }
+  if (message == kStorageEvent && (lParam == NIN_BALLOONUSERCLICK || lParam == WM_LBUTTONUP)) {
+    RemoveStorageIcon(hwnd);
+    LaunchSettings(ModuleDirectory(nullptr));
+    return 0;
+  }
   if (message == kWork) {
     for (;;) {
       std::function<void()> work;
@@ -251,6 +274,35 @@ void Start() {
   }).detach();
   WaitForSingleObject(ready, INFINITE);
   CloseHandle(ready);
+}
+
+void NotifyStorageFailure(const char* category, const char* reason) {
+  Run([category, reason] {
+    // Saving a dirty model retries periodically. Rate-limit each issue on
+    // the UI thread so a failing disk cannot interrupt every composition.
+    static std::map<std::pair<std::string, std::string>, ULONGLONG> next;
+    auto& allowed = next[{category, reason}];
+    const auto now = GetTickCount64();
+    if (now < allowed) return;
+    const int language = InterfaceLanguageIndex();
+    const auto title = L"Project Key · " + Widen(Interface::Translate(category, language));
+    const auto body = Widen(Interface::Translate(reason, language));
+    NOTIFYICONDATAW icon{sizeof(icon)};
+    icon.hWnd = gWorkWindow;
+    icon.uID = 1;
+    icon.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
+    icon.hIcon = LoadIconW(nullptr, IDI_WARNING);
+    icon.uCallbackMessage = kStorageEvent;
+    wcsncpy_s(icon.szTip, title.c_str(), _TRUNCATE);
+    Shell_NotifyIconW(NIM_ADD, &icon);
+    icon.uFlags |= NIF_INFO;
+    icon.dwInfoFlags = NIIF_WARNING;
+    wcsncpy_s(icon.szInfoTitle, title.c_str(), _TRUNCATE);
+    wcsncpy_s(icon.szInfo, body.c_str(), _TRUNCATE);
+    const bool sent = Shell_NotifyIconW(NIM_MODIFY, &icon);
+    allowed = now + (sent ? 300000 : 30000);
+    SetTimer(gWorkWindow, kRemoveIcon, 60000, nullptr);
+  });
 }
 
 void Place(uint64_t connection, std::vector<Protocol::Operation> operations, const Protocol::Place& place, int appearance,

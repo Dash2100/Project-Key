@@ -40,7 +40,7 @@ public partial class App : Application {
     }
     // Opened again while open: bring the open window forward instead.
     IntPtr open = FindWindow(null, "Project Key 設定");
-    if (open != IntPtr.Zero) {
+    if (open != IntPtr.Zero && !command.Contains("--edit-phrases") && !command.Contains("--edit-excluded")) {
       SetForegroundWindow(open);
       Exit();
       return;

@@ -3,7 +3,8 @@
 #import <ApplicationServices/ApplicationServices.h>
 #import <Carbon/Carbon.h>
 
-#include "common/PhraseHeader.h"
+#include "model/LearningFile.h"
+#include "common/InterfaceMessages.h"
 #include "common/Settings.h"
 
 NSString *const PKProofPreviewKey = @"ProofPreview";
@@ -122,23 +123,74 @@ NSURL *PKSupportDirectory(void) {
   return [support URLByAppendingPathComponent:@"ProjectKey" isDirectory:YES];
 }
 
-// Opens one of the user's word files in their text editor, made first with `header` when missing;
-// the next composition after a save reads it. The tests have no bundle and must not touch the user's files.
-static void EditUserFile(NSString *name, NSString *header) {
-  if (!NSBundle.mainBundle.bundleIdentifier) return;
-  NSString *path = [PKSupportDirectory() URLByAppendingPathComponent:name].path;
-  NSFileManager *files = NSFileManager.defaultManager;
-  if (![files fileExistsAtPath:path]) {
-    [files createDirectoryAtPath:path.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
-    NSError *error = nil;
-    if (![header writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:&error]) {
-      NSLog(@"Project Key: cannot create %@: %@", path, error);
-      return;
-    }
-  } else {
-    ProjectKey::MigratePhraseHeader(path.fileSystemRepresentation, header.UTF8String);
+extern "C" intptr_t PKTransformStorage(int32_t, const uint8_t*, intptr_t, uint8_t*);
+
+static NSString *StorageText(const char *key) {
+  NSInteger index = [NSUserDefaults.standardUserDefaults integerForKey:@"InterfaceLanguage"];
+  if (index < 1 || index > 4) {
+    NSString *language = NSLocale.preferredLanguages.firstObject;
+    index = [language hasPrefix:@"ja"] ? 4 : [language hasPrefix:@"zh-Hans"] ? 2 : [language hasPrefix:@"zh"] ? 1 : 3;
   }
-  [NSWorkspace.sharedWorkspace openURL:[NSURL fileURLWithPath:path]];
+  return [NSString stringWithUTF8String:Interface::Translate(key, static_cast<int>(index - 1))];
+}
+
+void PKEnableStorage(void) {
+  using namespace ProjectKey::LearningFile;
+  codec = [](bool encrypt, std::string_view input, std::string& output) {
+    std::string buffer(input.size() + 28, '\0');
+    auto n = PKTransformStorage(encrypt, reinterpret_cast<const uint8_t*>(input.data()), input.size(),
+                                reinterpret_cast<uint8_t*>(buffer.data()));
+    if (n < 0 || static_cast<size_t>(n) > buffer.size()) return false;
+    buffer.resize(n);
+    output.swap(buffer);
+    return true;
+  };
+  notifyFailure = [](const std::string&, const char *reason) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+      static NSDate *next;
+      if (next.timeIntervalSinceNow > 0) return;
+      next = [NSDate dateWithTimeIntervalSinceNow:300];
+      NSUserNotification *notice = [NSUserNotification new];
+      notice.title = @"Project Key";
+      notice.informativeText = StorageText(reason);
+      [NSUserNotificationCenter.defaultUserNotificationCenter deliverNotification:notice];
+    });
+  };
+  Migrate(PKSupportDirectory().fileSystemRepresentation);
+}
+
+static void EditUserFile(NSString *name, NSString *header) {
+  using namespace ProjectKey::LearningFile;
+  if (!NSBundle.mainBundle.bundleIdentifier || !Enabled()) return;
+  std::string path = [PKSupportDirectory() URLByAppendingPathComponent:name].fileSystemRepresentation;
+  std::string original;
+  [NSApp activateIgnoringOtherApps:YES];
+  while (!Read(path, original, true, Format::Phrases)) {
+    NSAlert *error = [NSAlert new];
+    error.messageText = StorageText(lastFailure ?: kReadError);
+    [error addButtonWithTitle:StorageText("重試")];
+    [error addButtonWithTitle:StorageText("取消")];
+    if ([error runModal] != NSAlertFirstButtonReturn) return;
+  }
+  NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 520, 330)];
+  scroll.hasVerticalScroller = YES;
+  NSTextView *editor = [[NSTextView alloc] initWithFrame:scroll.bounds];
+  editor.richText = NO;
+  editor.allowsUndo = YES;
+  editor.automaticQuoteSubstitutionEnabled = NO;
+  editor.automaticDashSubstitutionEnabled = NO;
+  editor.string = original.empty() ? header : [NSString stringWithUTF8String:original.c_str()];
+  scroll.documentView = editor;
+  NSAlert *alert = [NSAlert new];
+  alert.messageText = StorageText([name containsString:@"exclude"] ? "排除詞" : "自訂詞");
+  alert.accessoryView = scroll;
+  [alert addButtonWithTitle:StorageText("儲存")].keyEquivalent = @"";
+  [alert addButtonWithTitle:StorageText("取消")];
+  alert.window.initialFirstResponder = editor;
+  while ([alert runModal] == NSAlertFirstButtonReturn) {
+    if (UpdatePhrases(path, original, editor.string.UTF8String)) return;
+    alert.informativeText = StorageText(lastFailure ?: kSaveError);
+  }
 }
 
 void PKEditUserPhrases(void) {

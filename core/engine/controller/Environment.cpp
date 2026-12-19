@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <fstream>
+#include <sstream>
 #include <unordered_set>
 
 #include "common/FileReads.h"
+#include "common/PhraseFile.h"
 #include "controller/LearningStore.h"
 #include "model/EnglishWords.h"
 #include "model/Models.h"
@@ -173,7 +175,7 @@ std::vector<std::string> DictationWords(const Environment& env) {
   std::vector<std::string> words;
   std::unordered_set<std::string> seen;
   if (!env.userPhrasesPath.empty()) {
-    std::ifstream file(Path(env.userPhrasesPath));
+    std::istringstream file(ReadWholeFile(env.userPhrasesPath));
     for (std::string line; std::getline(file, line);) {
       std::string word = line.substr(0, line.find_first_of(" \t\r"));
       if (!word.empty() && word[0] != '#' && seen.insert(word).second) words.push_back(word);

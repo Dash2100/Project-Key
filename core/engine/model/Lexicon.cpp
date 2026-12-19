@@ -16,6 +16,7 @@
 #include <malloc/malloc.h>
 #endif
 
+#include "common/PhraseFile.h"
 #include "model/Big5.h"
 #include "model/SingleKanji.h"
 #include "model/CharModel.h"
@@ -62,9 +63,7 @@ std::vector<std::string> Split(const std::string& text, char separator) {
   return parts;
 }
 
-std::string ReadUserFile(const std::string& path) {
-  std::ifstream file(Path(path), std::ios::binary);
-  std::string text(std::istreambuf_iterator<char>(file), {});
+std::string StripBom(std::string text) {
   if (text.rfind("\xEF\xBB\xBF", 0) == 0) text.erase(0, 3);
   return text;
 }
@@ -736,7 +735,7 @@ void Lexicon::loadUserPhrases(const std::string& path, const std::string& exclud
     }
     return zhuyin;
   };
-  std::string phrases = ReadUserFile(path), excluded = ReadUserFile(excludedPath);
+  std::string phrases = StripBom(ReadWholeFile(path)), excluded = StripBom(ReadWholeFile(excludedPath));
   std::pair<int, std::string> phrasesInferErr{0, ""}, excludedInferErr{0, ""};
   if (!japanese_) {
     std::string_view lexiconContent = file_.data() ? std::string_view(file_.data(), file_.length()) : std::string_view();
@@ -778,7 +777,8 @@ void Lexicon::loadUserPhrases(const std::string& path, const std::string& exclud
 
 void Lexicon::loadEmoji(const std::string& path) {
   emojiGroups_.clear();
-  emojiData_ = ReadUserFile(path);
+  std::ifstream file(Path(path), std::ios::binary);
+  emojiData_ = StripBom(std::string(std::istreambuf_iterator<char>(file), {}));
   emojiEntries_.clear();
   for (size_t pos = 0; pos < emojiData_.size();) {
     size_t nl = emojiData_.find('\n', pos);

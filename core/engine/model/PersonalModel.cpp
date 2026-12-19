@@ -6,7 +6,7 @@
 #include <vector>
 
 #include "model/CharModel.h"
-#include "common/PrivateFile.h"
+#include "model/LearningFile.h"
 #include "common/Utf8.h"
 
 namespace ProjectKey {
@@ -123,9 +123,10 @@ double PersonalModel::blend(double base, uint32_t first, uint32_t second, uint32
 }
 
 bool PersonalModel::load(const std::string& path) {
+  LearningInput in;
+  if (!OpenLearningFile(path, in)) return false;
   triples_.clear();
   sinceHalving_ = 0;
-  std::ifstream in(Path(path));
   std::string line;
   while (std::getline(in, line)) {
     if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -153,7 +154,7 @@ bool PersonalModel::save(const std::string& path) const {
     text += TripleText(triple);
     text += '\n';
   }
-  return SavePrivateFile(path, [&](std::ostream& out) {
+  return SaveLearningFile(path, [&](std::ostream& out) {
     out << text;
   });
 }

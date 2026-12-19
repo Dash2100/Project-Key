@@ -5,6 +5,7 @@
 #include <cstring>
 #include <sstream>
 #include "model/LearningRecords.h"
+#include "model/LearningFile.h"
 
 namespace LearningRecords = ProjectKey::LearningRecords;
 
@@ -21,9 +22,16 @@ std::vector<std::string> Lines(const char* text) {
 
 }  // namespace
 
+// A borrowed, static UTF-8 translation key. Read on the calling UI thread.
+extern "C" __declspec(dllexport) const char* StorageFailure() noexcept {
+  return ProjectKey::LearningFile::lastFailure;
+}
+
 extern "C" __declspec(dllexport) char* LearningReport(const wchar_t* folder) noexcept {
+  ProjectKey::LearningFile::lastFailure = nullptr;
   try {
     auto json = LearningRecords::Report(std::filesystem::path(folder));
+    if (ProjectKey::LearningFile::lastFailure) return nullptr;
     auto* result = static_cast<char*>(CoTaskMemAlloc(json.size() + 1));
     if (result) std::memcpy(result, json.c_str(), json.size() + 1);
     return result;
@@ -34,6 +42,7 @@ extern "C" __declspec(dllexport) char* LearningReport(const wchar_t* folder) noe
 
 // One "pinyin<TAB>reading<TAB>word" line for each, pinyin 1 or 0; the files keep tabs and newlines out of them.
 extern "C" __declspec(dllexport) int ForgetChoices(const wchar_t* folder, const char* lines) noexcept {
+  ProjectKey::LearningFile::lastFailure = nullptr;
   try {
     std::vector<LearningRecords::Choice> choices;
     for (const std::string& line : Lines(lines)) {
@@ -53,6 +62,7 @@ extern "C" __declspec(dllexport) int ForgetChoices(const wchar_t* folder, const 
 
 // One triple a line, as LearningReport gives them.
 extern "C" __declspec(dllexport) int ForgetTyped(const wchar_t* folder, const char* lines) noexcept {
+  ProjectKey::LearningFile::lastFailure = nullptr;
   try {
     return LearningRecords::ForgetTyped(std::filesystem::path(folder), Lines(lines));
   } catch (...) {
@@ -61,8 +71,32 @@ extern "C" __declspec(dllexport) int ForgetTyped(const wchar_t* folder, const ch
 }
 
 extern "C" __declspec(dllexport) int ClearLearning(const wchar_t* folder) noexcept {
+  ProjectKey::LearningFile::lastFailure = nullptr;
   try {
     return LearningRecords::Clear(std::filesystem::path(folder));
+  } catch (...) {
+    return 0;
+  }
+}
+
+extern "C" __declspec(dllexport) char* ReadPhraseText(const wchar_t* file) noexcept {
+  ProjectKey::LearningFile::lastFailure = nullptr;
+  try {
+    std::string text;
+    if (!ProjectKey::LearningFile::Read(ProjectKey::Utf8(file), text, true, ProjectKey::LearningFile::Format::Phrases))
+      return nullptr;
+    auto* result = static_cast<char*>(CoTaskMemAlloc(text.size() + 1));
+    if (result) std::memcpy(result, text.c_str(), text.size() + 1);
+    return result;
+  } catch (...) {
+    return nullptr;
+  }
+}
+
+extern "C" __declspec(dllexport) int SavePhraseText(const wchar_t* file, const char* original, const char* text) noexcept {
+  ProjectKey::LearningFile::lastFailure = nullptr;
+  try {
+    return ProjectKey::LearningFile::UpdatePhrases(ProjectKey::Utf8(file), original, text);
   } catch (...) {
     return 0;
   }

@@ -36,6 +36,7 @@
 #undef explicit
 
 #include <algorithm>
+#include <map>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
@@ -143,14 +144,8 @@ bool UseNewestModels(Environment& env) {
   return UseNewestModels(env, PROJECTKEY_DATA_DIR, SettingsRows::DownloadedModels().string());
 }
 
-// phrases.txt or exclude-phrases.txt in the user's editor, made first as the settings windows make it.
 void EditUserFile(const std::string& name) {
-  std::filesystem::path file = SettingsRows::MadeUserFile(name);
-  if (file.empty()) {
-    FCITX_ERROR() << "Project Key: cannot make " << name;
-    return;
-  }
-  fcitx::startProcess({"xdg-open", file.string()});
+  fcitx::startProcess({PROJECTKEY_SETTINGS, "--edit", name});
 }
 
 fcitx::Color RgbColor(int rgb) {
@@ -1114,6 +1109,16 @@ class Engine : public fcitx::InputMethodEngineV2 {
     KeepQwen3ASR(settings_, [](int model) { return !NewestDownload(SettingsRows::DownloadedSpeech(model)).empty(); });
     // The installed models, or newer ones the settings windows downloaded.
     if (!UseNewestModels(environment_)) FCITX_ERROR() << "Project Key: cannot load " << PROJECTKEY_DATA_DIR << "/data.txt";
+    EnableStorage();
+    LearningFile::notifyFailure = [](const std::string&, const char* reason) {
+      static std::map<std::string, std::chrono::steady_clock::time_point> next;
+      auto now = std::chrono::steady_clock::now();
+      if (now < next[reason]) return;
+      next[reason] = now + std::chrono::minutes(5);
+      FCITX_ERROR() << "Project Key: " << reason;
+      fcitx::startProcess({"notify-send", "Project Key", Interface::Tr(reason)});
+    };
+    LearningFile::Migrate(SettingsRows::UserData());
     environment_.userModel = NewUserModel();
     // What the user typed, learned on this computer only.
     if (std::filesystem::path data = SettingsRows::UserData(); !data.empty()) {

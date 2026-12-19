@@ -109,6 +109,7 @@ FOUNDATION_EXPORT NSBundle *_Nullable PKInputMethodBundle(void);
 FOUNDATION_EXPORT NSString *_Nullable PKSelectionKeysError(NSString *keys);
 // ~/Library/Application Support/ProjectKey: personal.txt, phrases.txt and the downloaded models.
 FOUNDATION_EXPORT NSURL *PKSupportDirectory(void);
+FOUNDATION_EXPORT void PKEnableStorage(void);
 FOUNDATION_EXPORT NSData * _Nullable PKTypingReport(NSInteger shape, NSInteger legends);
 // 學習紀錄 (core/engine/model/LearningRecords.h): its JSON report, and deletions from the files in
 // PKSupportDirectory; NO when a file could not be written.

@@ -291,6 +291,7 @@ inline constexpr const char* messages[][4] = {
     {"好", "确定", "OK", "OK"},
     {"重試", "重试", "Retry", "再試行"},
     {"無法開啟", "无法开启", "Couldn’t open", "開けません"},
+    {"儲存", "保存", "Save", "保存"},
     {"無法儲存", "无法保存", "Couldn’t save", "保存できません"},
     {"Fcitx5 沒有回應，設定沒有改變。", "Fcitx5 无响应，设置没有改变。", "Fcitx5 didn’t respond. Settings are unchanged.", "Fcitx5 が応答しないため、設定は変更されませんでした。"},
     {"找不到資料夾", "找不到文件夹", "Folder not found", "フォルダが見つかりません"},
@@ -304,6 +305,7 @@ inline constexpr const char* messages[][4] = {
     {"僅在本機產生。分享前請確認內容。", "仅在本机产生。分享前请确认内容。", "Generated locally. Review before sharing.", "端末内で生成されます。共有前に内容を確認してください。"},
     {"無法複製", "无法复制", "Copy failed", "コピーできませんでした"},
     {"版本", "版本", "Version", "バージョン"},
+    {"隱私權政策", "隐私权政策", "Privacy Policy", "プライバシーポリシー"},
     {"授權", "许可", "License", "ライセンス"},
     {"引擎與詞庫", "引擎与词库", "Engine and dictionaries", "エンジンと辞書"},
     {"貢獻者", "贡献者", "Contributors", "貢献者"},
@@ -479,6 +481,13 @@ inline constexpr const char* messages[][4] = {
     {"沒有紀錄", "没有记录", "No history", "履歴はありません"},
     {"無法刪除", "无法删除", "Couldn't delete", "削除できません"},
     {"無法讀取紀錄", "无法读取记录", "Couldn't read history", "履歴を読み込めません"},
+    {"無法讀取檔案。請確認存取權限，關閉占用檔案的程式後重試。", "无法读取文件。请确认存取权限，关闭占用文件的程序后重试。", "Couldn’t read the file. Check permissions, close any app using it, and retry.", "ファイルを読み込めません。アクセス権を確認し、使用中のアプリを閉じて再試行してください。"},
+    {"無法解密，原檔已保留。請使用原電腦的 Windows 帳戶，或從備份還原。", "无法解密，原档已保留。请使用原电脑的 Windows 帐户，或从备份还原。", "Couldn’t decrypt the file. The original is intact. Use the original Windows account on the same PC or restore a backup.", "復号できません。元のファイルは保持されています。元の PC と Windows アカウントを使用するか、バックアップから復元してください。"},
+    {"檔案格式異常，原檔已保留。請確認版本或從備份還原。", "文件格式异常，原档已保留。请确认版本或从备份还原。", "Unrecognized file format. The original is intact. Check the version or restore a backup.", "ファイル形式を認識できません。元のファイルは保持されています。バージョンを確認するか、バックアップから復元してください。"},
+    {"加密轉換失敗，原檔仍為明文。請確認寫入權限及磁碟空間後重試。", "加密转换失败，原档仍为明文。请确认写入权限及磁碟空间后重试。", "Encryption failed. The original is still in plain text. Check write permissions and free disk space, then retry.", "暗号化に失敗し、元のファイルは平文のままです。書き込み権限とディスクの空き容量を確認して再試行してください。"},
+    {"變更尚未儲存。請確認寫入權限及磁碟空間後重試。", "变更尚未保存。请确认写入权限及磁碟空间后重试。", "Changes haven’t been saved. Check write permissions and free disk space, then retry.", "変更を保存できません。書き込み権限とディスクの空き容量を確認して再試行してください。"},
+    {"詞庫已在其他視窗或輸入法中更新。請先複製變更，再重新開啟詞庫。", "词库已在其他窗口或输入法中更新。请先复制变更，再重新开启词库。", "The dictionary changed elsewhere. Copy your edits before reopening it.", "辞書が別の場所で更新されました。変更内容をコピーしてから辞書を開き直してください。"},
+    {"無法解密，原檔已保留。請解鎖原帳戶的鑰匙圈，或從備份還原。", "无法解密，原档已保留。请解锁原帐户的钥匙圈，或从备份还原。", "Couldn’t decrypt the file. The original is intact. Unlock the original account’s keyring or restore a backup.", "復号できません。元のファイルは保持されています。元のアカウントのキーリングを解除するか、バックアップから復元してください。"},
 // End generated messages
 };
 inline const char* Translate(const char* source, int index) {

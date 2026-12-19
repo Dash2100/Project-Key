@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <span>
+#include <utility>
 
 #include "Common/DictationKey.h"
 #include "Common/Win.h"
@@ -207,7 +208,7 @@ void Reselect(ComboBox box, bool& quiet) {
 
 }  // namespace
 
-SettingsWindow::SettingsWindow() : XamlWindow(kSettingsClass, kMarkup, 940, 708) {
+SettingsWindow::SettingsWindow(const wchar_t* editFile) : XamlWindow(kSettingsClass, kMarkup, 940, 708) {
   auto title = Text(L"", StyleNamed(L"Caption"));
   title.Margin({12, 0, 0, 0});
   title.VerticalAlignment(VerticalAlignment::Center);
@@ -277,12 +278,12 @@ SettingsWindow::SettingsWindow() : XamlWindow(kSettingsClass, kMarkup, 940, 708)
   BuildVoice();
   BuildWindow();
   BuildChoose();
-  BuildWords();
+  BuildWords(editFile);
   BuildStats();
   BuildUpdates();
   BuildAbout();
   BindAvailability();
-  pages.SelectedItem(Find<NavigationViewItem>(L"InputsItem"));
+  pages.SelectedItem(Find<NavigationViewItem>(editFile ? L"WordsItem" : L"InputsItem"));
 
   deactivated = [this] { StopKeyRecording(); };
   canClose = [this] {
@@ -941,7 +942,7 @@ void SettingsWindow::BuildChoose() {
   Bind(addWordCursor, L"AddWordCursor", 0);
 }
 
-void SettingsWindow::BuildWords() {
+void SettingsWindow::BuildWords(const wchar_t* editFile) {
   StackPanel page = Page(L"WordsPage");
   Group(page, "個人化學習");
   auto rememberChoices = Toggle();
@@ -950,11 +951,15 @@ void SettingsWindow::BuildWords() {
   Button manage = TextButton("管理…");
   manage.Click([this](auto&&, auto&&) { ManageLearning(); });
   AddCard(page, "學習紀錄", nullptr, manage);
-  // The user's words (core/engine Lexicon::loadUserPhrases), opened in their text editor and made
-  // first when missing, with a header saying how to write them.
-  auto file = [this](StackPanel page, const char* header, const char* description, const wchar_t* name, std::string_view fileHeader) {
+  // Edit decrypted text in memory only.
+  auto file = [this, editFile](StackPanel page, const char* header, const char* description, const wchar_t* name, std::string_view fileHeader) {
     Button edit = TextButton("編輯…");
-    edit.Click([this, edit, name, fileHeader](auto&&, auto&&) { OpenUserFile(edit, name, fileHeader); });
+    edit.Click([this, edit, name, fileHeader, header](auto&&, auto&&) { OpenUserFile(edit, name, fileHeader, header); });
+    if (editFile && std::wstring_view(editFile) == name) {
+      edit.Loaded([this, name, fileHeader, header, opened = false](auto const& sender, auto&&) mutable {
+        if (!std::exchange(opened, true)) OpenUserFile(sender.template as<Button>(), name, fileHeader, header);
+      });
+    }
     AddCard(page, header, description, edit);
   };
   Group(page, "中文詞庫");
@@ -1054,6 +1059,7 @@ void SettingsWindow::BuildAbout() {
     return button;
   };
   AddCard(page, "GitHub", nullptr, link(L"KoukeNeko/Project-Key", L"https://github.com/KoukeNeko/Project-Key"));
+  AddCard(page, "隱私權政策", nullptr, link(L"PRIVACY.md", L"https://github.com/KoukeNeko/Project-Key/blob/main/PRIVACY.md"));
   AddCard(page, "授權", nullptr, Text(L"MIT"));
   AddCard(page, "引擎與詞庫", nullptr, link(L"McBopomofo", L"https://github.com/openvanilla/McBopomofo"));
   LoadContributors();
@@ -1167,7 +1173,7 @@ fire_and_forget SettingsWindow::Restore() {
   if (result != ContentDialogResult::Secondary) co_return;
   bool failed = false;
   for (const wchar_t* name : {L"phrases.txt", L"exclude-phrases.txt", L"japanese-phrases.txt", L"japanese-exclude-phrases.txt",
-                              L"personal.txt", L"choices.txt", L"typing-stats.txt"}) {
+                              L"personal.txt", L"choices.txt", L"pinyin-choices.txt", L"typing-stats.txt"}) {
     std::error_code error;
     fs::remove(UserData() / name, error);
     failed |= static_cast<bool>(error);
@@ -1176,6 +1182,6 @@ fire_and_forget SettingsWindow::Restore() {
   co_await SendToServer(Request::kClearChoices);
 }
 
-void OpenSettings() { (new SettingsWindow())->Show(); }
+void OpenSettings(const wchar_t* editFile) { (new SettingsWindow(editFile))->Show(); }
 
 }  // namespace ProjectKey::Settings10

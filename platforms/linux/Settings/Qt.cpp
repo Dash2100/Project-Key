@@ -982,7 +982,13 @@ void ShowLearningRecords(QWidget* parent) {
       typed = LearningRecords::TypedText(folder);
     }
   };
+  ProjectKey::LearningFile::lastFailure = nullptr;
   auto state = std::make_shared<State>();
+  if (auto reason = ProjectKey::LearningFile::lastFailure) {
+    QMessageBox::warning(parent, Interface::Tr("學習紀錄"), Interface::Tr(reason));
+    delete dialog;
+    return;
+  }
 
   auto* tabs = new QTabBar;
   tabs->addTab(Interface::Tr("選字紀錄"));
@@ -1326,8 +1332,44 @@ class InputColumns : public QWidget {
 
 }  // namespace
 
+static void EditWords(QWidget* parent, const std::string& name) {
+  using namespace ProjectKey::LearningFile;
+  const auto folder = UserData();
+  const auto path = (folder / name).string();
+  std::string original;
+  const auto title = QString::fromUtf8(Interface::Tr(PhraseTitle(name)));
+  if (folder.empty() || !Read(path, original, true, Format::Phrases)) {
+    QMessageBox::warning(parent, title, Interface::Tr(lastFailure ? lastFailure : kReadError));
+    return;
+  }
+  QDialog dialog(parent);
+  dialog.setWindowTitle(title);
+  dialog.resize(640, 450);
+  auto* layout = new QVBoxLayout(&dialog);
+  auto* editor = new QPlainTextEdit(QString::fromStdString(original.empty() ? PhraseTemplate(name) : original));
+  layout->addWidget(editor);
+  auto* buttons = new QHBoxLayout;
+  buttons->addStretch();
+  auto* cancel = new QPushButton(Interface::Tr("取消"));
+  auto* save = new QPushButton(Interface::Tr("儲存"));
+  buttons->addWidget(cancel);
+  buttons->addWidget(save);
+  layout->addLayout(buttons);
+  QObject::connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
+  QObject::connect(save, &QPushButton::clicked, [&] {
+    if (UpdatePhrases(path, original, editor->toPlainText().toStdString())) dialog.accept();
+    else QMessageBox::warning(&dialog, title, Interface::Tr(lastFailure));
+  });
+  dialog.exec();
+}
+
 int main(int argc, char** argv) {
+  ProjectKey::EnableStorage();
   QApplication app(argc, argv);
+  if (argc == 3 && std::string_view(argv[1]) == "--edit" && PhraseTitle(argv[2])) {
+    EditWords(nullptr, argv[2]);
+    return 0;
+  }
   // Also the class in the window's WM_CLASS, by which GNOME on X11 matches it to projectkey-settings.desktop
   // (its name and icon); that property is Latin-1, so a Han name showed garbled there.
   QApplication::setApplicationName("projectkey-settings");
@@ -1657,10 +1699,7 @@ int main(int argc, char** argv) {
       } else if (row.kind == Row::kEditPhrases) {
         auto* edit = new QPushButton("編輯…");
         QObject::connect(edit, &QPushButton::clicked, [edit, name = std::string(row.key)] {
-          std::filesystem::path file = MadeUserFile(name);
-          if (file.empty() || !QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdString(file.string())))) {
-            edit->setText(Interface::Tr("無法開啟"));
-          }
+          EditWords(edit->window(), name);
         });
         form->addRow(label(row.title), edit);
 #ifdef PROJECTKEY_ADVANCED_MODEL
@@ -1811,6 +1850,9 @@ int main(int argc, char** argv) {
   auto* repo = new QLabel(QString("<a href=\"%1\">KoukeNeko/Project-Key</a>").arg(kRepository));
   repo->setOpenExternalLinks(true);
   about->addRow("GitHub：", repo);
+  auto* privacy = new QLabel(QString("<a href=\"%1\">PRIVACY.md</a>").arg(kPrivacyUrl));
+  privacy->setOpenExternalLinks(true);
+  about->addRow("隱私權政策：", privacy);
   auto* engine = new QLabel(QString("<a href=\"%1\">McBopomofo</a>").arg(kEngineUrl));
   engine->setOpenExternalLinks(true);
   about->addRow("引擎與詞庫：", engine);

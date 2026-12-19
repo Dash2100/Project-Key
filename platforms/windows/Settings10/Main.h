@@ -41,7 +41,7 @@ struct Card {
 
 class SettingsWindow : public XamlWindow {
  public:
-  SettingsWindow();
+  explicit SettingsWindow(const wchar_t* editFile);
 
  private:
   // The pages, built in Main.cpp.
@@ -53,7 +53,7 @@ class SettingsWindow : public XamlWindow {
   void BuildVoice();
   void BuildWindow();
   void BuildChoose();
-  void BuildWords();
+  void BuildWords(const wchar_t* editFile);
   void BuildStats();
   void BuildUpdates();
   void BuildAbout();
@@ -85,7 +85,7 @@ class SettingsWindow : public XamlWindow {
   fire_and_forget ManageLearning();
   std::wstring DiagnosticsReport();
   fire_and_forget ShowDiagnostics();
-  void OpenUserFile(Button button, const wchar_t* name, std::string_view header);
+  fire_and_forget OpenUserFile(Button button, const wchar_t* name, std::string_view header, const char* title);
 
   // MainUpdates.cpp.
   void LoadContributors();

@@ -1,11 +1,9 @@
-#include "common/PhraseHeader.h"
 #include "TextService/LangBarButton.h"
 
 #include <algorithm>
 #include <cstdint>
 #include <d2d1.h>
 #include <olectl.h>
-#include <shellapi.h>
 #include <string>
 #include <vector>
 #include <dwrite.h>
@@ -23,55 +21,9 @@ using Microsoft::WRL::ComPtr;
 namespace ProjectKey {
 
 namespace {
-int MenuLanguage() {
-  DWORD value = 0, size = sizeof(value);
-  if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\ProjectKey", L"InterfaceLanguage", RRF_RT_REG_DWORD,
-                   nullptr, &value, &size) == ERROR_SUCCESS && value >= 1 && value <= 4)
-    return static_cast<int>(value - 1);
-  LANGID id = GetUserDefaultUILanguage();
-  if (PRIMARYLANGID(id) == LANG_JAPANESE) return 3;
-  if (PRIMARYLANGID(id) != LANG_CHINESE) return 2;
-  return SUBLANGID(id) == SUBLANG_CHINESE_SIMPLIFIED || SUBLANGID(id) == SUBLANG_CHINESE_SINGAPORE;
-}
-
-
 constexpr DWORD kSinkCookie = 1;
 // The taskbar's input mode item; the SDK documents it but declares it in no header.
 constexpr GUID kInputModeItem = {0x2c77a81e, 0x41cc, 0x4178, {0xa3, 0xa7, 0x5f, 0x8a, 0x98, 0x75, 0x68, 0xe6}};
-
-// Opens a file of the user's words in their editor, made first with its header when missing, as
-// the settings app's 編輯… does (MainWindow.xaml.cs).
-void OpenUserFile(const wchar_t* name, const wchar_t* header) {
-  wchar_t local[MAX_PATH];
-  DWORD length = GetEnvironmentVariableW(L"PROJECTKEY_DATA_DIR", local, MAX_PATH);  // as Server.cpp UserData
-  bool overridden = length > 0 && length < MAX_PATH;
-  if (!overridden) length = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
-  if (length == 0 || length >= MAX_PATH) return;
-  std::wstring folder = std::wstring(local, length) + (overridden ? L"" : L"\\Project Key");
-  std::wstring file = folder + L"\\" + name;
-  if (GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES) {
-    CreateDirectoryW(folder.c_str(), nullptr);
-    HANDLE handle = CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (handle == INVALID_HANDLE_VALUE) return;
-    std::string text = Narrow(header);  // UTF-8 without a BOM, as the engine reads it
-    DWORD written;
-    WriteFile(handle, text.data(), static_cast<DWORD>(text.size()), &written, nullptr);
-    CloseHandle(handle);
-  } else {
-    MigratePhraseHeader(file, Narrow(header));
-  }
-  ShellExecuteW(nullptr, L"open", file.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-}
-
-void EditPhrases() {
-  OpenUserFile(L"phrases.txt",
-               L"# 自訂詞彙\n# 每行寫一個詞，輸入法會自動推算讀音。若讀音不符，可在詞後加一個空格，再寫注音或拼音。\n# 以下三種寫法擇一。使用範例時，請移除行首的 # 和空格。\n# 小鍵\n# 小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ\n# 小鍵 xiao3-jian4\n#\n# 用 - 連接音節，中間不留空格。\n# 注音一聲不標，其他聲調標在音節後，輕聲也放在最後（如 ㄉㄜ˙）。\n# 拼音依目前選用的方案書寫，聲調用 1 到 5 表示，5 為輕聲，省略數字則不限聲調。\n# 以 # 開頭的行會略過。存檔後，下次打字時生效。\n");
-}
-
-void EditExcluded() {
-  OpenUserFile(L"exclude-phrases.txt",
-               L"# 排除詞\n# 每行寫一個不想在候選列表看到的詞，輸入法會自動推算讀音。\n# 若要指定讀音，請在詞後加一個空格，再寫注音或拼音。\n# 以下三種寫法擇一。使用範例時，請移除行首的 # 和空格。\n# 小鍵\n# 小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ\n# 小鍵 xiao3-jian4\n#\n# 用 - 連接音節，中間不留空格。\n# 注音一聲不標，其他聲調標在音節後，輕聲也放在最後（如 ㄉㄜ˙）。\n# 拼音依目前選用的方案書寫，聲調用 1 到 5 表示，5 為輕聲，省略數字則不限聲調。\n# 選字時按 Delete 也能將候選詞加入排除詞清單。\n# 以 # 開頭的行會略過。存檔後，下次打字時生效。\n");
-}
 
 // Whether the taskbar is light, where the icon has to be dark.
 bool LightTaskbar() {
@@ -196,7 +148,7 @@ STDMETHODIMP LangBarButton::GetStatus(DWORD* status) {
 }
 
 STDMETHODIMP LangBarButton::GetTooltipString(BSTR* tooltip) {
-  const int language = MenuLanguage();
+  const int language = InterfaceLanguageIndex();
   auto tr = [language](const char* source) { return Widen(Interface::Translate(source, language)); };
   auto mode = tr(englishMode_ ? "英文" : japanese_ ? "日文" : simplified_ ? "簡體中文" : "繁體中文");
   *tooltip = SysAllocString((mode + L" · " + tr(fullWidth_ ? "全形" : "半形") + L" · " + tr("按 Shift 切換")).c_str());
@@ -209,7 +161,7 @@ STDMETHODIMP LangBarButton::OnClick(TfLBIClick click, POINT point, const RECT*) 
     return S_OK;
   }
   HMENU menu = CreatePopupMenu();
-  const int language = MenuLanguage();
+  const int language = InterfaceLanguageIndex();
   for (const MenuItem& item : InputMenu(simplifiedOffered_, simplified_, fullWidth_, release_, widthOffered_)) {
     if (item.command == MenuCommand::kSeparator) {
       AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -226,7 +178,7 @@ STDMETHODIMP LangBarButton::OnClick(TfLBIClick click, POINT point, const RECT*) 
 
 STDMETHODIMP LangBarButton::InitMenu(ITfMenu* menu) {
   if (!menu) return E_INVALIDARG;
-  const int language = MenuLanguage();
+  const int language = InterfaceLanguageIndex();
   for (const MenuItem& item : InputMenu(simplifiedOffered_, simplified_, fullWidth_, release_, widthOffered_)) {
     if (item.command == MenuCommand::kSeparator) {
       menu->AddMenuItem(0, TF_LBMENUF_SEPARATOR, nullptr, nullptr, nullptr, 0, nullptr);
@@ -243,11 +195,11 @@ STDMETHODIMP LangBarButton::InitMenu(ITfMenu* menu) {
 STDMETHODIMP LangBarButton::OnMenuSelect(UINT id) {
   switch (static_cast<MenuCommand>(id)) {
     case MenuCommand::kEditPhrases:
-      EditPhrases();
+    case MenuCommand::kEditExcluded: {
+      const auto option = id == static_cast<UINT>(MenuCommand::kEditPhrases) ? L" --edit-phrases" : L" --edit-excluded";
+      if (!LaunchSettings(ModuleDirectory(gInstance), option) && service_) service_->showSettings();
       break;
-    case MenuCommand::kEditExcluded:
-      EditExcluded();
-      break;
+    }
     case MenuCommand::kUpdate:  // the settings window's 關於 installs it
     case MenuCommand::kSettings:
       if (service_) service_->showSettings();

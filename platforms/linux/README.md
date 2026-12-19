@@ -2,6 +2,10 @@
 
 以 Fcitx5 實作的注音與拼音輸入法，與其他平台共用 `../../core/engine`。已測試環境涵蓋 Ubuntu 24.04／22.04（GNOME 與 KDE Plasma，X11 與 Wayland）、Debian 13（GNOME Wayland）、openSUSE Leap 16.0（GNOME Wayland）與 Pop!_OS 24.04（COSMIC）。
 
+## 本機資料加密
+
+自訂詞、排除詞、學習紀錄及打字統計使用 AES-256-GCM 加密。桌面環境須提供 Secret Service（例如 GNOME Keyring 或支援 Secret Service 的 KWallet）。請先解鎖鑰匙圈，並透過設定編輯詞庫。若無法取得金鑰，程式會保留原檔，新增的變更可能無法儲存。請勿直接編輯加密檔，或在未備份金鑰的情況下清除鑰匙圈。
+
 ## 安裝與移除
 
 以一般使用者執行（毋須加 `sudo`；需要管理員權限時由 `sudo` 或 `pkexec` 要求密碼）：
@@ -25,7 +29,7 @@ curl -fsSL https://raw.githubusercontent.com/KoukeNeko/Project-Key/main/platform
 Debian／Ubuntu 範例：
 
 ```sh
-sudo apt install cmake ninja-build g++ python3 git libfcitx5core-dev libfcitx5config-dev libfcitx5utils-dev fcitx5-modules-dev libxcb1-dev libxcb-xkb-dev libcairo2-dev libpango1.0-dev libwayland-dev qt6-base-dev libadwaita-1-dev libsoup-3.0-dev libjson-glib-dev fonts-noto-cjk
+sudo apt install cmake ninja-build g++ python3 git libfcitx5core-dev libfcitx5config-dev libfcitx5utils-dev fcitx5-modules-dev libxcb1-dev libxcb-xkb-dev libcairo2-dev libpango1.0-dev libwayland-dev qt6-base-dev libadwaita-1-dev libsoup-3.0-dev libsecret-1-dev libssl-dev libjson-glib-dev fonts-noto-cjk
 platforms/linux/build.sh                       # 編譯引擎與附加元件、產生詞庫並執行測試
 sudo cmake --install platforms/linux/build     # 安裝到 /usr
 ```

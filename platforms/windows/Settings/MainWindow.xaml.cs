@@ -64,6 +64,16 @@ public sealed partial class MainWindow : Window {
 
   public MainWindow() {
     InitializeComponent();
+    var command = Environment.GetCommandLineArgs();
+    if (command.Contains("--edit-phrases") || command.Contains("--edit-excluded")) {
+      Root.Loaded += OpenRequestedEditor;
+      void OpenRequestedEditor(object sender, RoutedEventArgs e) {
+        Root.Loaded -= OpenRequestedEditor;
+        Pages.SelectedItem = Localized12;
+        if (command.Contains("--edit-phrases")) OnEditPhrases(sender, e);
+        else OnEditExcluded(sender, e);
+      }
+    }
     InterfaceLanguage.Bind(this, InterfacePicker, tr => {
       Translated0.Content = tr("關閉");
       Translated1.Content = tr("羅馬字（shi：し）");
@@ -134,11 +144,13 @@ public sealed partial class MainWindow : Window {
       Translated65.Text = tr("歷史更新紀錄");
       Translated66.Text = tr("專案資訊");
       Translated67.Header = tr("版本");
+      PrivacyPolicyCard.Header = tr("隱私權政策");
       Translated68.Header = tr("授權");
       Translated69.Header = tr("引擎與詞庫");
       Translated70.Text = tr("貢獻者");
       Translated71.Text = tr("程式碼貢獻");
       Translated72.Text = tr("問題回報與建議");
+      ExtraHelpTitle.Text = tr("額外協助");
       Translated73.Text = tr("重設");
       ExtraHelpTitle.Text = tr("額外協助");
       Restore.Content = tr("恢復…");
@@ -757,12 +769,37 @@ public sealed partial class MainWindow : Window {
   [return: MarshalAs(UnmanagedType.LPUTF8Str)]
   private static extern string? SelectionKeysError([MarshalAs(UnmanagedType.LPUTF8Str)] string keys);
 
+  [DllImport("ProjectKeyStats.dll", ExactSpelling = true)]
+  [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
+  private static extern IntPtr StorageFailure();
+
+  private static string StorageMessage(string fallback) {
+    try {
+      return InterfaceLanguage.Text(Marshal.PtrToStringUTF8(StorageFailure()) ?? fallback);
+    } catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) {
+      return InterfaceLanguage.Text(fallback);
+    }
+  }
+
   private void LoadStats() {
     StatsReport.Children.Clear();
     string path = UserFolder("typing-stats.txt");
-    ClearStatsButton.IsEnabled = File.Exists(path);
-    if (!ClearStatsButton.IsEnabled) {
+    ClearStatsButton.IsEnabled = false;
+    void showFailure(string message) {
+      StatsReport.Children.Clear();
+      StatsReport.Children.Add(StatText(message));
+      var retry = new Button { Content = InterfaceLanguage.Text("重試") };
+      retry.Click += (_, _) => LoadStats();
+      StatsReport.Children.Add(retry);
+    }
+    try {
+      File.GetAttributes(path);
+      ClearStatsButton.IsEnabled = true;
+    } catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) {
       StatsReport.Children.Add(StatText(InterfaceLanguage.Text("尚無統計。開啟後打字，再切回這裡更新。")));
+      return;
+    } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+      showFailure(InterfaceLanguage.Text("無法讀取檔案。請確認存取權限，關閉占用檔案的程式後重試。"));
       return;
     }
     try {
@@ -771,8 +808,7 @@ public sealed partial class MainWindow : Window {
       ShowStats(json.RootElement);
     } catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or JsonException or InvalidDataException
                                 or InvalidOperationException or KeyNotFoundException or IndexOutOfRangeException or FormatException or ArgumentException) {
-      StatsReport.Children.Clear();
-      StatsReport.Children.Add(StatText(InterfaceLanguage.Text("無法讀取統計")));
+      showFailure(StorageMessage("無法讀取統計"));
     }
   }
 
@@ -1765,7 +1801,7 @@ public sealed partial class MainWindow : Window {
     await SendToServer(11);  // Protocol.h: Request::kReloadModels drops/reloads dictation on default reset
     if (result != ContentDialogResult.Secondary) return;
     try {
-      foreach (string name in new[] { "phrases.txt", "exclude-phrases.txt", "japanese-phrases.txt", "japanese-exclude-phrases.txt", "personal.txt", "choices.txt", "typing-stats.txt" }) {
+      foreach (string name in new[] { "phrases.txt", "exclude-phrases.txt", "japanese-phrases.txt", "japanese-exclude-phrases.txt", "personal.txt", "choices.txt", "pinyin-choices.txt", "typing-stats.txt" }) {
         // File.Delete does nothing for a file that is not there, but throws for a folder that is not.
         if (Directory.Exists(UserDataFolder())) File.Delete(Path.Combine(UserDataFolder(), name));
       }
@@ -2137,7 +2173,14 @@ public sealed partial class MainWindow : Window {
       scroll.Visibility = rows ? Visibility.Visible : Visibility.Collapsed;
       message.Visibility = rows ? Visibility.Collapsed : Visibility.Visible;
     }
+    var warning = new InfoBar {
+      Severity = InfoBarSeverity.Warning, IsClosable = false, Title = InterfaceLanguage.Text("無法讀取紀錄")
+    };
+    var retry = new Button { Content = InterfaceLanguage.Text("重試") };
+    warning.ActionButton = retry;
+    retry.Click += (_, _) => { reload(); fill(); };
     bool reload() {
+      warning.IsOpen = false;
       try {
         using var json = JsonDocument.Parse(LearningReport(folder) ?? throw new InvalidDataException());
         choices = json.RootElement.GetProperty("choices").EnumerateArray().Select(c => new LearnedChoice(
@@ -2148,6 +2191,8 @@ public sealed partial class MainWindow : Window {
         return true;
       } catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or JsonException or InvalidDataException
                                    or InvalidOperationException or KeyNotFoundException) {
+        warning.Message = StorageMessage("無法讀取紀錄");
+        warning.IsOpen = true;
         choices = [];
         typed = [];
         return false;
@@ -2203,6 +2248,12 @@ public sealed partial class MainWindow : Window {
     void fill() {
       string query = search.Text;
       list.Children.Clear();
+      search.IsEnabled = tabs.IsEnabled = clear.IsEnabled = !warning.IsOpen;
+      if (warning.IsOpen) {
+        deleteMatches.IsEnabled = false;
+        scroll.Visibility = message.Visibility = Visibility.Collapsed;
+        return;
+      }
       int matches = 0;
       if (!showingTyped()) {
         foreach (var choice in choices.Where(c => choiceMatches(c, query))) {
@@ -2265,9 +2316,9 @@ public sealed partial class MainWindow : Window {
     content.Children.Add(scroll);
     content.Children.Add(message);
     content.Children.Add(actions);
-    bool read = reload();
+    content.Children.Insert(0, warning);
+    reload();
     fill();
-    if (!read) showMessage(InterfaceLanguage.Text("無法讀取紀錄"));
     var dialog = new ContentDialog {
       XamlRoot = Root.XamlRoot, Title = InterfaceLanguage.Text("學習紀錄"), Content = content,
       CloseButtonText = InterfaceLanguage.Text("完成"), DefaultButton = ContentDialogButton.Close
@@ -2275,24 +2326,22 @@ public sealed partial class MainWindow : Window {
     await dialog.ShowAsync();
   }
 
-  // Opens the user's words (core/engine Lexicon::loadUserPhrases) in their text editor, made first
-  // when missing, beside personal.txt; the engine reads them again on the next composition after a save.
   private void OnEditPhrases(object sender, RoutedEventArgs e) {
-    OpenUserFile(EditPhrases, "phrases.txt", "# 自訂詞彙\n# 每行寫一個詞，輸入法會自動推算讀音。若讀音不符，可在詞後加一個空格，再寫注音或拼音。\n# 以下三種寫法擇一。使用範例時，請移除行首的 # 和空格。\n# 小鍵\n# 小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ\n# 小鍵 xiao3-jian4\n#\n# 用 - 連接音節，中間不留空格。\n# 注音一聲不標，其他聲調標在音節後，輕聲也放在最後（如 ㄉㄜ˙）。\n# 拼音依目前選用的方案書寫，聲調用 1 到 5 表示，5 為輕聲，省略數字則不限聲調。\n# 以 # 開頭的行會略過。存檔後，下次打字時生效。\n");
+    OpenUserFile(EditPhrases, "phrases.txt", "# 自訂詞彙\n# 每行寫一個詞，輸入法會自動推算讀音。若讀音不符，可在詞後加一個空格，再寫注音或拼音。\n# 以下三種寫法擇一。使用範例時，請移除行首的 # 和空格。\n# 小鍵\n# 小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ\n# 小鍵 xiao3-jian4\n#\n# 用 - 連接音節，中間不留空格。\n# 注音一聲不標，其他聲調標在音節後，輕聲也放在最後（如 ㄉㄜ˙）。\n# 拼音依目前選用的方案書寫，聲調用 1 到 5 表示，5 為輕聲，省略數字則不限聲調。\n# 以 # 開頭的行會略過。存檔後，下次打字時生效。\n", "自訂詞");
   }
 
   // The same for the words that are never offered (exclude-phrases.txt).
   private void OnEditExcluded(object sender, RoutedEventArgs e) {
-    OpenUserFile(EditExcluded, "exclude-phrases.txt", "# 排除詞\n# 每行寫一個不想在候選列表看到的詞，輸入法會自動推算讀音。\n# 若要指定讀音，請在詞後加一個空格，再寫注音或拼音。\n# 以下三種寫法擇一。使用範例時，請移除行首的 # 和空格。\n# 小鍵\n# 小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ\n# 小鍵 xiao3-jian4\n#\n# 用 - 連接音節，中間不留空格。\n# 注音一聲不標，其他聲調標在音節後，輕聲也放在最後（如 ㄉㄜ˙）。\n# 拼音依目前選用的方案書寫，聲調用 1 到 5 表示，5 為輕聲，省略數字則不限聲調。\n# 選字時按 Delete 也能將候選詞加入排除詞清單。\n# 以 # 開頭的行會略過。存檔後，下次打字時生效。\n");
+    OpenUserFile(EditExcluded, "exclude-phrases.txt", "# 排除詞\n# 每行寫一個不想在候選列表看到的詞，輸入法會自動推算讀音。\n# 若要指定讀音，請在詞後加一個空格，再寫注音或拼音。\n# 以下三種寫法擇一。使用範例時，請移除行首的 # 和空格。\n# 小鍵\n# 小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ\n# 小鍵 xiao3-jian4\n#\n# 用 - 連接音節，中間不留空格。\n# 注音一聲不標，其他聲調標在音節後，輕聲也放在最後（如 ㄉㄜ˙）。\n# 拼音依目前選用的方案書寫，聲調用 1 到 5 表示，5 為輕聲，省略數字則不限聲調。\n# 選字時按 Delete 也能將候選詞加入排除詞清單。\n# 以 # 開頭的行會略過。存檔後，下次打字時生效。\n", "排除詞");
   }
 
   // 日's, with kana readings (core/engine JapanesePhrasesPath).
   private void OnEditJapanesePhrases(object sender, RoutedEventArgs e) {
-    OpenUserFile(EditJapanesePhrases, "japanese-phrases.txt", "# 每行一個日文詞：詞、空白、平假名讀音\n# 讀音的假名以 - 連接，中間不留空白\n# 例：漢字 か-ん-じ\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n");
+    OpenUserFile(EditJapanesePhrases, "japanese-phrases.txt", "# 每行一個日文詞：詞、空白、平假名讀音\n# 讀音的假名以 - 連接，中間不留空白\n# 例：漢字 か-ん-じ\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n", "日文自訂詞");
   }
 
   private void OnEditJapaneseExcluded(object sender, RoutedEventArgs e) {
-    OpenUserFile(EditJapaneseExcluded, "japanese-exclude-phrases.txt", "# 每行一個不要出現的日文詞：詞、空白、讀音，格式同日文自訂詞\n# 選字時按 Delete 也會加到這裡\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n");
+    OpenUserFile(EditJapaneseExcluded, "japanese-exclude-phrases.txt", "# 每行一個不要出現的日文詞：詞、空白、讀音，格式同日文自訂詞\n# 選字時按 Delete 也會加到這裡\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n", "日文排除詞");
   }
 
   // PROJECTKEY_DATA_DIR overrides it, as for the engine server (Server.cpp UserData).
@@ -2300,68 +2349,59 @@ public sealed partial class MainWindow : Window {
       Environment.GetEnvironmentVariable("PROJECTKEY_DATA_DIR") is { Length: > 0 } dir ? dir
           : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Project Key");
 
-  // Match the native editor's shipped headers only. Never re-encode the user's entries.
-  private static void MigratePhraseHeader(string file, string name, string header) {
-    if (name != "phrases.txt" && name != "exclude-phrases.txt") return;
-    var info = new FileInfo(file);
-    if (info.LinkTarget != null || info.Length > 16 * 1024 * 1024) return;
-    byte[] data = File.ReadAllBytes(file);
-    if (Array.IndexOf(data, (byte)0) >= 0) return;
-    int start = data.AsSpan().StartsWith(Encoding.UTF8.Preamble) ? 3 : 0;
-    int lf = Array.IndexOf(data, (byte)'\n');
-    byte[] Lines(string text) => Encoding.UTF8.GetBytes(lf > 0 && data[lf - 1] == '\r' ? text.Replace("\n", "\r\n") : text);
-    int count = 0;
-    if (start < data.Length && data[start] == '#') {
-      string[] legacy = {
-        "# 每行一個詞：詞、空白、注音\n# 注音的音節以 - 連接，中間不留空白\n# 一聲不標；其他聲調寫在音節後，輕聲寫 ˙（ㄉㄜ˙）\n# 例：小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n",
-        "# 每行一個不要出現的詞：詞、空白、注音，格式同自訂詞\n# 選字時按 Delete 也會加到這裡\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n",
-        "# 每行一個不要出現的詞：詞、空白、注音，格式同自訂詞\n# 選字時按 ⌦ 也會加到這裡\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n",
-        "# 每行一個詞：詞、空白、注音或拼音\n# 音節以 - 連接，中間不留空白\n# 注音一聲不標；其他聲調寫在音節後，輕聲寫 ˙（ㄉㄜ˙）\n# 拼音依目前選用的方案；聲調寫成音節後的 1 到 5（輕聲寫 5），不寫則不限聲調\n# 例：小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ，或 小鍵 xiao3-jian4\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n",
-        "# 每行一個不要出現的詞：詞、空白、注音或拼音，格式同自訂詞\n# 選字時按 Delete 也會加到這裡\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n",
-        "# 每行一個不要出現的詞：詞、空白、注音或拼音，格式同自訂詞\n# 選字時按 ⌦ 也會加到這裡\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n",
-        "# 每行一個詞：可只寫詞（自動補讀音），或寫 詞、空白、注音或拼音（指定破音字讀音）\n# 音節以 - 連接，中間不留空白\n# 注音一聲不標；其他聲調寫在音節後，輕聲寫 ˙（ㄉㄜ˙）\n# 拼音依目前選用的方案；聲調寫成音節後的 1 到 5（輕聲寫 5），不寫則不限聲調\n# 例：林曉楓，或 小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ，或 小鍵 xiao3-jian4\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n",
-        "# 每行一個不要出現的詞：可只寫詞，或寫 詞、空白、注音或拼音，格式同自訂詞\n# 選字時按 Delete 也會加到這裡\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n",
-        "# 每行一個不要出現的詞：可只寫詞，或寫 詞、空白、注音或拼音，格式同自訂詞\n# 選字時按 ⌦ 也會加到這裡\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n",
-      };
-      foreach (string old in legacy) {
-        if ((name == "exclude-phrases.txt") != old.StartsWith("# 每行一個不要出現的詞", StringComparison.Ordinal)) continue;
-        byte[] prefix = Lines(old);
-        if (!data.AsSpan(start).StartsWith(prefix)) continue;
-        count = prefix.Length;
-        break;
-      }
-      if (count == 0) return;
-    }
-    string temp = file + ".tmp-" + Guid.NewGuid().ToString("N");
-    try {
-      using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
-        output.Write(data.AsSpan(0, start));
-        output.Write(Lines(header));
-        output.Write(data.AsSpan(start + count));
-      }
-      if (File.ReadAllBytes(file).AsSpan().SequenceEqual(data)) File.Replace(temp, file, null);
-    } finally {
-      File.Delete(temp);
-    }
-  }
+  [DllImport("ProjectKeyStats.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+  [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
+  [return: MarshalAs(UnmanagedType.LPUTF8Str)]
+  private static extern string? ReadPhraseText(string file);
 
-  private static void OpenUserFile(Button button, string name, string header) {
+  [DllImport("ProjectKeyStats.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+  [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
+  private static extern int SavePhraseText(string file, [MarshalAs(UnmanagedType.LPUTF8Str)] string original,
+                                          [MarshalAs(UnmanagedType.LPUTF8Str)] string text);
+
+  private async void OpenUserFile(Button button, string name, string header, string title) {
     string file = Path.Combine(UserDataFolder(), name);
-    try {
-      if (!File.Exists(file)) {
-        Directory.CreateDirectory(UserDataFolder());
-        File.WriteAllText(file, header);  // UTF-8 without a BOM, as the engine reads it
-      } else {
-        try {
-          MigratePhraseHeader(file, name, header);
-        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
-          // A read-only file can still be opened.
-        }
+    string? original;
+    while (true) {
+      try {
+        original = ReadPhraseText(file);
+      } catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) {
+        original = null;
       }
-      Process.Start(new ProcessStartInfo(file) { UseShellExecute = true });
-    } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) {
-      button.Content = InterfaceLanguage.Text("無法開啟");
+      if (original != null) break;
+      var error = new ContentDialog {
+        XamlRoot = Root.XamlRoot, Title = InterfaceLanguage.Text(title),
+        Content = StorageMessage("無法開啟"), PrimaryButtonText = InterfaceLanguage.Text("重試"),
+        CloseButtonText = InterfaceLanguage.Text("取消")
+      };
+      if (await error.ShowAsync() != ContentDialogResult.Primary) return;
     }
+    var editor = new TextBox {
+      AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 340,
+      IsSpellCheckEnabled = false, IsTextPredictionEnabled = false,
+      Text = original.Length == 0 ? header : original
+    };
+    var warning = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = false };
+    var content = new StackPanel { Spacing = 8 };
+    content.Children.Add(warning);
+    content.Children.Add(editor);
+    var dialog = new ContentDialog {
+      XamlRoot = Root.XamlRoot, Title = InterfaceLanguage.Text(title), Content = content,
+      PrimaryButtonText = InterfaceLanguage.Text("儲存"), CloseButtonText = InterfaceLanguage.Text("取消")
+    };
+    dialog.PrimaryButtonClick += (_, e) => {
+      string text = editor.Text.ReplaceLineEndings("\n");
+      try {
+        if (!text.Contains('\0') && SavePhraseText(file, original, text) != 0) return;
+        warning.Message = StorageMessage("無法儲存");
+      } catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) {
+        warning.Message = InterfaceLanguage.Text("無法儲存");
+      }
+      e.Cancel = true;
+      warning.IsOpen = true;
+      dialog.PrimaryButtonText = InterfaceLanguage.Text("重試");
+    };
+    await dialog.ShowAsync();
   }
 
   // Shows the folder of the user's files (phrases.txt, exclude-phrases.txt, personal.txt) in Explorer.
@@ -2732,6 +2772,7 @@ internal static class InterfaceLanguage {
     ["好"] = new[] { "确定", "OK", "OK" },
     ["重試"] = new[] { "重试", "Retry", "再試行" },
     ["無法開啟"] = new[] { "无法开启", "Couldn’t open", "開けません" },
+    ["儲存"] = new[] { "保存", "Save", "保存" },
     ["無法儲存"] = new[] { "无法保存", "Couldn’t save", "保存できません" },
     ["Fcitx5 沒有回應，設定沒有改變。"] = new[] { "Fcitx5 无响应，设置没有改变。", "Fcitx5 didn’t respond. Settings are unchanged.", "Fcitx5 が応答しないため、設定は変更されませんでした。" },
     ["找不到資料夾"] = new[] { "找不到文件夹", "Folder not found", "フォルダが見つかりません" },
@@ -2745,6 +2786,7 @@ internal static class InterfaceLanguage {
     ["僅在本機產生。分享前請確認內容。"] = new[] { "仅在本机产生。分享前请确认内容。", "Generated locally. Review before sharing.", "端末内で生成されます。共有前に内容を確認してください。" },
     ["無法複製"] = new[] { "无法复制", "Copy failed", "コピーできませんでした" },
     ["版本"] = new[] { "版本", "Version", "バージョン" },
+    ["隱私權政策"] = new[] { "隐私权政策", "Privacy Policy", "プライバシーポリシー" },
     ["授權"] = new[] { "许可", "License", "ライセンス" },
     ["引擎與詞庫"] = new[] { "引擎与词库", "Engine and dictionaries", "エンジンと辞書" },
     ["貢獻者"] = new[] { "贡献者", "Contributors", "貢献者" },
@@ -2920,6 +2962,13 @@ internal static class InterfaceLanguage {
     ["沒有紀錄"] = new[] { "没有记录", "No history", "履歴はありません" },
     ["無法刪除"] = new[] { "无法删除", "Couldn't delete", "削除できません" },
     ["無法讀取紀錄"] = new[] { "无法读取记录", "Couldn't read history", "履歴を読み込めません" },
+    ["無法讀取檔案。請確認存取權限，關閉占用檔案的程式後重試。"] = new[] { "无法读取文件。请确认存取权限，关闭占用文件的程序后重试。", "Couldn’t read the file. Check permissions, close any app using it, and retry.", "ファイルを読み込めません。アクセス権を確認し、使用中のアプリを閉じて再試行してください。" },
+    ["無法解密，原檔已保留。請使用原電腦的 Windows 帳戶，或從備份還原。"] = new[] { "无法解密，原档已保留。请使用原电脑的 Windows 帐户，或从备份还原。", "Couldn’t decrypt the file. The original is intact. Use the original Windows account on the same PC or restore a backup.", "復号できません。元のファイルは保持されています。元の PC と Windows アカウントを使用するか、バックアップから復元してください。" },
+    ["檔案格式異常，原檔已保留。請確認版本或從備份還原。"] = new[] { "文件格式异常，原档已保留。请确认版本或从备份还原。", "Unrecognized file format. The original is intact. Check the version or restore a backup.", "ファイル形式を認識できません。元のファイルは保持されています。バージョンを確認するか、バックアップから復元してください。" },
+    ["加密轉換失敗，原檔仍為明文。請確認寫入權限及磁碟空間後重試。"] = new[] { "加密转换失败，原档仍为明文。请确认写入权限及磁碟空间后重试。", "Encryption failed. The original is still in plain text. Check write permissions and free disk space, then retry.", "暗号化に失敗し、元のファイルは平文のままです。書き込み権限とディスクの空き容量を確認して再試行してください。" },
+    ["變更尚未儲存。請確認寫入權限及磁碟空間後重試。"] = new[] { "变更尚未保存。请确认写入权限及磁碟空间后重试。", "Changes haven’t been saved. Check write permissions and free disk space, then retry.", "変更を保存できません。書き込み権限とディスクの空き容量を確認して再試行してください。" },
+    ["詞庫已在其他視窗或輸入法中更新。請先複製變更，再重新開啟詞庫。"] = new[] { "词库已在其他窗口或输入法中更新。请先复制变更，再重新开启词库。", "The dictionary changed elsewhere. Copy your edits before reopening it.", "辞書が別の場所で更新されました。変更内容をコピーしてから辞書を開き直してください。" },
+    ["無法解密，原檔已保留。請解鎖原帳戶的鑰匙圈，或從備份還原。"] = new[] { "无法解密，原档已保留。请解锁原帐户的钥匙圈，或从备份还原。", "Couldn’t decrypt the file. The original is intact. Unlock the original account’s keyring or restore a backup.", "復号できません。元のファイルは保持されています。元のアカウントのキーリングを解除するか、バックアップから復元してください。" },
 // End generated messages
   };
 }
