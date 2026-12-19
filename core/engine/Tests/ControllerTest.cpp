@@ -51,7 +51,7 @@
 #include "common/TypingStats.h"
 #include "common/PhraseFile.h"
 #include "common/Update.h"
-#include "OnScreenKeyboard.h"
+#include "DesktopKeyboard.h"
 
 using namespace ProjectKey;
 
@@ -5061,6 +5061,26 @@ int main(int argc, char** argv) {
     int savedLayout = settings.get(Setting::kKeyboardLayout);
     settings.set(Setting::kKeyboardLayout, 0);  // 大千注音
     ClearChoices(env);
+
+    DesktopKeyboard keyboard;
+    keyboard.open(false);
+    assert(keyboard.cells.size() == 47);
+    auto press = [&](int index) {
+      auto cell = keyboard.cells.at(index);
+      return keyboard.tap(cell.x + cell.w / 2, cell.y + cell.h / 2);
+    };
+    assert(!keyboard.tap(0, 0));
+    assert(press(0)->keyEvent.characters == "1");
+    assert(press(44)->keyEvent.characters == "-");
+    assert(press(45)->keyEvent.key == Key::kBackspace);
+    assert(press(46)->keyEvent.key == Key::kReturn);
+    assert(!press(41) && keyboard.page == OskPage::kEnglish);
+    assert(!press(30) && press(10)->directText == "Q");
+    assert(!press(40) && press(10)->directText == "＠");
+    assert(!press(40) && keyboard.page == OskPage::kZhuyin);
+    keyboard.open(true);
+    assert(press(10)->keyEvent.characters == "q");
+    assert(!press(41) && !press(41) && keyboard.page == OskPage::kPinyin);
 
     auto zhuyinRows = OskMainRows(OskPage::kZhuyin, false);
     assert(zhuyinRows.size() == OskMetrics::kMainRowCount);

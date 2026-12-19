@@ -87,6 +87,7 @@ class TextService : public ITfTextInputProcessorEx,
   // The language bar's menu.
   void toggleSimplified();
   void toggleFullWidth();
+  void toggleKeyboard();
   bool englishMode() const { return englishMode_; }
   // Asks the server to open the settings window: an app in a sandbox could
   // only start it inside the sandbox.

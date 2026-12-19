@@ -636,6 +636,7 @@ void Serve(HANDLE pipe) {
           recorder.reply.handled = true;
           break;
         case Protocol::Request::kToggleFullWidth: controller->toggleFullWidth(); break;
+        case Protocol::Request::kToggleKeyboard: Panels::ToggleKeyboard(gSettings.get(Setting::kKeyboardLayout) >= 5); break;
         case Protocol::Request::kClickCandidate: controller->clickCandidate(message.row, message.index); break;
         case Protocol::Request::kToggleGrid: controller->toggleGrid(); break;
         case Protocol::Request::kScrollCandidates: controller->scrollCandidates(message.row); break;

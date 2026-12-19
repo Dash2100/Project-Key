@@ -162,7 +162,7 @@ STDMETHODIMP LangBarButton::OnClick(TfLBIClick click, POINT point, const RECT*) 
   }
   HMENU menu = CreatePopupMenu();
   const int language = InterfaceLanguageIndex();
-  for (const MenuItem& item : InputMenu(simplifiedOffered_, simplified_, fullWidth_, release_, widthOffered_)) {
+  for (const MenuItem& item : InputMenu(simplifiedOffered_, simplified_, fullWidth_, release_, widthOffered_, true, FindWindowW(L"ProjectKey.Keyboard", nullptr) != nullptr)) {
     if (item.command == MenuCommand::kSeparator) {
       AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     } else {
@@ -179,7 +179,7 @@ STDMETHODIMP LangBarButton::OnClick(TfLBIClick click, POINT point, const RECT*) 
 STDMETHODIMP LangBarButton::InitMenu(ITfMenu* menu) {
   if (!menu) return E_INVALIDARG;
   const int language = InterfaceLanguageIndex();
-  for (const MenuItem& item : InputMenu(simplifiedOffered_, simplified_, fullWidth_, release_, widthOffered_)) {
+  for (const MenuItem& item : InputMenu(simplifiedOffered_, simplified_, fullWidth_, release_, widthOffered_, true, FindWindowW(L"ProjectKey.Keyboard", nullptr) != nullptr)) {
     if (item.command == MenuCommand::kSeparator) {
       menu->AddMenuItem(0, TF_LBMENUF_SEPARATOR, nullptr, nullptr, nullptr, 0, nullptr);
       continue;
@@ -211,6 +211,8 @@ STDMETHODIMP LangBarButton::OnMenuSelect(UINT id) {
       if (service_) service_->toggleFullWidth();
       break;
     case MenuCommand::kOnScreenKeyboard:
+      if (service_) service_->toggleKeyboard();
+      break;
     case MenuCommand::kSeparator:
       break;
   }

@@ -1507,13 +1507,12 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
   if (_hasServer && [self client]) _client->setClient([self client]);
   gFocused = self;
   PKOnScreenKeyboard *osk = PKOnScreenKeyboard.shared;
-  __weak PKInputController *fallback = self;
   osk.onTap = ^(const ProjectKey::OskTapResult &tap) {
-    PKInputController *target = gFocused ?: fallback;
+    PKInputController *target = gFocused;
     if (target) [target handleOnScreenKeyboardTap:tap];
   };
   osk.onCandidateClicked = ^(NSInteger row, NSInteger index) {
-    PKInputController *target = gFocused ?: fallback;
+    PKInputController *target = gFocused;
     if (target) [target clickCandidateRow:row index:index];
   };
   osk.onClosed = ^{

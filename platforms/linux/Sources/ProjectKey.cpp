@@ -1152,6 +1152,35 @@ class Engine : public fcitx::InputMethodEngineV2 {
       });
     });
     instance_->inputContextManager().registerProperty("projectkey", &factory_);
+    panel_.keyboardClick = [this](int x, int y) {
+      auto* ic = instance_->mostRecentInputContext();
+      if (!keyboardVisible_ || !ic || !ic->hasFocus() || instance_->inputMethodEngine(ic) != this) return;
+      if (y < 34 && x > DesktopKeyboard::width - 44) {
+        runMenuCommand(MenuCommand::kOnScreenKeyboard, ic);
+        return;
+      }
+      auto tap = panel_.keys.tap(x, y);
+      if (!tap) {
+        panel_.paintKeyboard();
+        return;
+      }
+      Session* session = ic->propertyFor(&factory_);
+      Active active(session);
+      auto& controller = session->controller;
+      auto flags = ic->capabilityFlags();
+      controller.setPersonalEnabled(!flags.test(fcitx::CapabilityFlag::Password) &&
+                                    !flags.test(fcitx::CapabilityFlag::Sensitive));
+      if (tap->hasKeyEvent && controller.handleKey(tap->keyEvent)) {
+        if (controller.refinePending()) controller.refine();
+      } else if (tap->hasKeyEvent && tap->keyEvent.key == Key::kBackspace) {
+        fcitx::Key back(FcitxKey_BackSpace);
+        ic->forwardKey(back);
+        ic->forwardKey(back, true);
+      } else if (!tap->directText.empty()) {
+        if (controller.isComposing()) controller.deactivate();
+        ic->commitString(tap->directText);
+      }
+    };
     panel_.clicked = [this](fcitx::InputContext& ic, const Metrics::PanelHit& hit) {
       Session* session = ic.propertyFor(&factory_);
       Active active(session);
@@ -1357,6 +1386,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
   // committing too would type it twice. Any other reset (switching input
   // methods) commits it.
   void reset(const fcitx::InputMethodEntry&, fcitx::InputContextEvent& event) override {
+    if (event.type() != fcitx::EventType::InputContextReset) panel_.hideKeyboard();
     dictationShortcut_.reset();
     Session* session = event.inputContext()->propertyFor(&factory_);
     if (event.type() == fcitx::EventType::InputContextFocusOut || event.type() == fcitx::EventType::InputContextReset) {
@@ -1374,6 +1404,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
     Active active(session);
     session->controller.setApp(event.inputContext()->program());  // empty when the frontend cannot tell, as for some Wayland apps
     session->controller.showMode();
+    if (keyboardVisible_) panel_.showKeyboard(*event.inputContext());
     if (unfocusedDictation_) {
       session->controller.insertDictation(*unfocusedDictation_);
       unfocusedDictation_.reset();
@@ -1431,7 +1462,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
     Interface::selection = Interface::Read();
     checkAction_.setShortText(Interface::Tr("檢查 Project Key 安裝"));
     std::string release = settings_.flag(Setting::kCheckForUpdates) ? newerRelease_ : "";
-    for (const MenuItem& item : InputMenu(SwitchesScript(settings_), WritesSimplified(environment_), environment_.fullWidth, release, settings_.flag(Setting::kFullWidthToggle))) {
+    for (const MenuItem& item : InputMenu(SwitchesScript(settings_), WritesSimplified(environment_), environment_.fullWidth, release, settings_.flag(Setting::kFullWidthToggle), panel_.shows(*ic), keyboardVisible_)) {
       auto [at, made] = menuActions_.try_emplace(item.command);
       fcitx::SimpleAction& action = at->second;
       if (made) {
@@ -1476,6 +1507,15 @@ class Engine : public fcitx::InputMethodEngineV2 {
         EditUserFile("exclude-phrases.txt");
         return;
       case MenuCommand::kOnScreenKeyboard:
+        keyboardVisible_ = !keyboardVisible_;
+        if (keyboardVisible_) {
+          panel_.keys.open(settings_.get(Setting::kKeyboardLayout) >= 5);
+          panel_.showKeyboard(*ic);
+        } else {
+          panel_.hideKeyboard();
+        }
+        syncMenu(ic);
+        return;
       case MenuCommand::kSeparator:
         return;
     }
@@ -1592,6 +1632,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
   fcitx::Instance* instance_;
   Config config_;
   ConfigSettings settings_;
+  bool keyboardVisible_ = false;
   Panel panel_;  // before the sessions that show it
   fcitx::EventDispatcher refineDispatcher_;  // before environment_, whose rerank thread posts to it until it goes
   fcitx::TrackableObjectReference<fcitx::InputContext> refining_;  // whose rerank the dispatcher delivers

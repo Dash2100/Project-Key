@@ -865,6 +865,10 @@ void TextService::toggleSimplified() {
   requestForFocus({Protocol::Request::kToggleSimplified});
 }
 
+void TextService::toggleKeyboard() {
+  requestForFocus({Protocol::Request::kToggleKeyboard});
+}
+
 void TextService::toggleFullWidth() {
   requestForFocus({Protocol::Request::kToggleFullWidth});
 }

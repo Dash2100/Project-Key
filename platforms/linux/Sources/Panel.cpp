@@ -1396,3 +1396,58 @@ void Panel::paintBadge() {
 }
 
 }  // namespace ProjectKey
+
+namespace ProjectKey {
+
+void Panel::showKeyboard(fcitx::InputContext& ic) {
+  auto* screen = screenFor(ic);
+  if (!screen) return;
+  if (keyboardScreen_ != screen) {
+    hideKeyboard();
+    keyboardScreen_ = screen;
+    keyboard_ = screen->createWindow([this] { paintKeyboard(); }, [] {});
+    if (!keyboard_) {
+      keyboardScreen_ = nullptr;
+      return;
+    }
+    keyboard_->clicked = keyboardClick;
+    keyboard_->needsCaret = false;
+  }
+  int x = screen->compositorPlaces() ? 0 : std::max(0, (screen->width() - keys.width) / 2);
+  int y = screen->compositorPlaces() ? 160 : std::max(0, screen->height() - keys.height - 64);
+  keyboard_->place({x, y, keys.width, keys.height});
+  keyboard_->map(ic);
+  paintKeyboard();
+}
+
+void Panel::paintKeyboard() {
+  if (!keyboard_ || !keyboard_->mapped) return;
+  auto* cr = keyboard_->beginPaint();
+  if (!cr) return;
+  auto* label = pango_cairo_create_layout(cr);
+  auto* font = pango_font_description_from_string("Sans 13");
+  pango_layout_set_font_description(label, font);
+  pango_font_description_free(font);
+  auto draw = [&](const std::string& text, int x, int y) {
+    pango_layout_set_text(label, text.c_str(), -1);
+    int w, h;
+    pango_layout_get_pixel_size(label, &w, &h);
+    cairo_move_to(cr, x - w / 2, y - h / 2);
+    cairo_set_source_rgb(cr, 1, 1, 1);
+    pango_cairo_show_layout(cr, label);
+  };
+  cairo_set_source_rgb(cr, .10, .12, .15);
+  cairo_paint(cr);
+  draw("Project Key", 68, 17);
+  draw("×", keys.width - 22, 17);
+  for (auto& c : keys.cells) {
+    cairo_set_source_rgb(cr, .21, .25, c.key.isFunction ? .40 : .29);
+    cairo_rectangle(cr, c.x, c.y, c.w, c.h);
+    cairo_fill(cr);
+    draw(c.key.label, c.x + c.w / 2, c.y + c.h / 2);
+  }
+  g_object_unref(label);
+  keyboard_->endPaint(cr);
+}
+
+}  // namespace ProjectKey

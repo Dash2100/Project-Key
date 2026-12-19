@@ -23,6 +23,7 @@
 #include "common/Settings.h"
 #include "common/PanelMetrics.h"
 #include "Screen.h"
+#include "DesktopKeyboard.h"
 
 namespace ProjectKey {
 
@@ -35,6 +36,11 @@ class Panel {
   Panel(const Panel&) = delete;
   Panel& operator=(const Panel&) = delete;
 
+  void showKeyboard(fcitx::InputContext& ic);
+  void hideKeyboard() { if (keyboard_) keyboard_->unmap(); }
+  std::function<void(int, int)> keyboardClick;
+  DesktopKeyboard keys;
+  void paintKeyboard();
   bool ok() const { return screen_ != nullptr; }
   // Whether the windows can go at ic's caret; Fcitx5's panel stands in where not.
   bool shows(const fcitx::InputContext& ic) const { return screenFor(ic) != nullptr; }
@@ -149,6 +155,8 @@ class Panel {
   const Settings& settings_;
   fcitx::EventLoop& loop_;
   std::vector<std::unique_ptr<Screen>> screens_;
+  std::unique_ptr<Window> keyboard_;
+  Screen* keyboardScreen_ = nullptr;
   Screen* screen_ = nullptr;  // the one of screens_ the windows are on
   float scale_ = 1;
   bool light_ = false;  // light() as the windows last showed

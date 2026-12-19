@@ -69,6 +69,7 @@ enum class Request : uint8_t {
   // model changed it. A server without it never sets Reply::refine, so it is never asked.
   kRefine = 23,
   kScrollCandidates = 24,  // the wheel over the candidates: Message::row rows on, back when negative
+  kToggleKeyboard = 25,
 };
 
 // Where the windows go (Request::kPlace), in physical screen pixels.

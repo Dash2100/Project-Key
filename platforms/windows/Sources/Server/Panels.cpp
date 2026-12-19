@@ -1,3 +1,4 @@
+#include "DesktopKeyboard.h"
 #include "Server/Panels.h"
 
 #include <windows.h>
@@ -328,6 +329,107 @@ void Hide(uint64_t connection) {
     w.badge.hide();
     w.shownFor = 0;
     w.clicks = nullptr;
+  });
+}
+
+namespace {
+DesktopKeyboard keyboard;
+HWND keyboardWindow = nullptr;
+
+// A non-activating window leaves the foreground app and its TSF context in charge.
+void SendTap(const OskTapResult& tap) {
+  std::vector<INPUT> events;
+  auto key = [&](WORD vk, WORD scan, DWORD flags) {
+    INPUT input{};
+    input.type = INPUT_KEYBOARD;
+    input.ki.wVk = vk;
+    input.ki.wScan = scan;
+    input.ki.dwFlags = flags;
+    events.push_back(input);
+  };
+  if (tap.hasKeyEvent) {
+    SHORT code = tap.keyEvent.key == Key::kBackspace ? VK_BACK :
+                 tap.keyEvent.key == Key::kReturn ? VK_RETURN : VkKeyScanW(Widen(tap.directText).front());
+    if (code == -1) return;
+    if (code & 0x100) key(VK_SHIFT, 0, 0);
+    key(LOBYTE(code), 0, 0);
+    key(LOBYTE(code), 0, KEYEVENTF_KEYUP);
+    if (code & 0x100) key(VK_SHIFT, 0, KEYEVENTF_KEYUP);
+  } else {
+    for (wchar_t ch : Widen(tap.directText)) {
+      key(0, ch, KEYEVENTF_UNICODE);
+      key(0, ch, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP);
+    }
+  }
+  SendInput(static_cast<UINT>(events.size()), events.data(), sizeof(INPUT));
+}
+
+LRESULT CALLBACK KeyboardProc(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
+  switch (message) {
+    case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
+    case WM_DESTROY: keyboardWindow = nullptr; return 0;
+    case WM_LBUTTONDOWN: {
+      int x = LOWORD(lp), y = HIWORD(lp);
+      if (y < 34) {
+        if (x > keyboard.width - 44) DestroyWindow(hwnd);
+        else SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, GetMessagePos());
+      } else if (auto tap = keyboard.tap(x, y)) {
+        SendTap(*tap);
+      } else {
+        InvalidateRect(hwnd, nullptr, FALSE);
+      }
+      return 0;
+    }
+    case WM_PAINT: {
+      PAINTSTRUCT paint{};
+      HDC dc = BeginPaint(hwnd, &paint);
+      auto brush = static_cast<HBRUSH>(GetStockObject(DC_BRUSH));
+      SetDCBrushColor(dc, RGB(26, 31, 38));
+      RECT bounds{0, 0, keyboard.width, keyboard.height};
+      FillRect(dc, &bounds, brush);
+      HFONT font = CreateFontW(-18, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                               0, 0, CLEARTYPE_QUALITY, 0, L"Microsoft JhengHei UI");
+      auto old = SelectObject(dc, font);
+      SetBkMode(dc, TRANSPARENT);
+      SetTextColor(dc, RGB(255, 255, 255));
+      TextOutW(dc, 12, 6, L"Project Key", 11);
+      TextOutW(dc, keyboard.width - 28, 6, L"×", 1);
+      for (auto& c : keyboard.cells) {
+        RECT r{c.x, c.y, c.x + c.w, c.y + c.h};
+        SetDCBrushColor(dc, RGB(54, 64, c.key.isFunction ? 102 : 74));
+        FillRect(dc, &r, brush);
+        DrawTextW(dc, Widen(c.key.label).c_str(), -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+      }
+      SelectObject(dc, old);
+      DeleteObject(font);
+      EndPaint(hwnd, &paint);
+      return 0;
+    }
+  }
+  return DefWindowProcW(hwnd, message, wp, lp);
+}
+}  // namespace
+
+void ToggleKeyboard(bool romanized) {
+  Run([romanized] {
+    if (keyboardWindow) {
+      DestroyWindow(keyboardWindow);
+      return;
+    }
+    keyboard.open(romanized);
+    WNDCLASSW wc{};
+    wc.lpfnWndProc = KeyboardProc;
+    wc.hInstance = gInstance;
+    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    wc.lpszClassName = L"ProjectKey.Keyboard";
+    RegisterClassW(&wc);
+    MONITORINFO info{sizeof(info)};
+    GetMonitorInfoW(MonitorFromWindow(GetForegroundWindow(), MONITOR_DEFAULTTOPRIMARY), &info);
+    RECT r = info.rcWork;
+    keyboardWindow = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, wc.lpszClassName,
+        L"Project Key", WS_POPUP, (r.left + r.right - keyboard.width) / 2, r.bottom - keyboard.height - 12,
+        keyboard.width, keyboard.height, nullptr, nullptr, gInstance, nullptr);
+    if (keyboardWindow) ShowWindow(keyboardWindow, SW_SHOWNOACTIVATE);
   });
 }
 
