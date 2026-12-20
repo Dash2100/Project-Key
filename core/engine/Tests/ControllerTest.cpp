@@ -2389,6 +2389,9 @@ int main(int argc, char** argv) {
   assert(client.indicator == "Ａ半" && ProjectKey::ModeGlyphOf(client.indicator)->glyph == "A");
   controller.handleCapsLock(false);
   assert(client.indicator == "ａ半" && ProjectKey::ModeGlyphOf(client.indicator)->glyph == "a");
+  // Half-width English leaves repeated spaces to the application.
+  assert(!controller.handleKey(Special(ProjectKey::Key::kSpace)));
+  assert(!controller.handleKey(Special(ProjectKey::Key::kSpace)));
   // #88: half-width English passes the entire word through to the application.
   for (char c : std::string("hello-world")) assert(!controller.handleKey(Press(std::string(1, c))));
   assert(!controller.isComposing());
@@ -3559,7 +3562,7 @@ int main(int argc, char** argv) {
     app.committed.clear();
     prefs.remove(Setting::kEnglishPhraseFirst);
 
-    // Multi-word English with soft space, editable repeated spaces, and wide offers.
+    // Multi-word English with soft space, a single editable separator, and wide offers.
     typeMixed("hello world");
     assert(app.marked == "hello world");
     press(ProjectKey::Key::kReturn);
@@ -3569,9 +3572,10 @@ int main(int argc, char** argv) {
     typeMixed("hello ");
     assert(app.marked == "hello " && input.isComposing());
     press(ProjectKey::Key::kSpace);
-    assert(app.marked == "hello  ");
+    assert(app.marked == "hello " && !app.panel.expanded);
     press(ProjectKey::Key::kBackspace);
-    assert(app.marked == "hello ");
+    assert(app.marked == "hello");
+    press(ProjectKey::Key::kSpace);
     press(ProjectKey::Key::kReturn);
     assert(app.committed == "hello ");
     app.committed.clear();
@@ -5308,9 +5312,12 @@ int main(int argc, char** argv) {
         assert(engClient.marked == prefix);
       }
       assert(typeAndReturn("hello-world ") == "hello-world ");
-      assert(typeAndReturn("hello  world  ") == "hello  world  ");
+      assert(typeAndReturn("hello  world  ") == "hello world ");
+      assert(typeAndReturn("hello   world") == "hello world");
+      assert(typeAndReturn("hello  ji3") == "hello 我");
+      assert(typeAndReturn("covid-19   ") == "covid-19 ");
       assert(typeAndReturn("hello ji3") == "hello 我");
-      assert(typeAndReturn("hello-world  next") == "hello-world  next");
+      assert(typeAndReturn("hello-world  next") == "hello-world next");
       assert(typeAndReturn("hello-world next") == "hello-world next");
       assert(typeAndReturn("type-cji3") == "type-c我");
       assert(typeAndReturn("wi-fiji3") == "wi-fi我");

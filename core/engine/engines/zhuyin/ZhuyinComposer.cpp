@@ -1664,6 +1664,8 @@ bool ZhuyinComposer::insertSpaceSlot() {
 
 bool ZhuyinComposer::insertEnglishSpace() {
   if (!mixedActive() || grid_.cursor() != meta_.size() || !trailingPureEnglish()) return false;
+  // Consume repeated Space without inserting another separator or opening candidates.
+  if (meta_.back().rawKeys == std::string(1, kSoftSpace)) return true;
   // Keep the separator editable while allowing the next word to join an English phrase.
   if (!insertSpaceSlot()) return false;
   runnerUps_.clear();
