@@ -13,6 +13,8 @@
 
 namespace ProjectKey {
 
+inline constexpr int kSpeechSampleRate = 16000;  // what both speech models record in (SpeechModel::sampleRate)
+
 // Dictation under way, shared by the sessions as the one microphone and speech model are
 // (Controller::dictationKey).
 struct DictationState {

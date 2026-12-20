@@ -68,7 +68,10 @@ FOUNDATION_EXPORT NSString *const PKDictationKey;          // 語音輸入: hold
 FOUNDATION_EXPORT NSString *const PKDictationKeyCodeKey;   // 語音輸入鍵: keyCode (default kVK_RightOption)
 FOUNDATION_EXPORT NSString *const PKDictationModifiersKey; // 語音輸入鍵: NSEventModifierFlags (default 0)
 FOUNDATION_EXPORT NSString *const PKMicrophoneKey;         // 麥克風: the name of the one dictation records from (Microphone::Names); none for the default
-FOUNDATION_EXPORT NSString *const PKSpeechModelKey;        // 語音模型: 0 台灣黑熊 BlackBear-ASR, 1 Qwen3-ASR (Setting::kSpeechModel)
+FOUNDATION_EXPORT NSString *const PKAutomaticSpeechKey;    // 依輸入模式自動選擇 (Setting::kAutomaticSpeech)
+FOUNDATION_EXPORT NSString *const PKSpeechChineseKey;      // 中文、英文、日文的語音模型 by hand: 0 台灣黑熊 BlackBear-ASR, 1 Qwen3-ASR
+FOUNDATION_EXPORT NSString *const PKSpeechEnglishKey;
+FOUNDATION_EXPORT NSString *const PKSpeechJapaneseKey;
 FOUNDATION_EXPORT NSString *const PKCheckForUpdatesKey;    // the update service checks for a newer release daily, offered in its menu
 
 FOUNDATION_EXPORT void PKCheckRelease(void (^completion)(NSString *_Nullable, NSString *_Nullable, NSNumber *_Nullable));

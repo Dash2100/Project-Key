@@ -81,6 +81,7 @@ fire_and_forget RemoveAddOn(std::shared_ptr<ReleasesRow> row);
 
 // What the row shows, with 移除 beside it once there is something of the add-on to remove.
 void Show(const std::shared_ptr<ReleasesRow>& row, const UIElement& shown) {
+  if (row->shown) row->shown();
   if (!row->addOn || (AddOnVersion(*row->addOn).empty() && !HasPartial(row->folder))) {
     row->slot.Content(shown);
     return;

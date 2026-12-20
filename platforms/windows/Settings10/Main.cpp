@@ -782,8 +782,11 @@ void SettingsWindow::BuildVoice() {
   cards_[L"DictationKey"] = AddCard(page, "語音輸入鍵", "點擊後按下想設定的單鍵或組合鍵（Esc 取消）；開啟語音輸入時，這個鍵只用來錄音，App 收不到", dictationKey);
   cards_[L"Microphone"] = AddCard(page, "麥克風", nullptr, microphone);
   Group(page, "辨識模型");
+  StackPanel choice;  // hidden as one, as the page's spacing counts each hidden card
+  choice.Spacing(12);
+  page.Children().Append(choice);
   auto automatic = Toggle();
-  AddCard(page, "依輸入模式自動選擇", "自動選擇時，中文用台灣黑熊，英文與日文用 Qwen3-ASR。只下載一個時，各模式都用該模型。", automatic);
+  AddCard(choice, "依輸入模式自動選擇", "自動選擇時，中文用台灣黑熊，英文與日文用 Qwen3-ASR。", automatic);
   int legacy = std::clamp(Read(L"SpeechModel", 2), 0, 2);
   Bind(automatic, L"AutomaticSpeech", legacy == 2);
   automatic.Toggled([this](auto&&, auto&&) {
@@ -792,7 +795,7 @@ void SettingsWindow::BuildVoice() {
   showDefaults_.push_back([automatic] { automatic.IsOn(true); });
   auto language = [&](const wchar_t* key, const char* label, int fallback) {
     auto box = Combo({"台灣黑熊", "Qwen3-ASR"});
-    cards_[key] = AddCard(page, label, nullptr, box);
+    cards_[key] = AddCard(choice, label, nullptr, box);
     Bind(box, key, legacy == 2 ? fallback : legacy);
     box.SelectionChanged([this, automatic](auto&&, auto&&) {
       if (!quiet_ && !automatic.IsOn()) SendToServer(Request::kReloadModels);
@@ -809,8 +812,15 @@ void SettingsWindow::BuildVoice() {
     if (!quiet_) SendToServer(Request::kReloadModels);  // which turns dictation on or off
   });
   BindHotkey(dictationKey, kDictationKeyValue, kDictationModifiersValue, kDefaultDictationVk, 0, true);
-  CheckForReleases(AddOnRow(*this, blackBear.slot, kBlackBear));
-  CheckForReleases(AddOnRow(*this, qwen.slot, kQwen));
+  // With one downloaded every mode uses it (ResolveSpeechModel), so there is a choice only with both.
+  auto showChoice = [choice] {
+    bool both = !AddOnVersion(kBlackBear).empty() && !AddOnVersion(kQwen).empty();
+    choice.Visibility(both ? Visibility::Visible : Visibility::Collapsed);
+  };
+  auto blackBearRow = AddOnRow(*this, blackBear.slot, kBlackBear), qwenRow = AddOnRow(*this, qwen.slot, kQwen);
+  blackBearRow->shown = qwenRow->shown = showChoice;
+  CheckForReleases(blackBearRow);
+  CheckForReleases(qwenRow);
   ListMicrophones(microphone);
   showDefaults_.push_back([microphone] { microphone.SelectedIndex(0); });
 #endif

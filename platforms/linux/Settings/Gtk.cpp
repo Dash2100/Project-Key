@@ -147,7 +147,14 @@ void RefreshEnabled(Gated* gated) {
   };
   for (const auto& [row, widget] : gated->rows) {
     gtk_widget_set_sensitive(widget, RowEnabled(*row, value));
-    if (row->kind == Row::kToggle) gtk_widget_set_visible(widget, ShowInputSwitch(*row, value));
+    if (row->kind == Row::kToggle || row->kind == Row::kChoice) gtk_widget_set_visible(widget, ShowRow(*row, value));
+  }
+}
+
+// After a download or removal on widget's row: its window's rows again, as some show only with both speech models (ShowRow).
+void RefreshEnabledAround(GtkWidget* widget) {
+  for (; widget; widget = gtk_widget_get_parent(widget)) {
+    if (auto* gated = static_cast<Gated*>(g_object_get_data(G_OBJECT(widget), "gated"))) return RefreshEnabled(gated);
   }
 }
 
@@ -812,6 +819,7 @@ void EndModelsDownload(ModelsDownload* download, bool done) {
   if (!done) download->stage.abandon();
   if (done) gtk_label_set_text(download->label, InstalledText(download->label).c_str());
   else ModelsFailure(download->label, false);
+  if (done) RefreshEnabledAround(GTK_WIDGET(download->label));
   // A failed retry may have removed the last partial download.
   // The window may have been closed meanwhile, which frees the button but not the label this holds.
   if (auto* remove = static_cast<GtkWidget*>(g_object_get_data(G_OBJECT(download->label), "remove"));
@@ -1025,6 +1033,7 @@ GtkWidget* AddOnRow(const AddOn& addOn) {
                                         }
                                         gtk_widget_set_visible(button, false);
                                         gtk_label_set_text(label, Interface::Label(InstalledAddOnText(addOn)).c_str());
+                                        RefreshEnabledAround(button);
                                         CheckForModels(label);  // offers it again
                                       })),
                                       button);

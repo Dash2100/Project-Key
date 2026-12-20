@@ -38,6 +38,7 @@ int Settings::DefaultValue(Setting setting) {
     case Setting::kJapaneseTraditional:
     case Setting::kJapanese:
     case Setting::kSpeechModel:
+    case Setting::kSpeechChinese:  // 台灣黑熊
     case Setting::kSpaceAction:
     case Setting::kReturnAction:
     case Setting::kEmojiList:
@@ -125,6 +126,10 @@ const char* Settings::Name(Setting setting) {
     case Setting::kVertical: return "Vertical";
     case Setting::kJapanese: return "Japanese";
     case Setting::kSpeechModel: return "SpeechModel";
+    case Setting::kAutomaticSpeech: return "AutomaticSpeech";
+    case Setting::kSpeechChinese: return "SpeechChinese";
+    case Setting::kSpeechEnglish: return "SpeechEnglish";
+    case Setting::kSpeechJapanese: return "SpeechJapanese";
     case Setting::kSpaceAction: return "SpaceAction";
     case Setting::kReturnAction: return "ReturnAction";
     case Setting::kEmojiList: return "EmojiList";

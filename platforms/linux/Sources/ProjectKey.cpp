@@ -36,6 +36,7 @@
 #undef explicit
 
 #include <algorithm>
+#include <array>
 #include <map>
 #include <chrono>
 #include <cmath>
@@ -128,7 +129,7 @@ FCITX_CONFIG_ENUM_NAME_WITH_I18N(Appearance, N_("深色"), N_("模糊"), N_("淺
 // Setting::kJapanese's numbers: what 日 is typed in.
 enum class Japanese { Off, Romaji, Zhuyin, Kana };
 FCITX_CONFIG_ENUM_NAME_WITH_I18N(Japanese, N_("關閉"), N_("羅馬字"), N_("注音"), N_("かな"));
-// Setting::kSpeechModel's numbers: what dictation listens with (SettingsRows::kSpeechModels).
+// Setting::kSpeechChinese, kSpeechEnglish and kSpeechJapanese's numbers: what dictation listens with (SettingsRows::kSpeechModels).
 enum class SpeechModelChoice { BlackBear, Qwen3ASR };
 FCITX_CONFIG_ENUM_NAME_WITH_I18N(SpeechModelChoice, N_("台灣黑熊"), N_("Qwen3-ASR"));
 // Setting::kThemeColor, in Metrics::Colors::ThemeColor's order.
@@ -249,8 +250,13 @@ FCITX_CONFIGURATION(
     fcitx::Option<fcitx::Key, fcitx::KeyConstrain> simplifiedKey{
         this, "SimplifiedKey", "繁簡切換鍵", fcitx::Key("Control+Shift+F"), fcitx::KeyConstrain(fcitx::KeyConstrainFlag::AllowModifierLess)};
     fcitx::Option<bool> dictation{this, "Dictation", "語音輸入", DefaultFlag(Setting::kDictation)};
-    fcitx::OptionWithAnnotation<SpeechModelChoice, SpeechModelChoiceI18NAnnotation> speechModel{
-        this, "SpeechModel", "語音模型", static_cast<SpeechModelChoice>(Settings::DefaultValue(Setting::kSpeechModel))};
+    fcitx::Option<bool> automaticSpeech{this, "AutomaticSpeech", "依輸入模式自動選擇", DefaultFlag(Setting::kAutomaticSpeech)};
+    fcitx::OptionWithAnnotation<SpeechModelChoice, SpeechModelChoiceI18NAnnotation> speechChinese{
+        this, "SpeechChinese", "中文", static_cast<SpeechModelChoice>(Settings::DefaultValue(Setting::kSpeechChinese))};
+    fcitx::OptionWithAnnotation<SpeechModelChoice, SpeechModelChoiceI18NAnnotation> speechEnglish{
+        this, "SpeechEnglish", "英文", static_cast<SpeechModelChoice>(Settings::DefaultValue(Setting::kSpeechEnglish))};
+    fcitx::OptionWithAnnotation<SpeechModelChoice, SpeechModelChoiceI18NAnnotation> speechJapanese{
+        this, "SpeechJapanese", "日文", static_cast<SpeechModelChoice>(Settings::DefaultValue(Setting::kSpeechJapanese))};
     fcitx::Option<bool> checkForUpdates{this, "CheckForUpdates", "自動檢查更新", DefaultFlag(Setting::kCheckForUpdates)};
     // Held to dictate: a modifier alone, a key that types nothing, or a combination (Settings/Rows.h's RecordedKey).
     fcitx::Option<fcitx::Key, fcitx::KeyConstrain> dictationKey{
@@ -323,7 +329,11 @@ class ConfigSettings : public Settings {
       case Setting::kRowWidth: return static_cast<int>(*config_.rowWidth);
       case Setting::kKeyboardLayout: return static_cast<int>(*config_.keyboardLayout);
       case Setting::kDictation: return *config_.dictation;
-      case Setting::kSpeechModel: return static_cast<int>(*config_.speechModel);
+      case Setting::kAutomaticSpeech: return *config_.automaticSpeech;
+      case Setting::kSpeechChinese: return static_cast<int>(*config_.speechChinese);
+      case Setting::kSpeechEnglish: return static_cast<int>(*config_.speechEnglish);
+      case Setting::kSpeechJapanese: return static_cast<int>(*config_.speechJapanese);
+      case Setting::kSpeechModel: break;  // before kAutomaticSpeech, which the constructor keeps it as
       case Setting::kTraditionalChinese: return *config_.traditionalChinese;
       case Setting::kSimplified: return *config_.simplified;
       case Setting::kSimplifiedToggle: return *config_.simplifiedToggle;
@@ -345,12 +355,11 @@ class ConfigSettings : public Settings {
     return std::nullopt;
   }
 
-  // The engine sets only the proof modes, from Ctrl+Shift+P, 繁/簡 from its switch, and 語音模型 at startup (KeepQwen3ASR).
+  // The engine sets only the proof modes, from Ctrl+Shift+P, and 繁/簡 from its switch.
   std::string customSelectionKeys() const override { return *config_.customSelectionKeys; }
   void set(Setting setting, int value) override {
     switch (setting) {
       case Setting::kTraditional: config_.traditional.setValue(value != 0); break;
-      case Setting::kSpeechModel: config_.speechModel.setValue(static_cast<SpeechModelChoice>(value)); break;
       case Setting::kProofPreview: config_.proofPreview.setValue(static_cast<ProofMode>(value)); break;
       case Setting::kChoosingProof: config_.choosingProof.setValue(static_cast<ProofMode>(value)); break;
       case Setting::kProofPreviewLastOn: config_.proofPreviewLastOn.setValue(value); break;
@@ -841,8 +850,9 @@ class UpdateCheck {
 // dictation key stays an ordinary key.
 class Dictation {
  public:
-  using Answer = std::function<void(const std::string&)>;
-  explicit Dictation(fcitx::EventLoop& loop) {
+  // What was said; nullopt when no model could load to transcribe it.
+  using Answer = std::function<void(const std::optional<std::string>&)>;
+  Dictation(fcitx::EventLoop& loop, const Environment& env) : env_(env) {
     dispatcher_.attach(&loop);
     thread_ = std::thread([this] { run(); });
   }
@@ -858,32 +868,38 @@ class Dictation {
 #endif
     dispatcher_.detach();
   }
-  // Fcitx5's thread only, as the answer of reload says.
-  bool loaded() const { return sampleRate_ > 0; }
-  // Still loading the model, after dictation was turned on or a download replaced it.
-  bool loading() const { return served_ < requests_; }
-  // Loads the newest download while dictation is on, or drops the model.
+  // What a recording started now listens with. Fcitx5's thread, as are the methods below.
+  SpeechChoice choose() const { return ChooseSpeechModel(env_, downloaded_[0], downloaded_[1]); }
+  // Finds the downloads again and drops the model, which the next recording loads anew: the newest download, or
+  // none while dictation is off. The model of the mode typed in now starts loading at once.
   void reload() {
+    for (int model : {0, 1}) downloaded_[model] = !NewestDownload(SettingsRows::DownloadedSpeech(model)).empty();
+    int warm = choose().model;
     std::lock_guard<std::mutex> lock(mutex_);
     reload_ = true;
-    requests_++;
+    warm_ = warm;
     wake_.notify_all();
   }
-  // As dictation (Setting::kDictation) is turned on or off: the model takes about 1 GB, so its
-  // program runs only while dictation is on; and as Setting::kSpeechModel chooses another.
-  void turn(bool on, int model) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (on == on_ && model == modelChosen_) return;
-    on_ = on;
-    modelChosen_ = model;
-    reload_ = true;
-    requests_++;
-    wake_.notify_all();
+  // As dictation (Setting::kDictation) is turned on or off: a model takes about 1 GB, so its program runs only
+  // while dictation is on, one model at a time.
+  void turn(bool on) {
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      if (on == on_) return;
+      on_ = on;
+    }
+    reload();
   }
-  // From the microphone of that name, or the default; false when it cannot be opened.
+  // From the microphone of that name, or the default; false when it cannot be opened, or no model is
+  // downloaded for the mode. The model loads while it records.
   bool record(const std::string& microphone) {
 #ifdef PROJECTKEY_ADVANCED_MODEL
-    return loaded() && microphone_.start(sampleRate_, microphone);
+    recording_ = choose();
+    if (recording_.model < 0 || !microphone_.start(kSpeechSampleRate, microphone)) return false;
+    std::lock_guard<std::mutex> lock(mutex_);
+    warm_ = recording_.model;
+    wake_.notify_all();
+    return true;
 #else
     return false;
 #endif
@@ -900,7 +916,7 @@ class Dictation {
 #ifdef PROJECTKEY_ADVANCED_MODEL
     std::vector<float> samples = microphone_.stop();
     std::lock_guard<std::mutex> lock(mutex_);
-    jobs_.push_back({std::move(samples), std::move(words), std::move(answer), generation_});
+    jobs_.push_back({std::move(samples), std::move(words), recording_, std::move(answer), generation_});
     wake_.notify_all();
 #endif
   }
@@ -918,6 +934,7 @@ class Dictation {
   struct Job {
     std::vector<float> samples;
     std::vector<std::string> words;
+    SpeechChoice choice;  // as recording started
     Answer answer;
     unsigned generation;  // generation_ when it was asked; a cancel since drops its answer
   };
@@ -931,42 +948,41 @@ class Dictation {
 #endif
     for (;;) {
       std::unique_lock<std::mutex> lock(mutex_);
-      wake_.wait(lock, [&] { return stopping_ || reload_ || !jobs_.empty(); });
+      wake_.wait(lock, [&] { return stopping_ || reload_ || warm_ >= 0 || !jobs_.empty(); });
       if (stopping_) return;
-      if (reload_) {
-        reload_ = false;
-        bool on = on_;
-        int model = modelChosen_;
-        unsigned served = requests_;
-        lock.unlock();
-        int rate = load(on, model);
-        dispatcher_.schedule([this, rate, served] {
-          sampleRate_ = rate;
-          served_ = served;
-        });
-        continue;
+      bool reset = std::exchange(reload_, false), on = on_;
+      std::optional<Job> job;
+      int model = -1;
+      if (!jobs_.empty()) {  // what was recorded goes before loading the model of a recording since
+        job = std::move(jobs_.front());
+        jobs_.erase(jobs_.begin());
+        model = job->choice.model;
+      } else {
+        model = std::exchange(warm_, -1);
       }
-      Job job = std::move(jobs_.front());
-      jobs_.erase(jobs_.begin());
-      unsigned currentGen = generation_;
+      bool cancelled = job && job->generation != generation_;
       lock.unlock();
-      if (job.generation != currentGen) continue;
-      std::string text;
-      bool failed = false;
+      if (cancelled) continue;
+      std::optional<std::string> text;
+      if (job && !on) text.emplace();  // dictation turned off since it recorded: nothing heard, not a load failure
 #ifdef PROJECTKEY_ADVANCED_MODEL
-      if (!job.samples.empty() && toHelper_ >= 0 &&
-          (!SpeechIPC::WriteRequest(toHelper_, job.samples, job.words) || !SpeechIPC::ReadResponse(fromHelper_, text))) {
-        FCITX_ERROR() << "Project Key: the speech helper exited";
+      if (reset) {
         stopHelper();
-        failed = true;
-        text.clear();
+        failed_ = {};
+      }
+      bool ready = on && model >= 0 && (load(model) || (job && job->choice.fallback >= 0 && load(job->choice.fallback)));
+      if (job && ready) {
+        text.emplace();
+        if (!job->samples.empty() &&
+            (!SpeechIPC::WriteRequest(toHelper_, job->samples, job->words) || !SpeechIPC::ReadResponse(fromHelper_, *text))) {
+          FCITX_ERROR() << "Project Key: the speech helper exited";
+          stopHelper();  // killed for its memory, most likely: this recording is lost, and the next starts another
+          text->clear();
+        }
       }
 #endif
-      dispatcher_.schedule([this, answer = std::move(job.answer), text = std::move(text), generation = job.generation, failed] {
-        if (failed) {  // killed for its memory, most likely: this recording is lost, and the next finds a new helper
-          sampleRate_ = 0;
-          reload();
-        }
+      if (!job) continue;
+      dispatcher_.schedule([this, answer = std::move(job->answer), text = std::move(text), generation = job->generation] {
         bool valid = false;
         {
           std::lock_guard<std::mutex> g(mutex_);
@@ -982,6 +998,7 @@ class Dictation {
     if (toHelper_ >= 0) close(toHelper_);
     if (fromHelper_ >= 0) close(fromHelper_);
     toHelper_ = fromHelper_ = -1;
+    helperModel_ = -1;
     if (helper_ <= 0) return;
     pid_t pid = helper_;
     helper_ = -1;
@@ -997,21 +1014,22 @@ class Dictation {
     kill(pid, SIGKILL);
     waitpid(pid, &status, 0);
   }
-#endif
-  // The model's sample rate, 0 for none.
-  int load(bool on, int chosen) {
-#ifdef PROJECTKEY_ADVANCED_MODEL
+  // Whether the helper runs the newest download of model, started in place of another's; a model that
+  // failed to load is tried again only after reload.
+  bool load(int model) {
+    if (helperModel_ == model) return true;
+    if (failed_[model]) return false;
     stopHelper();
-    if (!on) return 0;
-    std::filesystem::path folder = SettingsRows::DownloadedSpeech(chosen);
+    failed_[model] = true;
+    std::filesystem::path folder = SettingsRows::DownloadedSpeech(model);
     std::filesystem::path dir = NewestDownload(folder);
-    if (dir.empty()) return 0;
+    if (dir.empty()) return false;
     int toChild[2], fromChild[2];
-    if (pipe2(toChild, O_CLOEXEC) != 0) return 0;
+    if (pipe2(toChild, O_CLOEXEC) != 0) return false;
     if (pipe2(fromChild, O_CLOEXEC) != 0) {
       close(toChild[0]);
       close(toChild[1]);
-      return 0;
+      return false;
     }
     posix_spawn_file_actions_t actions;
     posix_spawn_file_actions_init(&actions);
@@ -1031,41 +1049,43 @@ class Dictation {
       close(toChild[1]);
       close(fromChild[0]);
       FCITX_ERROR() << "Project Key: cannot start " << program << ": " << std::strerror(spawned);
-      return 0;
+      return false;
     }
     helper_ = pid;
     toHelper_ = toChild[1];
     fromHelper_ = fromChild[0];
     int32_t rate = 0;  // what the helper says first, once the model is loaded
-    if (!SpeechIPC::ReadI32(fromHelper_, rate) || rate <= 0) {
+    if (!SpeechIPC::ReadI32(fromHelper_, rate) || rate != kSpeechSampleRate) {
       FCITX_ERROR() << "Project Key: cannot load the speech model in " << dir;
       stopHelper();
-      return 0;
+      return false;
     }
     std::error_code error;
     for (const auto& entry : std::filesystem::directory_iterator(folder, error)) {
       if (entry.path().filename() < dir.filename() && entry.path().extension() != ".partial") std::filesystem::remove_all(entry.path(), error);
     }
-    return rate;
-#else
-    return 0;
-#endif
+    failed_[model] = false;
+    helperModel_ = model;
+    return true;
   }
+#endif
 
+  const Environment& env_;
   fcitx::EventDispatcher dispatcher_;
-  int sampleRate_ = 0;  // Fcitx5's thread, as are the two below
-  unsigned served_ = 0;  // the requests_ the model loaded last answers
+  bool downloaded_[2] = {};  // Fcitx5's thread
+  std::mutex mutex_;  // over generation_ and the ones below it
   unsigned generation_ = 0;
-  std::mutex mutex_;
   std::condition_variable wake_;
   bool stopping_ = false, reload_ = false, on_ = false;
-  int modelChosen_ = 0;  // Setting::kSpeechModel's
-  unsigned requests_ = 0;  // to load the model; written on Fcitx5's thread under mutex_
+  int warm_ = -1;  // the model to load ahead of what it will transcribe
   std::vector<Job> jobs_;
 #ifdef PROJECTKEY_ADVANCED_MODEL
-  Microphone microphone_;  // Fcitx5's thread
-  pid_t helper_ = -1;      // the thread's, as are its pipes
+  Microphone microphone_;  // Fcitx5's thread, as is the one below
+  SpeechChoice recording_;
+  pid_t helper_ = -1;      // the thread's, as are the four below
   int toHelper_ = -1, fromHelper_ = -1;
+  int helperModel_ = -1;  // what helper_ runs
+  std::array<bool, 2> failed_{};
 #endif
   std::thread thread_;  // last: it runs on the members above
 };
@@ -1111,8 +1131,16 @@ class Engine : public fcitx::InputMethodEngineV2 {
       : instance_(instance), settings_(config_), panel_(instance, settings_), factory_([this](fcitx::InputContext& ic) {
           return new Session(environment_, instance_, panel_, ic, dictate_);
         }) {
-    fcitx::readAsIni(config_, kConfigPath);
-    KeepQwen3ASR(settings_, [](int model) { return !NewestDownload(SettingsRows::DownloadedSpeech(model)).empty(); });
+    fcitx::RawConfig raw;
+    fcitx::readAsIni(raw, kConfigPath);
+    config_.load(raw);
+    // Fcitx5 saves every option, so only Qwen3-ASR, not the default, tells a 語音模型 chosen before 依輸入模式自動選擇:
+    // it stays every mode's, chosen by hand, as KeepSpeechModel keeps it elsewhere.
+    if (const std::string* chosen = raw.valueByPath("SpeechModel"); chosen && *chosen == "Qwen3-ASR" && !raw.valueByPath("AutomaticSpeech")) {
+      config_.automaticSpeech.setValue(false);
+      for (auto* mode : {&config_.speechChinese, &config_.speechEnglish, &config_.speechJapanese}) mode->setValue(SpeechModelChoice::Qwen3ASR);
+      fcitx::safeSaveAsIni(config_, kConfigPath);
+    }
     // The installed models, or newer ones the settings windows downloaded.
     if (!UseNewestModels(environment_)) FCITX_ERROR() << "Project Key: cannot load " << PROJECTKEY_DATA_DIR << "/data.txt";
     EnableStorage();
@@ -1265,7 +1293,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
             return true;
           });
         });
-    dictation_.turn(settings_.flag(Setting::kDictation), settings_.get(Setting::kSpeechModel));
+    dictation_.turn(settings_.flag(Setting::kDictation));
     announcementWatcher_ = instance_->watchEvent(
         fcitx::EventType::InputContextUpdateUI, fcitx::EventWatcherPhase::PreInputMethod, [this](fcitx::Event& e) {
           auto& event = static_cast<fcitx::InputContextUpdateUIEvent&>(e);
@@ -1409,7 +1437,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
   }
 
   void activate(const fcitx::InputMethodEntry&, fcitx::InputContextEvent& event) override {
-    dictation_.turn(settings_.flag(Setting::kDictation), settings_.get(Setting::kSpeechModel));  // also after 恢復設定, which sets no config through setConfig
+    dictation_.turn(settings_.flag(Setting::kDictation));  // also after 恢復設定, which sets no config through setConfig
     Session* session = event.inputContext()->propertyFor(&factory_);
     Active active(session);
     session->controller.setApp(event.inputContext()->program());  // empty when the frontend cannot tell, as for some Wayland apps
@@ -1441,7 +1469,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
     config_.load(raw, true);
     fcitx::safeSaveAsIni(config_, kConfigPath);
     if (!settings_.flag(Setting::kEnglishMode)) environment_.englishMode = false;
-    dictation_.turn(settings_.flag(Setting::kDictation), settings_.get(Setting::kSpeechModel));  // the settings windows' toggle
+    dictation_.turn(settings_.flag(Setting::kDictation));  // the settings windows' toggle
     if (fcitx::InputContext* ic = instance_->mostRecentInputContext(); ic && instance_->inputMethodEngine(ic) == this) {
       ic->updateUserInterface(fcitx::UserInterfaceComponent::StatusArea);
     }
@@ -1454,11 +1482,10 @@ class Engine : public fcitx::InputMethodEngineV2 {
     using Action = DictationShortcut::Action;
     auto action = dictationShortcut_.update(*config_.dictationKey, event.rawKey(), event.key(), event.isRelease());
     if (action == Action::Pass) return false;
-    if (action == Action::Press) {
-      if (dictation_.loaded()) controller.dictationKey(true);
-      else controller.dictationUnavailable(dictation_.loading());
-    } else if (action == Action::Release && dictation_.loaded()) {
-      controller.dictationKey(false);
+    if (action == Action::Press && environment_.dictation.phase == DictationState::kIdle && dictation_.choose().model < 0) {
+      controller.dictationUnavailable(false);
+    } else if (action == Action::Press || action == Action::Release) {
+      controller.dictationKey(action == Action::Press);
     }
     event.filterAndAccept();
     return true;
@@ -1573,17 +1600,18 @@ class Engine : public fcitx::InputMethodEngineV2 {
       }
       case DictationStep::kTranscribe:
         if (dictationTimer_) dictationTimer_->setEnabled(false);
-        dictation_.transcribe(DictationWords(environment_), [this](const std::string& text) {
+        dictation_.transcribe(DictationWords(environment_), [this](const std::optional<std::string>& text) {
           // Wayland's input method drops what is committed to a field without the focus: there it
           // waits for one of Project Key's to have it. Elsewhere it goes where it was said.
           fcitx::InputContext* said = dictating_.get();
           bool dropsUnfocused = said && std::string_view(said->frontend()).starts_with("wayland");  // wayland, wayland_v2
           if (Session* session = dictationSession(dropsUnfocused)) {
             Active active(session);
-            session->controller.insertDictation(text);
+            if (text) session->controller.insertDictation(*text);
+            else session->controller.dictationFailed();
             return;
           }
-          if (!text.empty()) unfocusedDictation_ = text;
+          if (text && !text->empty()) unfocusedDictation_ = *text;
           environment_.dictation = {};
           panel_.hideBadge();
         });
@@ -1658,7 +1686,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
   bool shownFullWidth_ = false;  // what the menu's 全形 shows
   std::string newerRelease_;  // the version the menu offers to update to, once found
   std::unique_ptr<fcitx::EventSourceTime> updateTimer_;
-  Dictation dictation_{instance_->eventLoop()};
+  Dictation dictation_{instance_->eventLoop(), environment_};
   DictationShortcut dictationShortcut_;
   fcitx::TrackableObjectReference<fcitx::InputContext> dictating_;  // where the recording started
   std::optional<std::string> unfocusedDictation_;  // said while no field of Project Key's had the focus

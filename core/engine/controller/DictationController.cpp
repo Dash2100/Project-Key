@@ -116,6 +116,13 @@ void DictationController::show(TimePoint now) {
   client_.showDictation(view);
 }
 
+void DictationController::failed() {
+  if (state_.phase != DictationState::kTranscribing) return;  // cancelled (Esc) while it was transcribing
+  state_ = {};
+  client_.showDictation({});
+  client_.showIndicator("語音模型載入失敗");
+}
+
 std::string DictationController::finish(const std::string& text) {
   if (state_.phase != DictationState::kTranscribing) return "";  // cancelled (Esc) while it was transcribing
   state_ = {};

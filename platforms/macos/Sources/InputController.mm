@@ -6,6 +6,7 @@
 #import <os/log.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cerrno>
 #include <cmath>
@@ -168,6 +169,8 @@ constexpr bool kDictates = true;
 constexpr bool kDictates = false;
 #endif
 
+ProjectKey::Environment &SharedEnvironment();
+
 // Dictation (Setting::kDictation): the microphone records on the main thread while DictationKey is
 // held, and the on-demand helper (Contents/Helpers/ProjectKeySpeech) transcribes on a serial queue
 // of its own, handing what was said back on the main thread. Built without llama.cpp, there is
@@ -178,42 +181,45 @@ class Dictation {
     static Dictation *dictation = new Dictation();
     return *dictation;
   }
-  bool loaded() const { return sampleRate_ > 0; }  // main thread, as are the methods below
-  // Still loading the model, after dictation was turned on or a download replaced it.
-  bool loading() const { return served_ < requests_; }
-  // Spawns the speech helper for the newest download of Setting::kSpeechModel while dictation is
-  // on, or stops the helper so all model memory returns to the OS.
+  // What a recording started now listens with. The main thread, as are the methods below.
+  ProjectKey::SpeechChoice choose() const { return ProjectKey::ChooseSpeechModel(SharedEnvironment(), downloaded_[0], downloaded_[1]); }
+  // Finds the downloads again and stops the helper, which the next recording starts anew: for the newest
+  // download, or none while dictation is off, so all model memory returns to the OS. The model of the mode
+  // typed in now starts loading at once.
   void reload() {
-    bool on = on_;
-    NSString *folder = @(ProjectKey::SpeechFolder(DefaultsSettings().get(ProjectKey::Setting::kSpeechModel)));
-    unsigned request = ++requests_;
-    sampleRate_ = 0;  // not loaded while the model is being replaced or dropped
+    for (int model : {0, 1}) {
+      downloaded_[model] = !ProjectKey::NewestDownload(DownloadedSpeech(@(ProjectKey::SpeechFolder(model))).fileSystemRepresentation).empty();
+    }
+#ifdef PROJECTKEY_ADVANCED_MODEL
+    int warm = on_ ? choose().model : -1;
     dispatch_async(queue_, ^{
-      int rate = load(on, folder);
-      dispatch_async(dispatch_get_main_queue(), ^{
-        if (request == requests_) sampleRate_ = rate;  // a newer reload is under way otherwise
-        served_ = request;
-      });
+      stopHelper();
+      failed_ = {};
+      if (warm >= 0) load(warm);
     });
+#endif
   }
-  // As dictation (Setting::kDictation) is turned on or off: the model takes about 1 GB, so the
-  // speech helper runs only while dictation is on.
+  // As dictation (Setting::kDictation) is turned on or off: a model takes about 1 GB, so the
+  // speech helper runs only while dictation is on, one model at a time.
   void turn(bool on) {
     if (on == on_) return;
     on_ = on;
     reload();
   }
   void sync(bool on) {
-    if (!on && !on_ && sampleRate_ == 0 && !loading()) return;
     on_ = on;
     reload();
   }
   // From the microphone the settings chose (PKMicrophoneKey), or the default; NO when it cannot be
-  // opened, or the user has not allowed it.
+  // opened, the user has not allowed it, or no model is downloaded for the mode. The model loads while it records.
   bool record() {
 #ifdef PROJECTKEY_ADVANCED_MODEL
     NSString *name = [PKDefaults() stringForKey:PKMicrophoneKey];
-    return loaded() && microphone_.start(sampleRate_, name ? name.UTF8String : "");
+    recording_ = choose();
+    if (recording_.model < 0 || !microphone_.start(ProjectKey::kSpeechSampleRate, name ? name.UTF8String : "")) return false;
+    int model = recording_.model;
+    if (on_) dispatch_async(queue_, ^{ load(model); });
+    return true;
 #else
     return false;
 #endif
@@ -225,28 +231,29 @@ class Dictation {
     return 0;
 #endif
   }
-  // Stops recording and transcribes what was recorded, biased toward words.
-  void transcribe(std::vector<std::string> words, std::function<void(const std::string &)> answer) {
+  // Stops recording and transcribes what was recorded, biased toward words; nullopt when no model could load.
+  void transcribe(std::vector<std::string> words, std::function<void(const std::optional<std::string> &)> answer) {
 #ifdef PROJECTKEY_ADVANCED_MODEL
-    auto job = std::make_shared<std::tuple<std::vector<float>, std::vector<std::string>, std::function<void(const std::string &)>>>(
+    auto job = std::make_shared<std::tuple<std::vector<float>, std::vector<std::string>, std::function<void(const std::optional<std::string> &)>>>(
         microphone_.stop(), std::move(words), std::move(answer));
     unsigned generation = generation_;
-    unsigned request = requests_;
+    ProjectKey::SpeechChoice choice = recording_;
+    bool on = on_;
     dispatch_async(queue_, ^{
-      std::string text;
-      bool failed = false;
+      std::optional<std::string> text;
       const auto &samples = std::get<0>(*job);
-      if (!samples.empty() && toHelper_ >= 0 && fromHelper_ >= 0) {
-        if (!ProjectKey::SpeechIPC::WriteRequest(toHelper_, samples, std::get<1>(*job)) ||
-            !ProjectKey::SpeechIPC::ReadResponse(fromHelper_, text)) {
+      if (!on) {
+        text.emplace();  // dictation turned off since it recorded: nothing heard, not a load failure
+      } else if (choice.model >= 0 && (load(choice.model) || (choice.fallback >= 0 && load(choice.fallback)))) {
+        text.emplace();
+        if (!samples.empty() && (!ProjectKey::SpeechIPC::WriteRequest(toHelper_, samples, std::get<1>(*job)) ||
+                                 !ProjectKey::SpeechIPC::ReadResponse(fromHelper_, *text))) {
           NSLog(@"Project Key: speech helper exited unexpectedly");
-          stopHelper();
-          failed = true;
-          text.clear();
+          stopHelper();  // this recording is lost, and the next starts another
+          text->clear();
         }
       }
       dispatch_async(dispatch_get_main_queue(), ^{
-        if (failed && request == requests_) sampleRate_ = 0;
         if (generation == generation_) std::get<2>(*job)(text);  // unless cancelled since
       });
     });
@@ -271,6 +278,7 @@ class Dictation {
       close(fromHelper_);
       fromHelper_ = -1;
     }
+    helperModel_ = -1;
     if (helperPid_ > 0) {
       pid_t pid = helperPid_;
       helperPid_ = -1;
@@ -290,29 +298,30 @@ class Dictation {
       waitpid(pid, &status, 0);
     }
   }
-#endif
 
-  // The model's sample rate, 0 for none.
-  int load(bool on, NSString *chosen) {
-#ifdef PROJECTKEY_ADVANCED_MODEL
+  // Whether the helper runs the newest download of model, started in place of another's; a model that
+  // failed to load is tried again only after reload. The queue only.
+  bool load(int model) {
+    if (helperModel_ == model) return true;
+    if (failed_[model]) return false;
     stopHelper();
-    if (!on) return 0;
-    std::filesystem::path folder = DownloadedSpeech(chosen).fileSystemRepresentation;
+    failed_[model] = true;
+    std::filesystem::path folder = DownloadedSpeech(@(ProjectKey::SpeechFolder(model))).fileSystemRepresentation;
     std::filesystem::path dir = ProjectKey::NewestDownload(folder);
-    if (dir.empty()) return 0;
+    if (dir.empty()) return false;
     NSURL *helperURL = [NSBundle.mainBundle.bundleURL URLByAppendingPathComponent:@"Contents/Helpers/ProjectKeySpeech"];
     std::string helperPath = helperURL.fileSystemRepresentation ?: "";
     if (helperPath.empty() || access(helperPath.c_str(), X_OK) != 0) {
       NSLog(@"Project Key: missing speech helper at %s", helperPath.c_str());
-      return 0;
+      return false;
     }
     int inPipe[2] = {-1, -1};
     int outPipe[2] = {-1, -1};
-    if (pipe(inPipe) != 0) return 0;
+    if (pipe(inPipe) != 0) return false;
     if (pipe(outPipe) != 0) {
       close(inPipe[0]);
       close(inPipe[1]);
-      return 0;
+      return false;
     }
     fcntl(inPipe[0], F_SETFD, FD_CLOEXEC);
     fcntl(inPipe[1], F_SETFD, FD_CLOEXEC);
@@ -341,7 +350,7 @@ class Dictation {
       close(inPipe[1]);
       close(outPipe[0]);
       NSLog(@"Project Key: cannot spawn %s (%d)", helperPath.c_str(), rc);
-      return 0;
+      return false;
     }
 
     helperPid_ = pid;
@@ -349,10 +358,10 @@ class Dictation {
     fromHelper_ = outPipe[0];
 
     int32_t rate = 0;
-    if (!ProjectKey::SpeechIPC::ReadI32(fromHelper_, rate) || rate <= 0) {
+    if (!ProjectKey::SpeechIPC::ReadI32(fromHelper_, rate) || rate != ProjectKey::kSpeechSampleRate) {
       NSLog(@"Project Key: cannot load the speech model in %s", dir.c_str());
       stopHelper();
-      return 0;
+      return false;
     }
     std::error_code error;
     // Only older YYYY-MM-DD downloads: never delete dotfiles or user files in the folder.
@@ -362,22 +371,24 @@ class Dictation {
                        std::all_of(name.begin(), name.end(), [](char c) { return c == '-' || (c >= '0' && c <= '9'); });
       if (isDateDir && name < dir.filename().string()) std::filesystem::remove_all(entry.path(), error);
     }
-    return static_cast<int>(rate);
-#else
-    return 0;
-#endif
+    failed_[model] = false;
+    helperModel_ = model;
+    return true;
   }
+#endif
 
   dispatch_queue_t queue_ = dispatch_queue_create("org.projectkey.inputmethod.speech", DISPATCH_QUEUE_SERIAL);
-  int sampleRate_ = 0;
-  bool on_ = false;  // main thread, as are the three below
-  unsigned requests_ = 0, served_ = 0;  // loads asked for, and the one the model answers
+  bool on_ = false;  // main thread, as are the two below
+  bool downloaded_[2] = {};
   unsigned generation_ = 0;  // a cancel drops the answers asked for before it
 #ifdef PROJECTKEY_ADVANCED_MODEL
-  ProjectKey::Microphone microphone_;  // main thread
-  pid_t helperPid_ = -1;               // only the queue touches the helper process and pipes
+  ProjectKey::Microphone microphone_;  // main thread, as is the one below
+  ProjectKey::SpeechChoice recording_;
+  pid_t helperPid_ = -1;               // only the queue touches the helper process and pipes, and the two below
   int toHelper_ = -1;
   int fromHelper_ = -1;
+  int helperModel_ = -1;  // what helperPid_ runs
+  std::array<bool, 2> failed_{};
 #endif
 };
 
@@ -703,7 +714,7 @@ ProjectKey::Environment &SharedEnvironment() {
     env->settings = &settings;
     // Only the installed input method keeps Qwen3-ASR; the tests run without a bundle.
     if (NSBundle.mainBundle.bundleIdentifier) {
-      ProjectKey::KeepQwen3ASR(settings, [](int model) {
+      ProjectKey::KeepSpeechModel(settings, [](int model) {
         return !ProjectKey::NewestDownload(DownloadedSpeech(@(ProjectKey::SpeechFolder(model))).fileSystemRepresentation).empty();
       });
     }
@@ -1640,17 +1651,17 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
   if (_heldDictationBinding &&
       ProjectKey::MatchesDictationUp(*_heldDictationBinding, event.keyCode, event.modifierFlags, true)) {
     _heldDictationBinding.reset();
-    if (Dictation::Shared().loaded()) _controller->dictationKey(false);
+    _controller->dictationKey(false);
     return;
   }
   if (kDictates && SharedEnvironment().settings->flag(ProjectKey::Setting::kDictation)) {
     ProjectKey::HotkeyBinding binding = DictationHotkey();
     if (ProjectKey::MatchesDictationDown(binding, event.keyCode, event.modifierFlags, true)) {
-      if (Dictation::Shared().loaded()) {
+      if (SharedEnvironment().dictation.phase == ProjectKey::DictationState::kIdle && Dictation::Shared().choose().model < 0) {
+        _controller->dictationUnavailable(false);
+      } else {
         _heldDictationBinding = binding;
         _controller->dictationKey(true);
-      } else {
-        _controller->dictationUnavailable(Dictation::Shared().loading());
       }
       return;
     }
@@ -1740,7 +1751,7 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
                           if (self->_heldDictationBinding &&
                               ProjectKey::MatchesDictationUp(*self->_heldDictationBinding, event.keyCode, event.modifierFlags, false)) {
                             self->_heldDictationBinding.reset();
-                            if (Dictation::Shared().loaded()) self->_controller->dictationKey(false);
+                            self->_controller->dictationKey(false);
                             return YES;
                           }
                           return NO;
@@ -1754,11 +1765,12 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
                           ProjectKey::HotkeyBinding dictation = DictationHotkey();
                           if (ProjectKey::MatchesDictationDown(dictation, event.keyCode, event.modifierFlags, false)) {
                             if (event.isARepeat) return YES;  // also while the model is unavailable
-                            if (Dictation::Shared().loaded()) {
+                            if (SharedEnvironment().dictation.phase == ProjectKey::DictationState::kIdle &&
+                                Dictation::Shared().choose().model < 0) {
+                              self->_controller->dictationUnavailable(false);
+                            } else {
                               self->_heldDictationBinding = dictation;
                               self->_controller->dictationKey(true);
-                            } else {
-                              self->_controller->dictationUnavailable(Dictation::Shared().loading());
                             }
                             return YES;
                           }
@@ -1812,11 +1824,13 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
     case ProjectKey::DictationStep::kTranscribe:
       [gDictationTimer invalidate];
       gDictationTimer = nil;
-      dictation.transcribe(ProjectKey::DictationWords(SharedEnvironment()), [](const std::string &text) {
+      dictation.transcribe(ProjectKey::DictationWords(SharedEnvironment()), [](const std::optional<std::string> &text) {
         PKInputController *target = gFocused ?: gDictating;
-        if (target) {
+        if (target && !text) {
+          target->_controller->dictationFailed();
+        } else if (target) {
           [target syncContextPolicy:target->_client->client];
-          target->_controller->insertDictation(text);
+          target->_controller->insertDictation(*text);
         } else {
           SharedEnvironment().dictation = {};  // no context of Project Key's to type it in
           [PKModeIndicator.shared hideDictation];

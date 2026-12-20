@@ -31,7 +31,7 @@ int main() {
     std::map<std::string, std::string> config = {
         {"Abbreviated", "True"}, {"OmitTones", "False"}, {"KeyboardLayout", "大千"},
         {"SelectionKeys", "自訂"}, {"CustomSelectionKeys", "PRIVATE"}, {"TypingStats", "True"},
-        {"ProofPreview", "關閉"}, {"Appearance", "模糊"}, {"SpeechModel", "Qwen3-ASR"},
+        {"ProofPreview", "關閉"}, {"Appearance", "模糊"}, {"SpeechEnglish", "Qwen3-ASR"},
         {"FuzzySounds", "True\nPRIVATE"}, {"Japanese", "PRIVATE"}, {"SimplifiedKeyboardLayout", "/home/PRIVATE"}};
     auto lookup = [&](const char* key) {
       assert(std::string(key) != "CustomSelectionKeys" && std::string(key) != "TypingStats");
@@ -46,9 +46,9 @@ int main() {
     for (auto secret : {"PRIVATE", "CustomSelectionKeys", "TypingStats", "StatsShape", "SwitchLife", "/home/"})
       assert(report.find(secret) == std::string::npos);
 #ifdef PROJECTKEY_ADVANCED_MODEL
-    assert(report.find("SpeechModel: Qwen3-ASR") != std::string::npos);
+    assert(report.find("SpeechEnglish: Qwen3-ASR") != std::string::npos);
 #else
-    assert(report.find("SpeechModel:") == std::string::npos);
+    assert(report.find("SpeechEnglish:") == std::string::npos);
 #endif
     assert(report == Diagnostics(true, true, lookup));
     config["Abbreviated"] = "False";
@@ -132,6 +132,13 @@ int main() {
   assert(CanRemoveAddOn(qwen));
   assert(RemoveAddOn(qwen));
   assert(!CanRemoveAddOn(qwen) && !std::filesystem::exists(qwen.downloaded()));
+  assert(!BothSpeechModels());  // the per-mode choice only once there are two to choose between
+  auto both = StartModels("2026-12-11", qwen.downloaded());
+  for (auto name : qwen.files) std::ofstream(both.path / name) << "test";
+  assert(both.finish());
+  both = {};
+  assert(BothSpeechModels());
+  assert(RemoveAddOn(qwen) && !BothSpeechModels());
   assert(InstalledAddOnText(speech) == "已下載 2026-12-11");
   assert(RemoveAddOn(speech));
   assert(!CanRemoveAddOn(speech) && !std::filesystem::exists(folder));
@@ -176,13 +183,16 @@ int main() {
     return RowEnabled(*rows.at(key), [&](const std::string& name) { return config[name]; });
   };
   auto visible = [&](const char* key) {
-    return ShowInputSwitch(*rows.at(key), [&](const std::string& name) { return config[name]; });
+    return ShowRow(*rows.at(key), [&](const std::string& name) { return config[name]; });
   };
   assert(!visible("JapaneseTraditional") && !visible("JapanesePrivate"));
   config["Japanese"] = "羅馬字";
   assert(visible("JapaneseTraditional") && visible("JapanesePrivate"));
   config["Japanese"] = "關閉";
   assert(!visible("CapsLockToggle") && !visible("EnglishPhraseFirst"));
+#ifdef PROJECTKEY_ADVANCED_MODEL
+  assert(!visible("AutomaticSpeech") && !visible("SpeechChinese") && !visible("SpeechEnglish") && !visible("SpeechJapanese"));
+#endif
   assert(pages.at("ModePerApp") == "一般設定" && pages.at("Juche") == "一般設定");
   assert(pages.at("CapsLockToggle") == "英文" && pages.at("EnglishPhraseFirst") == "英文");
   assert(pages.at("RememberChoices") == kLearning);

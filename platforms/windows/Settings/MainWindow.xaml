@@ -254,7 +254,7 @@
             <ComboBox x:Name="MicrophoneChoice" MinWidth="160" />
           </tk:SettingsCard>
           <TextBlock x:Name="Localized115" Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="辨識模型" />
-          <tk:SettingsCard x:Name="Localized116" Header="依輸入模式自動選擇" Description="自動選擇時，中文用台灣黑熊，英文與日文用 Qwen3-ASR。只下載一個時，各模式都用該模型。">
+          <tk:SettingsCard x:Name="AutomaticSpeechCard" Header="依輸入模式自動選擇" Description="自動選擇時，中文用台灣黑熊，英文與日文用 Qwen3-ASR。">
             <ToggleSwitch x:Name="AutomaticSpeech" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
           <tk:SettingsCard x:Name="SpeechChineseCard" Header="中文">

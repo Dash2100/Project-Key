@@ -770,8 +770,9 @@ void CheckForModels(QNetworkAccessManager& network, QLabel* label, const AddOn* 
 }
 
 #ifdef PROJECTKEY_ADVANCED_MODEL
-// 進階模型 or 語音模型: its version or a link that downloads a newer one, and 移除 once one is downloaded.
-QWidget* AddOnRow(QNetworkAccessManager& network, const AddOn& addOn) {
+// 進階模型 or 語音模型: its version or a link that downloads a newer one, and 移除 once one is downloaded;
+// changed() after a download or removal, as some rows show only with both speech models (ShowRow).
+QWidget* AddOnRow(QNetworkAccessManager& network, const AddOn& addOn, std::function<void()> changed) {
   auto* advanced = new QWidget;
   auto* advancedLayout = new QHBoxLayout(advanced);
   advancedLayout->setContentsMargins(0, 0, 0, 0);
@@ -781,12 +782,15 @@ QWidget* AddOnRow(QNetworkAccessManager& network, const AddOn& addOn) {
   advancedLayout->addWidget(advancedText);
   advancedLayout->addWidget(remove);
   advancedLayout->addStretch();
-  auto offerAdvanced = [&network, &addOn, advancedText, remove] {
+  auto offerAdvanced = [&network, &addOn, advancedText, remove, changed] {
     QObject::disconnect(advancedText, &QLabel::linkActivated, nullptr, nullptr);  // an offer from before a removal
-    CheckForModels(network, advancedText, &addOn, [remove](bool visible) { remove->setVisible(visible); });
+    CheckForModels(network, advancedText, &addOn, [remove, changed](bool visible) {
+      remove->setVisible(visible);
+      changed();
+    });
   };
   offerAdvanced();
-  QObject::connect(remove, &QPushButton::clicked, [&addOn, remove, advancedText, offerAdvanced] {
+  QObject::connect(remove, &QPushButton::clicked, [&addOn, remove, advancedText, offerAdvanced, changed] {
     QMessageBox question(QMessageBox::Question, remove->window()->windowTitle(), Interface::Tr(addOn.removeTitle), QMessageBox::NoButton, remove->window());
     question.setInformativeText(Interface::Tr(addOn.removeBody));
     QPushButton* removeButton = question.addButton(Interface::Tr("移除"), QMessageBox::DestructiveRole);
@@ -798,6 +802,7 @@ QWidget* AddOnRow(QNetworkAccessManager& network, const AddOn& addOn) {
     if (!removed) return advancedText->setText(Interface::Tr("無法移除"));
     remove->setVisible(false);
     advancedText->setText(QString::fromStdString(Interface::Label(InstalledAddOnText(addOn))));
+    changed();
     offerAdvanced();
   });
   return advanced;
@@ -1463,12 +1468,14 @@ int main(int argc, char** argv) {
     for (const GatedRow& each : gated) {
       bool on = RowEnabled(*each.row, value);
       each.field->setEnabled(available && on);
-      if (each.row->kind == Row::kToggle) {
-        bool visible = ShowInputSwitch(*each.row, value);
+      QWidget* label = each.form->labelForField(each.field);
+      if (each.row->kind == Row::kToggle || each.row->kind == Row::kChoice) {
+        bool visible = ShowRow(*each.row, value);
         each.field->setVisible(visible);
         if (each.detail) each.detail->setVisible(visible);
+        if (label) label->setVisible(visible);
       }
-      if (QWidget* label = each.form->labelForField(each.field)) label->setEnabled(on);
+      if (label) label->setEnabled(on);
     }
   };
   auto refreshSaved = [&controller, &refreshEnabled] {
@@ -1704,7 +1711,7 @@ int main(int argc, char** argv) {
         form->addRow(label(row.title), edit);
 #ifdef PROJECTKEY_ADVANCED_MODEL
       } else if (row.kind == Row::kSpeechModel) {
-        form->addRow(label(row.title), AddOnRow(network, SpeechAddOn(row.key)));
+        form->addRow(label(row.title), AddOnRow(network, SpeechAddOn(row.key), refreshSaved));
 #endif
       } else if (row.kind == Row::kStats) {
         auto* report = new QVBoxLayout;

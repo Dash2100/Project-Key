@@ -306,8 +306,8 @@ public sealed partial class MainWindow : Window {
       DictationKeyCard.Header = tr("語音輸入鍵");
       MicrophoneCard.Header = tr("麥克風");
       Localized115.Text = tr("辨識模型");
-      Localized116.Description = tr("自動選擇時，中文用台灣黑熊，英文與日文用 Qwen3-ASR。只下載一個時，各模式都用該模型。");
-      Localized116.Header = tr("依輸入模式自動選擇");
+      AutomaticSpeechCard.Description = tr("自動選擇時，中文用台灣黑熊，英文與日文用 Qwen3-ASR。");
+      AutomaticSpeechCard.Header = tr("依輸入模式自動選擇");
       Localized117.Text = tr("顯示與排列");
       TypingCandidatesCard.Description = tr("關閉後可按 ↓ 選字，整句預覽仍依下方設定顯示");
       TypingCandidatesCard.Header = tr("輸入時顯示候選字");
@@ -601,9 +601,13 @@ public sealed partial class MainWindow : Window {
     Bind(SpeechEnglish, "SpeechEnglish", legacy == 2 ? 1 : legacy);
     Bind(SpeechJapanese, "SpeechJapanese", legacy == 2 ? 1 : legacy);
     void UpdateSpeechChoices() {
+      // With one downloaded every mode uses it (ResolveSpeechModel), so there is a choice only with both.
+      var both = AddOnVersion(BlackBearModel) != "" && AddOnVersion(QwenModel) != "" ? Visibility.Visible : Visibility.Collapsed;
+      AutomaticSpeechCard.Visibility = SpeechChineseCard.Visibility = SpeechEnglishCard.Visibility = SpeechJapaneseCard.Visibility = both;
       SpeechChineseCard.IsEnabled = SpeechEnglishCard.IsEnabled = SpeechJapaneseCard.IsEnabled = !AutomaticSpeech.IsOn;
     }
     UpdateSpeechChoices();
+    AddOnShown = UpdateSpeechChoices;
     AutomaticSpeech.Toggled += (_, _) => {
       UpdateSpeechChoices();
       if (!restoring) SendToServer(11);
@@ -1353,7 +1357,11 @@ public sealed partial class MainWindow : Window {
       new(card, addOn.Prefix, addOn.Files, addOn.Folder, () => AddOnVersion(addOn),
           () => new TextBlock { Text = AddOnStatus(addOn) }, shown => WithRemove(card, addOn, shown));
 
+  // Told each time an add-on's card shows its state, which a download or removal may have changed.
+  private static Action? AddOnShown;
+
   private static UIElement WithRemove(CommunityToolkit.WinUI.Controls.SettingsCard card, AddOn addOn, UIElement shown) {
+    AddOnShown?.Invoke();
     if (AddOnVersion(addOn) == "" && !HasPartialDownload(addOn.Folder)) return shown;
     var remove = new Button { Content = InterfaceLanguage.Text("移除") };
     remove.Click += (_, _) => RemoveAddOn(card, addOn);
@@ -2696,8 +2704,7 @@ internal static class InterfaceLanguage {
     ["按住語音輸入鍵說話，放開後輸入；連按兩下則持續錄音"] = new[] { "按住语音输入键说话，放开后输入；连双击则持续录音", "Hold to speak and release to insert. Double-tap for continuous recording.", "押しながら話し、離すと入力します。連続録音は二度押しします" },
     ["開啟語音輸入時只用來錄音，App 收不到"] = new[] { "开启语音输入时只用来录音，App 收不到", "While enabled, this key is reserved for recording.", "有効時は録音専用キーになり、アプリには送信されません" },
     ["依輸入模式自動選擇"] = new[] { "依输入模式自动选择", "Automatic by input mode", "入力モードで自動選択" },
-    ["自動選擇時，中文用台灣黑熊，英文與日文用 Qwen3-ASR。只下載一個時，各模式都用該模型。"] = new[] { "自动选择时，中文用台湾黑熊，英语与日语用 Qwen3-ASR。只下载一个时，各模式都用该模型。", "Automatic uses BlackBear for Chinese and Qwen3-ASR for English and Japanese. A single installed model serves all modes.", "自動選択では中国語に台湾黒熊、英語と日本語に Qwen3-ASR を使います。1 つだけの場合は全モードで使います。" },
-    ["語音輸入使用的模型；可兩個都下載，切換後立即改用"] = new[] { "语音输入使用的模型；可两个都下载，切换后立即改用", "Download both models and switch between them instantly.", "両方のモデルをダウンロードしてすぐに切り替えられます" },
+    ["自動選擇時，中文用台灣黑熊，英文與日文用 Qwen3-ASR。"] = new[] { "自动选择时，中文用台湾黑熊，英语与日语用 Qwen3-ASR。", "Automatic uses BlackBear for Chinese and Qwen3-ASR for English and Japanese.", "自動選択では中国語に台湾黒熊、英語と日本語に Qwen3-ASR を使います。" },
     ["開啟選字時，先選游標前或游標後的詞"] = new[] { "开启选字时，先选光标前或光标后的词", "Select the word before or after the cursor first.", "カーソルの前後どちらの単語から選択するかを指定します" },
     ["選字後移到下一個可能選錯的字"] = new[] { "选字后移到下一个可能选错的字", "Jump to the next possible error after selecting a candidate.", "選択後に次の誤変換候補へ移動します" },
     ["送出後列出常接的詞，Shift 加數字選取"] = new[] { "提交后显示常接的词，Shift 加数字选取", "Show likely next words after committing. Select with Shift and a number.", "確定後に予測候補を表示します。Shift と数字で選択します" },

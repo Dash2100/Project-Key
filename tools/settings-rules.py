@@ -90,7 +90,8 @@ def check_windows_defaults():
     for window in ("Settings/MainWindow.xaml.cs", "Settings10/Main.cpp"):  # Windows 11's and Windows 10's
         source = (ROOT / "platforms/windows" / window).read_text()
         wrong = []
-        for name, fallback in re.findall(r'Bind\(\w+, L?"(\w+)"(?:, (true|false|-?\d+))?', source):
+        # A fallback worked out at run time (from a setting it replaces) is not checked.
+        for name, fallback in re.findall(r'Bind\(\w+, L?"(\w+)"(?:\)|, (true|false|-?\d+)[,)])', source):
             value = {"": 1, "true": 1, "false": 0}.get(fallback)
             value = int(fallback) if value is None else value
             if name in defaults and defaults[name] is not None and defaults[name] != value:

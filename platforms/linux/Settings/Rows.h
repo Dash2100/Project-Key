@@ -101,7 +101,7 @@ struct AddOn {
     return data.empty() ? data : data / folder;
   }
 };
-// The speech models Setting::kSpeechModel chooses between, in its order, in SpeechFolder's folders
+// The speech models dictation chooses between (Setting::kAutomaticSpeech), in kSpeechModel's order, in SpeechFolder's folders
 // (core/engine/controller/Controller.h).
 inline const AddOn kSpeechModels[] = {
     {"台灣黑熊 BlackBear-ASR", "blackbear", "blackbear-", {"speech.gguf", "speech-encoder.gguf"}, "移除台灣黑熊？", "將刪除此模型的所有版本與未完成的下載。重新下載後即可再次使用。"},
@@ -252,6 +252,9 @@ inline bool HasPartialDownload(const AddOn& addOn) {
   }
   return false;
 }
+
+// Whether dictation has a model to choose per mode: both downloaded (ResolveSpeechModel, Environment.h).
+inline bool BothSpeechModels() { return !AddOnVersion(kSpeechModels[0]).empty() && !AddOnVersion(kSpeechModels[1]).empty(); }
 
 inline bool CanRemoveAddOn(const AddOn& addOn) {
   return !AddOnVersion(addOn).empty() || HasPartialDownload(addOn);
@@ -726,9 +729,10 @@ inline const Row& MicrophoneChoice(const Row& row, const std::vector<std::string
 
 inline const std::vector<const char*> kZhuyinLayouts = {"大千", "倚天", "許氏", "倚天 26 鍵", "IBM"};
 
-// Only hide subordinate switches. Keep the parent and layout selectors reachable.
+// Whether a kToggle or kChoice row shows. Only hide subordinate switches, keeping the parent and layout selectors
+// reachable, and the speech model choice while there is nothing to choose between.
 template <class Value>
-bool ShowInputSwitch(const Row& row, Value value) {
+bool ShowRow(const Row& row, Value value) {
   const std::string key = row.key;
   if (key == "JapanesePrivate" || key == "JapaneseTraditional") {
     const auto method = value("Japanese");
@@ -736,6 +740,7 @@ bool ShowInputSwitch(const Row& row, Value value) {
   }
   if (key == "CapsLockToggle") return value("EnglishMode") == "True";
   if (key == "EnglishPhraseFirst") return value("ZhuyinToEnglish") == "True";
+  if (key == "AutomaticSpeech" || key == "SpeechChinese" || key == "SpeechEnglish" || key == "SpeechJapanese") return BothSpeechModels();
   return true;
 }
 
@@ -796,6 +801,7 @@ bool RowEnabled(const Row& row, Value value) {
   if (key == "CandidatePosition" || key == "TypingCandidates" || key == "ReturnAction" || key == "AddWordCursor") return sentenceInput;
   if (key == "NextDoubtful") return doubtfulInput;
   if (key == "ProofPreview" || key == "ChoosingProof") return doubtfulInput && !on("InputWindow");
+  if (key == "SpeechChinese" || key == "SpeechEnglish" || key == "SpeechJapanese") return !on("AutomaticSpeech");  // kept for when it is off
   return true;
 }
 
@@ -994,7 +1000,10 @@ inline const std::vector<Group>& Groups() {
            {Row::kKey, "DictationKey", "語音輸入鍵", "開啟語音輸入時只用來錄音，App 收不到", {}, {}, "Dictation"},
            {Row::kMicrophone, "Microphone", "麥克風", nullptr, {}, {}, "Dictation"},
            {Row::kHeading, "", "辨識模型"},
-           {Row::kChoice, "SpeechModel", "語音模型", "語音輸入使用的模型；可兩個都下載，切換後立即改用", {"台灣黑熊", "Qwen3-ASR"}},
+           {Row::kToggle, "AutomaticSpeech", "依輸入模式自動選擇", "自動選擇時，中文用台灣黑熊，英文與日文用 Qwen3-ASR。"},
+           {Row::kChoice, "SpeechChinese", "中文", nullptr, {"台灣黑熊", "Qwen3-ASR"}},
+           {Row::kChoice, "SpeechEnglish", "英文", nullptr, {"台灣黑熊", "Qwen3-ASR"}},
+           {Row::kChoice, "SpeechJapanese", "日文", nullptr, {"台灣黑熊", "Qwen3-ASR"}},
            // AddOnRow: its version, or a download
            {Row::kSpeechModel, "blackbear", kSpeechModels[0].title, "OpenFormosa 開發，聽得懂臺灣國語；約 1.5 GB"},
            {Row::kSpeechModel, "speech", kSpeechModels[1].title, "約 1 GB"},

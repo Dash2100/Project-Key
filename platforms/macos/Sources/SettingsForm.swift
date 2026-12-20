@@ -451,7 +451,10 @@ struct SettingsForm: View {
   @AppStorage(PKDictationKey) private var dictation = false
   @AppStorage(PKDictationKeyCodeKey) private var dictationKeyCode = Int(kVK_RightOption)
   @AppStorage(PKDictationModifiersKey) private var dictationModifiers = 0
-  @AppStorage(PKSpeechModelKey) private var speechModel = 0
+  @AppStorage(PKAutomaticSpeechKey) private var automaticSpeech = true
+  @AppStorage(PKSpeechChineseKey) private var speechChinese = 0
+  @AppStorage(PKSpeechEnglishKey) private var speechEnglish = 1
+  @AppStorage(PKSpeechJapaneseKey) private var speechJapanese = 1
   @AppStorage(PKTraditionalChineseKey) private var traditional = true
   @AppStorage(PKSimplifiedKey) private var simplified = false
   @AppStorage(PKSimplifiedToggleKey) private var simplifiedToggle = false
@@ -482,7 +485,7 @@ struct SettingsForm: View {
   @StateObject private var microphones = MicrophoneList()
   @AppStorage(PKMicrophoneKey) private var microphone = ""
   let models: PKModels
-  // The speech models PKSpeechModelKey chooses between, in its order.
+  // The speech models dictation chooses between (PKAutomaticSpeechKey), in PKSpeechChineseKey's order.
   @ObservedObject var blackBear: ModelsUpdater
   @ObservedObject var qwen: ModelsUpdater
   let clearChoices: () -> Void
@@ -581,7 +584,10 @@ struct SettingsForm: View {
     choice("Japanese", japanese, ["關閉", "羅馬字", "注音", "かな"])
     choice("ShiftSide", shiftSide, ["左右皆可", "左 Shift", "右 Shift"])
     choice("ControlPunctuation", controlPunctuation, ["Shift", "Ctrl"])
-    choice("SpeechModel", speechModel, ["台灣黑熊", "Qwen3-ASR"])
+    choice("AutomaticSpeech", automaticSpeech ? 1 : 0, ["關閉", "開啟"])
+    choice("SpeechChinese", speechChinese, ["台灣黑熊", "Qwen3-ASR"])
+    choice("SpeechEnglish", speechEnglish, ["台灣黑熊", "Qwen3-ASR"])
+    choice("SpeechJapanese", speechJapanese, ["台灣黑熊", "Qwen3-ASR"])
     choice("CandidatePosition", candidatePosition, ["游標後", "游標前"])
     choice("SelectionKeys", selectionKeys, ["123456789", "asdfghjkl", "asdfgzxcvb", "自訂"])
     choice("SpaceAction", spaceAction, ["選字", "輸入空白", "送出整句", "無動作"])
@@ -742,6 +748,15 @@ struct SettingsForm: View {
         await qwen.check()
       }
     }
+  }
+
+  // A mode's speech model by hand, kept while automatic selection decides.
+  private func speechPicker(_ title: String, _ model: Binding<Int>) -> some View {
+    Picker(title, selection: model) {
+      Text(ui("台灣黑熊")).tag(0)
+      Text("Qwen3-ASR").tag(1)
+    }
+    .disabled(automaticSpeech)
   }
 
   private func keyboard(_ title: String, enabled: Binding<Bool>, layout: Binding<Int>, locked: Bool, inherit: Bool = false) -> some View {
@@ -1029,14 +1044,16 @@ struct SettingsForm: View {
         .onAppear { microphones.refresh() }
       }
       Section(ui("辨識模型")) {
-        Picker(selection: $speechModel) {
-          Text(ui("台灣黑熊")).tag(0)
-          Text("Qwen3-ASR").tag(1)
-        } label: {
-          Text(ui("語音模型"))
-          Text(ui("語音輸入使用的模型；可兩個都下載，切換後立即改用"))
+        // With one downloaded every mode uses it (ResolveSpeechModel), so there is a choice only with both.
+        if blackBear.hasInstalledVersion && qwen.hasInstalledVersion {
+          Toggle(isOn: $automaticSpeech) {
+            Text(ui("依輸入模式自動選擇"))
+            Text(ui("自動選擇時，中文用台灣黑熊，英文與日文用 Qwen3-ASR。"))
+          }
+          speechPicker(ui("中文"), $speechChinese)
+          speechPicker(ui("英文"), $speechEnglish)
+          speechPicker(ui("日文"), $speechJapanese)
         }
-        .onChange(of: speechModel) { _ in blackBear.reloadChosen() }
         SpeechModelRow(updater: blackBear, title: "台灣黑熊 BlackBear-ASR", detail: "OpenFormosa 開發，聽得懂臺灣國語；約 1.5 GB",
                        removeTitle: "移除台灣黑熊？")
         SpeechModelRow(updater: qwen, title: "Qwen3-ASR 0.6B", detail: "約 1 GB", removeTitle: "移除 Qwen3-ASR？")
@@ -2258,7 +2275,7 @@ final class ModelsUpdater: ObservableObject {
     state = date > version ? .available(Release(date: date, files: verifiedFiles)) : .current
   }
 
-  // After another speech model is chosen (PKSpeechModelKey): the input method loads that one.
+  // After dictation is turned on or off: the input method starts or stops its model.
   func reloadChosen() { models.reloadAdvanced() }
 
   private func lockDownloads() -> Int32 {
@@ -2924,9 +2941,8 @@ private let interfaceMessages: [String: [String]] = [
   "中文或日文（羅馬字）模式打的 hello 按 Tab 成英文，注音也列入候選": ["中文或日语（罗马字）模式打的 hello 按 Tab 成英语，注音也列入候选", "Press Tab to convert hello to English in Chinese or Romaji mode. Zhuyin is also offered.", "中国語・ローマ字モードで hello を Tab で英語に変換。注音も候補に表示します"],
   "按住語音輸入鍵說話，放開後輸入；連按兩下則持續錄音": ["按住语音输入键说话，放开后输入；连双击则持续录音", "Hold to speak and release to insert. Double-tap for continuous recording.", "押しながら話し、離すと入力します。連続録音は二度押しします"],
   "開啟語音輸入時只用來錄音，App 收不到": ["开启语音输入时只用来录音，App 收不到", "While enabled, this key is reserved for recording.", "有効時は録音専用キーになり、アプリには送信されません"],
-  "語音輸入使用的模型；可兩個都下載，切換後立即改用": ["语音输入使用的模型；可两个都下载，切换后立即改用", "Download both models and switch between them instantly.", "両方のモデルをダウンロードしてすぐに切り替えられます"],
   "依輸入模式自動選擇": ["依输入模式自动选择", "Automatic by input mode", "入力モードで自動選択"],
-  "自動選擇時，中文用台灣黑熊，英文與日文用 Qwen3-ASR。只下載一個時，各模式都用該模型。": ["自动选择时，中文用台湾黑熊，英语与日语用 Qwen3-ASR。只下载一个时，各模式都用该模型。", "Automatic uses BlackBear for Chinese and Qwen3-ASR for English and Japanese. A single installed model serves all modes.", "自動選択では中国語に台湾黒熊、英語と日本語に Qwen3-ASR を使います。1 つだけの場合は全モードで使います。"],
+  "自動選擇時，中文用台灣黑熊，英文與日文用 Qwen3-ASR。": ["自动选择时，中文用台湾黑熊，英语与日语用 Qwen3-ASR。", "Automatic uses BlackBear for Chinese and Qwen3-ASR for English and Japanese.", "自動選択では中国語に台湾黒熊、英語と日本語に Qwen3-ASR を使います。"],
   "開啟選字時，先選游標前或游標後的詞": ["开启选字时，先选光标前或光标后的词", "Select the word before or after the cursor first.", "カーソルの前後どちらの単語から選択するかを指定します"],
   "選字後移到下一個可能選錯的字": ["选字后移到下一个可能选错的字", "Jump to the next possible error after selecting a candidate.", "選択後に次の誤変換候補へ移動します"],
   "送出後列出常接的詞，Shift 加數字選取": ["提交后显示常接的词，Shift 加数字选取", "Show likely next words after committing. Select with Shift and a number.", "確定後に予測候補を表示します。Shift と数字で選択します"],

@@ -48,7 +48,10 @@ NSString *const PKDictationKey = @"Dictation";
 NSString *const PKMicrophoneKey = @"Microphone";
 NSString *const PKDictationKeyCodeKey = @"DictationKeyCode";
 NSString *const PKDictationModifiersKey = @"DictationModifiers";
-NSString *const PKSpeechModelKey = @"SpeechModel";
+NSString *const PKAutomaticSpeechKey = @"AutomaticSpeech";
+NSString *const PKSpeechChineseKey = @"SpeechChinese";
+NSString *const PKSpeechEnglishKey = @"SpeechEnglish";
+NSString *const PKSpeechJapaneseKey = @"SpeechJapanese";
 NSString *const PKCheckForUpdatesKey = @"CheckForUpdates";
 NSString *const PKCandidatePositionKey = @"CandidatePosition";
 NSString *const PKNextDoubtfulKey = @"NextDoubtful";
@@ -376,6 +379,11 @@ void PKLaunchSettingsApp(BOOL welcome) {
       case ProjectKey::Setting::kChoosingProofLastOn:
       case ProjectKey::Setting::kCustomThemeColor:     // 自訂 is a + until a color is picked
       case ProjectKey::Setting::kCustomBadgeColor:
+      case ProjectKey::Setting::kSpeechModel:          // KeepSpeechModel, which only a stored choice moves
+      case ProjectKey::Setting::kAutomaticSpeech:
+      case ProjectKey::Setting::kSpeechChinese:
+      case ProjectKey::Setting::kSpeechEnglish:
+      case ProjectKey::Setting::kSpeechJapanese:
         continue;
       default:
         defaults[@(ProjectKey::Settings::Name(setting))] = @(ProjectKey::Settings::DefaultValue(setting));

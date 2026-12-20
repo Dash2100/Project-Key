@@ -6,6 +6,7 @@
 
 #include <bcrypt.h>
 
+#include <functional>
 #include <memory>
 
 namespace ProjectKey::Settings10 {
@@ -37,6 +38,7 @@ struct ReleasesRow {
   std::vector<std::string> required;
   std::filesystem::path folder;
   const AddOn* addOn = nullptr;  // 移除 once one is downloaded
+  std::function<void()> shown;  // after each change to what it shows, as a download or removal may have changed what is downloaded
 };
 
 std::shared_ptr<ReleasesRow> ModelsRow(XamlWindow& window, ContentControl slot);

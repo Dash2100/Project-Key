@@ -55,8 +55,8 @@ enum class Setting {
                         // 3 無動作 does nothing
   kReturnAction,        // Enter 鍵, with a composition: 0 原樣送出 sends it as shown (pinyin's letters, an untoned syllable's
                         // Zhuyin), 1 送出整句 commits as Tab does
-  kSpeechModel,         // 語音模型 dictation uses, each downloaded into a folder of its own (SpeechFolder): 0 台灣黑熊
-                        // BlackBear-ASR, 1 Qwen3-ASR, 2 automatic (Windows only, resolve before SpeechFolder)
+  kSpeechModel,         // 語音模型 every mode dictated with before kAutomaticSpeech, each downloaded into a folder of its
+                        // own (SpeechFolder): 0 台灣黑熊 BlackBear-ASR, 1 Qwen3-ASR; KeepSpeechModel moves it into kSpeechChinese's
   kEmojiList,           // 表情符號表: ~ opens the emoji groups; off, it types ～ as any punctuation. A platform with a
                         // key of its own for them turns this off and sets KeyEvent::emojiList
   kWheelScroll,         // 滾輪捲動候選列: the wheel over the candidate window moves a row at a time (scrollCandidates);
@@ -93,6 +93,12 @@ enum class Setting {
   kShiftSide,            // 切換語言的 Shift, with kShiftToggle on: the ShiftKey whose tap switches; the other side's taps do not
   kHalfWidthPunctuation,  // 半形標點: in 中, a mark with a half-width form (HalfWidthPunctuation) goes into the composition in that form
   kCjkSpacing,           // 中英間加空格: what a composition sends in 中 has a space between Han and ASCII letters or digits (CjkSpaced)
+  kAutomaticSpeech,     // 依輸入模式自動選擇: dictation listens with 台灣黑熊 in 中, Qwen3-ASR in 英 and 日; off, with the
+                        // model kSpeechChinese, kSpeechEnglish or kSpeechJapanese names for the mode, in kSpeechModel's
+                        // numbers. Either way, with one downloaded, with that one (ResolveSpeechModel)
+  kSpeechChinese,
+  kSpeechEnglish,
+  kSpeechJapanese,
   kCount,               // not a setting: how many there are, for a platform that registers every default
 };
 

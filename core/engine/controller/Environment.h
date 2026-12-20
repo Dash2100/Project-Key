@@ -3,6 +3,7 @@
 // writes Simplified Chinese.
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -35,11 +36,19 @@ namespace ProjectKey {
 // save within one tick of a coarse clock (Windows') that DPAPI's padding leaves the length of still differs.
 using FileVersion = std::tuple<std::filesystem::file_time_type, std::uintmax_t, uint64_t>;
 
-// At startup: an install from before 台灣黑熊 keeps the Qwen3-ASR it downloaded, as does any whose 語音模型 is
-// 台灣黑熊 without it, saved as chosen so the settings windows show it. downloaded(model): whether
-// SpeechFolder(model) has a download.
-inline void KeepQwen3ASR(Settings& settings, const std::function<bool(int)>& downloaded) {
-  if (settings.get(Setting::kSpeechModel) == 0 && !downloaded(0) && downloaded(1)) settings.set(Setting::kSpeechModel, 1);
+// At startup, once: the 語音模型 chosen before kAutomaticSpeech (stored only once chosen) becomes every mode's,
+// chosen by hand and saved so the settings windows show it; 台灣黑熊 without it downloaded becomes the Qwen3-ASR
+// downloaded, as an install from before 台灣黑熊 has. downloaded(model): whether SpeechFolder(model) has a download.
+inline void KeepSpeechModel(Settings& settings, const std::function<bool(int)>& downloaded) {
+  std::optional<int> chosen = settings.stored(Setting::kSpeechModel);
+  const Setting modes[] = {Setting::kSpeechChinese, Setting::kSpeechEnglish, Setting::kSpeechJapanese};
+  if (!chosen || (*chosen != 0 && *chosen != 1) || settings.stored(Setting::kAutomaticSpeech)) return;
+  for (Setting mode : modes) {
+    if (settings.stored(mode)) return;
+  }
+  int model = *chosen == 0 && !downloaded(0) && downloaded(1) ? 1 : *chosen;
+  settings.set(Setting::kAutomaticSpeech, 0);
+  for (Setting mode : modes) settings.set(mode, model);
 }
 
 // The remembered choices, empty, with McBopomofo's capacity and 1.5-hour half-life;
@@ -190,27 +199,42 @@ inline bool JapaneseModeActive(const Environment& env) {
          (env.japaneseMode || !ChineseOn(*env.settings));
 }
 
-// Only automatic selection may fall back to another installed model.
+// Only automatic selection falls back to the other model when the chosen one fails to load (ChooseSpeechModel).
 inline constexpr int kAutomaticSpeech = 2;
-struct SpeechPreferences {
-  bool automatic = true;
-  int chinese = 0, english = 1, japanese = 1;
 
-  int policy(InputMode mode) const {
-    if (automatic) return kAutomaticSpeech;
-    return mode == InputMode::kChinese ? chinese : mode == InputMode::kEnglish ? english : japanese;
-  }
-};
+// The model dictation in mode asks for (Setting::kAutomaticSpeech): kSpeechModel's numbers, or kAutomaticSpeech.
+inline int SpeechPolicy(const Settings& settings, InputMode mode) {
+  if (settings.flag(Setting::kAutomaticSpeech)) return kAutomaticSpeech;
+  Setting chosen = mode == InputMode::kChinese ? Setting::kSpeechChinese
+                   : mode == InputMode::kEnglish ? Setting::kSpeechEnglish
+                                                 : Setting::kSpeechJapanese;
+  return std::clamp(settings.get(chosen), 0, 1);
+}
 
+// The model policy picks in mode, -1 for none. With one downloaded every mode uses it, chosen by hand or not:
+// the settings offer the choice only with both.
 inline int ResolveSpeechModel(int policy, InputMode mode, bool bear, bool qwen) {
-  int preferred = policy == kAutomaticSpeech ? (mode == InputMode::kChinese ? 0 : 1) : policy;
-  if ((preferred == 0 && bear) || (preferred == 1 && qwen)) return preferred;
-  if (policy == kAutomaticSpeech && (bear || qwen)) return bear ? 0 : 1;
-  return -1;
+  if (policy != 0 && policy != 1 && policy != kAutomaticSpeech) return -1;
+  if (bear != qwen) return bear ? 0 : 1;
+  if (!bear) return -1;
+  return policy == kAutomaticSpeech ? (mode == InputMode::kChinese ? 0 : 1) : policy;
 }
 
 inline InputMode CurrentMode(const Environment& env) {
   return EnglishModeActive(env) ? InputMode::kEnglish : JapaneseModeActive(env) ? InputMode::kJapanese : InputMode::kChinese;
+}
+
+// What a recording started now listens with, decided as it starts so a switch while recording waits for the next:
+// model, -1 for none downloaded; and, chosen automatically with both downloaded, the other, should model not load.
+struct SpeechChoice {
+  int model = -1;
+  int fallback = -1;
+};
+inline SpeechChoice ChooseSpeechModel(const Environment& env, bool bear, bool qwen) {
+  InputMode mode = CurrentMode(env);
+  int policy = SpeechPolicy(*env.settings, mode);
+  int model = ResolveSpeechModel(policy, mode, bear, qwen);
+  return {model, policy == kAutomaticSpeech && bear && qwen ? 1 - model : -1};
 }
 
 // The keyboard layout typed with: 簡體中文's own while Simplified is written, kKeyboardLayout otherwise.

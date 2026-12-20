@@ -387,21 +387,38 @@ int main(int argc, char** argv) {
          "✓簡體中文|✓全形|" + (kOnScreenKeyboardInMenu ? "✓" + keyboard : "") + "|更新到 1.2.3|設定…|編輯自訂詞…|編輯排除詞…|");
 
   for (int mask = 0; mask < 8; ++mask) {
-    SpeechPreferences speech{false, mask & 1, (mask >> 1) & 1, (mask >> 2) & 1};
-    for (bool automatic : {false, true, false}) {
-      speech.automatic = automatic;
-      assert(speech.policy(InputMode::kChinese) == (automatic ? kAutomaticSpeech : (mask & 1)));
-      assert(speech.policy(InputMode::kEnglish) == (automatic ? kAutomaticSpeech : ((mask >> 1) & 1)));
-      assert(speech.policy(InputMode::kJapanese) == (automatic ? kAutomaticSpeech : ((mask >> 2) & 1)));
+    MemorySettings speech;
+    assert(SpeechPolicy(speech, InputMode::kEnglish) == kAutomaticSpeech);  // by default
+    speech.set(Setting::kSpeechChinese, mask & 1);
+    speech.set(Setting::kSpeechEnglish, (mask >> 1) & 1);
+    speech.set(Setting::kSpeechJapanese, (mask >> 2) & 1);
+    for (bool automatic : {false, true, false}) {  // the choices by hand outlast automatic selection
+      speech.set(Setting::kAutomaticSpeech, automatic);
+      assert(SpeechPolicy(speech, InputMode::kChinese) == (automatic ? kAutomaticSpeech : (mask & 1)));
+      assert(SpeechPolicy(speech, InputMode::kEnglish) == (automatic ? kAutomaticSpeech : ((mask >> 1) & 1)));
+      assert(SpeechPolicy(speech, InputMode::kJapanese) == (automatic ? kAutomaticSpeech : ((mask >> 2) & 1)));
     }
+  }
+  {
+    MemorySettings speech;
+    Environment speaking;
+    speaking.settings = &speech;
+    assert(ChooseSpeechModel(speaking, true, true).model == 0 && ChooseSpeechModel(speaking, true, true).fallback == 1);
+    assert(ChooseSpeechModel(speaking, false, true).model == 1 && ChooseSpeechModel(speaking, false, true).fallback == -1);
+    speaking.englishMode = true;
+    assert(ChooseSpeechModel(speaking, true, true).model == 1 && ChooseSpeechModel(speaking, true, true).fallback == 0);
+    speech.set(Setting::kAutomaticSpeech, 0);  // 英 by hand: 1 Qwen3-ASR, and nothing to fall back to
+    assert(ChooseSpeechModel(speaking, true, true).model == 1 && ChooseSpeechModel(speaking, true, true).fallback == -1);
+    assert(ChooseSpeechModel(speaking, true, false).model == 0);  // the only one downloaded, as the settings then offer no choice
+    assert(ChooseSpeechModel(speaking, false, false).model == -1);
   }
   for (auto mode : {InputMode::kChinese, InputMode::kEnglish, InputMode::kJapanese}) {
     assert(ResolveSpeechModel(kAutomaticSpeech, mode, true, true) == (mode == InputMode::kChinese ? 0 : 1));
     assert(ResolveSpeechModel(kAutomaticSpeech, mode, false, true) == 1);
     assert(ResolveSpeechModel(kAutomaticSpeech, mode, true, false) == 0);
     assert(ResolveSpeechModel(kAutomaticSpeech, mode, false, false) == -1);
-    assert(ResolveSpeechModel(0, mode, false, true) == -1);
-    assert(ResolveSpeechModel(1, mode, true, false) == -1);
+    assert(ResolveSpeechModel(0, mode, false, true) == 1);
+    assert(ResolveSpeechModel(1, mode, true, false) == 0);
     for (int fixed : {0, 1}) {
       assert(ResolveSpeechModel(fixed, mode, true, true) == fixed);
       assert(ResolveSpeechModel(fixed, mode, fixed == 0, fixed == 1) == fixed);
@@ -410,15 +427,31 @@ int main(int argc, char** argv) {
     for (int invalid : {-1, 3}) assert(ResolveSpeechModel(invalid, mode, true, true) == -1);
   }
 
-  // 語音模型 台灣黑熊 without it downloaded becomes the Qwen3-ASR downloaded, as an install from before 台灣黑熊 has.
+  // A 語音模型 chosen before automatic selection becomes every mode's, chosen by hand; 台灣黑熊 without it
+  // downloaded becomes the Qwen3-ASR downloaded, as an install from before 台灣黑熊 has.
   {
-    MemorySettings speech;
-    KeepQwen3ASR(speech, [](int) { return false; });
-    KeepQwen3ASR(speech, [](int) { return true; });
-    KeepQwen3ASR(speech, [](int model) { return model == 0; });
-    assert(!speech.stored(Setting::kSpeechModel));
-    KeepQwen3ASR(speech, [](int model) { return model == 1; });
-    assert(speech.get(Setting::kSpeechModel) == 1);
+    auto kept = [](std::optional<int> chosen, std::function<bool(int)> downloaded) {
+      MemorySettings speech;
+      if (chosen) speech.set(Setting::kSpeechModel, *chosen);
+      KeepSpeechModel(speech, downloaded);
+      KeepSpeechModel(speech, [](int) { return true; });  // once
+      if (!speech.stored(Setting::kAutomaticSpeech)) return -1;
+      int model = speech.get(Setting::kSpeechChinese);
+      assert(!speech.flag(Setting::kAutomaticSpeech) && speech.get(Setting::kSpeechEnglish) == model &&
+             speech.get(Setting::kSpeechJapanese) == model);
+      return model;
+    };
+    assert(kept(std::nullopt, [](int model) { return model == 1; }) == -1);  // automatic, which finds Qwen3-ASR
+    assert(kept(0, [](int) { return true; }) == 0);
+    assert(kept(0, [](int model) { return model == 1; }) == 1);
+    assert(kept(0, [](int) { return false; }) == 0);
+    assert(kept(1, [](int model) { return model == 0; }) == 1);
+    assert(kept(2, [](int) { return true; }) == -1);
+    MemorySettings chosen;
+    chosen.set(Setting::kSpeechModel, 1);
+    chosen.set(Setting::kSpeechEnglish, 0);  // chosen since
+    KeepSpeechModel(chosen, [](int) { return true; });
+    assert(!chosen.stored(Setting::kAutomaticSpeech) && !chosen.stored(Setting::kSpeechChinese));
   }
 
   MemorySettings settings;
@@ -1666,6 +1699,21 @@ int main(int argc, char** argv) {
   assert(client.steps.back() == Step::kTranscribe);
   controller.insertDictation("");  // nothing recognized
   assert(client.indicator == "未辨識到語音" && client.dictation.state == DictationView::kHidden);
+  controller.dictationFailed();  // nothing under way
+  assert(client.indicator == "未辨識到語音");
+  {
+    auto failedAt = tap + seconds(5);
+    controller.dictationKey(true, failedAt);
+    controller.dictationKey(false, failedAt + milliseconds(100));
+    controller.dictationKey(true, failedAt + milliseconds(300));
+    controller.dictationKey(false, failedAt + milliseconds(400));
+    controller.dictationKey(true, failedAt + seconds(3));
+    assert(client.steps.back() == Step::kTranscribe);
+    controller.dictationFailed();
+    assert(client.indicator == "語音模型載入失敗" && client.dictation.state == DictationView::kHidden);
+    controller.insertDictation("遲到的");  // answers nothing once failed
+    assert(client.indicator == "語音模型載入失敗");
+  }
   // Pressed again within kDictationUndo of going hands-free, the key cancels instead.
   client.steps.clear();
   tap += seconds(10);

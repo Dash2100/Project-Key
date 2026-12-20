@@ -386,6 +386,8 @@ void Controller::insertDictation(const std::string& text) {
   flushDictation();
 }
 
+void Controller::dictationFailed() { dictation_.failed(); }
+
 void Controller::flushDictation() {
   if (dictated_.empty() || !composer_->isEmpty() || choosing_) return;
   std::string text = std::exchange(dictated_, {});

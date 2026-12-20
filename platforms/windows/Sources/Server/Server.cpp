@@ -316,22 +316,11 @@ constexpr bool kDictates = true;
 #else
 constexpr bool kDictates = false;
 #endif
-// Read Windows-only voice preferences together on enable and on settings refresh.
-int SpeechSetting(const wchar_t* key, int fallback) {
-  DWORD value = 0, size = sizeof(value);
-  if (RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, key, RRF_RT_REG_DWORD, nullptr, &value, &size) != ERROR_SUCCESS) return fallback;
-  return std::clamp(static_cast<int>(value), 0, 1);
-}
-
 class Dictation {
  public:
   // A connection's recording; text is set once it is transcribed.
-  struct Selection {
-    int model = -1;
-    int fallback = -1;
-  };
   struct Job {
-    Selection selection;
+    SpeechChoice selection;
     bool loadFailed = false;
     std::vector<float> samples;
     std::vector<std::string> words;
@@ -343,18 +332,8 @@ class Dictation {
     return *dictation;
   }
   // Called under gLock. Only scan releases on enable or an explicit settings refresh.
-  Selection selected() const {
-    InputMode mode = CurrentMode(gEnvironment);
-    int policy = preferences_.policy(mode);
-    int id = ResolveSpeechModel(policy, mode, available_[0], available_[1]);
-    return {id, policy == kAutomaticSpeech && available_[0] && available_[1] ? 1 - id : -1};
-  }
+  SpeechChoice selected() const { return ChooseSpeechModel(gEnvironment, available_[0], available_[1]); }
   void reload(bool on) {
-    int legacy = std::clamp(gSettings.stored(Setting::kSpeechModel).value_or(kAutomaticSpeech), 0, kAutomaticSpeech);
-    preferences_ = {SpeechSetting(L"AutomaticSpeech", legacy == kAutomaticSpeech) != 0,
-                    SpeechSetting(L"SpeechChinese", legacy == kAutomaticSpeech ? 0 : legacy),
-                    SpeechSetting(L"SpeechEnglish", legacy == kAutomaticSpeech ? 1 : legacy),
-                    SpeechSetting(L"SpeechJapanese", legacy == kAutomaticSpeech ? 1 : legacy)};
     for (int i : {0, 1}) {
       available_[i] = on && !UserData().empty() && !NewestDownload(UserData() + Widen(SpeechFolder(i))).empty();
     }
@@ -376,7 +355,7 @@ class Dictation {
 #ifdef PROJECTKEY_ADVANCED_MODEL
     std::lock_guard lock(microphoneLock_);
     // Both encoders take 16 kHz. Record immediately while the worker warms a cold model.
-    if (model < 0 || !microphone_.start(16000, RegistryText("Microphone"))) return false;
+    if (model < 0 || !microphone_.start(kSpeechSampleRate, RegistryText("Microphone"))) return false;
     std::lock_guard queueLock(mutex_);
     warm_ = model;
     wake_.notify_one();
@@ -470,7 +449,7 @@ class Dictation {
     if (dir.empty()) return;
     auto model = std::make_unique<SpeechModel>();
     int threads = std::clamp(static_cast<int>(std::thread::hardware_concurrency()) - 1, 1, 8);
-    if (!model->load(Narrow(dir.wstring()), threads) || model->sampleRate() != 16000) {
+    if (!model->load(Narrow(dir.wstring()), threads) || model->sampleRate() != kSpeechSampleRate) {
       Log(L"cannot load the speech model in " + dir.wstring());
       return;
     }
@@ -482,7 +461,6 @@ class Dictation {
   }
 #endif
 
-  SpeechPreferences preferences_;  // gLock
   bool available_[2]{};  // gLock
   int warm_ = -1;
   std::mutex mutex_;
@@ -573,7 +551,7 @@ void Serve(HANDLE pipe) {
   // Text services of version 5 on leave the windows to the server (Panels): what a reply shows waits
   // here for the kPlace that says where.
   static std::atomic<uint64_t> nextConnection{1};
-  static Dictation::Selection recordingModel;  // shared like the microphone, protected by gLock
+  static SpeechChoice recordingModel;  // shared like the microphone, protected by gLock
   static uint64_t dictatingConnection = 0;  // protected by gLock
   uint64_t connection = nextConnection++;
   std::shared_ptr<Dictation::Job> dictated;  // what it recorded, while it is transcribed
@@ -589,7 +567,7 @@ void Serve(HANDLE pipe) {
         recording = false;
         dictatingConnection = connection;
         dictated = std::make_shared<Dictation::Job>();
-        dictated->selection = std::exchange(recordingModel, Dictation::Selection{});
+        dictated->selection = std::exchange(recordingModel, SpeechChoice{});
         dictated->samples = Dictation::Shared().stop();
         dictated->words = DictationWords(gEnvironment);
         Dictation::Shared().ask(dictated);
@@ -681,13 +659,8 @@ void Serve(HANDLE pipe) {
               text = dictated->text;
             }
             if (text) {
-              if (dictated->loadFailed && gEnvironment.dictation.phase == DictationState::kTranscribing) {
-                gEnvironment.dictation = {};
-                recorder.showDictation({});
-                recorder.showIndicator("語音模型載入失敗");
-              } else {
-                controller->insertDictation(*text);
-              }
+              if (dictated->loadFailed) controller->dictationFailed();
+              else controller->insertDictation(*text);
               dictated.reset();
               if (dictatingConnection == connection) dictatingConnection = 0;
             }
@@ -910,11 +883,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR arguments, int) {
     Log(L"cannot load data.txt");
     return 1;
   }
-  // Preserve the legacy Qwen-only migration without overwriting the new automatic default.
-  if (gSettings.stored(Setting::kSpeechModel) == 0 && SpeechSetting(L"AutomaticSpeech", -1) < 0 &&
-      SpeechSetting(L"SpeechChinese", -1) < 0 && SpeechSetting(L"SpeechEnglish", -1) < 0 &&
-      SpeechSetting(L"SpeechJapanese", -1) < 0 && !UserData().empty()) {
-    KeepQwen3ASR(gSettings, [](int model) { return !NewestDownload(UserData() + Widen(SpeechFolder(model))).empty(); });
+  if (!UserData().empty()) {
+    KeepSpeechModel(gSettings, [](int model) { return !NewestDownload(UserData() + Widen(SpeechFolder(model))).empty(); });
   }
   Panels::Start();
   LearningFile::notifyFailure = [](const std::string& path, const char* reason) {

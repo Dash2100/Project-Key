@@ -65,6 +65,8 @@ class Controller {
   // What was said, cleaned of fillers: typed now, or once the composition being typed is committed.
   // Empty text shows that nothing was recognized.
   void insertDictation(const std::string& text);
+  // In place of insertDictation, when no speech model could load to transcribe what was recorded.
+  void dictationFailed();
   // The 中/英 button in the taskbar: commits and switches modes.
   void toggleMode();
   // Commits and switches between 中 and 日, for a front end whose English is a page of its own (iOS's

@@ -30,6 +30,8 @@ class DictationController {
   bool escape(TimePoint now);
   // A key, a modifier or a reset while the key is held: what it recorded is dropped.
   void interrupt();
+  // No model could load to transcribe what was recorded, which is lost.
+  void failed();
   // The transcription cleaned of fillers; empty when it was cancelled meanwhile or nothing was recognized.
   std::string finish(const std::string& text);
 
