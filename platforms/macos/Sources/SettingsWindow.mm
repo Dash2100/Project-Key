@@ -5,6 +5,7 @@
 
 #import <ApplicationServices/ApplicationServices.h>
 #import <Carbon/Carbon.h>
+#import <UserNotifications/UserNotifications.h>
 
 #include "model/LearningFile.h"
 #include "common/InterfaceMessages.h"
@@ -179,10 +180,15 @@ void PKEnableStorage(void) {
       static NSDate *next;
       if (next.timeIntervalSinceNow > 0) return;
       next = [NSDate dateWithTimeIntervalSinceNow:300];
-      NSUserNotification *notice = [NSUserNotification new];
-      notice.title = @"Project Key";
-      notice.informativeText = StorageText(reason);
-      [NSUserNotificationCenter.defaultUserNotificationCenter deliverNotification:notice];
+      if (!NSBundle.mainBundle.bundleIdentifier) return;  // UNUserNotificationCenter throws outside an app bundle
+      UNMutableNotificationContent *content = [UNMutableNotificationContent new];
+      content.title = @"Project Key";
+      content.body = StorageText(reason);
+      UNUserNotificationCenter *center = UNUserNotificationCenter.currentNotificationCenter;
+      [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert completionHandler:^(BOOL granted, NSError *) {
+        if (granted) [center addNotificationRequest:[UNNotificationRequest requestWithIdentifier:@"storage" content:content trigger:nil]
+                              withCompletionHandler:nil];
+      }];
     });
   };
   Migrate(PKSupportDirectory().fileSystemRepresentation);

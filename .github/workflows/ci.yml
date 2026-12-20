@@ -19,7 +19,7 @@ jobs:
   macos:
     runs-on: macos-26  # NSGlassEffectView needs the macOS 26 SDK
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 tools/fetch-contributors.py
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -37,7 +37,7 @@ jobs:
           cp -R platforms/macos/build/ProjectKey.app dist-macos/
           cp -R "platforms/macos/build/Project Key 設定.app" dist-macos/
           ditto -c -k --keepParent dist-macos ProjectKey-macos.zip
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos
           path: ProjectKey-macos.zip
@@ -47,7 +47,7 @@ jobs:
   ios:
     runs-on: macos-26
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: platforms/ios/build.sh
 
   # Builds the text service, server and settings app, runs tests, and uploads installable zips.
@@ -101,7 +101,7 @@ jobs:
   linux:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 tools/settings-rules.py --check
       - run: python3 tools/fetch-contributors.py
         env:
@@ -120,7 +120,7 @@ jobs:
         run: |
           DESTDIR="$PWD/stage-linux" cmake --install platforms/linux/build
           tar -czf ProjectKey-linux-ubuntu24.04.tar.gz -C stage-linux .
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-ubuntu-24.04
           path: ProjectKey-linux-ubuntu24.04.tar.gz
@@ -139,7 +139,7 @@ jobs:
           apt-get install -y --no-install-recommends ca-certificates git curl build-essential cmake ninja-build python3 pkg-config \
             libfcitx5core-dev libfcitx5config-dev libfcitx5utils-dev fcitx5-modules-dev libxcb1-dev libxcb-xkb-dev libcairo2-dev \
             libpango1.0-dev libwayland-dev qt6-base-dev libadwaita-1-dev libsoup-3.0-dev libsecret-1-dev libssl-dev libjson-glib-dev
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 tools/fetch-contributors.py
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -152,7 +152,7 @@ jobs:
         run: |
           DESTDIR="$PWD/stage-linux-jammy" cmake --install platforms/linux/build
           tar -czf ProjectKey-linux-ubuntu22.04.tar.gz -C stage-linux-jammy .
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-ubuntu-22.04
           path: ProjectKey-linux-ubuntu22.04.tar.gz

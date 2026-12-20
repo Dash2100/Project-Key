@@ -1682,11 +1682,20 @@ void ShowLearningRecords(GtkWidget* parent) {
 static std::string requestedFile;
 void EditWords(GtkWindow* parent, const std::string& name) {
   using namespace ProjectKey::LearningFile;
-  struct Editor { std::string path, original; GtkTextBuffer* buffer; GtkLabel* error; };
-  auto* dialog = GTK_DIALOG(gtk_dialog_new_with_buttons(Interface::Tr(PhraseTitle(name)), parent, GTK_DIALOG_MODAL,
-      Interface::Tr("取消"), GTK_RESPONSE_CANCEL, Interface::Tr("儲存"), GTK_RESPONSE_ACCEPT, nullptr));
-  gtk_window_set_default_size(GTK_WINDOW(dialog), 640, 450);
-  auto* box = GTK_BOX(gtk_dialog_get_content_area(dialog));
+  struct Editor { std::string path, original; GtkTextBuffer* buffer; GtkLabel* error; AdwDialog* dialog; };
+  AdwDialog* dialog = adw_dialog_new();
+  adw_dialog_set_title(dialog, Interface::Tr(PhraseTitle(name)));
+  adw_dialog_set_content_width(dialog, 640);
+  adw_dialog_set_content_height(dialog, 450);
+  GtkWidget* header = adw_header_bar_new();
+  adw_header_bar_set_show_start_title_buttons(ADW_HEADER_BAR(header), false);
+  adw_header_bar_set_show_end_title_buttons(ADW_HEADER_BAR(header), false);
+  GtkWidget* cancel = gtk_button_new_with_label(Interface::Tr("取消"));
+  GtkWidget* save = gtk_button_new_with_label(Interface::Tr("儲存"));
+  gtk_widget_add_css_class(save, "suggested-action");
+  adw_header_bar_pack_start(ADW_HEADER_BAR(header), cancel);
+  adw_header_bar_pack_end(ADW_HEADER_BAR(header), save);
+  auto* box = GTK_BOX(gtk_box_new(GTK_ORIENTATION_VERTICAL, 0));
   auto* view = GTK_TEXT_VIEW(gtk_text_view_new());
   gtk_text_view_set_wrap_mode(view, GTK_WRAP_WORD_CHAR);
   auto* scroll = gtk_scrolled_window_new();
@@ -1697,32 +1706,35 @@ void EditWords(GtkWindow* parent, const std::string& name) {
   gtk_widget_add_css_class(GTK_WIDGET(error), "error");
   gtk_box_append(box, GTK_WIDGET(error));
   gtk_box_append(box, scroll);
+  GtkWidget* toolbar = adw_toolbar_view_new();
+  adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(toolbar), header);
+  adw_toolbar_view_set_content(ADW_TOOLBAR_VIEW(toolbar), GTK_WIDGET(box));
+  adw_dialog_set_child(dialog, toolbar);
   auto folder = UserData();
-  auto* state = new Editor{(folder / name).string(), {}, gtk_text_view_get_buffer(view), error};
+  auto* state = new Editor{(folder / name).string(), {}, gtk_text_view_get_buffer(view), error, dialog};
   g_object_set_data_full(G_OBJECT(dialog), "editor", state, [](gpointer p) { delete static_cast<Editor*>(p); });
   if (folder.empty() || !Read(state->path, state->original, true, Format::Phrases)) {
     gtk_label_set_text(error, Interface::Tr(lastFailure ? lastFailure : kReadError));
-    gtk_dialog_set_response_sensitive(dialog, GTK_RESPONSE_ACCEPT, false);
+    gtk_widget_set_sensitive(save, false);
     gtk_widget_set_visible(scroll, false);
   } else {
     gtk_text_buffer_set_text(state->buffer, state->original.empty() ? PhraseTemplate(name) : state->original.c_str(), -1);
   }
-  g_signal_connect(dialog, "response", G_CALLBACK((+[](GtkDialog* dialog, int response, gpointer data) {
+  g_signal_connect_swapped(cancel, "clicked", G_CALLBACK(adw_dialog_close), dialog);
+  g_signal_connect(save, "clicked", G_CALLBACK((+[](GtkButton*, gpointer data) {
     auto* state = static_cast<Editor*>(data);
-    if (response == GTK_RESPONSE_ACCEPT) {
-      GtkTextIter start, end;
-      gtk_text_buffer_get_bounds(state->buffer, &start, &end);
-      char* text = gtk_text_buffer_get_text(state->buffer, &start, &end, true);
-      bool saved = UpdatePhrases(state->path, state->original, text);
-      g_free(text);
-      if (!saved) {
-        gtk_label_set_text(state->error, Interface::Tr(lastFailure));
-        return;
-      }
+    GtkTextIter start, end;
+    gtk_text_buffer_get_bounds(state->buffer, &start, &end);
+    char* text = gtk_text_buffer_get_text(state->buffer, &start, &end, true);
+    bool saved = UpdatePhrases(state->path, state->original, text);
+    g_free(text);
+    if (!saved) {
+      gtk_label_set_text(state->error, Interface::Tr(lastFailure));
+      return;
     }
-    gtk_window_destroy(GTK_WINDOW(dialog));
+    adw_dialog_close(state->dialog);
   })), state);
-  gtk_window_present(GTK_WINDOW(dialog));
+  adw_dialog_present(dialog, GTK_WIDGET(parent));
 }
 
 void Activate(GtkApplication* app) {

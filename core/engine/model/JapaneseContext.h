@@ -97,7 +97,8 @@ class JapaneseContext {
     for (group = group ? group - 1 : 0; group < groups_.size(); ++group) {
       size_t first = group * groupSize_, count = std::min(groupSize_, count_ - first);
       char buffer[kGroupBytes];
-      const char* records = reads_.at(record(first), count * stride_, buffer);
+      // count * stride_ fits the buffer (groupSize_); the min shows it to GCC 11's fortified pread.
+      const char* records = reads_.at(record(first), std::min(count * stride_, sizeof buffer), buffer);
       size_t lo = 0, hi = count;
       while (lo < hi) {
         size_t mid = lo + (hi - lo) / 2;

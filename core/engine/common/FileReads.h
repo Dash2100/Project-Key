@@ -116,7 +116,9 @@ class FileReads {
     if (block.file != file_ || block.offset != offset || block.size != size) {
       block.file = 0;
       if (!read(block.bytes, size, offset)) return mapped;
-      block.file = file_, block.offset = offset, block.size = size;
+      block.file = file_;
+      block.offset = offset;
+      block.size = size;
     }
     if (!buffer) return block.bytes;
     std::memcpy(buffer, block.bytes, size);

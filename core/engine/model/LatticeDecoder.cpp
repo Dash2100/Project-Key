@@ -979,7 +979,9 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice, const CancelToken* c
       int prev = i > 0 ? path[i - 1] : -1;
       bool readable = true;
       for (uint32_t point : CharModel::CodePoints(spelling(ch))) {
-        if (!sentences_->tokenId(point)) readable = false, unread.insert(point);
+        if (sentences_->tokenId(point)) continue;
+        readable = false;
+        unread.insert(point);
       }
       if (ch.node->overridden || learned(prev, ch) || persistentBoost(prev, ch) >= 0.6 ||
           (userSuggested(prev, ch) && persistentBoost(prev, ch) > 0.0) || !readable) {
@@ -1149,7 +1151,8 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice, const CancelToken* c
           std::vector<Place> places;
           for (size_t w = 0, c = 0; !pairing && w < walked.size() && c < current.size();) {
             if (walked[w] == current[c]) {
-              w++, c++;
+              w++;
+              c++;
               continue;
             }
             Place place{w, 0, c, 0};
@@ -1162,7 +1165,8 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice, const CancelToken* c
                 currentEnd += choices[current[c++]].length;
               }
             }
-            place.walkedTo = w, place.currentTo = c;
+            place.walkedTo = w;
+            place.currentTo = c;
             places.push_back(place);
           }
           for (const Place& place : places) {
