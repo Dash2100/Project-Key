@@ -709,6 +709,29 @@ bool Controller::handleComposing(const KeyEvent& event) {
       return true;
     case Key::kDown:
       if (empty) return false;
+      if (auto* zhuyin = zhuyinComposer()) {
+        size_t start = segmentBeforeCursor().value_or(0);
+        auto domain = zhuyin->domainOffer(start);
+        bool numberedColumn = digitsPick() && rowSegment_ && env_.settings->flag(Setting::kVertical);
+        if (!domain.empty() && !(numberedColumn && composer_->pendingReading().empty())) {
+          // Preserve the highlighted word and its digit when the grid can
+          // expand. A vertical list can only show the selected row.
+          startChoosingAt(start, false);
+          if (choosing_) {
+            auto it = std::find(candidates_.begin(), candidates_.end(), domain);
+            if (it != candidates_.end()) {
+              int index = static_cast<int>(it - candidates_.begin());
+              if (rowOf(index) != rowOf(selection_)) {
+                if (!env_.settings->flag(Setting::kVertical) && rowOf(index) < kExpandedRows) expanded_ = true;
+                else selection_ = index;
+              }
+              refresh();
+              return true;
+            }
+            choosing_ = false;
+          }
+        }
+      }
       if (!composer_->pendingReading().empty() || composer_->readingCount() == 0) return true;
       if (!composer_->hasPendingReading()) composer_->clearPendingReading();
       // A numbered column highlights its first word already, so Down moves on from it.

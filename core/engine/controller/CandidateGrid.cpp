@@ -9,6 +9,7 @@
 
 #include "common/PhraseFile.h"
 #include "engines/japanese/JapaneseComposer.h"
+#include "engines/zhuyin/ZhuyinComposer.h"
 #include "controller/LearningStore.h"
 #include "controller/Typing.h"
 
@@ -457,6 +458,10 @@ void Controller::pack(const std::vector<std::string>& words, std::vector<int>* r
 
 std::optional<Segment> Controller::activeSegment() const {
   if (japanese_ && activeEnd_ != SIZE_MAX) return japaneseComposer()->conversionSpan(activeStart_, activeEnd_);
+  // A pending-only domain has no grid slot yet. Choosing its literal inserts
+  // a locked mixed slot at zero without finalizing the reading as Chinese.
+  if (!composer_->readingCount() && zhuyinComposer() && !zhuyinComposer()->domainOffer(0).empty())
+    return Segment{"", "_domain", 0, 0, false};
   std::optional<Segment> segment = composer_->segmentFrom(activeStart_);
   if (!segment || activeEnd_ >= segment->start + segment->length) return segment;
   size_t length = activeEnd_ - segment->start;

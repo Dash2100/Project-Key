@@ -335,6 +335,8 @@ void Controller::trackZhuyin(const KeyEvent& event) {
   bool browsing = false;
   switch (event.key) {
     case Key::kDown:
+      if (!choosing_ && zhuyinComposer() && !zhuyinEdited_) zhuyinComposer()->restoreDomainKeys(zhuyinKeys_);
+      [[fallthrough]];
     case Key::kTab:
     case Key::kSpace:  // opens the candidates as Down does; with a reading pending it types
       browsing = choosing_ || composer_->pendingReading().empty();

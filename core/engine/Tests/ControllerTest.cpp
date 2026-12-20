@@ -5176,14 +5176,40 @@ int main(int argc, char** argv) {
       assert(engCtrl.handleKey(Special(ProjectKey::Key::kBackspace)) && engClient.marked == "example.com.tw");
       // Other top-level domains, and one on its own (.com, as after a domain already sent), are offered, the
       // Zhuyin staying first; picked, typing goes on in Zhuyin.
-      for (const char* keys : {"example.shop", ".com", ".tw"}) {
-        assert(!Contains(typeAndReturn(keys), "."));
-        // With tones, the row 偶 pinned at the period stays while ㄊ is left open.
-        if (mode == 1 && std::string(keys) == ".tw") continue;
+      for (const char* keys : {"example.shop", ".com", ".tw", ".io", ".au", ".com.au", "example.au", "example.com.au"}) {
+        auto unselected = typeAndReturn(keys);
+        if (std::string(keys) == "example.com.au" || std::string(keys) == ".com.au") assert(unselected != keys);
+        else assert(!Contains(unselected, "."));
         assert(pickOffer(keys, keys));
         Type(engCtrl, "ji3");
         assert(engCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
         assert(engClient.committed == std::string(keys) + "我");
+      }
+      for (const char* name : {"u3.au", "g4.shop", "foo123.au", "my-site.au", ".com.tw", ".co.uk", ".co.jp",
+                               "support.customer-service.example.au"}) {
+        assert(pickOffer(name, name));
+        assert(engClient.marked == name);
+      }
+      assert(pickOffer("ji3example.au", "example.au"));
+      assert(engClient.marked == "我example.au");
+      if (mode == 1) {
+        const std::string label = "abcdefghijklmnopqrstuvwxyzyxwvutsabcdefghijklmnopqrstuvwxyzabcdef";
+        for (size_t n : {31, 32, 33, 63, 64}) {
+          std::string name = label.substr(0, n) + ".com";
+          assert((typeAndReturn(name.c_str()) == name) == (n <= 63));
+        }
+        static constexpr const char* domains[] = {
+#include "engines/zhuyin/TopLevelDomains.inc"
+        };
+        for (const char* suffix : domains) {
+          for (const char* prefix : {".", "example."}) {
+            std::string name = std::string(prefix) + suffix;
+            assert(pickOffer(name.c_str(), name));
+            Type(engCtrl, "ji3");
+            assert(engCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
+            assert(engClient.committed == name + "我");
+          }
+        }
       }
       for (const char* keys : {"3.14", "v1.2.3", "a..com", "-abc.com", ".com"}) {
         assert(!Contains(typeAndReturn(keys), "."));

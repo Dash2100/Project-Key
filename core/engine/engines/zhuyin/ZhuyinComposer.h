@@ -89,6 +89,8 @@ class ZhuyinComposer final : public GridComposer {
   bool insertEnglishSpace();
 
   std::string pendingReading() const override { return readingShown_ ? "" : reading_.composedString(); }
+  std::string domainOffer(size_t start) const;
+  void restoreDomainKeys(const std::string& keys);
   std::string shownReading() const override { return readingShown_ ? reading_.composedString() : ""; }
   std::string openSpelling() const override { return reading_.composedString(); }
 
@@ -130,6 +132,7 @@ class ZhuyinComposer final : public GridComposer {
     size_t slotCount = 0;
     bool includesOpen = false;
     MixedSlot mixed;
+    bool domain = false;
   };
 
   KeyResult insertPendingSyllable(const Formosa::Mandarin::BopomofoReadingBuffer& untoned,
