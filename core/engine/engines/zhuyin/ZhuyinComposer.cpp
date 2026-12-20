@@ -482,9 +482,10 @@ IComposer::KeyResult ZhuyinComposer::typeReadingKey(char key, bool singleSyllabl
 IComposer::KeyResult ZhuyinComposer::completeWithFirstTone() {
   KeepMemo keep(keepMemo_);
   if (reading_.isEmpty()) {
-    // Space after a hyphenated word must not reinterpret its last letters as a first-tone syllable.
+    // A reordered syllable takes at most three symbols. Do not reinterpret just the end of a word.
     if (trailingPureEnglish() && grid_.cursor() == meta_.size() &&
-        meta_.back().mixed.rawKeys.find('-') != std::string::npos) return KeyResult::kInvalid;
+        (meta_.back().mixed.rawKeys.size() > 3 || meta_.back().mixed.rawKeys.find('-') != std::string::npos))
+      return KeyResult::kInvalid;
     // Symbols an English word took, which the first tone makes a syllable of out of order.
     if (!mixedActive() || !pendingKeys_.empty() || !endsReordered(activeRunKeys() + ' ')) return KeyResult::kInvalid;
     pendingKeys_ = " ";
@@ -819,16 +820,11 @@ std::optional<size_t> ZhuyinComposer::undoChoice() {
 }
 
 bool ZhuyinComposer::backspace() {
-  if (reading_.isEmpty() && pendingSoftSpace_ && pendingKeys_ == std::string(1, kSoftSpace)) {
-    pendingKeys_.clear();
-    pendingSoftSpace_ = false;
-  }
   if (!reading_.isEmpty() || !pendingKeys_.empty()) {
     bool shown = readingShown_;
     hideReading();
     if (mixedActive() && !pendingKeys_.empty()) {
       pendingKeys_.pop_back();
-      while (!pendingKeys_.empty() && pendingKeys_.back() == kSoftSpace) pendingKeys_.pop_back();
       reading_.clear();
       pendingOverwritten_ = false;
       pendingSoftSpace_ = false;
@@ -876,7 +872,6 @@ bool ZhuyinComposer::backspace() {
       return true;
     }
     raw.pop_back();
-    while (!raw.empty() && raw.back() == kSoftSpace) raw.pop_back();
     if (raw.empty()) {
       deleteReadingBeforeCursor();
       if (grid_.length() == 0) leadingCapital_ = 0;
@@ -1658,18 +1653,21 @@ void ZhuyinComposer::setLeadingCapital(char capital) {
 }
 
 bool ZhuyinComposer::trailingPureEnglish() const {
-  return reading_.isEmpty() && pendingKeys_.empty() && !meta_.empty() && meta_.back().isMixed &&
-         meta_.back().mixed.pureEnglish;
+  if (!reading_.isEmpty() || !pendingKeys_.empty() || meta_.empty()) return false;
+  const auto& last = meta_.back();
+  return (last.isMixed && last.mixed.pureEnglish) || last.rawKeys == std::string(1, kSoftSpace);
+}
+
+bool ZhuyinComposer::insertSpaceSlot() {
+  return insertReading(std::string(kLiteral) + " ", "", SlotMeta{std::string(1, kSoftSpace), true, false, false, false, {}});
 }
 
 bool ZhuyinComposer::insertEnglishSpace() {
-  if (!mixedActive() || !reading_.isEmpty() || !pendingKeys_.empty()) return false;
-  size_t cursor = grid_.cursor();
-  if (cursor == 0 || cursor > meta_.size()) return false;
-  if (!meta_[cursor - 1].isMixed || !meta_[cursor - 1].mixed.pureEnglish) return false;
-  pendingKeys_ = std::string(1, kSoftSpace);
-  pendingSoftSpace_ = true;
-  pendingOverwritten_ = false;
+  if (!mixedActive() || grid_.cursor() != meta_.size() || !trailingPureEnglish()) return false;
+  // Keep the separator editable while allowing the next word to join an English phrase.
+  if (!insertSpaceSlot()) return false;
+  runnerUps_.clear();
+  walk();
   return true;
 }
 
@@ -1891,7 +1889,7 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
     return;
   }
 
-  enum class EdgeKind { kZhuyin, kZhuyinPhrase, kOpenZhuyin, kNumber, kMixed, kEnglish, kSkipSoftSpace, kSkip };
+  enum class EdgeKind { kZhuyin, kZhuyinPhrase, kOpenZhuyin, kNumber, kMixed, kEnglish, kEnglishSpace, kSkip };
   struct Edge {
     size_t from = 0;
     size_t to = 0;
@@ -1938,7 +1936,7 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
       Edge e;
       e.from = i;
       e.to = i + 1;
-      e.kind = EdgeKind::kSkipSoftSpace;
+      e.kind = EdgeKind::kEnglishSpace;
       e.score = -0.5;
       edges.push_back(std::move(e));
       continue;
@@ -2189,7 +2187,7 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
   for (const Edge& e : edges) {
     if ((e.kind == EdgeKind::kZhuyin || e.kind == EdgeKind::kZhuyinPhrase) && e.toned && !e.overwritten) {
       canStartRun[e.to] = true;
-    } else if (e.kind == EdgeKind::kSkipSoftSpace) {
+    } else if (e.kind == EdgeKind::kEnglishSpace) {
       canStartRun[e.to] = true;
     }
   }
@@ -2544,8 +2542,8 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
     for (size_t idx = 0; idx < bestEdges.size(); idx++) {
       const Edge& e = bestEdges[idx];
       bool last = (idx + 1 == bestEdges.size());
-      if (e.kind == EdgeKind::kSkipSoftSpace) {
-        if (!last) carry += kSoftSpace;
+      if (e.kind == EdgeKind::kEnglishSpace) {
+        insertSpaceSlot();
         continue;
       }
       if (e.kind == EdgeKind::kSkip) {
@@ -2589,13 +2587,6 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
         continue;
       }
       MixedSlot m = e.mixed;
-      // Separate English edges cannot share a phrase when one contains a hyphen.
-      if (m.pureEnglish && carry.size() == 1 && carry.front() == kSoftSpace && trailingPureEnglish() &&
-          (meta_.back().mixed.rawKeys.find('-') != std::string::npos || m.rawKeys.find('-') != std::string::npos)) {
-        m.display.insert(0, " ");
-        m.candidateDisplay.insert(0, " ");
-        for (auto& alternative : m.alternatives) alternative.insert(0, " ");
-      }
       m.rawKeys = carry + rawKeys.substr(e.from, e.to - e.from);
       carry.clear();
       std::string key = kMixedPrefix + std::to_string(nextMixedId_++);
@@ -2621,7 +2612,7 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
         slot += e.readings.size();
       } else {
         slotAtKey[e.from] = slot;
-        if (e.kind == EdgeKind::kMixed || e.kind == EdgeKind::kEnglish) slot += 1;
+        if (e.kind == EdgeKind::kMixed || e.kind == EdgeKind::kEnglish || e.kind == EdgeKind::kEnglishSpace) slot += 1;
         if (e.kind == EdgeKind::kNumber) slot += e.to - e.from;  // one slot per digit
       }
     }

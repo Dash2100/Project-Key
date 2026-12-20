@@ -166,6 +166,7 @@ class ZhuyinComposer final : public GridComposer {
   Lattice walkLattice() const;
   void show(DecodeResult result);
 
+  bool insertSpaceSlot();
   bool mixedActive() const;
   bool cachedIsEnglish(const std::string& text) const;
   std::optional<std::string> englishOf(const std::string& typed, char cap) const;

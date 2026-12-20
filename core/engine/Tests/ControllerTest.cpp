@@ -3559,7 +3559,7 @@ int main(int argc, char** argv) {
     app.committed.clear();
     prefs.remove(Setting::kEnglishPhraseFirst);
 
-    // Multi-word English with soft space, double-Space opening candidates, and wide offers.
+    // Multi-word English with soft space, editable repeated spaces, and wide offers.
     typeMixed("hello world");
     assert(app.marked == "hello world");
     press(ProjectKey::Key::kReturn);
@@ -3567,15 +3567,16 @@ int main(int argc, char** argv) {
     app.committed.clear();
 
     typeMixed("hello ");
-    assert(app.marked == "hello" && input.isComposing());
-    press(ProjectKey::Key::kSpace);  // 2nd Space opens candidates
-    assert(!input.candidates().empty() && input.candidates()[0] == "hello");
-    press(ProjectKey::Key::kEscape);
+    assert(app.marked == "hello " && input.isComposing());
+    press(ProjectKey::Key::kSpace);
+    assert(app.marked == "hello  ");
+    press(ProjectKey::Key::kBackspace);
+    assert(app.marked == "hello ");
     press(ProjectKey::Key::kReturn);
-    assert(app.committed == "hello");
+    assert(app.committed == "hello ");
     app.committed.clear();
 
-    typeMixed("hello ");
+    typeMixed("hello");
     press(ProjectKey::Key::kDown);
     assert(!input.candidates().empty() && input.candidates()[0] == "hello");
     EscapeAll(input, app);
@@ -3633,6 +3634,8 @@ int main(int argc, char** argv) {
     EscapeAll(input, app);
 
     typeMixed("hello w");
+    press(ProjectKey::Key::kBackspace);
+    assert(app.marked == "hello ");
     press(ProjectKey::Key::kBackspace);
     assert(app.marked == "hello");
     press(ProjectKey::Key::kBackspace);
@@ -5213,8 +5216,8 @@ int main(int argc, char** argv) {
     assert(typeAndReturn("817") == "吧");
     assert(typeAndReturn("hk4g4") == "測試");
     assert(typeAndReturn("u3xu,42u03t/6vu04") == "以列點呈現");
-    assert(typeAndReturn("bearer ") == "bearer");
-    assert(typeAndReturn("stop ") == "stop");
+    assert(typeAndReturn("bearer ") == "bearer ");
+    assert(typeAndReturn("stop ") == "stop ");
     assert(typeAndReturn("ke7") == "個");
     assert(typeAndReturn("k27") == "的");
     settings.set(Setting::kAbbreviated, previousAbbreviated);
@@ -5304,7 +5307,10 @@ int main(int argc, char** argv) {
         prefix += c;
         assert(engClient.marked == prefix);
       }
-      assert(typeAndReturn("hello-world ") == "hello-world");
+      assert(typeAndReturn("hello-world ") == "hello-world ");
+      assert(typeAndReturn("hello  world  ") == "hello  world  ");
+      assert(typeAndReturn("hello ji3") == "hello 我");
+      assert(typeAndReturn("hello-world  next") == "hello-world  next");
       assert(typeAndReturn("hello-world next") == "hello-world next");
       assert(typeAndReturn("type-cji3") == "type-c我");
       assert(typeAndReturn("wi-fiji3") == "wi-fi我");
