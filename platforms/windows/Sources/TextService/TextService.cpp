@@ -822,8 +822,14 @@ void CALLBACK TextService::OnDictationTimer(HWND, UINT, UINT_PTR, DWORD) {
 LRESULT CALLBACK TextService::ClickProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
   static const UINT clickMessage = RegisterWindowMessageW(Protocol::kClickMessage);
   auto* self = reinterpret_cast<TextService*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
-  if (message == WM_TIMER && wParam == kRefineTimer && self) {
-    // After the key's own reply was drawn (a timer comes after painting): the sentence model's turn.
+  if ((message == kRefineMessage || (message == WM_TIMER && wParam == kRefineTimer)) && self) {
+    // Keys typed ahead go first and the model reads them all once (a timer comes after input); else
+    // rerank now, as a timer would wait for the next system tick (15.6 ms).
+    MSG typedAhead;
+    if (message == kRefineMessage && PeekMessageW(&typedAhead, nullptr, WM_KEYDOWN, WM_KEYDOWN, PM_NOREMOVE | PM_NOYIELD)) {
+      SetTimer(hwnd, kRefineTimer, USER_TIMER_MINIMUM, nullptr);
+      return 0;
+    }
     KillTimer(hwnd, kRefineTimer);
     if (self->compositionContext_) self->request(self->compositionContext_, {Protocol::Request::kRefine});
     return 0;
@@ -931,7 +937,7 @@ void TextService::apply(ITfContext* context, const Protocol::Reply& reply) {
   capsLockSwitch_ = reply.capsLockSwitch;
   // A press already set the lock unlike the mode it left, which the server has just switched to.
   if (!capsLockPressed_) syncCapsLock(/*leaving=*/false);
-  if (reply.refine && clickWindow_) SetTimer(clickWindow_, kRefineTimer, USER_TIMER_MINIMUM, nullptr);
+  if (reply.refine && clickWindow_) PostMessageW(clickWindow_, kRefineMessage, 0, 0);
   // The reply came from a new server session (the server restarted, or a request
   // timed out): it knows nothing of the composition in the document, so that
   // text stays as typed instead of being replaced by the new session's.

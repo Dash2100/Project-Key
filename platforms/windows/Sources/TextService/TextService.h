@@ -127,8 +127,9 @@ class TextService : public ITfTextInputProcessorEx,
   // In an immersive app (TF_TMF_IMMERSIVEMODE), the server's windows shown again above the app's.
   bool immersive_ = false;
   Mirror mirror_;
-  // On clickWindow_: asks the server to rerank (Protocol::Request::kRefine) once a key's reply is drawn,
-  // and polls dictation (kDictationTimer).
+  // On clickWindow_: asks the server to rerank (Protocol::Request::kRefine) right after a key's reply
+  // (kRefineMessage), or once the keys typed ahead are handled (kRefineTimer), and polls dictation (kDictationTimer).
+  static constexpr UINT kRefineMessage = WM_APP;
   static constexpr UINT_PTR kRefineTimer = 1;
   static constexpr UINT_PTR kDictationTimer = 2;
   void updateLangBar();
