@@ -764,6 +764,7 @@ bool ZhuyinComposer::isSyllableKeys(const std::string& keys) const {
   BopomofoSyllable syllable = layout->syllableFromKeySequence(typed);
   bool hasTone = syllable.hasToneMarker(), space = keys.back() == ' ';
   if (hasTone && space) return false;
+  if (!syllable.hasConsonant() && !syllable.hasMiddleVowel() && !syllable.hasVowel()) return false;  // a tone alone, as 6 or 4
   if (!hasTone && !space && typed.size() == 1) return false;
   std::string reading = syllable.composedString() + (hasTone || space ? "" : std::string(1, kAnyTone));
   return layout->keySequenceFromSyllable(syllable) == typed && dictionary_->hasUnigrams(reading);

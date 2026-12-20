@@ -418,8 +418,9 @@ int main(int argc, char** argv) {
   std::vector<std::string> weis = composer.candidates(wei, /*fromEnd=*/true);
   auto own = std::find(weis.begin(), weis.end(), wei.text), other = std::find(weis.begin(), weis.end(), "為");
   assert(own != weis.end() && other == weis.end());
-  // Keys typed in English are Zhuyin only when they spell a syllable, which a lone letter does not.
+  // Keys typed in English are Zhuyin only when they spell a syllable, which a lone letter or tone does not.
   assert(!composer.isSyllableKeys("x") && composer.isSyllableKeys("su"));
+  assert(!composer.isSyllableKeys("6") && !composer.isSyllableKeys("4"));
 
   // Context: alone, ㄌㄧㄝˋ ㄕˊ walks to the phrase 獵食; a bigram model that has
   // seen 第一 列 時 picks the two single characters after 第一.
