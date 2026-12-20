@@ -3653,6 +3653,12 @@ int main(int argc, char** argv) {
         assert(input.handleKey(Special(ProjectKey::Key::kReturn)) && app.committed == "我用 GitHub 我");
         type("K");
         assert(app.committed == "我用 GitHub 我 K");
+        // So is English typed in English mode, which the app types itself.
+        input.toggleMode();
+        type("it");
+        input.toggleMode();
+        type("ji3");
+        assert(input.handleKey(Special(ProjectKey::Key::kReturn)) && app.committed == "我用 GitHub 我 Kit 我");
         prefs.remove(Setting::kReturnAction);
         prefs.remove(Setting::kCjkSpacing);
       }

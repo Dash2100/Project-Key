@@ -862,6 +862,9 @@ bool Controller::handleComposing(const KeyEvent& event) {
       if (empty) {
         std::string before = client_.textBeforeCaret();
         if (before.empty() && !client_.knowsTextBeforeCaret()) before = recentText_;
+        // 中英間加空格 spaces the composition from what the app says is before it, as English typed in
+        // English mode, which the app types itself (#74).
+        if (recentText_.empty()) recentText_ = before;
         composer_->setTextBefore(before);
         if (capital_ && zhuyinComposer()) zhuyinComposer()->setLeadingCapital(capital_);
         if (capital_) recentText_ = std::string(1, capital_);  // what the app typed right before the composition
