@@ -57,7 +57,7 @@ curl -fsSL https://github.com/KoukeNeko/Project-Key/releases/latest/download/ins
 | Ubuntu、Kubuntu 22.04 與 24.04、Debian 13、Pop!_OS 24.04、Fedora 43 | 透過套件庫安裝 |
 | Arch Linux 及其衍生版 | 從原始碼建置，亦可自行下載 [`.pkg.tar.zst` 套件][release] |
 | openSUSE Leap 16.0 | 從原始碼建置，亦可自行下載 [`.rpm` 套件][release]（連同 `fcitx5-projectkey-data`） |
-| 其他 Debian、Ubuntu、Fedora 版本 | 從原始碼建置 |
+| 其他 Debian、Ubuntu、Fedora、Gentoo 版本 | 從原始碼建置 |
 
 [已測試的桌面環境](docs/installation.md#linuxfcitx5) · [手動設定套件庫與桌面整合](https://github.com/KoukeNeko/Project-Key/wiki/Linux-Desktop-Guide)
 
