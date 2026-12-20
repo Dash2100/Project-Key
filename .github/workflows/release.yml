@@ -402,6 +402,8 @@ jobs:
               strategy :github_latest
             end
 
+            # Sparkle updates the installed copy; brew upgrade --greedy still can.
+            auto_updates true
             depends_on arch: :arm64
             depends_on macos: :ventura
 
