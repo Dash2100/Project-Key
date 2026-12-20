@@ -259,7 +259,7 @@ int main(int argc, char** argv) {
     // A save that keeps both the time and the length still reads as a change.
     auto before = FileStamp(path);
     auto written = std::filesystem::last_write_time(path);
-    std::string same = (std::ostringstream() << std::ifstream(path).rdbuf()).str();
+    std::string same = (std::ostringstream() << std::ifstream(path, std::ios::binary).rdbuf()).str();
     assert(SavePrivateFile(path, [&](std::ostream& out) { out << same; }));
     std::filesystem::last_write_time(path, written);
     assert(before && FileStamp(path) != before);
