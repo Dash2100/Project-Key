@@ -18,7 +18,12 @@ die() { printf '錯誤：%s\n' "$*" >&2; exit 1; }
 
 # The packages install.sh installs: from the repositories or built here, under the same names.
 packages=
-if command -v dpkg-query >/dev/null; then
+if command -v emerge >/dev/null; then
+  if portageq has_version / app-i18n/fcitx5-projectkey; then
+    packages=app-i18n/fcitx5-projectkey
+    remove="sudo emerge --ask=n --unmerge"
+  fi
+elif command -v dpkg-query >/dev/null; then
   packages=$(dpkg-query -W -f='${db:Status-Abbrev} ${Package}\n' fcitx5-projectkey fcitx5-projectkey-data 2>/dev/null |
     awk '$1 == "ii" { print $2 }' | tr '\n' ' ')
   # needrestart (Ubuntu 22.04) only lists the services, as in install.sh, rather than asking to restart gdm3.
@@ -86,6 +91,8 @@ if [ -e "$data" ] || [ -e "$config" ]; then
 fi
 if grep -q '^export INPUT_METHOD=fcitx5$' "$HOME/.i18n" 2>/dev/null; then  # openSUSE (install.sh)
   note "Fcitx5 仍是輸入法框架。要停用：刪除 ~/.i18n 中 INPUT_METHOD、GTK_IM_MODULE、QT_IM_MODULE 與 XMODIFIERS 的設定。"
+elif command -v emerge >/dev/null; then
+  note "已保留 Fcitx5。若要切換輸入法框架，請調整桌面環境的輸入法與自動啟動設定。"
 else
   note "Fcitx5 仍是輸入法框架。要改回 IBus：im-config -w ibus（較舊的 im-config 為 -n ibus），"
   note "並刪除 ~/.config/autostart/org.fcitx.Fcitx5.desktop（若有）。"

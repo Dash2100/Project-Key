@@ -20,6 +20,8 @@ curl -fsSL https://github.com/KoukeNeko/Project-Key/releases/latest/download/ins
 curl -fsSL https://raw.githubusercontent.com/KoukeNeko/Project-Key/main/platforms/linux/uninstall.sh | sh
 ```
 
+Gentoo 使用 [Portage 安裝流程](../../docs/installation.md#gentooportage)。腳本透過臨時 overlay 建置 `app-i18n/fcitx5-projectkey`，更新時請再次執行安裝指令。開發時可在專案根目錄執行 `PROJECTKEY_SOURCE="$PWD" sh platforms/linux/install.sh` 測試目前的原始碼。執行 `sh platforms/linux/test-gentoo.sh` 可離線檢查 ebuild 產生與原始碼解包流程。
+
 手動 apt／dnf 套件庫、Arch `PKGBUILD`、Homebrew（Linux）與 `install.sh` 完整步驟，見 [Wiki：Linux 桌面整合與進階安裝](https://github.com/KoukeNeko/Project-Key/wiki/Linux-Desktop-Guide)。
 
 ## 從原始碼建置

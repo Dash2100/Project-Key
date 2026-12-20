@@ -3,7 +3,7 @@
 #   curl -fsSL https://github.com/KoukeNeko/Project-Key/releases/latest/download/install.sh | sh
 # 1. The program, as a package the package manager can remove again: from the apt or dnf
 #    repository where one is built for the system (Debian 13, Ubuntu 24.04 and 22.04, Fedora 43 on
-#    x86_64); anywhere else built here from the latest release's source (apt, dnf, zypper or pacman).
+#    x86_64); anywhere else built here from the latest release's source (apt, dnf, zypper, pacman or Portage).
 # 2. What a package cannot do for the user: Fcitx5 as the input method and started at login,
 #    Project Key in Fcitx5's input methods, and on GNOME the extension turned on.
 # Run it as yourself, not with sudo: it asks for the password where it needs one, through sudo
@@ -210,6 +210,67 @@ build_rpm() {  # $1: dnf or zypper
   fi
 }
 
+build_gentoo() {
+  step "透過 Portage 安裝下載工具"
+  as_root 'emerge --ask=n --oneshot --noreplace dev-vcs/git dev-lang/python'
+  fetch_source
+  # Fetch as the user before Portage enters its network sandbox.
+  "$src/tools/bigram-trainer/fetch-models.sh"
+  "$src/tools/fetch-mcbopomofo.sh" "$src/vendor/mcbopomofo"
+  "$src/tools/fetch-llama.sh" "$src/vendor/llama.cpp"
+
+  gentoo_version=$(sed -n 's/^project(fcitx5-projectkey VERSION \([0-9.]*\) .*/\1/p' "$src/platforms/linux/CMakeLists.txt")
+  printf '%s\n' "$gentoo_version" | grep -Eq '^[0-9]+(\.[0-9]+)+$' || die "無法辨識 Project Key 版本。"
+  overlay=$work/projectkey
+  pkg=$overlay/app-i18n/fcitx5-projectkey
+  mkdir -p "$overlay/profiles" "$overlay/metadata" "$pkg/files"
+  echo projectkey >"$overlay/profiles/repo_name"
+  printf 'masters = gentoo\nthin-manifests = true\n' >"$overlay/metadata/layout.conf"
+  tar -C "$src" --exclude=.git -cf "$pkg/files/source.tar" .
+  cat >"$pkg/fcitx5-projectkey-$gentoo_version.ebuild" <<'EBUILD'
+EAPI=8
+inherit cmake xdg
+
+DESCRIPTION="Project Key Zhuyin input method for Fcitx 5"
+HOMEPAGE="https://github.com/KoukeNeko/Project-Key"
+LICENSE="MIT CC-BY-SA-4.0 LGPL-2.1+ Unicode-3.0 Apache-2.0"
+SLOT="0"
+KEYWORDS="amd64 arm64"
+
+RDEPEND="app-i18n/fcitx:5[server,wayland]
+  x11-libs/libxcb x11-libs/cairo[X] x11-libs/pango dev-libs/wayland
+  dev-qt/qtbase:6[dbus,gui,network,widgets] app-crypt/libsecret
+  dev-libs/openssl x11-libs/libnotify >=gui-libs/libadwaita-1.5
+  net-libs/libsoup:3.0 dev-libs/json-glib"
+DEPEND="${RDEPEND}"
+BDEPEND="virtual/pkgconfig dev-util/wayland-scanner dev-lang/python"
+
+CMAKE_USE_DIR="${S}/platforms/linux"
+src_unpack() {
+  mkdir -p "${S}" || die
+  tar -C "${S}" -xf "${FILESDIR}/source.tar" || die
+}
+
+src_configure() {
+  # McBopomofo is EXCLUDE_FROM_ALL and its shared libraries are never installed.
+  local mycmakeargs=(
+    -DBUILD_SHARED_LIBS=OFF -DPROJECTKEY_QT=6 -DREQUIRE_MODELS=ON
+    -DMCBOPOMOFO="${S}/vendor/mcbopomofo"
+    -DPROJECTKEY_LLAMA="${S}/vendor/llama.cpp"
+  )
+  cmake_src_configure
+}
+
+src_install() {
+  cmake_src_install
+  rm -f "${ED}/usr/share/icons/hicolor/icon-theme.cache" || die
+}
+EBUILD
+  chmod -R a+rX "$overlay"
+  step "透過 Portage 建置並安裝 Project Key"
+  as_root 'PORTDIR_OVERLAY="$1" emerge --ask=n --usepkg-exclude=app-i18n/fcitx5-projectkey "$2"' "$overlay" "=app-i18n/fcitx5-projectkey-$gentoo_version"
+}
+
 build_arch() {
   step "安裝建置所需的套件"
   as_root '
@@ -231,7 +292,9 @@ repository=false
 [ "$arch" = x86_64 ] && [ -z "${PROJECTKEY_SOURCE:-}" ] && repository=true
 unsigned() { note "最新發行版本的資料套件缺少簽章，改自原始碼建置。"; }
 # Plain if/else throughout: in `a && f || g`, set -e does not apply inside f.
-if command -v apt-get >/dev/null; then
+if command -v emerge >/dev/null; then
+  build_gentoo
+elif command -v apt-get >/dev/null; then
   if [ "$repository" = true ] && { [ "$suite" = trixie ] || [ "$suite" = noble ] || [ "$suite" = jammy ]; }; then
     if signed_data_package deb; then
       install_from_apt_repository
@@ -259,7 +322,7 @@ elif command -v dnf >/dev/null; then
 elif command -v pacman >/dev/null; then
   build_arch
 else
-  die "不支援這個發行版（需要 apt、dnf、zypper 或 pacman）。可依 https://github.com/$REPO/tree/main/platforms/linux 自行建置。"
+  die "不支援這個發行版（需要 apt、dnf、zypper、pacman 或 emerge）。可依 https://github.com/$REPO/tree/main/platforms/linux 自行建置。"
 fi
 
 # ---- 2. The user's setup ----
@@ -442,7 +505,7 @@ esac
 # double-width Han characters cannot misalign a right edge.
 version=$(dpkg-query -W -f '${Version}' fcitx5-projectkey 2>/dev/null || rpm -q --qf '%{VERSION}' fcitx5-projectkey 2>/dev/null ||
   pacman -Q fcitx5-projectkey 2>/dev/null | cut -d' ' -f2) || version=
-version=${version%%-*}  # without the package revision
+version=${gentoo_version:-${version%%-*}}  # without the package revision
 line() { printf '  %s│%s %s\n' "$dim" "$plain" "$*"; }
 row() { printf '  %s│%s   %s%s%s  %s\n' "$dim" "$plain" "$dim" "$1" "$plain" "$2"; }
 printf '\n  %s╭─%s %sProject Key%s%s 已安裝\n' "$dim" "$plain" "$bold" "${version:+ $version}" "$plain"

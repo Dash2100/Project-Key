@@ -37,11 +37,20 @@ curl -fsSL https://github.com/KoukeNeko/Project-Key/releases/latest/download/ins
 | Pop!_OS 24.04 | 套件庫 | COSMIC |
 | Fedora 43 | 套件庫 | — |
 | openSUSE Leap 16.0 | 自原始碼建置（數分鐘） | GNOME（Wayland） |
+| Gentoo（amd64、arm64） | Portage 自原始碼建置 | — |
 | Arch 及其衍生版、其他 Debian／Ubuntu／Fedora 版本 | 自原始碼建置（數分鐘） | — |
 
 \* 0.12.2 起；更早的版本須自原始碼建置。sway、Hyprland、niri 等其他 Wayland 合成器與 X11 視窗管理員亦可使用，尚未逐一測試。
 
 Arch Linux 亦可下載[最新發行版](https://github.com/KoukeNeko/Project-Key/releases/latest)的 `.pkg.tar.zst`，openSUSE Leap 16.0 亦可下載其中的 `opensuse` `.rpm` 與 `fcitx5-projectkey-data` `.rpm`，以 `sudo zypper install --allow-unsigned-rpm --recommends` 一併安裝；此方式不設定輸入法框架，須另於 `~/.i18n` 加入 `export INPUT_METHOD=fcitx5`，GNOME 另加 `export GTK_IM_MODULE=fcitx`、`export QT_IM_MODULE=fcitx`、`export XMODIFIERS=@im=fcitx`，並在 `~/.config/fcitx5/config` 加入 `[Behavior/DisabledAddons]` 與 `0=ibusfrontend`（Leap 16.0 的 GNOME Shell 經 IBus 收到組字即當掉），再重新登入。手動設定 apt、dnf 或 Homebrew 請參閱 [Linux 進階安裝](https://github.com/KoukeNeko/Project-Key/wiki/Linux-Desktop-Guide)。
+
+#### Gentoo（Portage）
+
+已在 Docker 的 Gentoo amd64 桌面版 Stage 3（systemd）使用 Portage 3.0.83 和 Fcitx 5.1.21 驗證安裝、載入模組與移除。尚未測試 arm64 或圖形桌面輸入。
+
+請以一般使用者執行安裝腳本。Fcitx 5 需要 `app-i18n/fcitx:5[server,wayland]`，即使使用 X11 也需要 Wayland 模組。若 emerge 提示 USE 旗標衝突，請依提示調整 `/etc/portage/package.use` 後重試。腳本不會修改 Portage 設定。
+
+腳本先下載模型與相依原始碼，再建立臨時 overlay，交由 emerge 編譯並安裝 `app-i18n/fcitx5-projectkey`。安裝結束後會刪除 overlay，更新或重建時請重新執行安裝腳本。可用下方移除指令，或直接執行 `sudo emerge --unmerge app-i18n/fcitx5-projectkey` 移除套件。
 
 ### iOS（開發中）
 
