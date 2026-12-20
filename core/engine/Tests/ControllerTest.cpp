@@ -5076,6 +5076,21 @@ int main(int argc, char** argv) {
 
     // #68: a domain is one word, though its period is ㄡ, as typed and with Zhuyin before and after it.
     // 簡拼, tones, then 省略聲調.
+    // Opens the list and picks `value` from it; false when it is not there.
+    auto pickOffer = [&](const char* keys, const std::string& value) {
+      engClient.committed.clear();
+      engCtrl.reset();
+      Type(engCtrl, keys);
+      assert(engCtrl.handleKey(Special(ProjectKey::Key::kDown)));
+      const auto& rows = engClient.panel.rows;
+      for (size_t r = 0; r < rows.size(); r++) {
+        auto at = std::find(rows[r].begin(), rows[r].end(), value);
+        if (at == rows[r].end()) continue;
+        engCtrl.clickCandidate(static_cast<int>(r), static_cast<int>(at - rows[r].begin()));
+        return true;
+      }
+      return false;
+    };
     for (int mode : {0, 1, 2}) {
       settings.set(Setting::kAbbreviated, mode == 0);
       settings.set(Setting::kOmitTones, mode == 2);
@@ -5087,6 +5102,26 @@ int main(int argc, char** argv) {
         assert(typeAndReturn(domain) == domain);
       }
       assert(typeAndReturn("ji3m/4example.com.twt86") == "我用example.com.tw查");
+      // Past an English word's 32 keys, and scored again after Backspace.
+      for (const char* domain : {"abcdefghijklmnopqrstuvwxyz.com.tw", "support.customer-service.example.com.tw"}) {
+        assert(typeAndReturn(domain) == domain);
+      }
+      assert(typeAndReturn("ji3m/4support.customer-service.example.com.twt86") ==
+             "我用support.customer-service.example.com.tw查");
+      engCtrl.reset();
+      Type(engCtrl, "example.com.tws");
+      assert(engCtrl.handleKey(Special(ProjectKey::Key::kBackspace)) && engClient.marked == "example.com.tw");
+      // Other top-level domains, and one on its own (.com, as after a domain already sent), are offered, the
+      // Zhuyin staying first; picked, typing goes on in Zhuyin.
+      for (const char* keys : {"example.shop", ".com", ".tw"}) {
+        assert(!Contains(typeAndReturn(keys), "."));
+        // With tones, the row 偶 pinned at the period stays while ㄊ is left open.
+        if (mode == 1 && std::string(keys) == ".tw") continue;
+        assert(pickOffer(keys, keys));
+        Type(engCtrl, "ji3");
+        assert(engCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
+        assert(engClient.committed == std::string(keys) + "我");
+      }
       for (const char* keys : {"3.14", "v1.2.3", "a..com", "-abc.com", ".com"}) {
         assert(!Contains(typeAndReturn(keys), "."));
       }
@@ -5110,6 +5145,8 @@ int main(int argc, char** argv) {
     settings.set(Setting::kAbbreviated, 1);
     settings.set(Setting::kMixedInput, 0);
     assert(typeAndReturn("example.com") != "example.com");
+    assert(!pickOffer(".com", ".com") && !pickOffer("example.shop", "example.shop"));
+    engCtrl.reset();
     settings.remove(Setting::kMixedInput);
   }
 

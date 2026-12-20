@@ -36,21 +36,39 @@ constexpr std::pair<std::string_view, std::string_view> kFuzzyFinals[] = {{"ㄣ"
 constexpr std::string_view kTopLevelDomains[] = {"ai", "app", "biz", "ca", "cc", "cn", "co", "com", "de", "dev",
                                                  "edu", "eu", "fr", "gov", "hk", "info", "io", "jp", "kr", "me",
                                                  "mo", "net", "org", "sg", "tv", "tw", "uk", "us", "xyz"};
+// IANA's, these included. A domain ending with one of the others is only offered, as the Zhuyin its keys
+// spell stays first.
+constexpr std::string_view kAllTopLevelDomains[] = {
+#include "engines/zhuyin/TopLevelDomains.inc"
+};
+// Domain names' own limits, longer than an English word's 32 keys.
+constexpr size_t kMaxDomainLength = 253;
+constexpr size_t kMaxDomainLabel = 63;
+
+enum class DomainEnding { kNone, kCommon, kOther };
+
+DomainEnding TopLevelDomainOf(std::string_view label) {
+  if (std::find(std::begin(kTopLevelDomains), std::end(kTopLevelDomains), label) != std::end(kTopLevelDomains)) {
+    return DomainEnding::kCommon;
+  }
+  bool listed = std::binary_search(std::begin(kAllTopLevelDomains), std::end(kAllTopLevelDomains), label);
+  return listed ? DomainEnding::kOther : DomainEnding::kNone;
+}
 
 // Labels of letters, digits and inner hyphens, two or more, the last a top-level domain: example.com.tw.
-bool IsDomain(std::string_view text) {
+DomainEnding DomainOf(std::string_view text) {
+  if (text.size() > kMaxDomainLength) return DomainEnding::kNone;
   size_t labels = 0;
   for (size_t start = 0;; labels++) {
     size_t end = std::min(text.find('.', start), text.size());
     std::string_view label = text.substr(start, end - start);
-    if (label.empty() || label.front() == '-' || label.back() == '-') return false;
+    if (label.empty() || label.size() > kMaxDomainLabel || label.front() == '-' || label.back() == '-') {
+      return DomainEnding::kNone;
+    }
     for (char c : label) {
-      if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) return false;
+      if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) return DomainEnding::kNone;
     }
-    if (end == text.size()) {
-      return labels >= 1 && std::find(std::begin(kTopLevelDomains), std::end(kTopLevelDomains), label) !=
-                                std::end(kTopLevelDomains);
-    }
+    if (end == text.size()) return labels >= 1 ? TopLevelDomainOf(label) : DomainEnding::kNone;
     start = end + 1;
   }
 }
@@ -1079,10 +1097,10 @@ std::vector<std::string> ZhuyinComposer::candidates(const Segment& segment, bool
     for (const std::string& zh : zhuyinFallbackCandidates(ReplaceSoftSpaces(mixed.rawKeys), !mixed.pureEnglish)) {
       if (seen.insert(zh).second) values.push_back(zh);
     }
-    return values;
-  }
-  for (const auto& [at, candidate] : choices(segment, fromEnd)) {
-    if (seen.insert(candidate.value).second) values.push_back(candidate.value);
+  } else {
+    for (const auto& [at, candidate] : choices(segment, fromEnd)) {
+      if (seen.insert(candidate.value).second) values.push_back(candidate.value);
+    }
   }
   for (const RunnerUpOffer& ru : runnerUps_) {
     size_t ruEnd = ru.slotStart + ru.slotCount + (ru.includesOpen && readingShown_ ? 1 : 0);
@@ -1239,6 +1257,24 @@ bool ZhuyinComposer::choose(const Segment& segment, const std::string& value, bo
     runnerUps_.clear();
     walk();
   };
+  // A runner-up English/mixed offer ending with the segment (我們 -> ja, example歐此 -> example.shop).
+  auto chooseRunnerUp = [&] {
+    for (const RunnerUpOffer& ru : runnerUps_) {
+      size_t ruEnd = ru.slotStart + ru.slotCount + (ru.includesOpen && readingShown_ ? 1 : 0);
+      if (segment.start >= ru.slotStart && segment.start + segment.length == ruEnd &&
+          value == ru.mixed.candidateDisplay) {
+        size_t gridLenBefore = grid_.length();
+        bool hadShown = readingShown_;
+        size_t totalToErase = ruEnd - ru.slotStart;
+        hideReading();
+        endReading();
+        size_t eraseCount = (hadShown && ruEnd == gridLenBefore && totalToErase > 0) ? totalToErase - 1 : totalToErase;
+        insertLockedMixed(ru.slotStart, eraseCount, ru.mixed);
+        return true;
+      }
+    }
+    return false;
+  };
 
   if (segment.length == 1 && segment.start < meta_.size() && meta_[segment.start].isMixed) {
     MixedSlot slot = meta_[segment.start].mixed;
@@ -1282,6 +1318,7 @@ bool ZhuyinComposer::choose(const Segment& segment, const std::string& value, bo
       insertLockedMixed(segment.start, 1, std::move(slot));
       return true;
     }
+    if (chooseRunnerUp()) return true;
     // Subcase 1d: fall back to Zhuyin decoding of the raw keys (e.g. CP值 -> 很直).
     ZhuyinComposer temp(lm_, bigram_, userModel_, LatticeDecoder::kContextWeight, LatticeDecoder::kTrigramWeight,
                         chars_, LatticeDecoder::kCharWeight, nullptr, abbreviated_, omitTones_, fuzzy_,
@@ -1331,21 +1368,8 @@ bool ZhuyinComposer::choose(const Segment& segment, const std::string& value, bo
     return false;
   }
 
-  // Case 2: pick a runner-up English/mixed offer on a winning Zhuyin segment (e.g. 我們 -> ja).
-  for (const RunnerUpOffer& ru : runnerUps_) {
-    size_t ruEnd = ru.slotStart + ru.slotCount + (ru.includesOpen && readingShown_ ? 1 : 0);
-    if (segment.start >= ru.slotStart && segment.start + segment.length == ruEnd &&
-        value == ru.mixed.candidateDisplay) {
-      size_t gridLenBefore = grid_.length();
-      bool hadShown = readingShown_;
-      size_t totalToErase = ruEnd - ru.slotStart;
-      hideReading();
-      endReading();
-      size_t eraseCount = (hadShown && ruEnd == gridLenBefore && totalToErase > 0) ? totalToErase - 1 : totalToErase;
-      insertLockedMixed(ru.slotStart, eraseCount, ru.mixed);
-      return true;
-    }
-  }
+  // Case 2: a runner-up on a winning Zhuyin segment.
+  if (chooseRunnerUp()) return true;
 
   std::string displaced = segment.text;
   for (const auto& [start, candidate] : choices(segment, fromEnd)) {
@@ -1675,6 +1699,7 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
     bool overwritten = false;
     bool hasTrailingSpace = false;
     bool spacePhrase = false;
+    bool offerOnly = false;  // a runner-up only, never in the best path
     MixedSlot mixed;
   };
 
@@ -2041,11 +2066,15 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
     for (size_t i = 0; i < N; i++) {
       if (!canStartRun[i] || rawKeys[i] == kSoftSpace) continue;
       char cap = (i == 0 && hasCap) ? leadingCapital_ : 0;
-      for (size_t j = i + 1; j <= N && j - i <= 32; j++) {
+      bool dotted = false, spaced = false;
+      for (size_t j = i + 1; j <= N && j - i <= kMaxDomainLength; j++) {
         char lastCh = rawKeys[j - 1];
         bool okCh = (lastCh >= 'a' && lastCh <= 'z') || (lastCh >= '0' && lastCh <= '9') ||
                     lastCh == ' ' || lastCh == kSoftSpace || lastCh == '.' || lastCh == '-';
         if (!okCh) break;
+        dotted = dotted || lastCh == '.';
+        spaced = spaced || lastCh == ' ' || lastCh == kSoftSpace;
+        if (j - i > 32 && (!dotted || spaced)) break;  // past an English word's length, only a domain goes on
         if (lastCh == ' ' || lastCh == kSoftSpace || lastCh == '.' || lastCh == '-') continue;
         std::string slice = rawKeys.substr(i, j - i);
         bool hasSoft = slice.find(kSoftSpace) != std::string::npos;
@@ -2054,7 +2083,15 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
         std::string full = cap ? static_cast<char>(std::tolower(static_cast<unsigned char>(cap))) + typed : typed;
         if (full.size() < 2) continue;
         if (typed.find_first_of(".-") != std::string::npos) {
-          if (!IsDomain(full)) continue;
+          DomainEnding ending = DomainOf(full);
+          // The whole composition a period and a top-level domain (.com), as when a domain already sent
+          // goes on, is offered.
+          if (ending == DomainEnding::kNone && runStart == 0 && i == 0 && j == N && full.front() == '.' &&
+              full.find_first_of(".-", 1) == std::string::npos &&
+              TopLevelDomainOf(std::string_view(full).substr(1)) != DomainEnding::kNone) {
+            ending = DomainEnding::kOther;
+          }
+          if (ending == DomainEnding::kNone) continue;
           // Typed without tones, keys that are Zhuyin syllables all through are Chinese (g.hk is 手冊,
           // ut.ai50 一籌莫展) unless a label is an English word of four letters or more (jig is 我手); the domain then stays a
           // runner-up.
@@ -2071,6 +2108,7 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
           de.to = j;
           de.kind = EdgeKind::kEnglish;
           de.score = zhuyin ? -13.0 : (cap ? 0.35 : 0.05) + 0.03 * static_cast<double>(std::min<size_t>(j - i, 12));
+          de.offerOnly = ending == DomainEnding::kOther;
           de.mixed.rawKeys = slice;
           de.mixed.pureEnglish = true;
           de.mixed.hasLeadingCapital = (cap != 0);
@@ -2175,7 +2213,9 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
 
   // Index edges by start position.
   std::vector<std::vector<size_t>> byFrom(N);
-  for (size_t idx = 0; idx < edges.size(); idx++) byFrom[edges[idx].from].push_back(idx);
+  for (size_t idx = 0; idx < edges.size(); idx++) {
+    if (!edges[idx].offerOnly) byFrom[edges[idx].from].push_back(idx);
+  }
 
   // 2-state DP: state 0 = not ending in kEnglish, state 1 = ending in kEnglish.
   constexpr double kNegInf = -std::numeric_limits<double>::infinity();
@@ -2303,9 +2343,9 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
 
   showReading();
 
-  // Compute runner-up English/mixed offers when pure Zhuyin won up to N.
+  // Compute runner-up English/mixed offers when pure Zhuyin won up to N, and offer-only ones always.
   runnerUps_.clear();
-  if (!hasMixedEdge && !bestEdges.empty()) {
+  if (!bestEdges.empty()) {
     std::unordered_map<size_t, size_t> slotAtKey;
     size_t slot = runStart;
     for (const Edge& e : bestEdges) {
@@ -2319,26 +2359,32 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
       } else {
         slotAtKey[e.from] = slot;
         if (e.kind == EdgeKind::kMixed || e.kind == EdgeKind::kEnglish) slot += 1;
+        if (e.kind == EdgeKind::kNumber) slot += e.to - e.from;  // one slot per digit
       }
     }
     bool openAtEnd = (bestEdges.back().kind == EdgeKind::kOpenZhuyin) && readingShown_;
-    double bestRuScore = kNegInf;
-    const Edge* bestRu = nullptr;
-    for (const Edge& e : edges) {
-      if ((e.kind != EdgeKind::kMixed && e.kind != EdgeKind::kEnglish) || e.to != N) continue;
-      if (!slotAtKey.count(e.from)) continue;
-      if (e.score > bestRuScore) {
-        bestRuScore = e.score;
-        bestRu = &e;
+    auto offerBest = [&](bool offerOnly) {
+      double bestRuScore = kNegInf;
+      const Edge* bestRu = nullptr;
+      for (const Edge& e : edges) {
+        if ((e.kind != EdgeKind::kMixed && e.kind != EdgeKind::kEnglish) || e.to != N) continue;
+        if (e.offerOnly != offerOnly || !slotAtKey.count(e.from)) continue;
+        if (offerOnly && slot <= slotAtKey[e.from] && !openAtEnd) continue;
+        if (e.score > bestRuScore) {
+          bestRuScore = e.score;
+          bestRu = &e;
+        }
       }
-    }
-    if (bestRu) {
-      size_t startSlot = slotAtKey[bestRu->from];
-      size_t count = slot > startSlot ? slot - startSlot : 0;
-      if (count > 0 || openAtEnd) {
-        runnerUps_.push_back({startSlot, count, openAtEnd, bestRu->mixed});
+      if (bestRu) {
+        size_t startSlot = slotAtKey[bestRu->from];
+        size_t count = slot > startSlot ? slot - startSlot : 0;
+        if (count > 0 || openAtEnd) {
+          runnerUps_.push_back({startSlot, count, openAtEnd, bestRu->mixed});
+        }
       }
-    }
+    };
+    if (!hasMixedEdge) offerBest(false);
+    offerBest(true);
   }
 
   if (forceWalk || gridChanged || readingShown_ != wasShown) walk();
