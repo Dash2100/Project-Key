@@ -385,6 +385,30 @@ int main(int argc, char** argv) {
          "✓簡體中文|✓全形|" + (kOnScreenKeyboardInMenu ? "✓" + keyboard : "") + "|更新到 1.2.3|設定…|編輯自訂詞…|編輯排除詞…|");
 
   // 語音模型 台灣黑熊 without it downloaded becomes the Qwen3-ASR downloaded, as an install from before 台灣黑熊 has.
+  for (int mask = 0; mask < 8; ++mask) {
+    SpeechPreferences speech{false, mask & 1, (mask >> 1) & 1, (mask >> 2) & 1};
+    for (bool automatic : {false, true, false}) {
+      speech.automatic = automatic;
+      assert(speech.policy(InputMode::kChinese) == (automatic ? kAutomaticSpeech : (mask & 1)));
+      assert(speech.policy(InputMode::kEnglish) == (automatic ? kAutomaticSpeech : ((mask >> 1) & 1)));
+      assert(speech.policy(InputMode::kJapanese) == (automatic ? kAutomaticSpeech : ((mask >> 2) & 1)));
+    }
+  }
+  for (auto mode : {InputMode::kChinese, InputMode::kEnglish, InputMode::kJapanese}) {
+    assert(ResolveSpeechModel(kAutomaticSpeech, mode, true, true) == (mode == InputMode::kChinese ? 0 : 1));
+    assert(ResolveSpeechModel(kAutomaticSpeech, mode, false, true) == 1);
+    assert(ResolveSpeechModel(kAutomaticSpeech, mode, true, false) == 0);
+    assert(ResolveSpeechModel(kAutomaticSpeech, mode, false, false) == -1);
+    assert(ResolveSpeechModel(0, mode, false, true) == -1);
+    assert(ResolveSpeechModel(1, mode, true, false) == -1);
+    for (int fixed : {0, 1}) {
+      assert(ResolveSpeechModel(fixed, mode, true, true) == fixed);
+      assert(ResolveSpeechModel(fixed, mode, fixed == 0, fixed == 1) == fixed);
+      assert(ResolveSpeechModel(fixed, mode, false, false) == -1);
+    }
+    for (int invalid : {-1, 3}) assert(ResolveSpeechModel(invalid, mode, true, true) == -1);
+  }
+
   {
     MemorySettings speech;
     KeepQwen3ASR(speech, [](int) { return false; });

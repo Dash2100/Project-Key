@@ -56,7 +56,7 @@ enum class Setting {
   kReturnAction,        // Enter 鍵, with a composition: 0 原樣送出 sends it as shown (pinyin's letters, an untoned syllable's
                         // Zhuyin), 1 送出整句 commits as Tab does
   kSpeechModel,         // 語音模型 dictation uses, each downloaded into a folder of its own (SpeechFolder): 0 台灣黑熊
-                        // BlackBear-ASR, 1 Qwen3-ASR
+                        // BlackBear-ASR, 1 Qwen3-ASR, 2 automatic (Windows only, resolve before SpeechFolder)
   kEmojiList,           // 表情符號表: ~ opens the emoji groups; off, it types ～ as any punctuation. A platform with a
                         // key of its own for them turns this off and sets KeyEvent::emojiList
   kWheelScroll,         // 滾輪捲動候選列: the wheel over the candidate window moves a row at a time (scrollCandidates);

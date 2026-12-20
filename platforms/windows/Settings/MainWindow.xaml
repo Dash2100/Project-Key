@@ -254,9 +254,24 @@
             <ComboBox x:Name="MicrophoneChoice" MinWidth="160" />
           </tk:SettingsCard>
           <TextBlock x:Name="Localized115" Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="辨識模型" />
-          <tk:SettingsCard x:Name="Localized116" Header="語音模型" Description="語音輸入使用的模型；可兩個都下載，切換後立即改用">
-            <ComboBox x:Name="SpeechModelChoice" MinWidth="160">
-              <ComboBoxItem x:Name="Translated8" Content="台灣黑熊" />
+          <tk:SettingsCard x:Name="Localized116" Header="依輸入模式自動選擇" Description="自動選擇時，中文用台灣黑熊，英文與日文用 Qwen3-ASR。只下載一個時，各模式都用該模型。">
+            <ToggleSwitch x:Name="AutomaticSpeech" OffContent="關閉" OnContent="開啟" />
+          </tk:SettingsCard>
+          <tk:SettingsCard x:Name="SpeechChineseCard" Header="中文">
+            <ComboBox x:Name="SpeechChinese" MinWidth="160">
+              <ComboBoxItem x:Name="SpeechChineseBear" Content="台灣黑熊" />
+              <x:String>Qwen3-ASR</x:String>
+            </ComboBox>
+          </tk:SettingsCard>
+          <tk:SettingsCard x:Name="SpeechEnglishCard" Header="英文">
+            <ComboBox x:Name="SpeechEnglish" MinWidth="160">
+              <ComboBoxItem x:Name="SpeechEnglishBear" Content="台灣黑熊" />
+              <x:String>Qwen3-ASR</x:String>
+            </ComboBox>
+          </tk:SettingsCard>
+          <tk:SettingsCard x:Name="SpeechJapaneseCard" Header="日文">
+            <ComboBox x:Name="SpeechJapanese" MinWidth="160">
+              <ComboBoxItem x:Name="SpeechJapaneseBear" Content="台灣黑熊" />
               <x:String>Qwen3-ASR</x:String>
             </ComboBox>
           </tk:SettingsCard>

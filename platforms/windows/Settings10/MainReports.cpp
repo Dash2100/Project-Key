@@ -479,7 +479,11 @@ std::wstring SettingsWindow::DiagnosticsReport() {
   choice(L"Japanese", 0, {L"關閉", L"羅馬字", L"注音", L"かな"});
   choice(L"ShiftSide", 0, {L"左右皆可", L"左 Shift", L"右 Shift"});
   choice(L"ControlPunctuation", 1, {L"Shift", L"Ctrl"});
-  choice(L"SpeechModel", 0, {L"台灣黑熊", L"Qwen3-ASR"});
+  int legacySpeech = std::clamp(Read(L"SpeechModel", 2), 0, 2);
+  choice(L"AutomaticSpeech", legacySpeech == 2, {L"關閉", L"開啟"});
+  choice(L"SpeechChinese", legacySpeech == 2 ? 0 : legacySpeech, {L"台灣黑熊", L"Qwen3-ASR"});
+  choice(L"SpeechEnglish", legacySpeech == 2 ? 1 : legacySpeech, {L"台灣黑熊", L"Qwen3-ASR"});
+  choice(L"SpeechJapanese", legacySpeech == 2 ? 1 : legacySpeech, {L"台灣黑熊", L"Qwen3-ASR"});
   choice(L"CandidatePosition", 0, {L"游標後", L"游標前"});
   choice(L"SelectionKeys", 0, {L"123456789", L"asdfghjkl", L"asdfgzxcvb", L"自訂"});
   choice(L"SpaceAction", 0, {L"選字", L"輸入空白", L"送出整句", L"無動作"});

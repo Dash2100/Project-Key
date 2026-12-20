@@ -83,7 +83,14 @@ public sealed partial class MainWindow : Window {
       EmojiListCard.Description = tr("按 ~ 開啟；關閉時直接打出～");
       EmojiKeyCard.Description = tr("點擊後按下想設定的組合鍵或功能鍵（Esc 取消）");
       DictationKeyCard.Description = tr("點擊後按下想設定的單鍵或組合鍵（Esc 取消）；開啟語音輸入時，這個鍵只用來錄音，App 收不到");
-      Translated8.Content = tr("台灣黑熊");
+      AutomaticSpeech.OnContent = tr("開啟");
+      AutomaticSpeech.OffContent = tr("關閉");
+      SpeechChineseCard.Header = tr("中文");
+      SpeechChineseBear.Content = tr("台灣黑熊");
+      SpeechEnglishCard.Header = tr("英文");
+      SpeechEnglishBear.Content = tr("台灣黑熊");
+      SpeechJapaneseCard.Header = tr("日文");
+      SpeechJapaneseBear.Content = tr("台灣黑熊");
       BlackBearSpeech.Header = tr("台灣黑熊 BlackBear-ASR");
       BlackBearSpeech.Description = tr("OpenFormosa 開發，聽得懂臺灣國語；約 1.5 GB");
       QwenSpeech.Description = tr("約 1 GB");
@@ -299,8 +306,8 @@ public sealed partial class MainWindow : Window {
       DictationKeyCard.Header = tr("語音輸入鍵");
       MicrophoneCard.Header = tr("麥克風");
       Localized115.Text = tr("辨識模型");
-      Localized116.Description = tr("語音輸入使用的模型；可兩個都下載，切換後立即改用");
-      Localized116.Header = tr("語音模型");
+      Localized116.Description = tr("自動選擇時，中文用台灣黑熊，英文與日文用 Qwen3-ASR。只下載一個時，各模式都用該模型。");
+      Localized116.Header = tr("依輸入模式自動選擇");
       Localized117.Text = tr("顯示與排列");
       TypingCandidatesCard.Description = tr("關閉後可按 ↓ 選字，整句預覽仍依下方設定顯示");
       TypingCandidatesCard.Header = tr("輸入時顯示候選字");
@@ -587,8 +594,27 @@ public sealed partial class MainWindow : Window {
     };
     BindHotkey(DictationKeyButton, "DictationKey", "DictationModifiers", DefaultDictationVk, 0,
                allowLoneModifier: true);
-    Bind(SpeechModelChoice, "SpeechModel", 0);
-    SpeechModelChoice.SelectionChanged += (_, _) => SendToServer(11);  // Protocol.h: Request::kReloadModels loads the one chosen
+    // An older fixed model remains the default for all three languages until reset.
+    int legacy = Math.Clamp(Read("SpeechModel", 2), 0, 2);
+    Bind(AutomaticSpeech, "AutomaticSpeech", legacy == 2);
+    Bind(SpeechChinese, "SpeechChinese", legacy == 2 ? 0 : legacy);
+    Bind(SpeechEnglish, "SpeechEnglish", legacy == 2 ? 1 : legacy);
+    Bind(SpeechJapanese, "SpeechJapanese", legacy == 2 ? 1 : legacy);
+    void UpdateSpeechChoices() {
+      SpeechChineseCard.IsEnabled = SpeechEnglishCard.IsEnabled = SpeechJapaneseCard.IsEnabled = !AutomaticSpeech.IsOn;
+    }
+    UpdateSpeechChoices();
+    AutomaticSpeech.Toggled += (_, _) => {
+      UpdateSpeechChoices();
+      if (!restoring) SendToServer(11);
+    };
+    foreach (var box in new[] { SpeechChinese, SpeechEnglish, SpeechJapanese })
+      box.SelectionChanged += (_, _) => { if (!restoring && !AutomaticSpeech.IsOn) SendToServer(11); };
+    showDefaults.Add(() => {
+      AutomaticSpeech.IsOn = true;
+      SpeechChinese.SelectedIndex = 0;
+      SpeechEnglish.SelectedIndex = SpeechJapanese.SelectedIndex = 1;
+    });
     CheckForReleases(AddOnReleases(BlackBearSpeech, BlackBearModel));
     CheckForReleases(AddOnReleases(QwenSpeech, QwenModel));
     ListMicrophones();
@@ -891,7 +917,11 @@ public sealed partial class MainWindow : Window {
     Choice("Japanese", 0, ["關閉", "羅馬字", "注音", "かな"]);
     Choice("ShiftSide", 0, ["左右皆可", "左 Shift", "右 Shift"]);
     Choice("ControlPunctuation", 1, ["Shift", "Ctrl"]);
-    Choice("SpeechModel", 0, ["台灣黑熊", "Qwen3-ASR"]);
+    int legacySpeech = Math.Clamp(Read("SpeechModel", 2), 0, 2);
+    Choice("AutomaticSpeech", legacySpeech == 2 ? 1 : 0, ["關閉", "開啟"]);
+    Choice("SpeechChinese", legacySpeech == 2 ? 0 : legacySpeech, ["台灣黑熊", "Qwen3-ASR"]);
+    Choice("SpeechEnglish", legacySpeech == 2 ? 1 : legacySpeech, ["台灣黑熊", "Qwen3-ASR"]);
+    Choice("SpeechJapanese", legacySpeech == 2 ? 1 : legacySpeech, ["台灣黑熊", "Qwen3-ASR"]);
     Choice("CandidatePosition", 0, ["游標後", "游標前"]);
     Choice("SelectionKeys", 0, ["123456789", "asdfghjkl", "asdfgzxcvb", "自訂"]);
     Choice("SpaceAction", 0, ["選字", "輸入空白", "送出整句", "無動作"]);
@@ -2665,6 +2695,8 @@ internal static class InterfaceLanguage {
     ["中文或日文（羅馬字）模式打的 hello 按 Tab 成英文，注音也列入候選"] = new[] { "中文或日语（罗马字）模式打的 hello 按 Tab 成英语，注音也列入候选", "Press Tab to convert hello to English in Chinese or Romaji mode. Zhuyin is also offered.", "中国語・ローマ字モードで hello を Tab で英語に変換。注音も候補に表示します" },
     ["按住語音輸入鍵說話，放開後輸入；連按兩下則持續錄音"] = new[] { "按住语音输入键说话，放开后输入；连双击则持续录音", "Hold to speak and release to insert. Double-tap for continuous recording.", "押しながら話し、離すと入力します。連続録音は二度押しします" },
     ["開啟語音輸入時只用來錄音，App 收不到"] = new[] { "开启语音输入时只用来录音，App 收不到", "While enabled, this key is reserved for recording.", "有効時は録音専用キーになり、アプリには送信されません" },
+    ["依輸入模式自動選擇"] = new[] { "依输入模式自动选择", "Automatic by input mode", "入力モードで自動選択" },
+    ["自動選擇時，中文用台灣黑熊，英文與日文用 Qwen3-ASR。只下載一個時，各模式都用該模型。"] = new[] { "自动选择时，中文用台湾黑熊，英语与日语用 Qwen3-ASR。只下载一个时，各模式都用该模型。", "Automatic uses BlackBear for Chinese and Qwen3-ASR for English and Japanese. A single installed model serves all modes.", "自動選択では中国語に台湾黒熊、英語と日本語に Qwen3-ASR を使います。1 つだけの場合は全モードで使います。" },
     ["語音輸入使用的模型；可兩個都下載，切換後立即改用"] = new[] { "语音输入使用的模型；可两个都下载，切换后立即改用", "Download both models and switch between them instantly.", "両方のモデルをダウンロードしてすぐに切り替えられます" },
     ["開啟選字時，先選游標前或游標後的詞"] = new[] { "开启选字时，先选光标前或光标后的词", "Select the word before or after the cursor first.", "カーソルの前後どちらの単語から選択するかを指定します" },
     ["選字後移到下一個可能選錯的字"] = new[] { "选字后移到下一个可能选错的字", "Jump to the next possible error after selecting a candidate.", "選択後に次の誤変換候補へ移動します" },

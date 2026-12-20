@@ -190,6 +190,25 @@ inline bool JapaneseModeActive(const Environment& env) {
          (env.japaneseMode || !ChineseOn(*env.settings));
 }
 
+// Only automatic selection may fall back to another installed model.
+inline constexpr int kAutomaticSpeech = 2;
+struct SpeechPreferences {
+  bool automatic = true;
+  int chinese = 0, english = 1, japanese = 1;
+
+  int policy(InputMode mode) const {
+    if (automatic) return kAutomaticSpeech;
+    return mode == InputMode::kChinese ? chinese : mode == InputMode::kEnglish ? english : japanese;
+  }
+};
+
+inline int ResolveSpeechModel(int policy, InputMode mode, bool bear, bool qwen) {
+  int preferred = policy == kAutomaticSpeech ? (mode == InputMode::kChinese ? 0 : 1) : policy;
+  if ((preferred == 0 && bear) || (preferred == 1 && qwen)) return preferred;
+  if (policy == kAutomaticSpeech && (bear || qwen)) return bear ? 0 : 1;
+  return -1;
+}
+
 inline InputMode CurrentMode(const Environment& env) {
   return EnglishModeActive(env) ? InputMode::kEnglish : JapaneseModeActive(env) ? InputMode::kJapanese : InputMode::kChinese;
 }

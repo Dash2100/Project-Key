@@ -316,10 +316,23 @@ constexpr bool kDictates = true;
 #else
 constexpr bool kDictates = false;
 #endif
+// Read Windows-only voice preferences together on enable and on settings refresh.
+int SpeechSetting(const wchar_t* key, int fallback) {
+  DWORD value = 0, size = sizeof(value);
+  if (RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, key, RRF_RT_REG_DWORD, nullptr, &value, &size) != ERROR_SUCCESS) return fallback;
+  return std::clamp(static_cast<int>(value), 0, 1);
+}
+
 class Dictation {
  public:
   // A connection's recording; text is set once it is transcribed.
+  struct Selection {
+    int model = -1;
+    int fallback = -1;
+  };
   struct Job {
+    Selection selection;
+    bool loadFailed = false;
     std::vector<float> samples;
     std::vector<std::string> words;
     std::mutex lock;
@@ -329,32 +342,45 @@ class Dictation {
     static Dictation* dictation = new Dictation();  // its thread runs as long as the process
     return *dictation;
   }
-  bool loaded() const { return sampleRate_ > 0; }
-  // Still loading the model, after dictation was turned on or a download replaced it.
-  bool loading() const { return served_ < requests_; }
-  // Loads the newest download while dictation is on, or drops the model.
-  void reload(bool on) {
-    std::lock_guard lock(mutex_);
-    on_ = on;
-    reload_ = true;
-    requests_++;
-    wake_.notify_all();
+  // Called under gLock. Only scan releases on enable or an explicit settings refresh.
+  Selection selected() const {
+    InputMode mode = CurrentMode(gEnvironment);
+    int policy = preferences_.policy(mode);
+    int id = ResolveSpeechModel(policy, mode, available_[0], available_[1]);
+    return {id, policy == kAutomaticSpeech && available_[0] && available_[1] ? 1 - id : -1};
   }
-  // As dictation (Setting::kDictation) is turned on or off: the model takes about 1 GB, so it is
-  // loaded only while dictation is on.
-  void turn(bool on) {
+  void reload(bool on) {
+    int legacy = std::clamp(gSettings.stored(Setting::kSpeechModel).value_or(kAutomaticSpeech), 0, kAutomaticSpeech);
+    preferences_ = {SpeechSetting(L"AutomaticSpeech", legacy == kAutomaticSpeech) != 0,
+                    SpeechSetting(L"SpeechChinese", legacy == kAutomaticSpeech ? 0 : legacy),
+                    SpeechSetting(L"SpeechEnglish", legacy == kAutomaticSpeech ? 1 : legacy),
+                    SpeechSetting(L"SpeechJapanese", legacy == kAutomaticSpeech ? 1 : legacy)};
+    for (int i : {0, 1}) {
+      available_[i] = on && !UserData().empty() && !NewestDownload(UserData() + Widen(SpeechFolder(i))).empty();
+    }
     std::lock_guard lock(mutex_);
-    if (on == on_) return;
     on_ = on;
     reload_ = true;
-    requests_++;
-    wake_.notify_all();
+    warm_ = selected().model;
+    wake_.notify_one();
+  }
+  void turn(bool on) {
+    {
+      std::lock_guard lock(mutex_);
+      if (on == on_) return;
+    }
+    reload(on);
   }
   // From the microphone the settings app chose (its 麥克風), or the default; false when it cannot be opened.
-  bool record() {
+  bool record(int model) {
 #ifdef PROJECTKEY_ADVANCED_MODEL
     std::lock_guard lock(microphoneLock_);
-    return loaded() && microphone_.start(sampleRate_, RegistryText("Microphone"));
+    // Both encoders take 16 kHz. Record immediately while the worker warms a cold model.
+    if (model < 0 || !microphone_.start(16000, RegistryText("Microphone"))) return false;
+    std::lock_guard queueLock(mutex_);
+    warm_ = model;
+    wake_.notify_one();
+    return true;
 #else
     return false;
 #endif
@@ -387,56 +413,78 @@ class Dictation {
   void run() {
     for (;;) {
       std::unique_lock lock(mutex_);
-      wake_.wait(lock, [&] { return reload_ || !jobs_.empty(); });
-      if (reload_) {
-        reload_ = false;
-        bool on = on_;
-        unsigned served = requests_;
+      if (!wake_.wait_for(lock, std::chrono::minutes(5), [&] { return reload_ || warm_ >= 0 || !jobs_.empty(); })) {
         lock.unlock();
-        sampleRate_ = 0;  // not loaded while the model is being replaced or dropped
-        sampleRate_ = load(on);
-        served_ = served;
+#ifdef PROJECTKEY_ADVANCED_MODEL
+        if (last_ >= 0) models_[1 - last_].reset();
+#endif
         continue;
       }
-      std::shared_ptr<Job> job = jobs_.front().lock();
-      jobs_.pop_front();
+      bool reset = std::exchange(reload_, false);
+      bool enabled = on_;
+      std::shared_ptr<Job> job;
+      if (!jobs_.empty()) {
+        job = jobs_.front().lock();
+        jobs_.pop_front();
+      }
+      int id = std::exchange(warm_, -1);
+      if (job) id = job->selection.model;  // real work supersedes speculative preloading
       lock.unlock();
-      if (!job) continue;
       std::string text;
 #ifdef PROJECTKEY_ADVANCED_MODEL
-      if (model_) text = model_->transcribe(job->samples, job->words);
+      if (reset) {
+        models_ = {};
+        failed_ = {};
+      }
+      if (enabled && id >= 0) {
+        SpeechModel* model = ensure(id);
+        if (!model && job && job->selection.fallback >= 0) model = ensure(job->selection.fallback);
+        if (job) {
+          job->loadFailed = !model;
+          if (model) text = model->transcribe(job->samples, job->words);
+        }
+      }
 #endif
+      if (!job) continue;
       std::lock_guard answered(job->lock);
       job->text = std::move(text);
     }
   }
-  // The model's sample rate, 0 for none.
-  int load(bool on) {
 #ifdef PROJECTKEY_ADVANCED_MODEL
-    model_.reset();
-    if (!on || UserData().empty()) return 0;
-    std::filesystem::path folder = UserData() + Widen(SpeechFolder(gSettings.get(Setting::kSpeechModel)));
+  // Worker only. Retry broken downloads after a settings refresh instead of on every press.
+  SpeechModel* ensure(int id) {
+    if (failed_[id]) return nullptr;
+    if (!models_[id]) {
+      MEMORYSTATUSEX memory{};
+      memory.dwLength = sizeof(memory);
+      if (GlobalMemoryStatusEx(&memory) && memory.ullAvailPhys < (2ULL << 30)) models_[1 - id].reset();
+      load(id);
+    }
+    if (models_[id]) last_ = id;
+    else failed_[id] = true;
+    return models_[id].get();
+  }
+  void load(int id) {
+    std::filesystem::path folder = UserData() + Widen(SpeechFolder(id));
     std::filesystem::path dir = NewestDownload(folder);
-    if (dir.empty()) return 0;
+    if (dir.empty()) return;
     auto model = std::make_unique<SpeechModel>();
     int threads = std::clamp(static_cast<int>(std::thread::hardware_concurrency()) - 1, 1, 8);
-    if (!model->load(Narrow(dir.wstring()), threads)) {
+    if (!model->load(Narrow(dir.wstring()), threads) || model->sampleRate() != 16000) {
       Log(L"cannot load the speech model in " + dir.wstring());
-      return 0;
+      return;
     }
-    model_ = std::move(model);
+    models_[id] = std::move(model);
     std::error_code error;
     for (const auto& entry : std::filesystem::directory_iterator(folder, error)) {
       if (entry.path().filename() < dir.filename() && entry.path().extension() != L".partial") std::filesystem::remove_all(entry.path(), error);
     }
-    return model_->sampleRate();
-#else
-    return 0;
-#endif
   }
+#endif
 
-  std::atomic<int> sampleRate_{0};
-  std::atomic<unsigned> requests_{0}, served_{0};  // loads asked for, and the one the model answers
+  SpeechPreferences preferences_;  // gLock
+  bool available_[2]{};  // gLock
+  int warm_ = -1;
   std::mutex mutex_;
   std::condition_variable wake_;
   bool reload_ = false, on_ = false;
@@ -444,7 +492,9 @@ class Dictation {
 #ifdef PROJECTKEY_ADVANCED_MODEL
   std::mutex microphoneLock_;
   Microphone microphone_;
-  std::unique_ptr<SpeechModel> model_;  // only the thread touches it
+  std::array<std::unique_ptr<SpeechModel>, 2> models_;  // worker only
+  std::array<bool, 2> failed_{};
+  int last_ = -1;
 #endif
 };
 
@@ -523,6 +573,7 @@ void Serve(HANDLE pipe) {
   // Text services of version 5 on leave the windows to the server (Panels): what a reply shows waits
   // here for the kPlace that says where.
   static std::atomic<uint64_t> nextConnection{1};
+  static Dictation::Selection recordingModel;  // shared like the microphone, protected by gLock
   static uint64_t dictatingConnection = 0;  // protected by gLock
   uint64_t connection = nextConnection++;
   std::shared_ptr<Dictation::Job> dictated;  // what it recorded, while it is transcribed
@@ -530,13 +581,15 @@ void Serve(HANDLE pipe) {
   recorder.dictateStep = [&](DictationStep step) {
     switch (step) {
       case DictationStep::kRecord:
-        recording = Dictation::Shared().record();
+        recordingModel = Dictation::Shared().selected();
+        recording = Dictation::Shared().record(recordingModel.model);
         if (recording) dictatingConnection = connection;
         return recording;
       case DictationStep::kTranscribe:
         recording = false;
         dictatingConnection = connection;
         dictated = std::make_shared<Dictation::Job>();
+        dictated->selection = std::exchange(recordingModel, Dictation::Selection{});
         dictated->samples = Dictation::Shared().stop();
         dictated->words = DictationWords(gEnvironment);
         Dictation::Shared().ask(dictated);
@@ -610,10 +663,10 @@ void Serve(HANDLE pipe) {
           }
           Dictation::Shared().turn(true);
           recorder.reply.handled = true;
-          if (Dictation::Shared().loaded()) {
+          if (message.down && gEnvironment.dictation.phase == DictationState::kIdle && Dictation::Shared().selected().model < 0) {
+            controller->dictationUnavailable(false);
+          } else {
             controller->dictationKey(message.down);
-          } else if (message.down) {
-            controller->dictationUnavailable(Dictation::Shared().loading());
           }
           break;
         case Protocol::Request::kDictated: {
@@ -628,7 +681,13 @@ void Serve(HANDLE pipe) {
               text = dictated->text;
             }
             if (text) {
-              controller->insertDictation(*text);
+              if (dictated->loadFailed && gEnvironment.dictation.phase == DictationState::kTranscribing) {
+                gEnvironment.dictation = {};
+                recorder.showDictation({});
+                recorder.showIndicator("語音模型載入失敗");
+              } else {
+                controller->insertDictation(*text);
+              }
               dictated.reset();
               if (dictatingConnection == connection) dictatingConnection = 0;
             }
@@ -851,10 +910,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR arguments, int) {
     Log(L"cannot load data.txt");
     return 1;
   }
-  if (!UserData().empty()) {
+  // Preserve the legacy Qwen-only migration without overwriting the new automatic default.
+  if (gSettings.stored(Setting::kSpeechModel) == 0 && SpeechSetting(L"AutomaticSpeech", -1) < 0 &&
+      SpeechSetting(L"SpeechChinese", -1) < 0 && SpeechSetting(L"SpeechEnglish", -1) < 0 &&
+      SpeechSetting(L"SpeechJapanese", -1) < 0 && !UserData().empty()) {
     KeepQwen3ASR(gSettings, [](int model) { return !NewestDownload(UserData() + Widen(SpeechFolder(model))).empty(); });
   }
-  Dictation::Shared().turn(gSettings.flag(Setting::kDictation));
   Panels::Start();
   LearningFile::notifyFailure = [](const std::string& path, const char* reason) {
     const auto name = Path(path).filename();
@@ -888,6 +949,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR arguments, int) {
       Log(L"Cannot load protected typing statistics");
   }
   gEnvironment.settings = &gSettings;
+  Dictation::Shared().turn(gSettings.flag(Setting::kDictation));
   gEnvironment.hintWindow = true;
   gFonts = std::make_unique<Layout::Fonts>();
   gEnvironment.columnsSpannedBy = [](const std::string& candidate) { return gFonts->ok() ? gFonts->span(candidate) : 1; };

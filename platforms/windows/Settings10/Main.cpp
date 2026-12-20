@@ -782,8 +782,26 @@ void SettingsWindow::BuildVoice() {
   cards_[L"DictationKey"] = AddCard(page, "語音輸入鍵", "點擊後按下想設定的單鍵或組合鍵（Esc 取消）；開啟語音輸入時，這個鍵只用來錄音，App 收不到", dictationKey);
   cards_[L"Microphone"] = AddCard(page, "麥克風", nullptr, microphone);
   Group(page, "辨識模型");
-  auto speechModel = Combo({"台灣黑熊", "Qwen3-ASR"});
-  AddCard(page, "語音模型", "語音輸入使用的模型；可兩個都下載，切換後立即改用", speechModel);
+  auto automatic = Toggle();
+  AddCard(page, "依輸入模式自動選擇", "自動選擇時，中文用台灣黑熊，英文與日文用 Qwen3-ASR。只下載一個時，各模式都用該模型。", automatic);
+  int legacy = std::clamp(Read(L"SpeechModel", 2), 0, 2);
+  Bind(automatic, L"AutomaticSpeech", legacy == 2);
+  automatic.Toggled([this](auto&&, auto&&) {
+    if (!quiet_) SendToServer(Request::kReloadModels);
+  });
+  showDefaults_.push_back([automatic] { automatic.IsOn(true); });
+  auto language = [&](const wchar_t* key, const char* label, int fallback) {
+    auto box = Combo({"台灣黑熊", "Qwen3-ASR"});
+    cards_[key] = AddCard(page, label, nullptr, box);
+    Bind(box, key, legacy == 2 ? fallback : legacy);
+    box.SelectionChanged([this, automatic](auto&&, auto&&) {
+      if (!quiet_ && !automatic.IsOn()) SendToServer(Request::kReloadModels);
+    });
+    showDefaults_.push_back([box, fallback] { box.SelectedIndex(fallback); });
+  };
+  language(L"SpeechChinese", "中文", 0);
+  language(L"SpeechEnglish", "英文", 1);
+  language(L"SpeechJapanese", "日文", 1);
   Card blackBear = AddCard(page, "台灣黑熊 BlackBear-ASR", "OpenFormosa 開發，聽得懂臺灣國語；約 1.5 GB");
   Card qwen = AddCard(page, "Qwen3-ASR 0.6B", "約 1 GB");
   Bind(dictation, L"Dictation", false);
@@ -791,8 +809,6 @@ void SettingsWindow::BuildVoice() {
     if (!quiet_) SendToServer(Request::kReloadModels);  // which turns dictation on or off
   });
   BindHotkey(dictationKey, kDictationKeyValue, kDictationModifiersValue, kDefaultDictationVk, 0, true);
-  Bind(speechModel, L"SpeechModel", 0);
-  speechModel.SelectionChanged([](auto&&, auto&&) { SendToServer(Request::kReloadModels); });  // which loads the one chosen
   CheckForReleases(AddOnRow(*this, blackBear.slot, kBlackBear));
   CheckForReleases(AddOnRow(*this, qwen.slot, kQwen));
   ListMicrophones(microphone);
@@ -1123,6 +1139,7 @@ void SettingsWindow::BindAvailability() {
     if (toggles_.contains(L"Dictation")) {
       card(L"DictationKey").Enable(on(L"Dictation"));
       card(L"Microphone").Enable(on(L"Dictation"));
+      for (auto key : {L"SpeechChinese", L"SpeechEnglish", L"SpeechJapanese"}) card(key).Enable(!on(L"AutomaticSpeech"));
     }
     card(L"FuzzySounds").Enable(chinese);
     card(L"HalfWidthPunctuation").Enable(chinese);
@@ -1145,7 +1162,7 @@ void SettingsWindow::BindAvailability() {
     card(L"RowWidth").Enable(combos_.at(L"Vertical").SelectedIndex() == 0);
   };
   for (const wchar_t* name : {L"TraditionalChinese", L"Simplified", L"SimplifiedToggle", L"ShiftToggle", L"EnglishMode", L"BoBan", L"Abbreviated",
-                              L"FullWidthToggle", L"Dictation", L"TypingCandidates", L"AssociatedPhrases", L"InputWindow",
+                              L"FullWidthToggle", L"Dictation", L"AutomaticSpeech", L"TypingCandidates", L"AssociatedPhrases", L"InputWindow",
                               L"ZhuyinToEnglish", L"EnglishToZhuyin", L"ShowModeBadge"}) {
     if (auto toggle = toggles_.find(name); toggle != toggles_.end()) toggle->second.Toggled([update](auto&&, auto&&) { update(); });
   }
