@@ -2,13 +2,12 @@
 
 #include <algorithm>
 #include <cctype>
-#include <cmath>
 #include <string_view>
-#include <unordered_set>
 
 #include "common/TypingStats.h"
 #include "common/PhraseFile.h"
-#include "common/SharedPhrases.h"
+#include "controller/AssociatedSuggestions.h"
+#include "controller/PhraseIndex.h"
 #include "controller/LearningStore.h"
 #include "controller/Typing.h"
 #include "engines/japanese/JapaneseComposer.h"
@@ -222,101 +221,73 @@ bool Controller::handleReviewableCommit(const KeyEvent& event) {
 }
 
 std::string Controller::reviewText() const {
-  return review_ ? review_->sent : std::string{};
+  return review_ ? review_->sent() : std::string{};
 }
 
 void Controller::finishReview(bool applied) {
   if (!review_) return;
-  Review r = std::move(*review_);
+  auto review = std::move(*review_);
   review_.reset();
-  if (!r.choices.empty()) client_.hidePanel();
-  if (applied && r.confirming) {
-    r.original.replace(r.rawStart, r.length, r.choices[r.selected]);
-    r.sent.replace(r.sentStart, r.length, r.choices[r.selected]);
-    recentText_ = std::move(r.previous);
-    rememberCommitted(r.sent);
+  if (review.showing()) client_.hidePanel();
+  auto result = std::move(review).finish(applied);
+  if (result.corrected) {
+    recentText_ = std::move(result.previous);
+    rememberCommitted(*result.corrected);
   }
-  learn(r.original);
+  learn(result.learningText);
 }
 
 bool Controller::reviewKey(const KeyEvent& event, std::string& replacement) {
   replacement.clear();
   if (!review_ || japanese_ || romanized() || boBan() || !personal_ || isComposing() || choosing_ || associated_ ||
       CurrentMode(env_) != InputMode::kChinese || WritesSimplified(env_) ||
-      event.control || event.alt || event.win || std::chrono::steady_clock::now() >= review_->expires)
+      event.control || event.alt || event.win || review_->expired(CommitReview::Clock::now()))
     return false;
   shiftAlone_ = false;
-  auto& r = *review_;
-  r.confirming = false;
-  if (r.choices.empty()) {
-    if (!event.shift || event.key != Key::kBackspace) return false;
-    // Align once on demand. Spacing only inserts ASCII spaces, including at the left boundary.
-    size_t raw = 0, sent = 0;
-    std::string reading;
-    for (const auto& s : r.segments) {
-      if (r.original.compare(raw, s.text.size(), s.text) != 0) return false;
-      size_t start = sent;
-      for (size_t i = 0; i < s.text.size(); ++i) {
-        if (s.text[i] != ' ' && sent < r.sent.size() && r.sent[sent] == ' ') ++sent;
-        if (!i) start = sent;
-        if (sent >= r.sent.size() || r.sent[sent++] != s.text[i]) return false;
-      }
-      if (!s.reading.empty() && s.reading.front() != '_' && !s.text.empty() &&
-          s.reading.find(Composer::kAnyTone) == std::string::npos &&
-          s.reading.find(Reading::kOr) == std::string::npos &&
-          sent - start == s.text.size() && static_cast<unsigned char>(s.text.front()) >= 0x80) {
-        r.rawStart = raw;
-        r.sentStart = start;
-        r.length = s.text.size();
-        reading = s.reading;
-      }
-      raw += s.text.size();
-    }
-    if (reading.empty() || raw != r.original.size() || sent != r.sent.size()) return false;
-    for (const auto& u : env_.lm->getUnigrams(reading)) {
-      const auto& word = u.value();
-      if (word.empty() || word.size() > 256 || word == r.original.substr(r.rawStart, r.length) ||
-          std::find(r.choices.begin(), r.choices.end(), word) != r.choices.end()) continue;
-      r.choices.push_back(word);
-      if (r.choices.size() == 60) break;
-    }
-    if (r.choices.empty()) return false;
-  } else if (event.key == Key::kEscape) {
-    finishReview(false);
-    return true;
-  } else if (event.key == Key::kLeft || event.key == Key::kUp) {
-    r.selected = (r.selected + r.choices.size() - 1) % r.choices.size();
-  } else if (event.key == Key::kRight || event.key == Key::kDown) {
-    r.selected = (r.selected + 1) % r.choices.size();
-  } else {
-    if (event.key == Key::kCharacter && event.characters.size() == 1 &&
-        event.characters[0] >= '1' && event.characters[0] <= '6') {
-      size_t index = r.selected / 6 * 6 + event.characters[0] - '1';
-      if (index >= r.choices.size()) return true;
-      r.selected = index;
-    } else if (event.key != Key::kReturn) return false;
-    r.confirming = true;
-    replacement = r.sent;
-    replacement.replace(r.sentStart, r.length, r.choices[r.selected]);
-    return true;
+  auto lookup = [this](const std::string& reading) { return env_.lm->getUnigrams(reading); };
+  switch (review_->handle(event, lookup)) {
+    case CommitReview::Action::Cancel:
+      finishReview(false);
+      return true;
+    case CommitReview::Action::Confirm:
+      replacement = review_->replacement();
+      return true;
+    case CommitReview::Action::Ignore: return true;
+    case CommitReview::Action::PassThrough: return false;
+    case CommitReview::Action::Update:
+      client_.showPanel(review_->panel());
+      return true;
   }
-  PanelContent panel;
-  panel.showsProof = true;
-  panel.segments = {r.sent.substr(0, r.sentStart), r.choices[r.selected], r.sent.substr(r.sentStart + r.length)};
-  panel.doubtful = {false,false,false};
-  panel.activeSegment = 1;
-  size_t first = r.selected / 6 * 6;
-  panel.rows.emplace_back(r.choices.begin() + first, r.choices.begin() + std::min(first + 6, r.choices.size()));
-  panel.selection = r.selected % 6;
-  panel.labels = "123456";
-  if (r.choices.size() > 6)
-    panel.pageLabel = std::to_string(first / 6 + 1) + "/" + std::to_string((r.choices.size() + 5) / 6);
-  client_.showPanel(panel);
+  return false;
+}
+
+bool Controller::trySendReviewable(const std::string& text, const std::vector<Segment>& segments) {
+  if (!captureReview_ || segments.empty() || segments.size() > 64 || composer_->readingCount() > 64 ||
+      !pendingLearn_.empty() || text.size() > 1024 || composer_->hasPendingReading() || text != composer_->text())
+    return false;
+
+  const auto captured = CommitReview::Clock::now();
+  size_t bytes = 0;
+  for (const auto& segment : segments) bytes += segment.reading.size() + segment.text.size();
+  if (bytes > 4096) return false;
+
+  // The host can reset or deactivate synchronously in insertText. Transfer learning
+  // to the review and retire the composition first. Keep the outgoing text alive
+  // independently of both objects, since the callback can clear them.
+  const auto sent = composedText(text);
+  review_.emplace(text, sent, recentText_, segments, captured);
+  composer_->clear();
+  rememberCommitted(sent);  // A reset during insertion must leave the history empty.
+  insertText(sent);
   return true;
 }
 
+std::string Controller::composedText(const std::string& text) const {
+  return !japanese_ && env_.settings->flag(Setting::kCjkSpacing) ? CjkSpaced(text, recentText_) : text;
+}
+
 void Controller::sendComposed(const std::string& text) {
-  std::string sent = !japanese_ && env_.settings->flag(Setting::kCjkSpacing) ? CjkSpaced(text, recentText_) : text;
+  const auto sent = composedText(text);
   insertText(sent);
   rememberCommitted(sent);
 }
@@ -524,20 +495,6 @@ bool Controller::settleRefine() {
   return composer_->refine();  // nothing to rerank, or a composer that reranks only in refine()
 }
 
-namespace {
-std::string CangjieCode(char32_t cp) {
-  // Upper bits are the code point, low 25 bits are five little-endian letters.
-  static constexpr uint64_t table[] = {
-#include "../../data/cangjie5.inc"
-  };
-  auto it = std::lower_bound(std::begin(table), std::end(table), uint64_t(cp) << 25);
-  if (it == std::end(table) || (*it >> 25) != cp) return {};
-  std::string result;
-  for (auto bits = *it & 0x1ffffff; bits; bits >>= 5) result += char('a' - 1 + (bits & 31));
-  return result;
-}
-}  // namespace
-
 void Controller::endLookup() {
   if (!lookup_) return;
   lookup_.reset();
@@ -547,70 +504,33 @@ void Controller::endLookup() {
 bool Controller::lookupKey(const KeyEvent& event) {
   if (!lookup_) {
     auto text = ReadWholeFile(env_.userPhrasesPath);
-    PhraseLookup lookup;
-    std::unordered_map<char32_t, std::string> codes;
-    std::istringstream lines(text);
-    for (std::string line; std::getline(lines, line);) {
-      SharedPhrase phrase(line);
-      if (phrase.word.empty() || !phrase.zhuyin || !phrase.pinyin) continue;
-      for (size_t i = 0; i < phrase.word.size();) {
-        auto cp = NextCodePoint(phrase.word, i);
-        if (!codes.contains(cp)) codes.emplace(cp, CangjieCode(cp));
-      }
-      if (!phrase.shortcut.empty()) {
-        auto& matches = lookup.index[phrase.shortcut];
-        if (std::find(matches.begin(), matches.end(), phrase.word) == matches.end()) matches.push_back(phrase.word);
-      }
-    }
-    for (bool quick : {false, true}) {
-      for (auto& [key, words] : ShapePhrases(text, codes, quick)) {
-        auto joined = key;
-        std::erase(joined, '-');
-        auto& matches = lookup.index[joined];
-        for (const auto& word : words)
-          if (std::find(matches.begin(), matches.end(), word) == matches.end()) matches.push_back(word);
-      }
-    }
-    if (lookup.index.empty()) return false;
-    lookup_ = std::move(lookup);
+    auto index = BuildPhraseIndex(text);
+    if (index.empty()) return false;
+    lookup_.emplace(std::move(index));
     hidePanel();
-  } else if (event.control || event.alt || event.win || event.dead || event.key == Key::kEscape) {
-    endLookup();
-    return event.key == Key::kEscape;
-  } else if (event.key == Key::kBackspace) {
-    if (lookup_->keys.empty()) { endLookup(); return true; }
-    lookup_->keys.pop_back();
-    lookup_->selection = 0;
-  } else if (event.key == Key::kCharacter) {
-    auto key = Lowercase(event.characters);
-    if (key.size() != 1 || key[0] < 'a' || key[0] > 'z') { endLookup(); return false; }
-    if (lookup_->keys.size() < 64) lookup_->keys += key;
-    lookup_->selection = 0;
-  } else if (event.key == Key::kTab) {
-    ++lookup_->selection;
-  } else if (event.key != Key::kReturn && event.key != Key::kSpace) {
-    endLookup();
-    return false;
-  }
-  auto& state = *lookup_;
-  std::string marked = "詞庫 " + state.keys;
-  auto it = state.index.find(state.keys);
-  bool confirm = event.key == Key::kReturn || event.key == Key::kSpace;
-  if (it != state.index.end()) {
-    auto& matches = it->second;
-    state.selection %= matches.size();
-    auto word = matches[state.selection];
-    if (confirm) {
-      endLookup();
-      insertText(word);
-      rememberCommitted(word);
-      return true;
+  } else {
+    switch (lookup_->handle(event)) {
+      case PhraseLookup::Action::Cancel:
+        endLookup();
+        return true;
+      case PhraseLookup::Action::PassThrough:
+        endLookup();
+        return false;
+      case PhraseLookup::Action::Commit: {
+        auto word = lookup_->selected();
+        endLookup();
+        insertText(word);
+        rememberCommitted(word);
+        return true;
+      }
+      case PhraseLookup::Action::NoMatch:
+        client_.beep();
+        break;
+      case PhraseLookup::Action::Update:
+        break;
     }
-    marked += "  " + word;
-    if (matches.size() > 1) marked += "  " + std::to_string(state.selection + 1) + "/" + std::to_string(matches.size());
-  } else if (confirm) {
-    client_.beep();
   }
+  auto marked = lookup_->markedText();
   Composition shown;
   shown.text = marked;
   shown.caret = Utf16Length(marked);
@@ -1225,68 +1145,17 @@ void Controller::commitWithAssociated(const std::string& text) {
   roman_ = {};
   std::vector<std::string> phrases;
   const std::vector<Segment>& segments = composer_->segments();
-  // The last word, unless the text ends otherwise (in a syllable sent as its Zhuyin), or it is punctuation.
-  if (!boBan() && env_.settings->flag(Setting::kAssociatedPhrases) && !japanese_ && !segments.empty() && !segments.back().text.empty() &&
-      segments.back().reading[0] != '_' && text.ends_with(segments.back().text)) {
-    const Segment& last = segments.back();
-    // A syllable typed without a tone, or spelled as several, has no reading to look up, so then the
-    // phrases are those that start with the word's first character, in any reading.
-    size_t first = 0;
-    NextCodePoint(last.text, first);
-    std::vector<McBopomofo::AssociatedPhrasesV2::Phrase> found =
-        last.reading.find(Composer::kAnyTone) == std::string::npos && last.reading.find(Reading::kOr) == std::string::npos
-            ? env_.lm->findAssociatedPhrasesV2(last.text, McBopomofo::AssociatedPhrasesV2::SplitReadings(last.reading))
-            : env_.lm->findAssociatedPhrasesV2(last.text.substr(0, first), {});
-    std::unordered_set<std::string> seen;
-    for (const auto& phrase : found) {
-      if (phrase.value.size() > last.text.size() && phrase.value.starts_with(last.text)) {
-        std::string suffix = phrase.value.substr(last.text.size());
-        if (seen.insert(suffix).second) phrases.push_back(std::move(suffix));
-      }
-    }
-    // The table ranks the whole phrases by how common each is; the character model, with what
-    // the user typed, ranks what follows by how likely it is to follow this text. Dividing by
-    // len^0.35 keeps longer phrases from losing automatically to single-character suffixes.
-    if (env_.chars) {
-      std::vector<uint32_t> before = CharModel::CodePoints(text);
-      std::vector<std::pair<double, std::string>> scored;
-      for (std::string& phrase : phrases) {
-        uint32_t first = before.size() > 1 ? before[before.size() - 2] : CharModel::kBoundary;
-        uint32_t second = before.empty() ? CharModel::kBoundary : before.back();
-        std::vector<uint32_t> codePoints = CharModel::CodePoints(phrase);
-        double log10P = 0;
-        for (uint32_t next : codePoints) {
-          double p = env_.chars->probability(first, second, next);
-          if (env_.personal) p = env_.personal->blend(p, first, second, next);
-          log10P += std::log10(p);
-          first = second;
-          second = next;
-        }
-        double score = codePoints.empty() ? log10P : log10P / std::pow(static_cast<double>(codePoints.size()), 0.35);
-        scored.emplace_back(score, std::move(phrase));
-      }
-      std::stable_sort(scored.begin(), scored.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
-      for (size_t i = 0; i < scored.size(); i++) phrases[i] = std::move(scored[i].second);
-    }
+  if (!boBan() && env_.settings->flag(Setting::kAssociatedPhrases) && !japanese_) {
+    phrases = AssociatedSuggestions(text, segments, *env_.lm, env_.chars.get(), env_.personal.get());
   }
-  if (captureReview_ && phrases.empty() && !segments.empty() && segments.size() <= 64 &&
-      composer_->readingCount() <= 64 && pendingLearn_.empty() && text.size() <= 1024 &&
-      !composer_->hasPendingReading() && text == composer_->text()) {
-    Review r;
-    r.expires = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-    r.original = text;
-    r.previous = recentText_;
-    r.sent = env_.settings->flag(Setting::kCjkSpacing) ? CjkSpaced(text, recentText_) : text;
-    size_t bytes = 0;
-    for (const auto& s : segments) bytes += s.reading.size() + s.text.size();
-    if (bytes <= 4096) {
-      r.segments = segments;
-      review_ = std::move(r);
-    }
+  if (phrases.empty() && trySendReviewable(text, segments)) {
+    // A synchronous host callback may have started the next composition or a phrase lookup.
+    if (isComposing()) return;
+  } else {
+    sendComposed(text);
+    learn(std::exchange(pendingLearn_, "") + text);
+    composer_->clear();
   }
-  sendComposed(text);
-  if (!review_) learn(std::exchange(pendingLearn_, "") + text);
-  composer_->clear();
   commit();
   if (phrases.empty()) return;
   candidates_ = std::move(phrases);

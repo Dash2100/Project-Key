@@ -3,6 +3,7 @@
 // Usage: ControllerTest <path to data.txt>, with associated-phrases-v2.txt beside it
 #undef NDEBUG
 #include "common/SharedPhrases.h"
+#include "controller/AssociatedSuggestions.h"
 #include "SentenceModelFile.h"
 #include "TestDirectory.h"
 #include <algorithm>
@@ -385,7 +386,6 @@ int main(int argc, char** argv) {
   assert(titles(InputMenu(true, true, true, "1.2.3", true, true, true)) ==
          "✓簡體中文|✓全形|" + (kOnScreenKeyboardInMenu ? "✓" + keyboard : "") + "|更新到 1.2.3|設定…|編輯自訂詞…|編輯排除詞…|");
 
-  // 語音模型 台灣黑熊 without it downloaded becomes the Qwen3-ASR downloaded, as an install from before 台灣黑熊 has.
   for (int mask = 0; mask < 8; ++mask) {
     SpeechPreferences speech{false, mask & 1, (mask >> 1) & 1, (mask >> 2) & 1};
     for (bool automatic : {false, true, false}) {
@@ -410,6 +410,7 @@ int main(int argc, char** argv) {
     for (int invalid : {-1, 3}) assert(ResolveSpeechModel(invalid, mode, true, true) == -1);
   }
 
+  // 語音模型 台灣黑熊 without it downloaded becomes the Qwen3-ASR downloaded, as an install from before 台灣黑熊 has.
   {
     MemorySettings speech;
     KeepQwen3ASR(speech, [](int) { return false; });
@@ -437,6 +438,121 @@ int main(int argc, char** argv) {
   FakeClient client;
   Controller controller(env, client);
 
+  // A host may synchronously end the session while receiving a reviewable commit.
+  enum class Reentry { Reset, Deactivate, TypeAgain, Lookup };
+  const std::string reentryPhrases = TestRoot().string() + "/ControllerTest-reentry-phrases.txt";
+  auto checkReentrantCommit = [&](ProjectKey::Key key, Reentry action) {
+    struct ReentrantClient : FakeClient {
+      Controller* input = nullptr;
+      Reentry action = Reentry::Reset;
+      int inserts = 0;
+      void insertText(const std::string& text) override {
+        FakeClient::insertText(text);
+        if (++inserts != 1) return;
+        if (action == Reentry::TypeAgain) Type(*input, "t/6g4");
+        else if (action == Reentry::Lookup) {
+          KeyEvent lookup = Shifted(":");
+          lookup.control = true;
+          assert(input->handleKey(lookup));
+        }
+        else if (action == Reentry::Deactivate) input->deactivate();
+        else input->reset();
+      }
+    } host;
+    MemorySettings prefs;
+    prefs.set(Setting::kAssociatedPhrases, 0);
+    prefs.set(Setting::kRememberChoices, 1);
+    Environment local = env;
+    local.settings = &prefs;
+    local.personal = std::make_shared<PersonalModel>();
+    local.userPhrasesPath = reentryPhrases;
+    Controller input(local, host);
+    host.input = &input;
+    host.action = action;
+    Type(input, "t/6g4");
+    assert(input.handleReviewableCommit(Special(key)));
+    assert(host.inserts == 1 && !host.committed.empty() && input.reviewText().empty());
+    assert(input.isComposing() == (action == Reentry::TypeAgain || action == Reentry::Lookup));
+    PersonalModel expected;
+    expected.learn(host.committed);
+    assert(!expected.empty() && local.personal->counts() == expected.counts());
+  };
+  std::ofstream(reentryPhrases) << "東京 dong1-jing1 @key=tokyo\n";  // the phrase lookup opens only with phrases
+  for (auto key : {ProjectKey::Key::kReturn, ProjectKey::Key::kTab}) {
+    for (auto action : {Reentry::Reset, Reentry::Deactivate, Reentry::TypeAgain, Reentry::Lookup}) checkReentrantCommit(key, action);
+  }
+  std::filesystem::remove(reentryPhrases);
+
+  // Only an acknowledged proposal changes learning and the spaced history.
+  {
+    using ProjectKey::CommitReview;
+    using Action = CommitReview::Action;
+    struct Word { std::string value() const { return "乙丙"; } };
+    auto now = CommitReview::Clock::time_point{};
+    auto shortcut = Special(ProjectKey::Key::kBackspace);
+    shortcut.shift = true;
+    auto lookup = [](const std::string& reading) {
+      assert(reading == "a");
+      return std::vector<Word>(1);
+    };
+    for (bool applied : {false, true}) {
+      CommitReview review("X甲", "X 甲", "前", {{"X", ""}, {"甲", "a"}}, now);
+      assert(!review.expired(now) && review.expired(now + std::chrono::seconds(10)));
+      auto empty = [](const auto&) { return std::vector<Word>{}; };
+      assert(review.handle(shortcut, empty) == Action::PassThrough && !review.showing());
+      assert(review.handle(shortcut, lookup) == Action::Update);
+      assert(review.handle(Special(ProjectKey::Key::kReturn), lookup) == Action::Confirm);
+      assert(review.replacement() == "X 乙丙" && review.sent() == "X 甲");
+      auto result = std::move(review).finish(applied);
+      assert(result.learningText == (applied ? "X乙丙" : "X甲"));
+      assert(result.corrected.has_value() == applied);
+      auto duplicate = std::move(review).finish(true);
+      assert(!duplicate.corrected && duplicate.learningText.empty());
+      if (applied) assert(result.previous == "前" && *result.corrected == "X 乙丙");
+    }
+    CommitReview cancelled("甲", "甲", "", {{"甲", "a"}});
+    assert(cancelled.handle(shortcut, lookup) == Action::Update);
+    assert(cancelled.handle(Special(ProjectKey::Key::kReturn), lookup) == Action::Confirm);
+    assert(cancelled.handle(Special(ProjectKey::Key::kEscape), lookup) == Action::Cancel);
+    assert(!std::move(cancelled).finish(true).corrected);
+  }
+
+  // Review offsets count UTF-8 bytes in the original and spaced texts separately.
+  {
+    using ProjectKey::FindReviewTarget;
+    const std::vector<ProjectKey::Segment> parts = {{"甲", "a"}, {"X", ""}, {"乙", "b"}, {"。", "_punct"}};
+    auto target = FindReviewTarget("甲X乙。", " 甲 X 乙。", parts);
+    assert(target && target->reading == "b" && target->rawStart == 4 && target->sentStart == 7 && target->length == 3);
+    assert(!FindReviewTarget("甲X乙。", "甲 X 乙！", parts));
+    assert(!FindReviewTarget("甲X乙。", "甲 X 乙", parts));
+    assert(!FindReviewTarget("甲X乙。", "甲 X 乙。 ", parts));
+    assert(!FindReviewTarget("甲X乙", "甲 X 乙。", parts));
+    assert(!FindReviewTarget("甲X", "甲 X", {{"甲X", "a"}}));
+    assert(!FindReviewTarget("甲", "  甲", {{"甲", "a"}}));
+    auto fallback = FindReviewTarget("甲乙丙", "甲乙丙", {{"甲", "a"}, {"乙", "b*"}, {"丙", "c/d"}});
+    assert(fallback && fallback->reading == "a");
+  }
+
+  // The last review page can be partial. Unused digits must not confirm a choice.
+  {
+    ProjectKey::ReviewCandidates choices;
+    using Action = ProjectKey::ReviewCandidates::Action;
+    for (int i = 0; i <= 8; ++i) choices.add(std::to_string(i), "0");
+    choices.add("8", "0");
+    assert(choices.handle(Special(ProjectKey::Key::kLeft)) == Action::Update);
+    auto page = choices.panel("a原b", 1, 3);
+    assert(page.pageLabel == "2/2" && page.selection == 1 && page.rows.at(0).size() == 2);
+    assert(page.segments.at(1) == "8");
+    KeyEvent digit;
+    digit.characters = "3";
+    assert(choices.handle(digit) == Action::Ignore && choices.selected() == "8");
+    digit.characters = "1";
+    assert(choices.handle(digit) == Action::Confirm && choices.selected() == "7");
+    for (int i = 9; i <= 61; ++i) choices.add(std::to_string(i), "0");
+    assert(choices.full());
+    assert(choices.panel("a原b", 1, 3).pageLabel == "2/10");
+  }
+
   for (auto key : {ProjectKey::Key::kReturn, ProjectKey::Key::kTab}) {
     MemorySettings prefs;
     prefs.set(Setting::kAssociatedPhrases, 0);
@@ -455,6 +571,10 @@ int main(int argc, char** argv) {
     std::string replacement;
     assert(input.reviewKey(shortcut, replacement));
     assert(host.panelVisible && host.marked.empty() && replacement.empty());
+    const auto firstChoice = host.panel.segments.at(1);
+    assert(input.reviewKey(Special(ProjectKey::Key::kLeft), replacement));
+    assert(input.reviewKey(Special(ProjectKey::Key::kRight), replacement));
+    assert(host.panel.selection == 0 && host.panel.segments.at(1) == firstChoice);
     assert(input.reviewKey(Special(ProjectKey::Key::kReturn), replacement));
     assert(!replacement.empty() && replacement != host.committed);
     assert(local.personal->empty());
@@ -2884,6 +3004,11 @@ int main(int argc, char** argv) {
     Type(controller, "city");
     assert(controller.willHandleTab(false));
     assert(controller.handleKey(Special(ProjectKey::Key::kTab)) && Contains(client.marked, "京都"));
+    assert(controller.handleKey(Special(ProjectKey::Key::kTab)) && Contains(client.marked, "東京  1/2"));
+    assert(controller.handleKey(Special(ProjectKey::Key::kTab)));
+    assert(controller.handleKey(Special(ProjectKey::Key::kBackspace)));
+    assert(controller.handleKey(Special(ProjectKey::Key::kSpace)) && controller.isComposing());
+    assert(controller.handleKey(Shifted("Y")) && Contains(client.marked, "東京  1/2"));
     controller.setPersonalEnabled(false);
     assert(!controller.isComposing() && client.marked.empty());
     controller.setPersonalEnabled(true);
@@ -4752,6 +4877,28 @@ int main(int argc, char** argv) {
   Type(controller, "gj bj4");
   assert(client.marked == "輸入");
   assert(controller.handleKey(Special(ProjectKey::Key::kReturn)) && !client.panelVisible);
+  // Broad lookups can match unrelated words and multiple readings of the same suffix.
+  {
+    auto suffixes = ProjectKey::AssociatedSuffixes("輸入", {{"輸入", {}}, {"輸出法", {}}, {"輸入法", {}},
+        {"輸入法", {"other"}}, {"輸入中", {}}, {"輸入文字", {}}});
+    assert((suffixes == std::vector<std::string>{"法", "中", "文字"}));
+    ProjectKey::RankAssociatedSuffixes("輸入", suffixes, [](uint32_t first, uint32_t second, uint32_t next) {
+      if (next == U'字') {
+        assert(first == U'入' && second == U'文');
+        return 0.9;
+      }
+      assert(first == U'輸' && second == U'入');
+      return next == U'文' ? 0.9 : 0.1;
+    });
+    assert((suffixes == std::vector<std::string>{"文字", "法", "中"}));
+    auto suggest = [&](const std::string& reading) {
+      return ProjectKey::AssociatedSuggestions("輸入", {{"輸入", reading}}, *env.lm, nullptr, nullptr);
+    };
+    assert(suggest("_punct").empty());
+    assert(!suggest("a*").empty() && suggest("a*") == suggest("a/b"));
+    assert(ProjectKey::AssociatedSuggestions("輸入X", {{"輸入", "a*"}}, *env.lm, nullptr, nullptr).empty());
+  }
+
   // On, a row without digit labels offers what follows the word committed; Shift with a digit commits
   // one, as do a click and, when they pick, the keypad's digits.
   settings.set(Setting::kAssociatedPhrases, 1);

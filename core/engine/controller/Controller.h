@@ -11,12 +11,13 @@
 #include <chrono>
 #include <optional>
 #include <string>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
+#include "controller/CommitReview.h"
 #include "controller/DictationController.h"
 #include "controller/Environment.h"
+#include "controller/PhraseLookup.h"
 #include "engines/Composer.h"
 #include "engines/zhuyin/ZhuyinComposer.h"
 
@@ -215,11 +216,6 @@ class Controller {
   void flushDictation();
   std::string dictated_;
   bool handleKeyEvent(const KeyEvent& event);
-  struct PhraseLookup {
-    std::unordered_map<std::string, std::vector<std::string>> index;
-    std::string keys;
-    size_t selection = 0;
-  };
   std::optional<PhraseLookup> lookup_;
   bool lookupKey(const KeyEvent& event);
   void endLookup();
@@ -307,6 +303,9 @@ class Controller {
   // Text the composition put in the document, for what the user typed (Environment::personal).
   void learn(const std::string& committed);
   void rememberCommitted(const std::string& text);
+  // True when the review owns learning, even if the host already ended it.
+  bool trySendReviewable(const std::string& text, const std::vector<Segment>& segments);
+  std::string composedText(const std::string& text) const;
   // What a composition made, sent to the app and remembered as sent: in 中, spaced (Setting::kCjkSpacing), also
   // from the text it sent just before, while the caret has stayed after it. learn() takes it as the composition had it.
   void sendComposed(const std::string& text);
@@ -335,16 +334,7 @@ class Controller {
   Client& client_;  // output_
   DictationController dictation_;
   std::unique_ptr<IComposer> composer_;
-  struct Review {
-    std::chrono::steady_clock::time_point expires;
-    std::vector<Segment> segments;
-    std::string original, sent, previous;
-    size_t rawStart = 0, sentStart = 0, length = 0;
-    std::vector<std::string> choices;
-    size_t selected = 0;
-    bool confirming = false;
-  };
-  std::optional<Review> review_;
+  std::optional<CommitReview> review_;
   bool captureReview_ = false;
   bool choosing_ = false;
   std::vector<ZhuyinComposer::Correction> corrections_;
