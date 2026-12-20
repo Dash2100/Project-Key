@@ -451,6 +451,11 @@ void Controller::refresh() {
   if (showsProof && !choosing_) content.keyHint = hintApart ? env_.shiftTabKeycap : env_.tabKeycap;  // Tab sends it
   if (choosing_) {
     fillGrid(content);
+    if (auto* zh = zhuyinComposer(); zh && symbolReading_.empty() && notice_.empty() && !excludeConfirm_) {
+      if (auto span = activeSegment(); span && span->length &&
+          zh->canCorrect(span->start + (choosesFromEnd() ? span->length - 1 : 0)))
+        content.keyHint = "Shift+↵ 修正讀音";
+    }
     content.labels = SelectionKeys(*env_.settings);
     if (excludeConfirm_ || !notice_.empty()) {  // in the proof row, as the Tab hint is
       std::string text = excludeConfirm_ ? "按 " + env_.deleteKeycap + " 排除「" + candidates_[selection_] + "」，之後不再出現" : notice_;

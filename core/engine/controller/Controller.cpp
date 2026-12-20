@@ -235,6 +235,7 @@ void Controller::rememberCommitted(const std::string& text) {
 }
 
 void Controller::clearTransientState() {
+  corrections_.clear();
   lastJapaneseText_.clear();
   lastJapaneseKana_.clear();
   shiftAlone_ = false;
@@ -442,6 +443,8 @@ bool Controller::handleKeyEvent(const KeyEvent& original) {
     toast_.clear();
     toastHintShown_ = false;
   }
+  if ((!corrections_.empty() || (choosing_ && event.shift && event.key == Key::kReturn)) &&
+      handleCorrection(event)) return true;
   if (composer_->isEmpty()) {
     roman_ = {};
     // Before the composer is made, which is 中's again if 日 is left here.

@@ -798,7 +798,10 @@ std::optional<size_t> ZhuyinComposer::undoChoice() {
   auto word = std::find_if(segments_.begin(), segments_.end(), [&](const Segment& segment) {
     return segment.chosen && segment.start == choice.start && segment.length == choice.length;
   });
-  if (word == segments_.end()) return std::nullopt;
+  // An explicit single-character pick can be absorbed into a longer matching phrase.
+  if (word == segments_.end() &&
+      (choice.correctedReading.empty() || choice.start >= meta_.size() || !meta_[choice.start].locked ||
+       grid_.readings()[choice.start] != choice.correctedReading)) return std::nullopt;
   size_t cursor = grid_.cursor();
   grid_.setCursor(choice.start + choice.length);
   for (size_t i = 0; i < choice.length; i++) deleteReadingBeforeCursor();
@@ -1315,6 +1318,115 @@ bool ZhuyinComposer::forgetLearnedWord(const Segment& segment, const std::string
   return forgetChoice(segment, value, fromEnd);
 }
 
+bool ZhuyinComposer::canCorrect(size_t at) const {
+  return at < meta_.size() && !meta_[at].locked && !meta_[at].isMixed && !meta_[at].rawKeys.empty() &&
+         reading_.isEmpty() && pendingKeys_.empty();
+}
+
+std::vector<ZhuyinComposer::Correction> ZhuyinComposer::corrections(size_t at) const {
+  std::vector<Correction> result;
+  if (!canCorrect(at)) return result;
+  const auto* layout = reading_.keyboardLayout();
+  const auto original = grid_.readings()[at];
+  auto base = original;
+  if (base.ends_with('*')) base.pop_back();
+  auto bare = std::string(StripToneMarker(base));
+  auto encode = [&](const std::string& r) {
+    return layout->keySequenceFromSyllable(BopomofoSyllable::FromComposedString(r));
+  };
+  const auto keys = encode(base);
+  if (keys.empty() || keys.size() > 5) return result;
+  std::unordered_set<std::string> seen{original};
+  // At most 5 keys, 6 insertion points × 45 physical keys plus deletions, neighbours and tones.
+  constexpr size_t kMaxCorrectionReadings = 32;
+  size_t budget = 336, accepted = 0;
+  uint32_t previous = UINT32_MAX;
+  if (bigram_ && at && canCorrect(at - 1)) {
+    for (const auto& seg : segments_)
+      if (seg.start + seg.length == at) previous = bigram_->id(seg.text).value_or(UINT32_MAX);
+  }
+  auto offer = [&](const std::string& seq, bool tone) {
+    if (!budget || accepted >= kMaxCorrectionReadings || seq.empty()) return;
+    --budget;
+    auto syl = layout->syllableFromKeySequence(seq);
+    if (syl.isEmpty() || layout->keySequenceFromSyllable(syl) != seq) return;
+    auto r = syl.composedString();
+    if (StripToneMarker(r).empty() || !seen.insert(r).second) return;
+    auto words = lm_->getUnigrams(r);
+    if (words.empty()) return;
+    ++accepted;
+    // Reward words attested alongside the unchanged neighbour, without a sentence walk.
+    std::unordered_set<std::string> contextual;
+    for (int direction : {-1, 1}) {
+      if (direction < 0 && !at) continue;
+      size_t n = direction < 0 ? at - 1 : at + 1;
+      if (!canCorrect(n)) continue;
+      const auto& other = grid_.readings()[n];
+      auto pair = n < at ? other + "-" + r : r + "-" + other;
+      auto adjacent = wordIn(n, n + 1);
+      if (!adjacent || adjacent->first.empty()) continue;
+      for (const auto& u : lm_->getUnigrams(pair)) {
+        const auto& w = u.value();
+        const auto& a = adjacent->first;
+        if (n < at && w.starts_with(a)) contextual.insert(w.substr(a.size()));
+        if (n > at && w.ends_with(a)) contextual.insert(w.substr(0, w.size() - a.size()));
+      }
+    }
+    size_t first = result.size();
+    std::unordered_set<std::string> values;
+    for (const auto& u : words) {
+      auto points = CharModel::CodePoints(u.value());
+      if (points.size() != 1 || !CharModel::IsHan(points.front()) || !values.insert(u.value()).second) continue;
+      double score = previous == UINT32_MAX ? u.score() :
+          decoder_.wordScore(UINT32_MAX, previous, bigram_->id(u.value()).value_or(UINT32_MAX), u.score());
+      result.push_back({at, original, r, seq + (syl.hasToneMarker() ? "" : " "), u.value(), u.rawValue(),
+                        score + (tone ? 1.0 : 0.0) + (contextual.contains(u.value()) ? 3.0 : 0.0), revision_, cursor()});
+      if (values.size() == 32) break;
+    }
+    if (result.size() > first + 3) {
+      std::stable_sort(result.begin() + first, result.end(), [](const auto& a, const auto& b) { return a.score > b.score; });
+      result.resize(first + 3);
+    }
+  };
+  for (auto tone : {"", "ˊ", "ˇ", "ˋ", "˙"}) offer(encode(bare + tone), true);
+  // Physical US key positions, independent of the symbols assigned by the active layout.
+  constexpr std::string_view rows[] = {"1234567890-=", "qwertyuiop[]", "asdfghjkl;'", "zxcvbnm,./"};
+  constexpr int offsets[] = {0, 1, 2, 4};
+  for (size_t i = 0; i < keys.size(); ++i) {
+    offer(std::string(keys).erase(i, 1), false);
+    for (int y = 0; y < 4; ++y) {
+      auto x = rows[y].find(keys[i]);
+      if (x == std::string_view::npos) continue;
+      for (int row = std::max(0, y - 1); row <= std::min(3, y + 1); ++row) {
+        for (int col = 0; col < static_cast<int>(rows[row].size()); ++col) {
+          if (rows[row][col] != keys[i] && std::abs(4 * (static_cast<int>(x) - col) + offsets[y] - offsets[row]) <= 4)
+            offer(std::string(keys).replace(i, 1, 1, rows[row][col]), false);
+        }
+      }
+    }
+  }
+  // Interleave physical rows so a busy initial cannot exhaust the cap before the bottom row.
+  for (size_t col = 0; col < rows[0].size() && accepted < kMaxCorrectionReadings; ++col)
+    for (auto row : rows)
+      if (col < row.size())
+        for (size_t i = 0; i <= keys.size(); ++i) offer(std::string(keys).insert(i, 1, row[col]), false);
+  std::stable_sort(result.begin(), result.end(), [](const auto& a, const auto& b) { return a.score > b.score; });
+  if (result.size() > 48) result.resize(48);
+  return result;
+}
+
+bool ZhuyinComposer::correct(const Correction& item) {
+  if (item.revision != revision_ || item.cursor != cursor()) return false;
+  for (const auto& c : corrections(item.at)) {
+    if (c.original != item.original || c.reading != item.reading || c.word != item.word) continue;
+    auto old = wordIn(c.at, c.at + 1);
+    Segment segment{old ? old->first : "", c.original, c.at, 1, false};
+    fallbackWords_.reset();
+    return applyChoice(c.at, Candidate(c.reading, c.word, c.raw), segment, c.keys);
+  }
+  return false;
+}
+
 bool ZhuyinComposer::choose(const Segment& segment, const std::string& value, bool fromEnd) {
   fallbackWords_.reset();  // a pick teaches the user model, which the fallback's words follow
   auto insertLockedMixed = [&](size_t at, size_t eraseCount, MixedSlot mixed) {
@@ -1446,78 +1558,92 @@ bool ZhuyinComposer::choose(const Segment& segment, const std::string& value, bo
   // Case 2: a runner-up on a winning Zhuyin segment.
   if (chooseRunnerUp()) return true;
 
-  std::string displaced = segment.text;
   for (const auto& [start, candidate] : choices(segment, fromEnd)) {
     if (candidate.value != value) continue;
-    size_t length = std::count(candidate.reading.begin(), candidate.reading.end(), kSeparator) + 1;
-    std::string typed = grid_.readings()[start];
-    for (size_t i = start + 1; i < start + length; i++) typed += grid_.readingSeparator() + grid_.readings()[i];
-    Choice undo{start, length, {}, {}, {}};
-    for (size_t i = start; i < start + length; i++) {
-      undo.readings.push_back(grid_.readings()[i]);
-      undo.letters.push_back(typedLetters(i));
-      undo.metas.push_back(i < meta_.size() ? meta_[i] : SlotMeta{});
+    return applyChoice(start, candidate, segment);
+  }
+  return false;
+}
+
+bool ZhuyinComposer::applyChoice(size_t start, const Candidate& candidate, const Segment& segment,
+                                 const std::string& correctedKeys) {
+  const auto& value = candidate.value;
+  auto displaced = segment.text;
+  size_t length = std::count(candidate.reading.begin(), candidate.reading.end(), kSeparator) + 1;
+  std::string typed = grid_.readings()[start];
+  for (size_t i = start + 1; i < start + length; i++) typed += grid_.readingSeparator() + grid_.readings()[i];
+  Choice undo{start, length, {}, {}, {}};
+  for (size_t i = start; i < start + length; i++) {
+    undo.readings.push_back(grid_.readings()[i]);
+    undo.letters.push_back(typedLetters(i));
+    undo.metas.push_back(i < meta_.size() ? meta_[i] : SlotMeta{});
+  }
+  if (!correctedKeys.empty()) undo.correctedReading = candidate.reading;
+  if (typed != candidate.reading) {
+    replaceReadings(start, length, candidate.reading);
+    for (size_t i = 0; i < length && i < undo.metas.size() && start + i < meta_.size(); i++) {
+      meta_[start + i].rawKeys = correctedKeys.empty() ? undo.metas[i].rawKeys : correctedKeys;
+      meta_[start + i].toned = true;
+      meta_[start + i].overwritten = correctedKeys.empty() && undo.metas[i].overwritten;
     }
-    if (typed != candidate.reading) {
-      replaceReadings(start, length, candidate.reading);
-      for (size_t i = 0; i < length && i < undo.metas.size() && start + i < meta_.size(); i++) {
-        meta_[start + i].rawKeys = undo.metas[i].rawKeys;
-        meta_[start + i].toned = true;
-        meta_[start + i].overwritten = undo.metas[i].overwritten;
+  }
+  if (grid_.overrideCandidate(start, candidate)) {
+    for (size_t i = start; i < start + length && i < meta_.size(); i++) meta_[i].locked = true;
+    undoableChoices_.push_back(std::move(undo));
+    endReading();
+    runnerUps_.clear();
+    walk();
+    std::string previousReading, previousValue, hanContext = decoder_.hanBefore();
+    for (const Segment& before : segments_) {
+      if (before.start + before.length <= start) hanContext += before.text;
+      if (before.start + before.length == start) {
+        previousReading = before.reading;
+        previousValue = before.text;
       }
     }
-    if (grid_.overrideCandidate(start, candidate)) {
-      for (size_t i = start; i < start + length && i < meta_.size(); i++) meta_[i].locked = true;
-      undoableChoices_.push_back(std::move(undo));
-      endReading();
-      runnerUps_.clear();
-      walk();
-      std::string previousReading, previousValue, hanContext = decoder_.hanBefore();
-      for (const Segment& before : segments_) {
-        if (before.start + before.length <= start) hanContext += before.text;
-        if (before.start + before.length == start) {
-          previousReading = before.reading;
-          previousValue = before.text;
-        }
-      }
-      if (candidate.reading[0] == '_') return true;
-      bool isDefaultPick = (start == segment.start && length == segment.length && value == displaced);
-      if (isDefaultPick) return true;
-      if (userModel_) {
-        userModel_->observe(LatticeDecoder::UserKey(previousReading, previousValue, candidate.reading), value, Now());
-      }
-      if (userChoices_) {
-        const auto& gridR = grid_.readings();
-        std::string nextSyl = (start + length < gridR.size()) ? gridR[start + length] : "";
-        userChoices_->observe(hanContext, nextSyl, candidate.reading, value, displaced);
-        if (length == 1 && CharModel::CodePoints(value).size() == 1) {
-          if (!recentSinglePicks_.empty() && recentSinglePicks_.back().pos + 1 != start) {
-            recentSinglePicks_.clear();
-          }
-          recentSinglePicks_.push_back({start, candidate.reading, value});
-          if (recentSinglePicks_.size() > 4) recentSinglePicks_.erase(recentSinglePicks_.begin());
-          if (recentSinglePicks_.size() >= 2) {
-            std::string joinedReading, joinedWord;
-            for (size_t i = 0; i < recentSinglePicks_.size(); i++) {
-              if (i > 0) joinedReading += kSeparator;
-              joinedReading += recentSinglePicks_[i].reading;
-              joinedWord += recentSinglePicks_[i].word;
-            }
-            bool strongDict = false;
-            for (const auto& u : lm_->getUnigrams(joinedReading)) {
-              if (u.score() > -4.5) {
-                strongDict = true;
-                break;
-              }
-            }
-            userChoices_->learnNewWord(joinedReading, joinedWord, strongDict);
-          }
-        } else {
+    if (candidate.reading[0] == '_') return true;
+    bool isDefaultPick = (start == segment.start && length == segment.length && value == displaced);
+    if (correctedKeys.empty() && isDefaultPick) return true;
+    if (userModel_) {
+      userModel_->observe(LatticeDecoder::UserKey(previousReading, previousValue, candidate.reading), value, Now());
+    }
+    if (userChoices_) {
+      const auto& gridR = grid_.readings();
+      std::string nextSyl = (start + length < gridR.size()) ? gridR[start + length] : "";
+      userChoices_->observe(hanContext, nextSyl, candidate.reading, value, displaced);
+      if (length == 1 && CharModel::CodePoints(value).size() == 1) {
+        if (!recentSinglePicks_.empty() && recentSinglePicks_.back().pos + 1 != start) {
           recentSinglePicks_.clear();
         }
+        recentSinglePicks_.push_back({start, candidate.reading, value});
+        if (recentSinglePicks_.size() > 4) recentSinglePicks_.erase(recentSinglePicks_.begin());
+        if (recentSinglePicks_.size() >= 2) {
+          std::string joinedReading, joinedWord;
+          for (size_t i = 0; i < recentSinglePicks_.size(); i++) {
+            if (i > 0) joinedReading += kSeparator;
+            joinedReading += recentSinglePicks_[i].reading;
+            joinedWord += recentSinglePicks_[i].word;
+          }
+          bool strongDict = false;
+          for (const auto& u : lm_->getUnigrams(joinedReading)) {
+            if (u.score() > -4.5) {
+              strongDict = true;
+              break;
+            }
+          }
+          userChoices_->learnNewWord(joinedReading, joinedWord, strongDict);
+        }
+      } else {
+        recentSinglePicks_.clear();
       }
-      return true;
     }
+    return true;
+  }
+  if (!correctedKeys.empty()) {
+    replaceReadings(start, 1, undo.readings.front());
+    meta_[start] = std::move(undo.metas.front());
+    typed_[start] = std::move(undo.letters.front());
+    walk();
   }
   return false;
 }

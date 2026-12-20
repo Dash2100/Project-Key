@@ -966,6 +966,34 @@ int main(int argc, char** argv) {
   assert(controller.handleKey(Special(ProjectKey::Key::kEscape)));
   assert(client.marked.empty() && client.committed.size() == before);
 
+  {
+    Type(controller, "cl4");
+    assert(controller.handleKey(Special(ProjectKey::Key::kSpace)));
+    auto rows = client.panel.rows;
+    auto marked = client.marked;
+    auto repair = Special(ProjectKey::Key::kReturn);
+    repair.shift = true;
+    assert(controller.handleKey(repair));
+    assert(client.panel.segments.front().find("ㄏㄠˋ →") != std::string::npos);
+    assert(controller.handleKey(Special(ProjectKey::Key::kRight)));
+    assert(controller.handleKey(Special(ProjectKey::Key::kEscape)));
+    assert(client.panel.rows == rows && client.marked == marked);
+    assert(controller.handleKey(repair));
+    assert(controller.handleKey(Special(ProjectKey::Key::kReturn)));
+    assert(client.marked == "好");
+    assert(controller.handleKey(Special(ProjectKey::Key::kSpace)));
+    assert(controller.handleKey(repair));
+    assert(client.panel.segments.front() == "此音節沒有可用的讀音修正");
+    EscapeAll(controller, client);
+    Type(controller, "su3cl3");
+    assert(controller.handleKey(Special(ProjectKey::Key::kSpace)));
+    assert(controller.handleKey(repair));
+    auto shown = client.panel.segments.front();
+    assert(controller.handleKey(Special(ProjectKey::Key::kDown)));
+    assert(client.panel.segments.front() != shown);
+    EscapeAll(controller, client);
+  }
+
   // Nine columns: the rows are as wide, the panel says so, and the digits reach the ninth.
   settings.set(Setting::kGridColumns, 3);
   env.columnsSpannedBy = columnsOf;  // a column per two characters
@@ -1244,6 +1272,15 @@ int main(int argc, char** argv) {
     Controller controller(isolated, client);
     for (const auto& [value, layout] : layouts) {
       settings.set(Setting::kKeyboardLayout, value);
+      Type(controller, layout->keySequenceFromSyllable(BopomofoSyllable::FromComposedString("ㄏㄠˋ")));
+      assert(controller.handleKey(Special(ProjectKey::Key::kSpace)));
+      auto repair = Special(ProjectKey::Key::kReturn);
+      repair.shift = true;
+      assert(controller.handleKey(repair));
+      assert(client.panel.segments.front().find("ㄏㄠˋ → ㄏㄠˇ") != std::string::npos);
+      assert(controller.handleKey(Special(ProjectKey::Key::kReturn)));
+      assert(client.marked == "好");
+      EscapeAll(controller, client);
       for (const std::string& reading : syllables) {
         if ((value == 2 || value == 3) && loneKeys26[value - 2].count(reading)) continue;
         BopomofoSyllable syllable = BopomofoSyllable::FromComposedString(reading);

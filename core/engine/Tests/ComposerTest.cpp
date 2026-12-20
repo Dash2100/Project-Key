@@ -185,6 +185,36 @@ int main(int argc, char** argv) {
   assert(!lm->readingPrior("ㄓㄤˇ", "長").rare);
   assert(!lm->readingPrior("ㄉㄜ˙", "得").rare);
   assert(!lm->readingPrior("ㄉㄜ˙", "地").rare);
+  {
+    ProjectKey::ZhuyinComposer fix(lm);
+    assert(fix.typeKeys("su3cl4a87"));
+    auto before = fix.text();
+    auto options = fix.corrections(1);
+    auto good = std::find_if(options.begin(), options.end(), [](const auto& c) {
+      return c.reading == "ㄏㄠˇ" && c.word == "好";
+    });
+    assert(good != options.end() && fix.text() == before);
+    assert(fix.correct(*good) && fix.cursor() == 3 && fix.readingCount() == 3);
+    assert(fix.wordIn(1, 2)->second == "ㄏㄠˇ" && fix.corrections(1).empty());
+    assert(!fix.correct(*good));
+    assert(fix.undoChoice() && fix.text() == before);
+    assert(!fix.correct(*good));  // same text but a stale revision
+    auto check = [&](const char* keys, const char* reading, const char* word) {
+      fix.clear();
+      assert(fix.typeKeys(keys));
+      auto list = fix.corrections(0);
+      auto match = std::find_if(list.begin(), list.end(), [&](const auto& c) {
+        return c.reading == reading && c.word == word;
+      });
+      assert(match != list.end() && fix.correct(*match));
+      assert(fix.text() == word && fix.wordIn(0, 1)->second == reading);
+      assert(fix.typeKeys("su3") && fix.backspace() && fix.text() == word);
+    };
+    check("xl3", "ㄌㄧㄠˇ", "了");  // insert medial
+    check("xul3", "ㄌㄠˇ", "老");  // remove medial
+    check("xl3", "ㄏㄠˇ", "好");   // adjacent key
+    check("l3", "ㄏㄠˇ", "好");    // bottom-row insertion
+  }
   Composer composer(lm);
 
   // 我們把舊的程式重構成模組

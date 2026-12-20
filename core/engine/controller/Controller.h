@@ -18,6 +18,7 @@
 #include "controller/DictationController.h"
 #include "controller/Environment.h"
 #include "engines/Composer.h"
+#include "engines/zhuyin/ZhuyinComposer.h"
 
 namespace ProjectKey {
 
@@ -322,6 +323,9 @@ class Controller {
   DictationController dictation_;
   std::unique_ptr<IComposer> composer_;
   bool choosing_ = false;
+  std::vector<ZhuyinComposer::Correction> corrections_;
+  size_t correctionIndex_ = 0;
+  bool handleCorrection(const KeyEvent& event);
   size_t activeStart_ = 0;  // start reading of the segment being chosen
   size_t activeEnd_ = SIZE_MAX;  // where it ends, when only its part before the cursor is chosen
   std::vector<std::string> candidates_;

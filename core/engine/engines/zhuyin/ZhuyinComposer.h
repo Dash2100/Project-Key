@@ -43,6 +43,17 @@ class ZhuyinComposer final : public GridComposer {
                  const Formosa::Mandarin::BopomofoKeyboardLayout* layout =
                      Formosa::Mandarin::BopomofoKeyboardLayout::StandardLayout());
 
+  struct Correction {
+    size_t at;
+    std::string original, reading, keys, word, raw;
+    double score;
+    uint64_t revision;
+    size_t cursor;
+  };
+  bool canCorrect(size_t at) const;
+  std::vector<Correction> corrections(size_t at) const;
+  bool correct(const Correction& item);
+
   bool isEmpty() const override { return grid_.length() == 0 && reading_.isEmpty() && pendingKeys_.empty(); }
   bool hasPendingReading() const override { return !reading_.isEmpty(); }
   bool isReadingKey(char key) const override { return reading_.isValidKey(key); }
@@ -118,6 +129,8 @@ class ZhuyinComposer final : public GridComposer {
     bool locked = false;
   };
 
+  bool applyChoice(size_t start, const Candidate& candidate, const Segment& segment,
+                   const std::string& correctedKeys = {});
   struct SlotMeta {
     std::string rawKeys;  // empty for punctuation/emoji/literal barriers
     bool toned = false;
@@ -198,6 +211,7 @@ class ZhuyinComposer final : public GridComposer {
     size_t start = 0, length = 0;
     std::vector<std::string> readings, letters;
     std::vector<SlotMeta> metas;
+    std::string correctedReading = {};
   };
   std::vector<Choice> undoableChoices_;
 
