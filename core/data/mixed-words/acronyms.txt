@@ -110,3 +110,4 @@ C	lol	LOL
 C	readme	README
 C	esim	eSIM
 C	displayport	DisplayPort
+C	utf	UTF

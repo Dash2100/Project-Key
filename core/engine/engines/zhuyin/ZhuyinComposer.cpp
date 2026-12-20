@@ -2120,13 +2120,26 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
     }
     // A single initial (e-mail, x-ray) needs a complete word after it before it can outweigh ㄦ.
     bool initial = word[1] == '-' && word[0] >= 'a' && word[0] <= 'z';
+    bool hasWord = false;
+    bool acronym = false;
     for (size_t start = initial ? 2 : 0;;) {
       size_t end = word.find('-', start);
       std::string part = word.substr(start, end - start);
-      if (!englishOf(part, 0)) {
-        return live && !(initial && start == 2) && end == std::string::npos &&
+      if (!part.empty() && part.find_first_not_of("0123456789") == std::string::npos) {
+        // Keep ㄦ's single tone key after ordinary words (hello-6), but allow GPT-4.
+        if (part.size() == 1 && isToneKey(part[0]) && hasWord && !acronym) return false;
+        if (end == std::string::npos) return hasWord;
+        acronym = false;
+        start = end + 1;
+        continue;
+      }
+      auto resolved = englishOf(part, 0);
+      if (!resolved) {
+        return live && hasWord && end == std::string::npos &&
                part.find_first_not_of("abcdefghijklmnopqrstuvwxyz") == std::string::npos;
       }
+      hasWord = true;
+      acronym = resolved->find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ") == std::string::npos;
       if (end == std::string::npos) return true;
       start = end + 1;
     }
@@ -2180,6 +2193,11 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
           de.to = j;
           de.kind = EdgeKind::kEnglish;
           de.score = zhuyin ? -13.0 : (cap ? 0.35 : 0.05) + 0.03 * static_cast<double>(std::min<size_t>(j - i, 12));
+          // Keep a branded prefix (GPT) from outscoring the complete model name (GPT-4).
+          if (compound && (lastCh == '-' || (lastCh >= '0' && lastCh <= '9')) && mixedConfig_.mixedWords &&
+              mixedConfig_.mixedWords->officialCase(full.substr(0, full.find('-')))) {
+            de.score += 0.30;
+          }
           de.offerOnly = ending == DomainEnding::kOther;
           de.mixed.rawKeys = slice;
           de.mixed.pureEnglish = true;

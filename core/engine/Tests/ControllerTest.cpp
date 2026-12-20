@@ -5143,6 +5143,17 @@ int main(int argc, char** argv) {
       assert(typeAndReturn("hello-world next") == "hello-world next");
       assert(typeAndReturn("type-cji3") == "type-c我");
       assert(typeAndReturn("wi-fiji3") == "wi-fi我");
+      // A numeric segment can precede or follow a word. A lone tone after a regular word still closes ㄦ.
+      for (const char* word : {"covid-19", "iso-9001", "gpt-4", "utf-8", "64-bit", "3-day", "covid-19.com"}) {
+        assert(typeAndReturn(word) == word);
+      }
+      assert(typeAndReturn("ji3covid-19t86") == "我covid-19查");
+      assert(typeAndReturn("covid-19 next") == "covid-19 next");
+      engCtrl.reset();
+      Type(engCtrl, "gpt-4");
+      assert(engClient.marked == "gpt-4");
+      assert(engCtrl.handleKey(Special(ProjectKey::Key::kBackspace)) && engClient.marked == "gpt-");
+      assert(typeAndReturn("hello-4") == "hello二");
       assert(typeAndReturn("hello-6") == "hello而");
       assert(typeAndReturn("-6") == "而");
       engCtrl.reset();
