@@ -451,6 +451,7 @@ void Controller::refresh() {
   if (showsProof && !choosing_) content.keyHint = hintApart ? env_.shiftTabKeycap : env_.tabKeycap;  // Tab sends it
   if (choosing_) {
     fillGrid(content);
+    if (!corrections_.empty()) content.keyHint = "Enter 確認　Esc 返回";
     if (auto* zh = zhuyinComposer(); zh && symbolReading_.empty() && notice_.empty() && !excludeConfirm_) {
       if (auto span = activeSegment(); span && span->length &&
           zh->canCorrect(span->start + (choosesFromEnd() ? span->length - 1 : 0)))

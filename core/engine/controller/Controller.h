@@ -324,7 +324,15 @@ class Controller {
   std::unique_ptr<IComposer> composer_;
   bool choosing_ = false;
   std::vector<ZhuyinComposer::Correction> corrections_;
-  size_t correctionIndex_ = 0;
+  struct OriginalGrid {
+    std::vector<std::string> words;
+    int selection, firstRow;
+    bool expanded;
+    std::string notice;
+  };
+  OriginalGrid originalGrid_;
+  void closeCorrection();
+  void pickCorrection(int index);
   bool handleCorrection(const KeyEvent& event);
   size_t activeStart_ = 0;  // start reading of the segment being chosen
   size_t activeEnd_ = SIZE_MAX;  // where it ends, when only its part before the cursor is chosen

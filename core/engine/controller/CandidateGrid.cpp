@@ -128,67 +128,95 @@ bool Controller::handleJapaneseConversion(const KeyEvent& event) {
   return true;
 }
 
+void Controller::closeCorrection() {
+  if (corrections_.empty()) return;
+  corrections_.clear();
+  candidates_ = std::move(originalGrid_.words);
+  selection_ = originalGrid_.selection;
+  firstRow_ = originalGrid_.firstRow;
+  expanded_ = originalGrid_.expanded;
+  notice_ = std::move(originalGrid_.notice);
+  pack(candidates_, &rowStarts_, &columns_);
+}
+
+void Controller::pickCorrection(int index) {
+  if (index < 0 || index >= static_cast<int>(corrections_.size())) return;
+  auto item = corrections_[index];
+  closeCorrection();
+  env_.refines->cancelAndWait();
+  auto version = env_.userChoices ? env_.userChoices->version() : 0;
+  if (auto* zh = zhuyinComposer(); zh && zh->correct(item)) {
+    choosing_ = expanded_ = false;
+    notice_.clear();
+    roman_ = {};
+    zhuyinEdited_ = true;
+    if (env_.userChoices && env_.userChoices->version() != version) {
+      env_.userChoicesDirty = true;
+      SaveUserChoices(env_, false);
+    }
+  } else client_.beep();
+  refresh();
+}
+
 bool Controller::handleCorrection(const KeyEvent& event) {
   auto* zh = zhuyinComposer();
-  bool plain = !event.control && !event.alt && !event.win;
-  if (!choosing_ || !zh || !symbolReading_.empty() || !plain) {
-    if (!corrections_.empty()) notice_.clear();
-    corrections_.clear();
+  if (!choosing_ || !zh || !symbolReading_.empty() || event.control || event.alt || event.win) {
+    closeCorrection();
     return false;
   }
   const bool vertical = env_.settings->flag(Setting::kVertical);
   const Key previous = vertical ? Key::kUp : Key::kLeft, next = vertical ? Key::kDown : Key::kRight;
   const Key earlier = vertical ? Key::kLeft : Key::kUp, later = vertical ? Key::kRight : Key::kDown;
-  auto segment = activeSegment();
   if (corrections_.empty() || event.key == earlier || event.key == later) {
+    auto segment = activeSegment();
+    std::vector<ZhuyinComposer::Correction> options;
     if (segment && segment->length) {
       size_t at = segment->start + (choosesFromEnd() ? segment->length - 1 : 0);
       if (!corrections_.empty()) {
         size_t offset = corrections_.front().at - segment->start;
         at = segment->start + (offset + (event.key == earlier ? segment->length - 1 : 1)) % segment->length;
       }
-      auto options = zh->corrections(at);
-      if (options.empty() && !corrections_.empty()) {
-        client_.beep();
-        return true;
-      }
-      corrections_ = std::move(options);
-    } else corrections_.clear();
-    correctionIndex_ = 0;
+      options = zh->corrections(at);
+    }
     excludeConfirm_ = false;
-    if (corrections_.empty()) {
-      notice_ = "此音節沒有可用的讀音修正";
+    if (options.empty()) {
+      if (corrections_.empty()) notice_ = "此音節沒有可用的讀音修正";
+      else client_.beep();
       refresh();
       return true;
     }
+    if (corrections_.empty())
+      originalGrid_ = {std::move(candidates_), selection_, firstRow_, expanded_, std::move(notice_)};
+    corrections_ = std::move(options);
+    candidates_.clear();
+    for (const auto& item : corrections_) candidates_.push_back(item.word + " " + item.reading);
+    pack(candidates_, &rowStarts_, &columns_);
+    selection_ = firstRow_ = 0;
+    expanded_ = false;
+    const auto& item = corrections_.front();
+    notice_ = "修正讀音　原音 " + item.original;
+    if (segment->length > 1)
+      notice_ += "　" + std::string(vertical ? "←→" : "↑↓") + " 切換音節 " +
+                 std::to_string(item.at - segment->start + 1) + "/" + std::to_string(segment->length);
   } else if (event.key == previous || event.key == next) {
-    correctionIndex_ = (correctionIndex_ + (event.key == previous ? corrections_.size() - 1 : 1)) % corrections_.size();
-  } else {
-    auto item = corrections_[correctionIndex_];
-    corrections_.clear();
-    notice_.clear();
-    if (event.key == Key::kReturn) {
-      env_.refines->cancelAndWait();
-      auto version = env_.userChoices ? env_.userChoices->version() : 0;
-      if (zh->correct(item)) {
-        choosing_ = expanded_ = false;
-        roman_ = {};
-        zhuyinEdited_ = true;
-        if (env_.userChoices && env_.userChoices->version() != version) {
-          env_.userChoicesDirty = true;
-          SaveUserChoices(env_, false);
-        }
-      } else client_.beep();
-    } else if (event.key != Key::kEscape) return false;
-    refresh();
+    int count = static_cast<int>(candidates_.size());
+    selection_ = (selection_ + (event.key == previous ? count - 1 : 1)) % count;
+  } else if (event.key == Key::kReturn) {
+    pickCorrection(selection_);
     return true;
+  } else if (event.key == Key::kEscape) {
+    closeCorrection();
+  } else if (event.key == Key::kPageUp || event.key == Key::kPageDown || event.key == Key::kSpace) {
+    int rows = static_cast<int>(rowStarts_.size());
+    selection_ = rowStarts_[(rowOf(selection_) + (event.key == Key::kPageUp ? rows - 1 : 1)) % rows];
+  } else if (int column = selectionKey(event); column >= 0) {
+    int row = rowOf(selection_), index = rowStarts_[row] + column;
+    if (index < rowEnd(row)) pickCorrection(index);
+    return true;
+  } else {
+    closeCorrection();
+    return false;
   }
-  const auto& item = corrections_[correctionIndex_];
-  std::string position;
-  if (segment && segment->length > 1)
-    position = std::string(vertical ? "←→" : "↑↓") + "音節 " + std::to_string(item.at - segment->start + 1) + "  ";
-  notice_ = position + item.original + " → " + item.reading + "  " + item.word + (vertical ? "  ↑↓ " : "  ←→ ") +
-            std::to_string(correctionIndex_ + 1) + "/" + std::to_string(corrections_.size()) + "  ↵ 套用 Esc 取消";
   refresh();
   return true;
 }
@@ -539,7 +567,7 @@ std::optional<Segment> Controller::activeSegment() const {
 }
 
 void Controller::startChoosingAt(size_t start, bool render, const std::string& promoted) {
-  corrections_.clear();
+  closeCorrection();
   // Opening the list often follows a walk (a pick, Down), and refine() waits while choosing: without this the
   // list would be of the unreranked sentence, and change under the user once it closed. Only a reranked
   // composition ranks its words by the sentence model, with the cache its rerank filled.
@@ -826,7 +854,7 @@ bool Controller::scrollCandidates(int rows) {
 }
 
 void Controller::pick(int index, bool moveOn) {
-  corrections_.clear();
+  if (!corrections_.empty()) return pickCorrection(index);
   env_.refines->cancelAndWait();  // it learns the pick
   if (romanCandidate(index)) {
     sendRoman(candidates_[index], true);

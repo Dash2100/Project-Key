@@ -974,7 +974,9 @@ int main(int argc, char** argv) {
     auto repair = Special(ProjectKey::Key::kReturn);
     repair.shift = true;
     assert(controller.handleKey(repair));
-    assert(client.panel.segments.front().find("ㄏㄠˋ →") != std::string::npos);
+    assert(client.panel.segments.front() == "修正讀音　原音 ㄏㄠˋ");
+    assert(client.panel.rows.front().front() == "好 ㄏㄠˇ");
+    assert(client.panel.rows != rows && client.panel.selection == 0);
     assert(controller.handleKey(Special(ProjectKey::Key::kRight)));
     assert(controller.handleKey(Special(ProjectKey::Key::kEscape)));
     assert(client.panel.rows == rows && client.marked == marked);
@@ -1277,8 +1279,10 @@ int main(int argc, char** argv) {
       auto repair = Special(ProjectKey::Key::kReturn);
       repair.shift = true;
       assert(controller.handleKey(repair));
-      assert(client.panel.segments.front().find("ㄏㄠˋ → ㄏㄠˇ") != std::string::npos);
-      assert(controller.handleKey(Special(ProjectKey::Key::kReturn)));
+      assert(client.panel.rows.front().front() == "好 ㄏㄠˇ");
+      if (value == 0) controller.clickCandidate(0, 0);
+      else if (value == 1) assert(controller.handleKey(Press("1")));
+      else assert(controller.handleKey(Special(ProjectKey::Key::kReturn)));
       assert(client.marked == "好");
       EscapeAll(controller, client);
       for (const std::string& reading : syllables) {

@@ -235,7 +235,7 @@ void Controller::rememberCommitted(const std::string& text) {
 }
 
 void Controller::clearTransientState() {
-  corrections_.clear();
+  closeCorrection();
   lastJapaneseText_.clear();
   lastJapaneseKana_.clear();
   shiftAlone_ = false;
