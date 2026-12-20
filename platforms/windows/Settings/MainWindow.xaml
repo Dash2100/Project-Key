@@ -512,7 +512,7 @@
             <HyperlinkButton Content="PRIVACY.md" NavigateUri="https://github.com/KoukeNeko/Project-Key/blob/main/PRIVACY.md" />
           </tk:SettingsCard>
           <tk:SettingsCard x:Name="Translated68" Header="授權">
-            <TextBlock Text="MIT" />
+            <TextBlock Text="MITNC-1.0" />
           </tk:SettingsCard>
           <tk:SettingsCard x:Name="Translated69" Header="引擎與詞庫">
             <HyperlinkButton Content="McBopomofo" NavigateUri="https://github.com/openvanilla/McBopomofo" />

@@ -17,7 +17,7 @@ BEGIN
       VALUE "ProductName", "Project Key"
       VALUE "FileVersion", "0.20.0"
       VALUE "ProductVersion", "0.20.0"
-      VALUE "LegalCopyright", "MIT License"
+      VALUE "LegalCopyright", "MIT + NO CLAUDE License (MITNC-1.0)"
     END
   END
   BLOCK "VarFileInfo"

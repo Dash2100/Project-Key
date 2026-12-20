@@ -2100,7 +2100,7 @@ void Activate(GtkApplication* app) {
     }), g_object_get_data(G_OBJECT(dialog), "report"));
     adw_dialog_present(dialog, GTK_WIDGET(row));
   }), nullptr);
-  adw_preferences_group_add(ADW_PREFERENCES_GROUP(credits), InfoRow("授權", &value, "MIT"));
+  adw_preferences_group_add(ADW_PREFERENCES_GROUP(credits), InfoRow("授權", &value, "MITNC-1.0"));
   GtkWidget* repo = adw_action_row_new();
   adw_preferences_row_set_title(ADW_PREFERENCES_ROW(repo), "GitHub");
   GtkWidget* project = gtk_link_button_new_with_label(kRepository, "KoukeNeko/Project-Key");

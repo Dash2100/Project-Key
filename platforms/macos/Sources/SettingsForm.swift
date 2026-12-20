@@ -1396,7 +1396,7 @@ struct SettingsForm: View {
         LabeledContent(ui("隱私權政策")) {
           Link("PRIVACY.md", destination: URL(string: "https://github.com/KoukeNeko/Project-Key/blob/main/PRIVACY.md")!)
         }
-        LabeledContent(ui("授權"), value: "MIT")
+        LabeledContent(ui("授權"), value: "MITNC-1.0")
         LabeledContent(ui("引擎與詞庫")) {
           Link("McBopomofo", destination: URL(string: "https://github.com/openvanilla/McBopomofo")!)
         }

@@ -227,13 +227,15 @@ build_gentoo() {
   echo projectkey >"$overlay/profiles/repo_name"
   printf 'masters = gentoo\nthin-manifests = true\n' >"$overlay/metadata/layout.conf"
   tar -C "$src" --exclude=.git -cf "$pkg/files/source.tar" .
+  # Not in the Gentoo tree, so the overlay ships it and the emerge below accepts it.
+  mkdir -p "$overlay/licenses" && cp "$src/LICENSE" "$overlay/licenses/MITNC-1.0"
   cat >"$pkg/fcitx5-projectkey-$gentoo_version.ebuild" <<'EBUILD'
 EAPI=8
 inherit cmake xdg
 
 DESCRIPTION="Project Key Zhuyin input method for Fcitx 5"
 HOMEPAGE="https://github.com/KoukeNeko/Project-Key"
-LICENSE="MIT CC-BY-SA-4.0 LGPL-2.1+ Unicode-3.0 Apache-2.0"
+LICENSE="MITNC-1.0 CC-BY-SA-4.0 LGPL-2.1+ Unicode-3.0 Apache-2.0"
 SLOT="0"
 KEYWORDS="amd64 arm64"
 
@@ -268,7 +270,7 @@ src_install() {
 EBUILD
   chmod -R a+rX "$overlay"
   step "透過 Portage 建置並安裝 Project Key"
-  as_root 'PORTDIR_OVERLAY="$1" emerge --ask=n --usepkg-exclude=app-i18n/fcitx5-projectkey "$2"' "$overlay" "=app-i18n/fcitx5-projectkey-$gentoo_version"
+  as_root 'PORTDIR_OVERLAY="$1" ACCEPT_LICENSE=MITNC-1.0 emerge --ask=n --usepkg-exclude=app-i18n/fcitx5-projectkey "$2"' "$overlay" "=app-i18n/fcitx5-projectkey-$gentoo_version"
 }
 
 build_arch() {
