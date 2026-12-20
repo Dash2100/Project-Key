@@ -24,6 +24,7 @@ done
 # IMKControllerTest loads the dictionaries beside its executable, as the app does in Resources.
 ln -sf "$PWD/$MCB/Source/Data/data.txt" $BUILD/data.txt
 ln -sf "$PWD/../../core/data/english-words.txt" "$BUILD/english-words.txt"
+ln -sfn "$PWD/../../core/data/mixed-words" "$BUILD/mixed-words"
 # shellcheck disable=SC2086
 c++ $CXXFLAGS $IME_CXXFLAGS -fobjc-arc $ENGINE $IME_SPEECH Sources/CandidatePanel.mm Sources/OnScreenKeyboardPanel.mm Sources/SettingsWindow.mm Sources/InputController.mm Tests/IMKControllerTest.mm $LIBS \
   $STORAGE_LINK -framework Cocoa -framework QuartzCore -framework InputMethodKit -framework Carbon -framework ApplicationServices -framework Accelerate -framework IOKit -framework UserNotifications -o $BUILD/IMKControllerTest
