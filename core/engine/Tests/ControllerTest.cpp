@@ -1206,6 +1206,55 @@ int main(int argc, char** argv) {
   }
   settings.remove(Setting::kKeyboardLayout);
 
+  // Every syllable in the dictionary, typed with each Zhuyin layout's own keys (Space for the first tone), becomes
+  // one of its characters. In 許氏 and 倚天 26 鍵 a key alone reads as its other symbol (m is ㄢ, not ㄇ; e is ㄧ,
+  // not ㄝ), so those syllables cannot be typed there.
+  {
+    using Formosa::Mandarin::BopomofoKeyboardLayout;
+    using Formosa::Mandarin::BopomofoSyllable;
+    std::set<std::string> syllables;
+    std::ifstream data(argv[1]);
+    for (std::string line; std::getline(data, line);) {
+      std::string reading = line.substr(0, line.find(' '));
+      BopomofoSyllable syllable = BopomofoSyllable::FromComposedString(reading);
+      // Not a tone mark alone (ˇ is in the dictionary as itself).
+      if (reading.find('-') == std::string::npos && syllable.composedString() == reading &&
+          (syllable.hasConsonant() || syllable.hasMiddleVowel() || syllable.hasVowel())) {
+        syllables.insert(reading);
+      }
+    }
+    assert(syllables.size() > 1000);
+    const std::set<std::string> loneKeys26[] = {
+        {"ㄇ", "ㄋ", "ㄌ", "ㄍ", "ㄎ", "ㄏ", "ㄐ", "ㄑ", "ㄒ", "ㄝ", "ㄝˋ", "ㄟ", "ㄟˋ", "ㄥ"},  // 許氏
+        {"ㄆ", "ㄇ", "ㄊ", "ㄋ", "ㄌ", "ㄏ", "ㄐ", "ㄑ", "ㄒ", "ㄝ", "ㄝˋ", "ㄟ", "ㄟˋ"},        // 倚天 26 鍵
+    };
+    const std::pair<int, const BopomofoKeyboardLayout*> layouts[] = {
+        {0, BopomofoKeyboardLayout::StandardLayout()}, {1, BopomofoKeyboardLayout::ETenLayout()},
+        {2, BopomofoKeyboardLayout::HsuLayout()},      {3, BopomofoKeyboardLayout::ETen26Layout()},
+        {4, BopomofoKeyboardLayout::IBMLayout()}};
+    MemorySettings settings;
+    Environment isolated;
+    isolated.lm = env.lm;
+    isolated.settings = &settings;
+    isolated.userModel = ProjectKey::NewUserModel();
+    isolated.columnsSpannedBy = Span;
+    FakeClient client;
+    Controller controller(isolated, client);
+    for (const auto& [value, layout] : layouts) {
+      settings.set(Setting::kKeyboardLayout, value);
+      for (const std::string& reading : syllables) {
+        if ((value == 2 || value == 3) && loneKeys26[value - 2].count(reading)) continue;
+        BopomofoSyllable syllable = BopomofoSyllable::FromComposedString(reading);
+        Type(controller, layout->keySequenceFromSyllable(syllable) + (syllable.hasToneMarker() ? "" : " "));
+        auto unigrams = env.lm->getUnigrams(reading);
+        bool typed = std::any_of(unigrams.begin(), unigrams.end(), [&](const auto& u) { return u.value() == client.marked; });
+        if (!typed) std::fprintf(stderr, "layout %d: %s typed %s\n", value, reading.c_str(), client.marked.c_str());
+        assert(typed);
+        EscapeAll(controller, client);
+      }
+    }
+  }
+
   // Other shortcuts, unmapped Ctrl+Shift+<, and Ctrl+Alt / Ctrl+Win chords commit and pass through.
   KeyEvent ctrlAltComma = control(",");
   ctrlAltComma.alt = true;
