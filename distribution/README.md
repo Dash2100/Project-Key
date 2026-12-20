@@ -21,8 +21,4 @@ its notes in `release-notes/vX.Y.Z-beta.1.md`. The workflow builds it the same w
 pre-release, and leaves out the apt and dnf repositories, the Homebrew tap and the Scoop bucket, so nobody gets it
 without choosing to download it. It has no `.deb` or `.rpm` files.
 
-The Linux release includes `platforms/linux/install.sh`. On Gentoo it creates a temporary Portage overlay
-from the release source and reads the package version from `platforms/linux/CMakeLists.txt`.
-Run `sh platforms/linux/test-gentoo.sh` to check the generated ebuild offline. For an installation test,
-follow the [Linux instructions](../platforms/linux/README.md#安裝與移除) on Gentoo and verify that
-Fcitx 5 loads the addon before removing the package.
+Run `sh platforms/linux/test-gentoo.sh` to check the Gentoo ebuild offline.
