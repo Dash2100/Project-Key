@@ -453,8 +453,8 @@ public sealed partial class MainWindow : Window {
     CustomSelectionKeys.TextChanged += (_, _) => {
       string keys = CustomSelectionKeys.Text;
       string? error = keys.Length == 0 ? null : SelectionKeysError(keys);
-      CustomSelectionKeysCard.Description = error is null ? null
-          : new TextBlock { Text = error, Foreground = (Brush)Application.Current.Resources["SystemFillColorCriticalBrush"] };
+      if (error is null) CustomSelectionKeysCard.ClearValue(CommunityToolkit.WinUI.Controls.SettingsCard.DescriptionProperty);
+      else CustomSelectionKeysCard.Description = new TextBlock { Text = error, Foreground = (Brush)Application.Current.Resources["SystemFillColorCriticalBrush"] };
       if (keys.Length == 0 || error is not null) return;
       using RegistryKey key = Registry.CurrentUser.CreateSubKey(Key);
       key.SetValue("CustomSelectionKeys", keys, RegistryValueKind.String);
@@ -1344,7 +1344,7 @@ public sealed partial class MainWindow : Window {
       foreach (string dir in Directory.Exists(addOn.Folder) ? Directory.GetDirectories(addOn.Folder) : []) {
         File.Delete(Path.Combine(dir, "models-version.txt"));
       }
-      SendToServer(11);  // Protocol.h: Request::kReloadModels, which reloads the advanced and speech models too
+      await SendToServer(11);  // Protocol.h: Request::kReloadModels, which reloads the advanced and speech models too
       for (int attempt = 0; ; attempt++) {
         try {
           if (Directory.Exists(addOn.Folder)) Directory.Delete(addOn.Folder, true);
@@ -1453,7 +1453,7 @@ public sealed partial class MainWindow : Window {
         throw;
       }
       if (Directory.Exists(previous)) Directory.Delete(previous, true);
-      SendToServer(11);  // Protocol.h: Request::kReloadModels
+      await SendToServer(11);  // Protocol.h: Request::kReloadModels
       releasesOf.Card.Content = releasesOf.Around(releasesOf.Installed());
     } catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException
                                     or UnauthorizedAccessException or InvalidDataException) {
@@ -2199,7 +2199,7 @@ public sealed partial class MainWindow : Window {
       }
     }
     // Deletions go through the engine's code; false, with the message shown, when a file could not be written.
-    bool forget(IEnumerable<LearnedChoice> forgotten, IEnumerable<LearnedTyped> forgottenTyped) {
+    bool forget(List<LearnedChoice> forgotten, List<LearnedTyped> forgottenTyped) {
       string choiceLines = string.Join("\n", forgotten.Select(c => $"{(c.Pinyin ? 1 : 0)}\t{c.Reading}\t{c.Word}"));
       string typedLines = string.Join("\n", forgottenTyped.Select(t => t.Triple));
       bool done;

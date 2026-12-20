@@ -107,7 +107,7 @@ class JapaneseContext {
       for (; lo < count; ++lo) {
         const char* at = records + lo * stride_;
         if (Read(at, 8) != hash) return;
-        uint32_t data = Read(at + 8, 4);
+        uint32_t data = static_cast<uint32_t>(Read(at + 8, 4));
         Entry entry{data & 4095, (data >> 12) & 4095, data >> 24, true};
         if (entry.left >= size_ || entry.right >= size_) continue;
         if (hasLexicalCosts()) entry.lexical = static_cast<int16_t>(Read(at + 12, 2));

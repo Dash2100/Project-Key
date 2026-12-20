@@ -102,7 +102,7 @@ if ($Llama) {
     '-DCMAKE_C_COMPILER=clang', '-DCMAKE_CXX_COMPILER=clang++', '-DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod'
   } else { '-DGGML_AVX=ON', '-DGGML_AVX2=ON', '-DGGML_FMA=ON', '-DGGML_F16C=ON' }
   Invoke-Native cmake -S $Llama -B $LlamaBuild -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF `
-    -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DGGML_NATIVE=OFF @LlamaCpu `
+    -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DGGML_NATIVE=OFF -DGGML_CCACHE=OFF @LlamaCpu `
     -DGGML_OPENMP=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_CURL=OFF `
     -DLLAMA_BUILD_MTMD=ON -DMTMD_VIDEO=OFF
   # mtmd, llama.cpp's audio input, for the speech model (core/engine/speech/SpeechModel.h); the microphone
