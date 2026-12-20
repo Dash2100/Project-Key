@@ -28,7 +28,7 @@
 | --- | --- |
 | macOS 13 以上（Apple 晶片） | 下載 [`.pkg` 安裝程式][release]，或執行 `brew install --cask koukeneko/tap/project-key` |
 | Windows 10 1903 以上（x64／ARM64） | 下載[對應架構的 `setup.exe`][release]，或使用 [Scoop](#windows-scoop) 安裝 |
-| Linux（Fcitx5） | Debian、Ubuntu、Fedora、openSUSE、Arch 及其衍生版可使用下方指令 |
+| Linux（Fcitx5） | Debian、Ubuntu、Fedora、openSUSE、Arch、Gentoo 及其衍生版可使用下方指令 |
 
 **iOS 版仍在開發中，尚無可用版本。**
 
