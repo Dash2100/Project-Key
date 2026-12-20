@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -34,9 +35,13 @@ class UserChoices {
   bool load(const std::string& path);
   bool save(const std::string& path) const;
   void clear();
-  bool empty() const { return entries_.empty(); }
+  void shareWith(const std::shared_ptr<UserChoices>& peer) { if (peer_.lock() != peer) peer_ = peer; }
+  bool empty() const {
+    auto peer = peer_.lock();
+    return entries_.empty() && (!peer || peer->entries_.empty());
+  }
   size_t size() const { return entries_.size(); }
-  uint64_t version() const { return version_; }
+  uint64_t version() const { auto peer = peer_.lock(); return version_ + (peer ? peer->version_ : 0); }
 
   // Records a user candidate choice:
   // - Single Han chars require 2-char Han left context or sentence-initial `^><nextSyllable>`
@@ -72,6 +77,8 @@ class UserChoices {
   std::vector<std::string> recentNewWords(size_t limit = 32, int64_t day = Today()) const;
 
  private:
+  std::weak_ptr<UserChoices> peer_;
+  std::vector<std::string> localNewWords(const std::string& reading, int64_t day) const;
   static double DecayedWeight(const Entry& entry, int64_t day);
   static bool ContainsFunctionWord(const std::string& word);
   static std::string BuildContextKey(const std::string& hanBefore, const std::string& nextSyllable, bool isSingleChar);
@@ -86,6 +93,7 @@ class UserChoices {
   // Secondary indexes keyed by reading for O(1) hot-path lookups.
   std::unordered_map<std::string, std::vector<std::string>> newWordsByReading_;
   std::unordered_map<std::string, std::vector<std::string>> wordsByReading_;
+  std::unordered_map<std::string, std::vector<std::string>> toneless_;
   uint64_t version_ = 0;
 };
 

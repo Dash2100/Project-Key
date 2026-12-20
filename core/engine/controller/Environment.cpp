@@ -1,3 +1,4 @@
+#include "common/SharedPhrases.h"
 #include "controller/Environment.h"
 
 #include <algorithm>
@@ -33,6 +34,10 @@ void EnsurePinyinLearning(Environment& env) {
     env.pinyinUserChoices = std::make_shared<UserChoices>();
     std::string path = PinyinUserChoicesPath(env);
     if (!path.empty()) env.pinyinUserChoices->load(path);
+  }
+  if (env.userChoices && env.pinyinUserChoices) {
+    env.userChoices->shareWith(env.pinyinUserChoices);
+    env.pinyinUserChoices->shareWith(env.userChoices);
   }
 }
 
@@ -176,37 +181,44 @@ void ReloadUserPhrases(Environment& env) {
   using Stamp = decltype(env.userPhrasesStamp);
   auto stampOf = FileStamp;
   Romanization romanization = RomanizationOf(KeyboardLayoutInUse(env));
+  bool refreshAliases = false;
   auto reload = [&](Lexicon& lexicon, const std::string& path, const std::string& excludedPath, Stamp& known, Stamp& excludedKnown) {
     Stamp stamp = stampOf(path), excludedStamp = stampOf(excludedPath);
-    if (stamp == known && excludedStamp == excludedKnown && (lexicon.isJapanese() || romanization == env.userPhrasesRomanization)) return;
+    if (!refreshAliases && stamp == known && excludedStamp == excludedKnown && (lexicon.isJapanese() || romanization == env.userPhrasesRomanization)) return;
     known = stamp;
     excludedKnown = excludedStamp;
     env.refines->cancelAndWait();  // the reranks in the background read the lexicon
-    lexicon.loadUserPhrases(path, excludedPath, lexicon.isJapanese() ? Romanization::kNone : romanization);
+    lexicon.loadUserPhrases(path, excludedPath, lexicon.isJapanese() ? Romanization::kNone : romanization,
+                            lexicon.isJapanese() ? JapaneseAliases(ReadWholeFile(env.userPhrasesPath)) : "");
     env.userPhrasesVersion++;
   };
+  auto previousVersion = env.userPhrasesVersion;
   reload(*env.lm, env.userPhrasesPath, ExcludedPhrasesPath(env), env.userPhrasesStamp, env.excludedPhrasesStamp);
   env.userPhrasesRomanization = romanization;
   if (env.japanese) {
+    refreshAliases = previousVersion != env.userPhrasesVersion;
     reload(*env.japanese, JapanesePhrasesPath(env), JapaneseExcludedPath(env), env.japanesePhrasesStamp, env.japaneseExcludedStamp);
   }
 }
 
 std::vector<std::string> DictationWords(const Environment& env) {
   std::vector<std::string> words;
-  std::unordered_set<std::string> seen;
+  std::unordered_set<std::string> seen, blocked;
   if (!env.userPhrasesPath.empty()) {
     std::istringstream file(ReadWholeFile(env.userPhrasesPath));
     for (std::string line; std::getline(file, line);) {
-      std::string word = line.substr(0, line.find_first_of(" \t\r"));
-      if (!word.empty() && word[0] != '#' && seen.insert(word).second) words.push_back(word);
+      SharedPhrase phrase(line);
+      if (!phrase.speech) blocked.insert(phrase.word);
+      if (phrase.speech && !phrase.word.empty() && seen.insert(phrase.word).second) words.push_back(phrase.word);
     }
+    std::erase_if(words, [&](const auto& word) { return blocked.contains(word); });
     std::reverse(words.begin(), words.end());  // the file's newest words are at its end
   }
   // Flywheel: feed recently auto-learned user words into dictation vocabulary biasing as well.
-  if (env.userChoices) {
-    for (const std::string& learned : env.userChoices->recentNewWords()) {
-      if (seen.insert(learned).second) words.push_back(learned);
+  for (const auto& choices : {env.userChoices, env.pinyinUserChoices}) {
+    if (!choices) continue;
+    for (const std::string& learned : choices->recentNewWords()) {
+      if (!blocked.contains(learned) && seen.insert(learned).second) words.push_back(learned);
     }
   }
   return words;

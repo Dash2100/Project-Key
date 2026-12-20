@@ -16,6 +16,22 @@ namespace ProjectKey {
 
 namespace {
 
+// Mirror a fully toned Mandarin reading under the untoned Pinyin grid key.
+// Never infer tones from initials or transfer an ambiguous spelling to exact Zhuyin.
+std::string TonelessKey(const std::string& reading) {
+  if (reading.empty() || static_cast<unsigned char>(reading[0]) != 0xe3) return {};
+  if (reading.find_first_of("*/") != std::string::npos) return {};
+  std::string key;
+  for (size_t i = 0; i < reading.size();) {
+    size_t start = i;
+    auto cp = NextCodePoint(reading, i);
+    if (cp == '-') key += "*-";
+    else if (cp >= 0x3105 && cp <= 0x3129) key.append(reading, start, i - start);
+    else if (cp != U'ˊ' && cp != U'ˇ' && cp != U'ˋ' && cp != U'˙') return {};
+  }
+  return key + '*';
+}
+
 constexpr int64_t kSecondsPerDay = 86400;
 constexpr double kGlobalWeightFactor = 0.5;
 constexpr double kSingleCharContextDelta = 1.0;
@@ -84,15 +100,21 @@ void UserChoices::clear() {
   entries_.clear();
   newWordsByReading_.clear();
   wordsByReading_.clear();
+  toneless_.clear();
   version_++;
 }
 
 void UserChoices::rebuildNewWordsIndex() {
   newWordsByReading_.clear();
   wordsByReading_.clear();
+  toneless_.clear();
   for (const auto& [key, entry] : entries_) {
     if (entry.contextKey == kNewWordKey) newWordsByReading_[entry.reading].push_back(key);
     wordsByReading_[entry.reading].push_back(key);
+    if (entry.contextKey == kGlobalKey || entry.contextKey == kNewWordKey) {
+      auto alias = TonelessKey(entry.reading);
+      if (!alias.empty()) toneless_[alias].push_back(key);
+    }
   }
 }
 
@@ -102,6 +124,7 @@ bool UserChoices::load(const std::string& path) {
   entries_.clear();
   newWordsByReading_.clear();
   wordsByReading_.clear();
+  toneless_.clear();
   version_++;
   if (!file) return true;  // a missing file starts empty
   std::string line;
@@ -150,6 +173,10 @@ void UserChoices::upsert(const std::string& contextKey, const std::string& readi
     entries_.emplace(key, Entry{contextKey, reading, word, delta, day});
     if (contextKey == kNewWordKey) newWordsByReading_[reading].push_back(key);
     wordsByReading_[reading].push_back(key);
+    if (contextKey == kGlobalKey || contextKey == kNewWordKey) {
+      auto alias = TonelessKey(reading);
+      if (!alias.empty()) toneless_[alias].push_back(key);
+    }
   } else {
     double current = DecayedWeight(it->second, day);
     it->second.weight = current + delta;
@@ -235,7 +262,7 @@ bool UserChoices::learnNewWord(const std::string& reading, const std::string& wo
 
 double UserChoices::boost(const std::string& hanBefore, const std::string& nextSyllable, const std::string& reading,
                           const std::string& word, int64_t day) const {
-  if (entries_.empty() || reading.empty() || word.empty()) return 0.0;
+  if (empty() || reading.empty() || word.empty()) return 0.0;
   size_t charCount = CharModel::CodePoints(word).size();
   bool isSingleChar = charCount <= 1;
   double totalWeight = 0.0;
@@ -246,6 +273,25 @@ double UserChoices::boost(const std::string& hanBefore, const std::string& nextS
     if (it != entries_.end()) totalWeight += DecayedWeight(it->second, day);
   }
   if (!isSingleChar) {
+    // Transfer only reading-specific word weights. Context and Latin casing stay local.
+    if (auto peer = peer_.lock(); peer && !reading.starts_with("latin:")) {
+      for (auto key : {kGlobalKey, kNewWordKey}) {
+        auto it = peer->entries_.find(EntryKey(key, reading, word));
+        if (it != peer->entries_.end()) totalWeight += 0.5 * DecayedWeight(it->second, day);
+      }
+    }
+    if (reading.ends_with('*')) {
+      auto add = [&](const UserChoices& source, double factor) {
+        auto bucket = source.toneless_.find(reading);
+        if (bucket == source.toneless_.end()) return;
+        for (const auto& key : bucket->second) {
+          const auto& entry = source.entries_.at(key);
+          if (entry.word == word) totalWeight += factor * DecayedWeight(entry, day);
+        }
+      };
+      add(*this, 1.0);
+      if (auto peer = peer_.lock()) add(*peer, 0.5);
+    }
     auto gIt = entries_.find(EntryKey(kGlobalKey, reading, word));
     if (gIt != entries_.end()) totalWeight += DecayedWeight(gIt->second, day);
     auto nIt = entries_.find(EntryKey(kNewWordKey, reading, word));
@@ -256,11 +302,27 @@ double UserChoices::boost(const std::string& hanBefore, const std::string& nextS
 }
 
 std::vector<std::string> UserChoices::newWordsFor(const std::string& reading, int64_t day) const {
+  auto words = localNewWords(reading, day);
+  if (auto peer = peer_.lock()) {
+    for (auto& word : peer->localNewWords(reading, day))
+      if (std::find(words.begin(), words.end(), word) == words.end()) words.push_back(std::move(word));
+  }
+  return words;
+}
+
+std::vector<std::string> UserChoices::localNewWords(const std::string& reading, int64_t day) const {
   auto bucket = newWordsByReading_.find(reading);
-  if (bucket == newWordsByReading_.end()) return {};
+  auto aliases = toneless_.find(reading);
+  if (bucket == newWordsByReading_.end() && aliases == toneless_.end()) return {};
   std::vector<std::pair<double, std::string>> hits;
-  hits.reserve(bucket->second.size());
-  for (const std::string& key : bucket->second) {
+  if (aliases != toneless_.end()) {
+    for (const auto& key : aliases->second) {
+      const auto& entry = entries_.at(key);
+      double w = DecayedWeight(entry, day);
+      if (entry.contextKey == kNewWordKey && w >= kMinWeight) hits.emplace_back(w, entry.word);
+    }
+  }
+  if (bucket != newWordsByReading_.end()) for (const std::string& key : bucket->second) {
     auto it = entries_.find(key);
     if (it == entries_.end()) continue;
     double w = DecayedWeight(it->second, day);
@@ -269,7 +331,8 @@ std::vector<std::string> UserChoices::newWordsFor(const std::string& reading, in
   std::sort(hits.begin(), hits.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
   std::vector<std::string> result;
   result.reserve(hits.size());
-  for (auto& [w, word] : hits) result.push_back(std::move(word));
+  for (auto& [w, word] : hits)
+    if (std::find(result.begin(), result.end(), word) == result.end()) result.push_back(std::move(word));
   return result;
 }
 
