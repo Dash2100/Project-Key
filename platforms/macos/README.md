@@ -21,7 +21,8 @@ brew install --cask koukeneko/tap/project-key
 自行建置須具備 Xcode（或 Command Line Tools）與 CMake，系統須為 macOS 13 以上：
 
 ```bash
-platforms/macos/build.sh     # 下載並編譯引擎、產生詞庫、跑測試、輸出 build/ProjectKey.app 與 build/Project Key 設定.app
+platforms/macos/build.sh     # 下載並編譯引擎、產生詞庫、輸出 build/ProjectKey.app 與 build/Project Key 設定.app
+platforms/macos/test.sh      # 執行 build.sh 後跑引擎與控制器測試
 platforms/macos/install.sh   # 安裝到 ~/Library/Input Methods 並向系統註冊，設定 App 裝到 ~/Applications
 ```
 

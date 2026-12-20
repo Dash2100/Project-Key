@@ -99,7 +99,7 @@ jobs:
           : "${SPARKLE_PRIVATE_KEY:?Configure the Sparkle signing key before releasing}"
           public=$(printf '%s\n' "$SPARKLE_PRIVATE_KEY" | swift platforms/macos/Sources/Updater/PublicKey.swift)
           echo "SPARKLE_PUBLIC_KEY=$public" >> "$GITHUB_ENV"
-      - run: platforms/macos/build.sh --require-models
+      - run: platforms/macos/test.sh --require-models
         env:
           PROJECTKEY_LLAMA: ${{ github.workspace }}/llama.cpp
       - name: Notarize the apps

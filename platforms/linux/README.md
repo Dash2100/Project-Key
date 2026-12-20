@@ -30,7 +30,8 @@ Debian／Ubuntu 範例：
 
 ```sh
 sudo apt install cmake ninja-build g++ python3 git libfcitx5core-dev libfcitx5config-dev libfcitx5utils-dev fcitx5-modules-dev libxcb1-dev libxcb-xkb-dev libcairo2-dev libpango1.0-dev libwayland-dev qt6-base-dev libadwaita-1-dev libsoup-3.0-dev libsecret-1-dev libssl-dev libjson-glib-dev fonts-noto-cjk
-platforms/linux/build.sh                       # 編譯引擎與附加元件、產生詞庫並執行測試
+platforms/linux/build.sh                       # 編譯引擎與附加元件、產生詞庫
+platforms/linux/test.sh                        # 執行 build.sh 後跑測試
 sudo cmake --install platforms/linux/build     # 安裝到 /usr
 ```
 
