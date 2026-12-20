@@ -10,6 +10,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -29,6 +30,10 @@
 #include "UserOverrideModel.h"
 
 namespace ProjectKey {
+
+// When a file was written, how long it is and which file it is: each save replaces the file, so a
+// save within one tick of a coarse clock (Windows') that DPAPI's padding leaves the length of still differs.
+using FileVersion = std::tuple<std::filesystem::file_time_type, std::uintmax_t, uint64_t>;
 
 // At startup: an install from before 台灣黑熊 keeps the Qwen3-ASR it downloaded, as does any whose 語音模型 is
 // 台灣黑熊 without it, saved as chosen so the settings windows show it. downloaded(model): whether
@@ -77,17 +82,16 @@ struct Environment {
   std::chrono::steady_clock::time_point pinyinUserChoicesSaved;
   // When the learning files were last read or written here: one the settings window changed since
   // is read again (ReloadLearning), its edit winning over what was learned since.
-  std::optional<std::pair<std::filesystem::file_time_type, std::uintmax_t>> personalStamp, userChoicesStamp, pinyinUserChoicesStamp;
+  std::optional<FileVersion> personalStamp, userChoicesStamp, pinyinUserChoicesStamp;
   // Taiwan mixed English+Chinese words and official brand/technical casing.
   std::shared_ptr<MixedWords> mixedWords;
   // The user's own words (Lexicon::loadUserPhrases), edited by the user in any text editor and
   // read again by the next composition after the file changes; empty for none. The words the
   // user never wants offered are in exclude-phrases.txt beside it.
   std::string userPhrasesPath;
-  // When the loaded files, phrases.txt and exclude-phrases.txt, were written and how long they were: a
-  // write within one tick of a coarse clock (Windows') changes the length, if not the time.
-  std::optional<std::pair<std::filesystem::file_time_type, std::uintmax_t>> userPhrasesStamp, excludedPhrasesStamp;
-  std::optional<std::pair<std::filesystem::file_time_type, std::uintmax_t>> japanesePhrasesStamp, japaneseExcludedStamp;  // 日's
+  // The versions of the loaded files, phrases.txt and exclude-phrases.txt.
+  std::optional<FileVersion> userPhrasesStamp, excludedPhrasesStamp;
+  std::optional<FileVersion> japanesePhrasesStamp, japaneseExcludedStamp;  // 日's
   uint64_t userPhrasesVersion = 0;  // changes with each load
   Romanization userPhrasesRomanization = Romanization::kNone;  // the layout's they were read in (Lexicon::loadUserPhrases)
   Settings* settings = nullptr;
@@ -231,8 +235,8 @@ std::string ExcludedPhrasesPath(const Environment& env);
 // 日's own words and those it excludes, beside them too, with kana readings ("漢字 か-ん-じ").
 std::string JapanesePhrasesPath(const Environment& env);
 std::string JapaneseExcludedPath(const Environment& env);
-// When a file was written and how long it is; none when it is missing.
-std::optional<std::pair<std::filesystem::file_time_type, std::uintmax_t>> FileStamp(const std::string& utf8Path);
+// The file's version; none when it is missing.
+std::optional<FileVersion> FileStamp(const std::string& utf8Path);
 // Reads choices.txt, pinyin-choices.txt and personal.txt again when another program (the settings
 // window, LearningRecords) changed them, dropping what was learned here since the last save.
 void ReloadLearning(Environment& env);

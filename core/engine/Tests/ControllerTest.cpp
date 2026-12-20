@@ -239,7 +239,7 @@ int main(int argc, char** argv) {
     auto choices = std::make_shared<UserChoices>();
     std::string path = (TestRoot() / "throttle.txt").string();
     steady_clock::time_point saved;
-    std::optional<std::pair<std::filesystem::file_time_type, std::uintmax_t>> known;
+    std::optional<FileVersion> known;
     bool dirty = true;
     auto start = steady_clock::time_point{} + seconds(1);
     SaveLearning(choices, path, dirty, saved, false, known, start);
@@ -256,6 +256,13 @@ int main(int argc, char** argv) {
     known.reset();  // another file's
     SaveLearning(choices, TestRoot().string(), dirty, saved, true, known, start + seconds(7));
     assert(dirty);
+    // A save that keeps both the time and the length still reads as a change.
+    auto before = FileStamp(path);
+    auto written = std::filesystem::last_write_time(path);
+    std::string same = (std::ostringstream() << std::ifstream(path).rdbuf()).str();
+    assert(SavePrivateFile(path, [&](std::ostream& out) { out << same; }));
+    std::filesystem::last_write_time(path, written);
+    assert(before && FileStamp(path) != before);
     assert(AppendLine(path, "longword\n"));
     assert(!RemoveLastLine(path, "word\n"));
     assert(RemoveLastLine(path, "longword\n"));

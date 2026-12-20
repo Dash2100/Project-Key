@@ -8,7 +8,7 @@ namespace ProjectKey {
 // when it was. The reranks in the background, which read the model, stop first.
 template <class Model>
 inline bool ReloadLearningFile(const std::shared_ptr<Model>& model, const std::string& path,
-                               std::optional<std::pair<std::filesystem::file_time_type, std::uintmax_t>>& known, bool& dirty,
+                               std::optional<FileVersion>& known, bool& dirty,
                                RefineCoordinator* refines = nullptr) {
   if (!model || path.empty()) return false;
   auto stamp = FileStamp(path);
@@ -26,7 +26,7 @@ inline bool ReloadLearningFile(const std::shared_ptr<Model>& model, const std::s
 template <class Model>
 inline void SaveLearning(const std::shared_ptr<Model>& model, const std::string& path, bool& dirty,
                          std::chrono::steady_clock::time_point& saved, bool force,
-                         std::optional<std::pair<std::filesystem::file_time_type, std::uintmax_t>>& known,
+                         std::optional<FileVersion>& known,
                          std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now(),
                          RefineCoordinator* refines = nullptr) {
   if (!dirty || !model || path.empty()) return;
