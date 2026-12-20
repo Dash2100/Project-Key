@@ -2904,6 +2904,7 @@ private let interfaceMessages: [String: [String]] = [
   "ㄨㄇ 成「我們」": ["ㄨㄇ 成“我们”", "Type ㄨㄇ for 我們", "ㄨㄇ で「我們」を入力"],
   "ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出": ["ㄓ/ㄗ、ㄣ/ㄥ 等的字也显示", "Include similar sounds such as ㄓ/ㄗ and ㄣ/ㄥ", "ㄓ/ㄗ、ㄣ/ㄥ などの類似音も表示します"],
   "中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub": ["中文模式直接输入英语与中英混合词，如 USB线、CP值、GitHub", "Type English and mixed terms such as USB線, CP值 and GitHub in Chinese mode", "中国語モードで英語や USB線、CP值、GitHub などを入力できます"],
+  "送出後重選注音詞（Shift+Backspace）": ["提交后重选注音词（Shift+Backspace）", "Reselect a committed Zhuyin word (Shift+Backspace)", "確定した注音の単語を再選択（Shift+Backspace）"],
   "中英間加空格": ["中英间加空格", "Space between Chinese and English", "中英文の間にスペース"],
   "關閉後，切換語言時會略過英文": ["关闭后，切换语言时会略过英语", "Skip English when disabled", "オフの場合は英語をスキップします"],
   "切換英文與上次使用的語言。關閉 Shift 切換時可輪流切換所有語言": ["切换英语与上次使用的语言。关闭 Shift 切换时可轮流切换所有语言", "Switch between English and the previous language. Cycle through all languages if Shift switching is off.", "英語と前の言語を切り替えます。Shift 切り替えがオフの場合は全言語を順番に切り替えます"],

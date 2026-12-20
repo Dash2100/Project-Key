@@ -77,6 +77,11 @@ class Controller {
   void toggleSimplified();
   // Focus left the document: commit what is composed.
   void deactivate();
+  // The host owns the document anchor. No preedit is sent during review.
+  bool handleReviewableCommit(const KeyEvent& event);
+  std::string reviewText() const;
+  bool reviewKey(const KeyEvent& event, std::string& replacement);
+  void finishReview(bool applied);
   // Dynamically enables or pauses personal learning/ranking (e.g. Secure Input or password manager).
   void setPersonalEnabled(bool enabled);
   bool personalEnabled() const { return personal_; }
@@ -322,6 +327,17 @@ class Controller {
   Client& client_;  // output_
   DictationController dictation_;
   std::unique_ptr<IComposer> composer_;
+  struct Review {
+    std::chrono::steady_clock::time_point expires;
+    std::vector<Segment> segments;
+    std::string original, sent, previous;
+    size_t rawStart = 0, sentStart = 0, length = 0;
+    std::vector<std::string> choices;
+    size_t selected = 0;
+    bool confirming = false;
+  };
+  std::optional<Review> review_;
+  bool captureReview_ = false;
   bool choosing_ = false;
   std::vector<ZhuyinComposer::Correction> corrections_;
   struct OriginalGrid {

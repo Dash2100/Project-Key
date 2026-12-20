@@ -32,9 +32,10 @@ class TextService : public ITfTextInputProcessorEx,
                     public ITfCompositionSink,
                     public ITfDisplayAttributeProvider,
                     public ITfFnConfigure,
-                    public ITfTextLayoutSink {
+                    public ITfTextEditSink, public ITfTextLayoutSink {
  public:
   TextService();
+  STDMETHODIMP OnEndEdit(ITfContext*, TfEditCookie, ITfEditRecord*) override;
 
   // IUnknown
   STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override;
@@ -50,15 +51,15 @@ class TextService : public ITfTextInputProcessorEx,
   STDMETHODIMP OnInitDocumentMgr(ITfDocumentMgr*) override { return S_OK; }
   STDMETHODIMP OnUninitDocumentMgr(ITfDocumentMgr*) override { return S_OK; }
   STDMETHODIMP OnSetFocus(ITfDocumentMgr* focus, ITfDocumentMgr* previous) override;
-  STDMETHODIMP OnPushContext(ITfContext*) override { return S_OK; }
-  STDMETHODIMP OnPopContext(ITfContext*) override { return S_OK; }
+  STDMETHODIMP OnPushContext(ITfContext*) override { finishReview(); return S_OK; }
+  STDMETHODIMP OnPopContext(ITfContext*) override { finishReview(); return S_OK; }
 
   // ITfThreadFocusSink
   STDMETHODIMP OnSetThreadFocus() override { return S_OK; }
   STDMETHODIMP OnKillThreadFocus() override;
 
   // ITfKeyEventSink
-  STDMETHODIMP OnSetFocus(BOOL) override { return S_OK; }
+  STDMETHODIMP OnSetFocus(BOOL foreground) override { if (!foreground) finishReview(); return S_OK; }
   STDMETHODIMP OnTestKeyDown(ITfContext* context, WPARAM wParam, LPARAM lParam, BOOL* eaten) override;
   STDMETHODIMP OnKeyDown(ITfContext* context, WPARAM wParam, LPARAM lParam, BOOL* eaten) override;
   STDMETHODIMP OnTestKeyUp(ITfContext* context, WPARAM wParam, LPARAM lParam, BOOL* eaten) override;
@@ -98,12 +99,13 @@ class TextService : public ITfTextInputProcessorEx,
 
   // Sends a request and applies the reply to `context`; nullopt without a server.
   std::optional<Protocol::Reply> request(ITfContext* context, const Protocol::Message& message);
-  void apply(ITfContext* context, const Protocol::Reply& reply);
+  void apply(ITfContext* context, const Protocol::Reply& reply, bool reviewReply = false);
   // Runs `body` in an edit session on `context`, synchronously when the app allows it, else later unless syncOnly.
   HRESULT editSession(ITfContext* context, DWORD flags, std::function<void(TfEditCookie)> body, bool syncOnly = false);
-  void insertText(TfEditCookie cookie, ITfContext* context, const std::wstring& text);
+  struct ReviewAnchor;
+  void insertText(TfEditCookie cookie, ITfContext* context, const std::wstring& text, ReviewAnchor* anchor);
   void setComposition(TfEditCookie cookie, ITfContext* context, const Composition& composition);
-  void endComposition(TfEditCookie cookie);
+  HRESULT endComposition(TfEditCookie cookie);
   // Sets kPreeditCompartment; empty when nothing is being composed.
   void publishPreedit(const std::wstring& value);
   void keepComposition(TfEditCookie cookie);
@@ -152,6 +154,23 @@ class TextService : public ITfTextInputProcessorEx,
   TextService* previousActive_ = nullptr;
   HHOOK keyHook_ = nullptr;
   bool inHook_ = false;
+  static constexpr UINT_PTR kReviewTimer = 3;
+  bool reviewEnabled_ = false, reviewing_ = false;
+  struct ReviewAnchor {
+    LONG position = -1;
+    std::shared_ptr<ITfRange> caret;
+    HWND focus = nullptr, view = nullptr;
+  };
+  ReviewAnchor reviewAnchor_;
+  bool hasReviewFocus(ITfContext* context) const;
+  bool reviewableField(ITfContext* context);
+  HWND reviewWindow_ = nullptr;
+  DWORD reviewCookie_ = TF_INVALID_COOKIE;
+  ULONGLONG reviewDeadline_ = 0;
+  std::wstring reviewText_;
+  void finishReview(bool applied = false);
+  bool checkReview(ITfContext*, const std::string* replacement = nullptr);
+  void armReview(ITfContext*, const std::string&);
   bool dictationEnabled_ = false;
   DictationBinding dictationBinding_{};
   bool emojiListEnabled_ = false;
@@ -193,6 +212,8 @@ class TextService : public ITfTextInputProcessorEx,
   // OnTestKeyDown already sent this key; OnKeyDown applies the reply.
   std::optional<Protocol::Reply> pending_;
   WPARAM pendingKey_ = 0;
+  LPARAM reviewProbeFlags_ = 0;
+  LONG reviewProbeTime_ = 0;
   // The document whose layout changes move the windows.
   void watchLayout(ITfContext* context);
   ITfContext* layoutContext_ = nullptr;

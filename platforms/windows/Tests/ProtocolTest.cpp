@@ -7,10 +7,40 @@
 
 #include "Common/DictationKey.h"
 #include "Common/Protocol.h"
+#include "Common/ReviewRange.h"
 
 using namespace ProjectKey;
 
 int main() {
+  {
+    // Use explicit UTF-16 units even when running this test on Linux.
+    std::wstring emoji{0xd83d, 0xde00};
+    std::wstring prefix = emoji + L"城市與 GitHub ";
+    auto edit = ChangedRange(prefix + L"城市。", prefix + L"程式。");
+    assert(edit.prefix == prefix.size() && edit.suffix == 1);
+    edit = ChangedRange(L"城市", L"程式");
+    assert(!edit.prefix && !edit.suffix);
+    edit = ChangedRange(L"前文後", L"前文字後");
+    assert(edit.prefix == 2 && edit.suffix == 1);
+    edit = ChangedRange(emoji, std::wstring{0xd83d, 0xde01});
+    assert(!edit.prefix && !edit.suffix);
+    edit = ChangedRange(emoji, std::wstring{0xd840, 0xde00});
+    assert(!edit.prefix && !edit.suffix);
+  }
+  {
+    Protocol::Message commit{Protocol::Request::kKeyDown}, decoded;
+    commit.reviewable = true;
+    assert(Protocol::ReadMessage(Protocol::WriteMessage(commit), decoded) && decoded.reviewable);
+    assert(!decoded.key.physicalKey);
+    Protocol::Reply review, read;
+    review.reviewText = "😀我用 GitHub 開發這個城市";
+    review.replacement = "😀我用 GitHub 開發這個程式";
+    auto packet = Protocol::WriteReply(review);
+    assert(Protocol::ReadReply(packet, read));
+    assert(read.reviewText == review.reviewText && read.replacement == review.replacement);
+    packet.pop_back();
+    assert(!Protocol::ReadReply(packet, read));
+  }
   Protocol::Reply reply;
   reply.handled = true;
   reply.englishMode = true;

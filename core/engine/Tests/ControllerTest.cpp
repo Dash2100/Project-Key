@@ -412,6 +412,47 @@ int main(int argc, char** argv) {
   FakeClient client;
   Controller controller(env, client);
 
+  for (auto key : {ProjectKey::Key::kReturn, ProjectKey::Key::kTab}) {
+    MemorySettings prefs;
+    prefs.set(Setting::kAssociatedPhrases, 0);
+    prefs.set(Setting::kRememberChoices, 1);
+    PersonalModel expected;
+    Environment local = env;
+    local.personal = std::make_shared<PersonalModel>();
+    local.settings = &prefs;
+    FakeClient host;
+    Controller input(local, host);
+    Type(input, "t/6g4");
+    assert(input.handleReviewableCommit(Special(key)));
+    assert(!host.committed.empty() && input.reviewText() == host.committed);
+    auto shortcut = Special(ProjectKey::Key::kBackspace);
+    shortcut.shift = true;
+    std::string replacement;
+    assert(input.reviewKey(shortcut, replacement));
+    assert(host.panelVisible && host.marked.empty() && replacement.empty());
+    assert(input.reviewKey(Special(ProjectKey::Key::kReturn), replacement));
+    assert(!replacement.empty() && replacement != host.committed);
+    assert(local.personal->empty());
+    expected.learn(replacement);
+    input.finishReview(true);
+    input.finishReview(true);  // duplicate acknowledgement
+    assert(!expected.empty() && local.personal->counts() == expected.counts());
+    assert(!host.panelVisible && input.reviewText().empty());
+    Type(input, "t/6g4");
+    assert(input.handleReviewableCommit(Special(key)));
+    auto saved = host.committed;
+    expected.learn(input.reviewText());
+    assert(input.reviewKey(shortcut, replacement));
+    assert(input.reviewKey(Special(ProjectKey::Key::kEscape), replacement));
+    assert(host.committed == saved && replacement.empty() && !host.panelVisible);
+    assert(!input.reviewKey(shortcut, replacement));
+    assert(local.personal->counts() == expected.counts());
+    Type(input, "t/6g4");
+    assert(input.handleReviewableCommit(Special(key)) && !input.reviewText().empty());
+    input.setPersonalEnabled(false);
+    assert(input.reviewText().empty() && local.personal->counts() == expected.counts());
+  }
+
   {
     namespace fs = std::filesystem;
     auto dir = TestRoot() / "typing-stats";
@@ -3708,6 +3749,18 @@ int main(int argc, char** argv) {
         // Sending the whole sentence (as Tab does) spaces it too.
         prefs.set(Setting::kCjkSpacing, 1);
         prefs.set(Setting::kReturnAction, 1);
+        input.reset();
+        app.committed.clear();
+        type("ji3m/4githubd9 z8 5k4ek7t/6g4");
+        assert(input.handleReviewableCommit(Special(ProjectKey::Key::kReturn)));
+        assert(app.committed.starts_with("我用 GitHub 開發這個"));
+        auto review = Special(ProjectKey::Key::kBackspace);
+        review.shift = true;
+        std::string corrected;
+        assert(input.reviewKey(review, corrected));
+        assert(input.reviewKey(Special(ProjectKey::Key::kReturn), corrected));
+        assert(corrected.starts_with("我用 GitHub 開發這個") && corrected != app.committed);
+        input.finishReview(false);
         input.reset();
         app.committed.clear();
         type("ji3m/4github");

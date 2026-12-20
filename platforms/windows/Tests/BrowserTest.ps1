@@ -2,10 +2,21 @@
 # OnKeyDown/OnKeyUp without the test phase, and checks a lone Shift switches
 # 中/英. Edge cannot be told to use one keyboard alone, so this makes Project
 # Key the session's keyboard for the test and switches back to US English after.
+# -Review exercises the Edge textarea. -WordReview adds a new, unsaved Word
+# document. Both require a test profile with ZhuyinReconversion on and
+# AssociatedPhrases off. Neither switch changes the user's IME preferences.
+param([switch]$Review, [switch]$WordReview)
 $ErrorActionPreference = 'Stop'
+if ($Review -or $WordReview) {
+  $prefs = Get-ItemProperty 'HKCU:\Software\ProjectKey'
+  if ($prefs.ZhuyinReconversion -ne 1 -or $prefs.AssociatedPhrases -eq 1) {
+    throw 'Enable ZhuyinReconversion and disable AssociatedPhrases in the test profile first.'
+  }
+}
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
 Add-Type -Namespace PKB -Name Native -UsingNamespace System.Collections.Generic, System.Text -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+[DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
 [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, System.UIntPtr extra);
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr hwnd);
 [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
@@ -18,13 +29,13 @@ delegate bool EnumProc(System.IntPtr hwnd, System.IntPtr lParam);
 [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(System.IntPtr hwnd, out uint pid);
 public struct RECT { public int Left, Top, Right, Bottom; }
 // "left,top,right,bottom" of every visible 中／英 badge window.
-public static List<string> VisibleBadges() {
+public static List<string> VisibleWindows(string windowClass) {
   var found = new List<string>();
   EnumWindows((hwnd, _) => {
     var name = new StringBuilder(64);
     GetClassName(hwnd, name, 64);
     RECT r;
-    if (name.ToString() == "ProjectKeyModeBadge" && IsWindowVisible(hwnd) && GetWindowRect(hwnd, out r)) { uint pid; GetWindowThreadProcessId(hwnd, out pid); found.Add(r.Left + "," + r.Top + "," + r.Right + "," + r.Bottom + ",pid " + pid); }
+    if (name.ToString() == windowClass && IsWindowVisible(hwnd) && GetWindowRect(hwnd, out r)) { uint pid; GetWindowThreadProcessId(hwnd, out pid); found.Add(r.Left + "," + r.Top + "," + r.Right + "," + r.Bottom + ",pid " + pid); }
     return true;
   }, System.IntPtr.Zero);
   return found;
@@ -34,7 +45,13 @@ public static List<string> VisibleBadges() {
 $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
 $profile = Join-Path $env:TEMP "ProjectKey-edge-$PID"
 $page = Join-Path $env:TEMP "ProjectKey-edge-$PID.html"
-Set-Content $page '<!doctype html><meta charset="utf-8"><title>Project Key browser test</title><textarea id="t" style="width:600px;height:200px;font-size:20px" autofocus></textarea>' -Encoding utf8
+Set-Content $page '<!doctype html><meta charset="utf-8"><title>Project Key browser test</title><textarea id="t" style="width:600px;height:200px;font-size:20px" autofocus></textarea>
+<textarea id="mirror" aria-label="Review mirror"></textarea>
+<script>
+const source = document.querySelector("#t"), mirror = document.querySelector("#mirror");
+source.addEventListener("input", () => mirror.value = source.value);
+mirror.addEventListener("focus", () => mirror.setSelectionRange(mirror.value.length, mirror.value.length));
+</script>' -Encoding utf8
 $pwsh = (Get-Process -Id $PID).Path
 $browser = Start-Process $edge -PassThru -ArgumentList "--user-data-dir=`"$profile`"", '--no-first-run', '--new-window', "file:///$($page.Replace('\', '/'))"
 try {
@@ -86,7 +103,7 @@ exit [PKS.S]::Run()
   Tap-Shift
   # The 中／英 badge: a visible window of its class, under the textarea's caret.
   Start-Sleep -Milliseconds 150
-  $badges = [PKB.Native]::VisibleBadges()
+  $badges = [PKB.Native]::VisibleWindows('ProjectKeyModeBadge')
   "badges: $($badges -join '; ')"
   $screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
   $shot = [Drawing.Bitmap]::new($screen.Width, $screen.Height)
@@ -102,6 +119,77 @@ exit [PKS.S]::Run()
   $text = Value
   "after Shift ok Shift rup: [$text]"
   if ($text -ne '我ok今') { throw "expected 我ok今, got [$text]" }
+  function Test-Reconversion([IntPtr]$target, [scriptblock]$readText, $mirrorField = $null) {
+    function Check-Focus {
+      if ([PKB.Native]::GetForegroundWindow() -ne $target) { throw 'Test window lost focus' }
+    }
+    function Reopen-Word {
+      Check-Focus
+      [PKB.Native]::keybd_event(0x10, 0, 0, [UIntPtr]::Zero)
+      try { Press 0x08 } finally { [PKB.Native]::keybd_event(0x10, 0, 2, [UIntPtr]::Zero) }
+      Start-Sleep -Milliseconds 150
+    }
+    $prefix = & $readText
+    foreach ($cancel in @($true, $false)) {
+      foreach ($key in @(0x54, 0xBF, 0x36, 0x47, 0x34, 0x0D)) { Check-Focus; Press $key } # t/6g4
+      $before = & $readText
+      if ($before -notin @("${prefix}城市", "${prefix}程式")) { throw "Unexpected commit [$before]" }
+      if ([PKB.Native]::VisibleWindows('IME_Candidate_Window').Count) { throw 'Candidate panel already visible before review' }
+      Reopen-Word
+      if (-not [PKB.Native]::VisibleWindows('IME_Candidate_Window').Count) { throw 'Review panel did not open' }
+      if ((& $readText) -ne $before) { throw 'Preview edited the document' }
+      Check-Focus
+      if ($cancel) { Press 0x1B } else { Press 0x31 }
+      $after = & $readText
+      if ([PKB.Native]::VisibleWindows('IME_Candidate_Window').Count) { throw 'Review panel did not close' }
+      $expected = if ($cancel) { $before } elseif ($before.EndsWith('城市')) { "${prefix}程式" } else { "${prefix}城市" }
+      if ($after -ne $expected) { throw "Expected [$expected], got [$after]" }
+      $prefix = $after
+    }
+    if ($mirrorField) {
+      # Move focus without sending Tab or arrow keys that would invalidate the snapshot themselves.
+      foreach ($key in @(0x54, 0xBF, 0x36, 0x47, 0x34, 0x0D)) { Check-Focus; Press $key }
+      $original = & $readText
+      if ($original -eq $prefix) { throw 'No new commit for the focus test' }
+      $mirrorField.SetFocus()
+      Start-Sleep -Milliseconds 300
+      if (-not $mirrorField.Current.HasKeyboardFocus -or
+          $mirrorField.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -ne $original) {
+        throw 'Second field must be focused and contain identical text'
+      }
+      Reopen-Word
+      if ([PKB.Native]::VisibleWindows('IME_Candidate_Window').Count -or (& $readText) -ne $original) {
+        throw 'Review crossed the editor boundary'
+      }
+    }
+  }
+  if ($Review -or $WordReview) {
+    $mirrorField = $document.FindFirst('Descendants', [Windows.Automation.PropertyCondition]::new($A::NameProperty, 'Review mirror'))
+    if (-not $mirrorField) { throw 'Missing second textarea' }
+    Test-Reconversion $hwnd { Value } $mirrorField
+    'Edge reconversion passed'
+  }
+  if ($WordReview) {
+    $word = New-Object -ComObject Word.Application
+    $doc = $null
+    try {
+      $doc = $word.Documents.Add()
+      $word.Visible = $true
+      $word.Activate()
+      $doc.Activate()
+      $wordWindow = [IntPtr]$doc.ActiveWindow.Hwnd
+      [void][PKB.Native]::SetForegroundWindow($wordWindow)
+      $word.Selection.TypeText("😀GitHub ")
+      $doc.Range(2, 8).Font.Bold = -1
+      Start-Sleep -Milliseconds 800
+      Test-Reconversion $wordWindow { Start-Sleep -Milliseconds 300; $doc.Content.Text.TrimEnd([char]13) }
+      if ($doc.Range(2, 8).Font.Bold -ne -1) { throw 'Formatting changed before the corrected word' }
+      'Word reconversion passed'
+    } finally {
+      if ($doc) { $doc.Close(0) }
+      if ($word.Documents.Count -eq 0) { $word.Quit(0) }
+    }
+  }
   'BrowserTest passed'
 } finally {
   & $pwsh -NoProfile -STA -File (Join-Path $PSScriptRoot 'RestoreKeyboard.ps1') | Out-Null

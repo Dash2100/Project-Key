@@ -1,6 +1,8 @@
 #include "TextService/TextService.h"
 
 #include <ctffunc.h>
+#include <inputscope.h>
+#include "Common/ReviewRange.h"
 #include <algorithm>
 #include <cstdlib>
 #include <utility>
@@ -47,12 +49,12 @@ class EditSession : public ITfEditSession {
   std::function<void(TfEditCookie)> body_;
 };
 
-void SetSelection(TfEditCookie cookie, ITfContext* context, ITfRange* range) {
+HRESULT SetSelection(TfEditCookie cookie, ITfContext* context, ITfRange* range) {
   TF_SELECTION selection{};
   selection.range = range;
   selection.style.ase = TF_AE_NONE;
   selection.style.fInterimChar = FALSE;
-  context->SetSelection(cookie, 1, &selection);
+  return context->SetSelection(cookie, 1, &selection);
 }
 
 constexpr UINT kDictationPollMs = 33;  // while dictating, how often the server is asked for the level and what was said
@@ -165,6 +167,8 @@ STDMETHODIMP TextService::QueryInterface(REFIID riid, void** ppv) {
     *ppv = static_cast<ITfDisplayAttributeProvider*>(this);
   } else if (riid == IID_ITfFunction || riid == IID_ITfFnConfigure) {
     *ppv = static_cast<ITfFnConfigure*>(this);
+  } else if (riid == IID_ITfTextEditSink) {
+    *ppv = static_cast<ITfTextEditSink*>(this);
   } else if (riid == IID_ITfTextLayoutSink) {
     *ppv = static_cast<ITfTextLayoutSink*>(this);
   } else {
@@ -269,6 +273,7 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr* threadMgr, TfClientId clientI
 }
 
 STDMETHODIMP TextService::Deactivate() {
+  finishReview();
   if (keyHook_) {
     UnhookWindowsHookEx(keyHook_);
     keyHook_ = nullptr;
@@ -343,6 +348,7 @@ STDMETHODIMP TextService::Deactivate() {
 
 // Focus moved to another document: commit, as the macOS version does when the client changes.
 STDMETHODIMP TextService::OnSetFocus(ITfDocumentMgr* focus, ITfDocumentMgr*) {
+  finishReview();
   refreshDictationConfig(true);
   if (composition_) {
     request(compositionContext_, {Protocol::Request::kDeactivate});
@@ -365,6 +371,7 @@ STDMETHODIMP TextService::OnSetFocus(ITfDocumentMgr* focus, ITfDocumentMgr*) {
 
 // The app lost focus to another app.
 STDMETHODIMP TextService::OnKillThreadFocus() {
+  finishReview();
   releaseDictationHold(/*updateUi=*/true);
   if (composition_) request(compositionContext_, {Protocol::Request::kDeactivate});
   if (candidateList_) candidateList_->end(threadMgr_);
@@ -482,6 +489,16 @@ KeyEvent TextService::keyEvent(WPARAM vk, LPARAM lParam) const {
 // directly. Each key is handled once, in whichever call comes first.
 STDMETHODIMP TextService::OnTestKeyDown(ITfContext* context, WPARAM wParam, LPARAM lParam, BOOL* eaten) {
   *eaten = FALSE;
+  if (pending_ && !pending_->reviewText.empty()) {
+    // The first probe already committed the composer on the server. Reuse
+    // its reply only for another probe of that same Windows key message.
+    if (pendingKey_ == wParam && reviewProbeFlags_ == lParam && reviewProbeTime_ == GetMessageTime() &&
+        context && context == compositionContext_ && hasReviewFocus(context) && GetTickCount64() < reviewDeadline_) {
+      *eaten = TRUE;
+      return S_OK;
+    }
+    finishReview();
+  }
   pending_.reset();
   testedDown_ = wParam;
   keyDown(context, wParam, lParam, eaten, true);
@@ -495,6 +512,11 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext* context, WPARAM wParam, LPARAM l
     pending_.reset();
     testedDown_ = 0;
     if (context) apply(context, reply);
+    else if (!reply.reviewText.empty()) {
+      if (clickWindow_) KillTimer(clickWindow_, kReviewTimer);
+      engine_.send({Protocol::Request::kFinishReview});
+    }
+    else finishReview();
     *eaten = reply.handled;
     return S_OK;
   }
@@ -526,11 +548,218 @@ STDMETHODIMP TextService::OnKeyUp(ITfContext* context, WPARAM wParam, LPARAM lPa
   return S_OK;
 }
 
+static LONG ReviewPosition(ITfRange* range) {
+  ITfRangeACP* acp = nullptr;
+  if (FAILED(range->QueryInterface(IID_ITfRangeACP, reinterpret_cast<void**>(&acp)))) return -1;
+  LONG start = -1, length = -1;
+  HRESULT hr = acp->GetExtent(&start, &length);
+  acp->Release();
+  return hr == S_OK && !length ? start : -1;
+}
+
+// Chromium shares one HWND between DOM editors. Require the focused TSF
+// context, its view, an editable input scope and uninterrupted edit notifications.
+static HWND ReviewView(ITfContext* context) {
+  ITfDocumentMgr* document = nullptr;
+  if (context->GetDocumentMgr(&document) != S_OK || !document) return nullptr;
+  ITfContext* top = nullptr;
+  HRESULT topResult = document->GetTop(&top);
+  document->Release();
+  bool current = topResult == S_OK && top == context;
+  SafeRelease(top);
+  if (!current) return nullptr;
+  ITfContextView* view = nullptr;
+  if (context->GetActiveView(&view) != S_OK || !view) return nullptr;
+  HWND hwnd = nullptr;
+  HRESULT hr = view->GetWnd(&hwnd);
+  view->Release();
+  HWND focus = GetFocus();
+  if (hr != S_OK || !hwnd || !focus || GetAncestor(hwnd, GA_ROOT) != GetAncestor(focus, GA_ROOT)) return nullptr;
+  return hwnd;
+}
+
+static bool ReviewScope(ITfContext* context, TfEditCookie cookie, ITfRange* range) {
+  TF_STATUS status{};
+  if (context->GetStatus(&status) != S_OK || (status.dwDynamicFlags & (TS_SD_READONLY | TS_SD_LOADING)) ||
+      (status.dwStaticFlags & TS_SS_DISJOINTSEL)) return false;
+  HWND focus = GetFocus();
+  wchar_t name[80]{};
+  if (!focus || !GetClassNameW(focus, name, 80)) return false;
+  if (!_wcsicmp(name, L"Edit"))
+    return IsWindowUnicode(focus) && !(GetWindowLongPtrW(focus, GWL_STYLE) & (ES_PASSWORD | ES_READONLY)) &&
+           !SendMessageW(focus, EM_GETPASSWORDCHAR, 0, 0);
+
+  // The SDK declares this GUID in InputScope.h but not all uuid.lib versions define it.
+  static constexpr GUID scopeId = {0x1713dd5a, 0x68e7, 0x4a5b, {0x9a,0xf6,0x59,0x2a,0x59,0x5c,0x77,0x8d}};
+  ITfReadOnlyProperty* prop = nullptr;
+  HRESULT hr = context->GetAppProperty(scopeId, &prop);
+  VARIANT value{};
+  if (hr == S_OK && prop) hr = prop->GetValue(cookie, range, &value);
+  else if (hr != S_FALSE) hr = E_FAIL;
+  SafeRelease(prop);
+  ITfInputScope* scope = nullptr;
+  if (hr == S_OK && value.vt == VT_UNKNOWN && value.punkVal)
+    value.punkVal->QueryInterface(IID_PPV_ARGS(&scope));
+  bool missing = value.vt == VT_EMPTY;
+  VariantClear(&value);
+  if (!scope) {
+    // Word document panes may have no input-scope property. Only accept a
+    // missing value in the editor itself, never a password dialog or a failed query.
+    if ((hr != S_FALSE && hr != S_OK) || !missing || _wcsicmp(name, L"_WwG")) return false;
+    wchar_t path[MAX_PATH]{};
+    DWORD size = GetModuleFileNameW(nullptr, path, MAX_PATH);
+    if (!size || size >= MAX_PATH) return false;
+    const wchar_t* file = wcsrchr(path, L'\\');
+    return file && !_wcsicmp(file + 1, L"WINWORD.EXE");
+  }
+  InputScope* list = nullptr;
+  UINT count = 0;
+  hr = scope->GetInputScopes(&list, &count);
+  scope->Release();
+  bool allowed = hr == S_OK && list && count && count <= 32;
+  for (UINT i = 0; allowed && i < count; ++i)
+    allowed = list[i] == IS_DEFAULT || list[i] == IS_TEXT || list[i] == IS_CHAT ||
+              list[i] == IS_SEARCH || list[i] == IS_SEARCH_INCREMENTAL;
+  CoTaskMemFree(list);
+  return allowed;
+}
+
+bool TextService::hasReviewFocus(ITfContext* context) const {
+  ITfDocumentMgr* focused = nullptr;
+  if (!threadMgr_ || threadMgr_->GetFocus(&focused) != S_OK || !focused) return false;
+  ITfContext* top = nullptr;
+  HRESULT hr = focused->GetTop(&top);
+  focused->Release();
+  bool current = hr == S_OK && top == context;
+  SafeRelease(top);
+  return current;
+}
+
+bool TextService::reviewableField(ITfContext* context) {
+  if (!hasReviewFocus(context) || !ReviewView(context)) return false;
+  bool allowed = false;
+  editSession(context, TF_ES_READ, [&](TfEditCookie cookie) {
+    ITfRange* range = nullptr;
+    if (composition_ && compositionContext_ == context && composition_->GetRange(&range) == S_OK && range) {
+      allowed = ReviewScope(context, cookie, range);
+      range->Release();
+    }
+  }, true);
+  return allowed;
+}
+
+STDMETHODIMP TextService::OnEndEdit(ITfContext* context, TfEditCookie, ITfEditRecord*) {
+  // Any intervening write session invalidates the anchor, including move-away-and-back.
+  if (context == layoutContext_ && reviewWindow_) {
+    reviewDeadline_ = 0;
+    if (clickWindow_) SetTimer(clickWindow_, kReviewTimer, USER_TIMER_MINIMUM, nullptr);
+  }
+  return S_OK;
+}
+
+void TextService::finishReview(bool applied) {
+  if (!reviewWindow_) {
+    if (pending_ && !pending_->reviewText.empty()) {
+      pending_->reviewText.clear();
+      if (clickWindow_) KillTimer(clickWindow_, kReviewTimer);
+      engine_.send({Protocol::Request::kFinishReview});
+    }
+    return;
+  }
+  reviewWindow_ = nullptr;
+  reviewAnchor_ = {};
+  reviewing_ = false;
+  reviewText_.clear();
+  if (clickWindow_) KillTimer(clickWindow_, kReviewTimer);
+  ITfSource* source = nullptr;
+  if (reviewCookie_ != TF_INVALID_COOKIE && layoutContext_ &&
+      SUCCEEDED(layoutContext_->QueryInterface(IID_ITfSource, reinterpret_cast<void**>(&source)))) {
+    source->UnadviseSink(reviewCookie_);
+    source->Release();
+  }
+  reviewCookie_ = TF_INVALID_COOKIE;
+  auto reply = engine_.send({Protocol::Request::kFinishReview, {}, applied});
+  if (reply && !reply->operations.empty()) {
+    if (candidateList_) candidateList_->end(threadMgr_);
+    hideWindows();
+  }
+}
+
+void TextService::armReview(ITfContext* context, const std::string& sent) {
+  reviewWindow_ = GetFocus();
+  ITfSource* source = nullptr;
+  if (reviewWindow_ && reviewWindow_ == reviewAnchor_.focus && reviewAnchor_.view == ReviewView(context) &&
+      context == layoutContext_ && clickWindow_ &&
+      SUCCEEDED(context->QueryInterface(IID_ITfSource, reinterpret_cast<void**>(&source)))) {
+    HRESULT hr = source->AdviseSink(IID_ITfTextEditSink, static_cast<ITfTextEditSink*>(this), &reviewCookie_);
+    source->Release();
+    if (SUCCEEDED(hr) && SetTimer(clickWindow_, kReviewTimer, 10000, nullptr)) {
+      reviewDeadline_ = GetTickCount64() + 10000;
+      reviewText_ = Widen(sent);
+      return;
+    }
+  }
+  if (reviewWindow_) finishReview();
+  else {
+    reviewAnchor_ = {};
+    engine_.send({Protocol::Request::kFinishReview});
+  }
+}
+
+bool TextService::checkReview(ITfContext* context, const std::string* replacement) {
+  if (!context || context != layoutContext_ || composition_ || !reviewEnabled_ || !reviewWindow_ ||
+      reviewWindow_ != GetFocus() || reviewAnchor_.view != ReviewView(context) ||
+      GetTickCount64() >= reviewDeadline_) return false;
+  if (!hasReviewFocus(context)) return false;
+  bool ok = false;
+  editSession(context, replacement ? TF_ES_READWRITE : TF_ES_READ, [&](TfEditCookie cookie) {
+    TF_SELECTION sel{};
+    ULONG count = 0;
+    if (context->GetSelection(cookie, TF_DEFAULT_SELECTION, 1, &sel, &count) != S_OK || count != 1 || !sel.range) return;
+    std::shared_ptr<ITfRange> range(sel.range, [](ITfRange* r) { r->Release(); });
+    BOOL empty = FALSE;
+    LONG shifted = 0;
+    LONG length = static_cast<LONG>(reviewText_.size());
+    std::wstring actual(length, 0);
+    ULONG read = 0;
+    LONG order = -1;
+    auto caret = reviewAnchor_.caret;
+    if (!length || !caret || !ReviewScope(context, cookie, range.get()) ||
+        (reviewAnchor_.position >= 0 && ReviewPosition(range.get()) != reviewAnchor_.position) ||
+        range->CompareStart(cookie, caret.get(), TF_ANCHOR_START, &order) != S_OK || order ||
+        sel.style.fInterimChar || FAILED(range->IsEmpty(cookie, &empty)) || !empty ||
+        FAILED(range->ShiftStart(cookie, -length, &shifted, nullptr)) || shifted != -length ||
+        FAILED(range->GetText(cookie, 0, actual.data(), length, &read)) || read != actual.size() ||
+        actual != reviewText_ || GetTickCount64() >= reviewDeadline_ || reviewWindow_ != GetFocus() || reviewAnchor_.view != ReviewView(context)) return;
+    if (replacement) {
+      auto text = Widen(*replacement);
+      if (text.empty() || text == actual) return;
+      const auto [prefix, suffix] = ChangedRange(actual, text);
+      const LONG left = static_cast<LONG>(prefix), right = static_cast<LONG>(suffix);
+      if ((left && (range->ShiftStart(cookie, left, &shifted, nullptr) != S_OK || shifted != left)) ||
+          (right && (range->ShiftEnd(cookie, -right, &shifted, nullptr) != S_OK || shifted != -right))) return;
+      if (range->SetText(cookie, 0, text.data() + prefix, static_cast<LONG>(text.size() - prefix - suffix)) != S_OK) return;
+      // The write succeeded. Never repeat it if the host refuses caret placement.
+      if (range->Collapse(cookie, TF_ANCHOR_END) == S_OK &&
+          (!right || (range->ShiftEnd(cookie, right, &shifted, nullptr) == S_OK && shifted == right &&
+                      range->Collapse(cookie, TF_ANCHOR_END) == S_OK))) SetSelection(cookie, context, range.get());
+    }
+    ok = true;
+  }, true);
+  return ok;
+}
+
 void TextService::keyDown(ITfContext* context, WPARAM wParam, LPARAM lParam, BOOL* eaten, bool testing) {
-  if (wParam == kDummyMenuCancelVk || !context || keyboardDisabled(context)) return;
+  if (wParam == kDummyMenuCancelVk) return;
+  if (!context || keyboardDisabled(context)) {
+    finishReview();
+    return;
+  }
   bool repeat = (lParam & (1 << 30)) != 0;
   UINT vk = ResolveEventVk(wParam, lParam);
   if (!repeat) refreshDictationConfig();
+  if (reviewWindow_ && (!reviewEnabled_ || wParam == VK_CAPITAL || wParam == VK_CONTROL ||
+                        wParam == VK_MENU || wParam == VK_LWIN || wParam == VK_RWIN)) finishReview();
   if (!keyHook_ && !IsSettingsRecording()) {
     if (dictationEnabled_) {
       if (repeat && dictationHeld_ && MatchesDictationUp(dictationHeldVk_, vk)) {
@@ -598,6 +827,39 @@ void TextService::keyDown(ITfContext* context, WPARAM wParam, LPARAM lParam, BOO
       return;
   }
   Protocol::Message message{Protocol::Request::kKeyDown, keyEvent(wParam, lParam)};
+  if (reviewWindow_) {
+    const auto& key = message.key;
+    bool shortcut = key.key == Key::kBackspace && key.shift;
+    bool navigation = key.key == Key::kEscape || key.key == Key::kReturn ||
+                      key.key == Key::kLeft || key.key == Key::kRight || key.key == Key::kUp || key.key == Key::kDown ||
+                      (key.key == Key::kCharacter && key.characters.size() == 1 &&
+                       key.characters[0] >= '1' && key.characters[0] <= '6');
+    if (!key.control && !key.alt && !key.win && (shortcut || (reviewing_ && navigation)) && checkReview(context)) {
+      if (shortcut && repeat && reviewing_) {
+        *eaten = TRUE;  // holding the shortcut must not delete the original
+        return;
+      }
+      if (testing && !(shortcut && repeat)) {
+        // Let OnKeyDown revalidate and dispatch once, just as in a direct
+        // Chromium key event. A probe alone must not select, cancel or learn.
+        testedDown_ = 0;
+        *eaten = TRUE;
+        return;
+      }
+      if (!testing && !(shortcut && repeat)) {
+        auto result = engine_.send({Protocol::Request::kReview, key});
+        if (result && result->handled) {
+          *eaten = TRUE;
+          reviewing_ = true;
+          apply(context, *result, true);
+          return;
+        }
+      }
+    }
+    finishReview();
+  }
+  message.reviewable = reviewEnabled_ && composition_ && compositionContext_ == context &&
+      (wParam == VK_RETURN || wParam == VK_TAB) && clickWindow_ && reviewableField(context);
   // In 英, Tab may turn the Zhuyin just typed into a composition; the engine checks it is still there.
   // Apps reached through the IMM32 compatibility layer expose no text, so there Tab stays a Tab.
   // In 中, the key that may start a composition sends the text before the caret too: the
@@ -616,6 +878,15 @@ void TextService::keyDown(ITfContext* context, WPARAM wParam, LPARAM lParam, BOO
   }
   *eaten = reply->handled;
   if (reply->handled && testing) {
+    if (!reply->reviewText.empty()) {
+      reviewProbeFlags_ = lParam;
+      reviewProbeTime_ = GetMessageTime();
+      reviewDeadline_ = GetTickCount64() + 10000;
+      if (!SetTimer(clickWindow_, kReviewTimer, 10000, nullptr)) {
+        reply->reviewText.clear();
+        engine_.send({Protocol::Request::kFinishReview});
+      }
+    }
     // TSF calls OnKeyDown next; the document is changed there.
     pending_ = std::move(reply);
     pendingKey_ = wParam;
@@ -673,6 +944,7 @@ void TextService::refreshDictationConfig(bool force) {
   ULONGLONG now = GetTickCount64();
   if (!force && dictationConfigAt_ && now - dictationConfigAt_ < 250) return;
   dictationConfigAt_ = now;
+  reviewEnabled_ = false;
   dictationEnabled_ = false;
   dictationBinding_ = {};
   emojiListEnabled_ = false;
@@ -680,6 +952,7 @@ void TextService::refreshDictationConfig(bool force) {
   emojiBinding_ = {kDefaultEmojiVk, kDefaultEmojiMods};
   HKEY key = nullptr;
   if (RegOpenKeyExW(HKEY_CURRENT_USER, kSettingsKey, 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS) return;
+  reviewEnabled_ = ReadRegistryBool(key, L"ZhuyinReconversion");
   dictationEnabled_ = ReadRegistryBool(key, L"Dictation");
   emojiListEnabled_ = ReadRegistryBool(key, L"EmojiList");
   dictationBinding_ = ReadRegistryBinding(key, kDictationKeyValue, kDictationModifiersValue, {});
@@ -822,6 +1095,10 @@ void CALLBACK TextService::OnDictationTimer(HWND, UINT, UINT_PTR, DWORD) {
 LRESULT CALLBACK TextService::ClickProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
   static const UINT clickMessage = RegisterWindowMessageW(Protocol::kClickMessage);
   auto* self = reinterpret_cast<TextService*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+  if (message == WM_TIMER && wParam == kReviewTimer && self) {
+    if (GetTickCount64() >= self->reviewDeadline_) self->finishReview();
+    return 0;
+  }
   if ((message == kRefineMessage || (message == WM_TIMER && wParam == kRefineTimer)) && self) {
     // Keys typed ahead go first and the model reads them all once (a timer comes after input); else
     // rerank now, as a timer would wait for the next system tick (15.6 ms).
@@ -856,6 +1133,15 @@ LRESULT CALLBACK TextService::ClickProc(HWND hwnd, UINT message, WPARAM wParam, 
 }
 
 void TextService::candidateClicked(const Metrics::PanelHit& hit) {
+  if (reviewing_) {
+    if (hit.kind == Metrics::PanelHit::kCandidate && hit.row == 0 && hit.index >= 0 && hit.index < 6 &&
+        checkReview(layoutContext_)) {
+      KeyEvent key;
+      key.characters = std::string(1, static_cast<char>('1' + hit.index));
+      request(layoutContext_, {Protocol::Request::kReview, key});
+    } else finishReview();
+    return;
+  }
   if (!compositionContext_) return;
   Protocol::Message message{hit.kind == Metrics::PanelHit::kChevron ? Protocol::Request::kToggleGrid : Protocol::Request::kClickCandidate};
   message.row = hit.row;
@@ -880,6 +1166,7 @@ void TextService::toggleFullWidth() {
 }
 
 void TextService::requestForFocus(const Protocol::Message& message) {
+  finishReview();
   ITfDocumentMgr* document = nullptr;
   ITfContext* context = nullptr;
   if (threadMgr_ && SUCCEEDED(threadMgr_->GetFocus(&document)) && document) {
@@ -906,7 +1193,7 @@ void TextService::requestForFocus(const Protocol::Message& message) {
 
 std::optional<Protocol::Reply> TextService::request(ITfContext* context, const Protocol::Message& message) {
   std::optional<Protocol::Reply> reply = engine_.send(message);
-  if (reply && context) apply(context, *reply);
+  if (reply && context) apply(context, *reply, message.type == Protocol::Request::kReview);
   return reply;
 }
 
@@ -921,7 +1208,21 @@ HRESULT TextService::editSession(ITfContext* context, DWORD flags, std::function
   return FAILED(hr) ? hr : result;
 }
 
-void TextService::apply(ITfContext* context, const Protocol::Reply& reply) {
+void TextService::apply(ITfContext* context, const Protocol::Reply& reply, bool reviewReply) {
+  if (!reply.replacement.empty()) {
+    finishReview(reviewing_ && checkReview(context, &reply.replacement));
+    return;
+  }
+  if (reviewReply && (!reviewing_ || !checkReview(context))) {
+    finishReview();
+    return;
+  }
+  // Mode and dictation replies still have to reach the language bar and app.
+  if (reviewing_ && !reviewReply &&
+      (reply.englishMode || reply.japanese || reply.simplified || reply.fullWidth != fullWidth_ ||
+       !checkReview(context))) finishReview();
+  if (reviewing_ && std::any_of(reply.operations.begin(), reply.operations.end(),
+      [](const auto& op) { return op.op == Protocol::Op::kHidePanel; })) finishReview();
   if (reply.englishMode != englishMode_ || reply.japanese != japanese_ || reply.fullWidth != fullWidth_ || reply.simplified != simplified_ ||
       reply.widthOffered != widthOffered_ || reply.simplifiedOffered != simplifiedOffered_ || reply.update != update_) {
     englishMode_ = reply.englishMode;
@@ -961,8 +1262,10 @@ void TextService::apply(ITfContext* context, const Protocol::Reply& reply) {
   // An app may run the session later, once the caller has let go of the context.
   context->AddRef();
   std::shared_ptr<ITfContext> held(context, [](ITfContext* c) { c->Release(); });
+  auto anchorPosition = reply.reviewText.empty() ? std::shared_ptr<ReviewAnchor>{} : std::make_shared<ReviewAnchor>();
+  if (anchorPosition && clickWindow_) KillTimer(clickWindow_, kReviewTimer);
   HRESULT hr = editSession(composition_ ? compositionContext_ : context, writesDocument ? TF_ES_READWRITE : TF_ES_READ,
-                           [this, held, reply, orphaned, writesDocument](TfEditCookie cookie) {
+                           [this, held, reply, orphaned, writesDocument, anchorPosition](TfEditCookie cookie) {
     // An app may run the session later, after Deactivate let go of the composition and sinks.
     if (!threadMgr_) return;
     if (orphaned && composition_) keepComposition(cookie);
@@ -972,7 +1275,8 @@ void TextService::apply(ITfContext* context, const Protocol::Reply& reply) {
     if (writesDocument) {
       for (const Protocol::Operation& o : reply.operations) {
         if (o.op == Protocol::Op::kInsertText) {
-          insertText(cookie, target, Widen(o.text));
+          bool track = anchorPosition && target == held.get() && !orphaned && o.text == reply.reviewText;
+          insertText(cookie, target, Widen(o.text), track ? anchorPosition.get() : nullptr);
         } else if (o.op == Protocol::Op::kSetComposition) {
           setComposition(cookie, target, o.composition);
         }
@@ -984,6 +1288,13 @@ void TextService::apply(ITfContext* context, const Protocol::Reply& reply) {
     placeReply(reply, target, &anchor, window);
     target->Release();
   });
+  if (!reply.reviewText.empty()) {
+    if (hr == S_OK && !composition_ && anchorPosition->caret && anchorPosition->view && context == layoutContext_) {
+      reviewAnchor_ = *anchorPosition;
+      armReview(context, reply.reviewText);
+    }
+    else engine_.send({Protocol::Request::kFinishReview});
+  }
   if (FAILED(hr)) placeReply(reply, context, nullptr, nullptr);
 }
 
@@ -1046,6 +1357,7 @@ void TextService::hideWindows() {
 void TextService::watchLayout(ITfContext* context) {
   if (context == layoutContext_) return;
   ITfSource* source = nullptr;
+  finishReview();
   if (layoutContext_ && SUCCEEDED(layoutContext_->QueryInterface(IID_ITfSource, reinterpret_cast<void**>(&source)))) {
     source->UnadviseSink(layoutCookie_);
     source->Release();
@@ -1093,18 +1405,27 @@ void TextService::setAttribute(TfEditCookie cookie, ITfContext* context, ITfRang
   property->Release();
 }
 
-void TextService::insertText(TfEditCookie cookie, ITfContext* context, const std::wstring& text) {
+void TextService::insertText(TfEditCookie cookie, ITfContext* context, const std::wstring& text, ReviewAnchor* anchor) {
   if (composition_) {
     // Committing: the composition's text becomes plain text and the caret goes after it.
     ITfRange* range = nullptr;
     if (SUCCEEDED(composition_->GetRange(&range))) {
-      range->SetText(cookie, 0, text.c_str(), static_cast<LONG>(text.size()));
+      HRESULT wrote = range->SetText(cookie, 0, text.c_str(), static_cast<LONG>(text.size()));
       setAttribute(cookie, compositionContext_, range, TF_INVALID_GUIDATOM);
-      range->Collapse(cookie, TF_ANCHOR_END);
-      SetSelection(cookie, compositionContext_, range);
+      HRESULT collapsed = range->Collapse(cookie, TF_ANCHOR_END);
+      HRESULT placed = SetSelection(cookie, compositionContext_, range);
+      if (anchor && wrote == S_OK && collapsed == S_OK && placed == S_OK && hasReviewFocus(context) && ReviewScope(context, cookie, range)) {
+        ITfRange* clone = nullptr;
+        if (range->Clone(&clone) == S_OK && clone) {
+          anchor->caret.reset(clone, [](ITfRange* r) { r->Release(); });
+          anchor->position = ReviewPosition(range);  // Word may expose only an ITfRange.
+          anchor->focus = GetFocus();
+          anchor->view = ReviewView(context);
+        }
+      }
       range->Release();
     }
-    endComposition(cookie);
+    if (endComposition(cookie) != S_OK && anchor) *anchor = {};
     return;
   }
   if (text.empty()) return;
@@ -1146,14 +1467,15 @@ void TextService::publishPreedit(const std::wstring& value) {
   compartments->Release();
 }
 
-void TextService::endComposition(TfEditCookie cookie) {
-  if (!composition_) return;
+HRESULT TextService::endComposition(TfEditCookie cookie) {
+  if (!composition_) return S_FALSE;
   publishPreedit({});
-  composition_->EndComposition(cookie);
+  HRESULT result = composition_->EndComposition(cookie);
   SafeRelease(composition_);
   SafeRelease(compositionContext_);
   panelCaret_ = 0;
   caretTracker_ = {};
+  return result;
 }
 
 void TextService::setComposition(TfEditCookie cookie, ITfContext* context, const Composition& composition) {

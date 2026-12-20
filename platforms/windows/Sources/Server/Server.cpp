@@ -565,7 +565,18 @@ void Serve(HANDLE pipe) {
       recorder.context = message.context;
       controller->setDeferredRerank(message.refines);
       switch (message.type) {
-        case Protocol::Request::kKeyDown: recorder.reply.handled = controller->handleKey(message.key); break;
+        case Protocol::Request::kKeyDown:
+          if (message.reviewable) {
+            recorder.reply.handled = controller->handleReviewableCommit(message.key);
+            recorder.reply.reviewText = controller->reviewText();
+          } else recorder.reply.handled = controller->handleKey(message.key);
+          break;
+        case Protocol::Request::kReview:
+          recorder.reply.handled = controller->reviewKey(message.key, recorder.reply.replacement);
+          break;
+        case Protocol::Request::kFinishReview:
+          controller->finishReview(message.down);
+          break;
         case Protocol::Request::kShift:
           controller->setCapsLock(message.key.capsLock);
           controller->handleShift(message.down, Protocol::ShiftSide(message.key));
@@ -725,6 +736,7 @@ void Serve(HANDLE pipe) {
       Dictation::Shared().stop();
       gEnvironment.dictation = {};
     }
+    controller->finishReview(false);
     controller.reset();
   }
   Panels::Hide(connection);

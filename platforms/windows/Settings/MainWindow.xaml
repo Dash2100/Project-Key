@@ -153,6 +153,9 @@
           <tk:SettingsCard x:Name="CjkSpacingCard" Header="中英間加空格">
             <ToggleSwitch x:Name="CjkSpacing" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
+          <tk:SettingsCard x:Name="ZhuyinReconversionCard" Header="送出後重選注音詞（Shift+Backspace）">
+            <ToggleSwitch x:Name="ZhuyinReconversion" OffContent="關閉" OnContent="開啟" />
+          </tk:SettingsCard>
         </StackPanel>
         <StackPanel x:Name="EnglishPage" Spacing="4" Visibility="Collapsed">
           <TextBlock x:Name="Localized61" Margin="0,0,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="英文設定" />

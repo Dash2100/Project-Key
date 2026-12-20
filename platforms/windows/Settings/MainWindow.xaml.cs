@@ -217,6 +217,9 @@ public sealed partial class MainWindow : Window {
       MixedInputCard.Description = tr("中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub");
       MixedInput.OffContent = tr("關閉");
       MixedInput.OnContent = tr("開啟");
+      ZhuyinReconversionCard.Header = tr("送出後重選注音詞（Shift+Backspace）");
+      ZhuyinReconversion.OffContent = tr("關閉");
+      ZhuyinReconversion.OnContent = tr("開啟");
       CjkSpacingCard.Header = tr("中英間加空格");
       CjkSpacing.OffContent = tr("關閉");
       CjkSpacing.OnContent = tr("開啟");
@@ -483,6 +486,7 @@ public sealed partial class MainWindow : Window {
     Bind(ZhuyinToEnglish, "ZhuyinToEnglish");
     Bind(EnglishPhraseFirst, "EnglishPhraseFirst", false);
     Bind(MixedInput, "MixedInput", true);
+    Bind(ZhuyinReconversion, "ZhuyinReconversion", false);
     Bind(CjkSpacing, "CjkSpacing", false);
     Bind(TabSwitchesMode, "TabSwitchesMode");
     Bind(Dictation, "Dictation", false);
@@ -538,6 +542,7 @@ public sealed partial class MainWindow : Window {
       ShiftToggleCard.IsEnabled = canShift;
       ShiftSideCard.IsEnabled = canShift && ShiftToggle.IsOn;
       HalfWidthPunctuationCard.IsEnabled = CjkSpacingCard.IsEnabled = chinese;
+      ZhuyinReconversionCard.IsEnabled = chinese;
       JapanesePrivateCard.Visibility = JapaneseTraditionalCard.Visibility = japaneseOn ? Visibility.Visible : Visibility.Collapsed;
       CapsLockToggleCard.Visibility = englishMode ? Visibility.Visible : Visibility.Collapsed;
       EnglishToZhuyinCard.IsEnabled = englishMode;
@@ -855,6 +860,7 @@ public sealed partial class MainWindow : Window {
       ("FuzzySounds", 0),
       ("MixedInput", 1),
       ("CjkSpacing", 0),
+      ("ZhuyinReconversion", 0),
       ("CapsLockToggle", 0),
       ("EnglishPhraseFirst", 0),
       ("JapanesePrivate", 0),
@@ -2641,6 +2647,7 @@ internal static class InterfaceLanguage {
     ["ㄨㄇ 成「我們」"] = new[] { "ㄨㄇ 成“我们”", "Type ㄨㄇ for 我們", "ㄨㄇ で「我們」を入力" },
     ["ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出"] = new[] { "ㄓ/ㄗ、ㄣ/ㄥ 等的字也显示", "Include similar sounds such as ㄓ/ㄗ and ㄣ/ㄥ", "ㄓ/ㄗ、ㄣ/ㄥ などの類似音も表示します" },
     ["中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub"] = new[] { "中文模式直接输入英语与中英混合词，如 USB线、CP值、GitHub", "Type English and mixed terms such as USB線, CP值 and GitHub in Chinese mode", "中国語モードで英語や USB線、CP值、GitHub などを入力できます" },
+    ["送出後重選注音詞（Shift+Backspace）"] = new[] { "提交后重选注音词（Shift+Backspace）", "Reselect a committed Zhuyin word (Shift+Backspace)", "確定した注音の単語を再選択（Shift+Backspace）" },
     ["中英間加空格"] = new[] { "中英间加空格", "Space between Chinese and English", "中英文の間にスペース" },
     ["關閉後，切換語言時會略過英文"] = new[] { "关闭后，切换语言时会略过英语", "Skip English when disabled", "オフの場合は英語をスキップします" },
     ["切換英文與上次使用的語言。關閉 Shift 切換時可輪流切換所有語言"] = new[] { "切换英语与上次使用的语言。关闭 Shift 切换时可轮流切换所有语言", "Switch between English and the previous language. Cycle through all languages if Shift switching is off.", "英語と前の言語を切り替えます。Shift 切り替えがオフの場合は全言語を順番に切り替えます" },

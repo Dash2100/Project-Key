@@ -95,6 +95,7 @@ void Controller::setPersonalEnabled(bool enabled) {
   if (personal_ == enabled) return;
   env_.refines->drop(refineGeneration_);
   personal_ = enabled;
+  if (!enabled) finishReview(false);
   lastJapaneseText_.clear();
   lastJapaneseKana_.clear();
   // Rebuild composer immediately on next empty state or pause persistent choices right away.
@@ -207,6 +208,110 @@ void Controller::learn(const std::string& committed) {
   SavePersonal(env_, /*force=*/false);
 }
 
+bool Controller::handleReviewableCommit(const KeyEvent& event) {
+  captureReview_ = (event.key == Key::kReturn || event.key == Key::kTab) && personal_ &&
+      !japanese_ && !romanized() && !boBan() && !WritesSimplified(env_) &&
+      !choosing_ && !associated_ && !composer_->isEmpty() &&
+      !event.control && !event.alt && !event.win && CurrentMode(env_) == InputMode::kChinese;
+  bool handled = handleKey(event);
+  captureReview_ = false;
+  return handled;
+}
+
+std::string Controller::reviewText() const {
+  return review_ ? review_->sent : std::string{};
+}
+
+void Controller::finishReview(bool applied) {
+  if (!review_) return;
+  Review r = std::move(*review_);
+  review_.reset();
+  if (!r.choices.empty()) client_.hidePanel();
+  if (applied && r.confirming) {
+    r.original.replace(r.rawStart, r.length, r.choices[r.selected]);
+    r.sent.replace(r.sentStart, r.length, r.choices[r.selected]);
+    recentText_ = std::move(r.previous);
+    rememberCommitted(r.sent);
+  }
+  learn(r.original);
+}
+
+bool Controller::reviewKey(const KeyEvent& event, std::string& replacement) {
+  replacement.clear();
+  if (!review_ || japanese_ || romanized() || boBan() || !personal_ || isComposing() || choosing_ || associated_ ||
+      CurrentMode(env_) != InputMode::kChinese || WritesSimplified(env_) ||
+      event.control || event.alt || event.win || std::chrono::steady_clock::now() >= review_->expires)
+    return false;
+  shiftAlone_ = false;
+  auto& r = *review_;
+  r.confirming = false;
+  if (r.choices.empty()) {
+    if (!event.shift || event.key != Key::kBackspace) return false;
+    // Align once on demand. Spacing only inserts ASCII spaces, including at the left boundary.
+    size_t raw = 0, sent = 0;
+    std::string reading;
+    for (const auto& s : r.segments) {
+      if (r.original.compare(raw, s.text.size(), s.text) != 0) return false;
+      size_t start = sent;
+      for (size_t i = 0; i < s.text.size(); ++i) {
+        if (s.text[i] != ' ' && sent < r.sent.size() && r.sent[sent] == ' ') ++sent;
+        if (!i) start = sent;
+        if (sent >= r.sent.size() || r.sent[sent++] != s.text[i]) return false;
+      }
+      if (!s.reading.empty() && s.reading.front() != '_' && !s.text.empty() &&
+          s.reading.find(Composer::kAnyTone) == std::string::npos &&
+          s.reading.find(Reading::kOr) == std::string::npos &&
+          sent - start == s.text.size() && static_cast<unsigned char>(s.text.front()) >= 0x80) {
+        r.rawStart = raw;
+        r.sentStart = start;
+        r.length = s.text.size();
+        reading = s.reading;
+      }
+      raw += s.text.size();
+    }
+    if (reading.empty() || raw != r.original.size() || sent != r.sent.size()) return false;
+    for (const auto& u : env_.lm->getUnigrams(reading)) {
+      const auto& word = u.value();
+      if (word.empty() || word.size() > 256 || word == r.original.substr(r.rawStart, r.length) ||
+          std::find(r.choices.begin(), r.choices.end(), word) != r.choices.end()) continue;
+      r.choices.push_back(word);
+      if (r.choices.size() == 60) break;
+    }
+    if (r.choices.empty()) return false;
+  } else if (event.key == Key::kEscape) {
+    finishReview(false);
+    return true;
+  } else if (event.key == Key::kLeft || event.key == Key::kUp) {
+    r.selected = (r.selected + r.choices.size() - 1) % r.choices.size();
+  } else if (event.key == Key::kRight || event.key == Key::kDown) {
+    r.selected = (r.selected + 1) % r.choices.size();
+  } else {
+    if (event.key == Key::kCharacter && event.characters.size() == 1 &&
+        event.characters[0] >= '1' && event.characters[0] <= '6') {
+      size_t index = r.selected / 6 * 6 + event.characters[0] - '1';
+      if (index >= r.choices.size()) return true;
+      r.selected = index;
+    } else if (event.key != Key::kReturn) return false;
+    r.confirming = true;
+    replacement = r.sent;
+    replacement.replace(r.sentStart, r.length, r.choices[r.selected]);
+    return true;
+  }
+  PanelContent panel;
+  panel.showsProof = true;
+  panel.segments = {r.sent.substr(0, r.sentStart), r.choices[r.selected], r.sent.substr(r.sentStart + r.length)};
+  panel.doubtful = {false,false,false};
+  panel.activeSegment = 1;
+  size_t first = r.selected / 6 * 6;
+  panel.rows.emplace_back(r.choices.begin() + first, r.choices.begin() + std::min(first + 6, r.choices.size()));
+  panel.selection = r.selected % 6;
+  panel.labels = "123456";
+  if (r.choices.size() > 6)
+    panel.pageLabel = std::to_string(first / 6 + 1) + "/" + std::to_string((r.choices.size() + 5) / 6);
+  client_.showPanel(panel);
+  return true;
+}
+
 void Controller::sendComposed(const std::string& text) {
   std::string sent = !japanese_ && env_.settings->flag(Setting::kCjkSpacing) ? CjkSpaced(text, recentText_) : text;
   insertText(sent);
@@ -258,6 +363,7 @@ void Controller::clearTransientState() {
 }
 
 void Controller::deactivate() {
+  finishReview(false);
   forgetEnglishRun();
   dictation_.interrupt();
   commit();  // learns the text, so it is saved after
@@ -269,6 +375,7 @@ void Controller::deactivate() {
 }
 
 void Controller::reset() {
+  finishReview(false);
   if (env_.typingStats) env_.typingStats->flush(true);
   forgetEnglishRun();
   dictation_.interrupt();
@@ -331,6 +438,7 @@ void Controller::insertText(const std::string& text) {
 }
 
 bool Controller::handleKey(const KeyEvent& event) {
+  if (review_) finishReview(false);
   if (event.physicalKey) {
     if (auto* counts = stats()) {
       counts->resume();
@@ -1054,8 +1162,23 @@ void Controller::commitWithAssociated(const std::string& text) {
       for (size_t i = 0; i < scored.size(); i++) phrases[i] = std::move(scored[i].second);
     }
   }
+  if (captureReview_ && phrases.empty() && !segments.empty() && segments.size() <= 64 &&
+      composer_->readingCount() <= 64 && pendingLearn_.empty() && text.size() <= 1024 &&
+      !composer_->hasPendingReading() && text == composer_->text()) {
+    Review r;
+    r.expires = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    r.original = text;
+    r.previous = recentText_;
+    r.sent = env_.settings->flag(Setting::kCjkSpacing) ? CjkSpaced(text, recentText_) : text;
+    size_t bytes = 0;
+    for (const auto& s : segments) bytes += s.reading.size() + s.text.size();
+    if (bytes <= 4096) {
+      r.segments = segments;
+      review_ = std::move(r);
+    }
+  }
   sendComposed(text);
-  learn(std::exchange(pendingLearn_, "") + text);
+  if (!review_) learn(std::exchange(pendingLearn_, "") + text);
   composer_->clear();
   commit();
   if (phrases.empty()) return;

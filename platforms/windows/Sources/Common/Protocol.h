@@ -70,6 +70,7 @@ enum class Request : uint8_t {
   kRefine = 23,
   kScrollCandidates = 24,  // the wheel over the candidates: Message::row rows on, back when negative
   kToggleKeyboard = 25,
+  kReview = 26, kFinishReview = 27,
 };
 
 // Where the windows go (Request::kPlace), in physical screen pixels.
@@ -292,6 +293,7 @@ struct Message {
   int row = 0, index = 0;  // kClickCandidate; row: kScrollCandidates
   Place place;             // kPlace
   bool refines = false;    // as read: the text service asks kRefine after a reply with Reply::refine
+  bool reviewable = false;
   uint32_t version = kVersion;  // as read: the version the text service wrote it in
 };
 
@@ -318,7 +320,8 @@ inline std::string WriteMessage(const Message& m) {
   w.boolean(true);  // refines
   w.boolean(m.place.scrolls);
   w.boolean(m.key.emojiList);
-  if (m.key.physicalKey) w.u8(m.key.physicalKey);
+  if (m.key.physicalKey || m.reviewable) w.u8(m.key.physicalKey);
+  if (m.reviewable) w.boolean(true);
   return w.bytes();
 }
 
@@ -353,6 +356,7 @@ inline bool ReadMessage(const std::string& bytes, Message& m) {
   if (r.more()) m.place.scrolls = r.boolean();
   if (r.more()) m.key.emojiList = r.boolean();
   if (r.more()) m.key.physicalKey = r.u8();
+  if (r.more()) m.reviewable = r.boolean();
   return r.ok();
 }
 
@@ -382,6 +386,7 @@ struct Reply {
   bool refine = false;          // the sentence model has yet to read the composition: ask kRefine; likewise
   bool japanese = false;        // 日 mode (JapaneseModeActive), so the button shows あ; last, likewise
   std::vector<Operation> operations;
+  std::string reviewText, replacement;
 };
 
 // In `version`, the one the text service wrote its message in, or kVersion if newer.
@@ -428,6 +433,10 @@ inline std::string WriteReply(const Reply& reply, uint32_t version = kVersion) {
   w.boolean(reply.refine);
   w.boolean(reply.japanese);
   w.boolean(reply.widthOffered);
+  if (!reply.reviewText.empty() || !reply.replacement.empty()) {
+    w.str(reply.reviewText);
+    w.str(reply.replacement);
+  }
   return w.bytes();
 }
 
@@ -475,6 +484,7 @@ inline bool ReadReply(const std::string& bytes, Reply& reply) {
   if (r.more()) reply.refine = r.boolean();
   if (r.more()) reply.japanese = r.boolean();
   if (r.more()) reply.widthOffered = r.boolean();
+  if (r.more()) { reply.reviewText = r.str(); reply.replacement = r.str(); }
   for (Operation& o : reply.operations) o.panel.columns = reply.columns;
   return r.ok();
 }

@@ -658,6 +658,9 @@ void SettingsWindow::BuildInputs() {
   Bind(abbreviated, L"Abbreviated", false);
   Bind(fuzzySounds, L"FuzzySounds", false);
   Bind(mixedInput, L"MixedInput", true);
+  auto reconversion = Toggle();
+  cards_[L"ZhuyinReconversion"] = AddCard(page, "送出後重選注音詞（Shift+Backspace）", nullptr, reconversion);
+  Bind(reconversion, L"ZhuyinReconversion", false);
   Bind(cjkSpacing, L"CjkSpacing", false);
 }
 
@@ -1123,6 +1126,7 @@ void SettingsWindow::BindAvailability() {
     card(L"FuzzySounds").Enable(chinese);
     card(L"HalfWidthPunctuation").Enable(chinese);
     card(L"CjkSpacing").Enable(chinese);
+    card(L"ZhuyinReconversion").Enable(chinese);
     card(L"EnglishPhraseFirst").Show(on(L"ZhuyinToEnglish"));
     card(L"TabSwitchesMode").Enable(englishMode && (on(L"ZhuyinToEnglish") || on(L"EnglishToZhuyin")));
     card(L"DigitPicks").Enable(hasPinyin && typingCandidates);
