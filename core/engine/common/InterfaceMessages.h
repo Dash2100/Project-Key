@@ -306,6 +306,7 @@ inline constexpr const char* messages[][4] = {
     {"僅在本機產生。分享前請確認內容。", "仅在本机产生。分享前请确认内容。", "Generated locally. Review before sharing.", "端末内で生成されます。共有前に内容を確認してください。"},
     {"無法複製", "无法复制", "Copy failed", "コピーできませんでした"},
     {"版本", "版本", "Version", "バージョン"},
+    {"贊助 Project Key", "赞助 Project Key", "Support Project Key", "Project Key を支援"},
     {"隱私權政策", "隐私权政策", "Privacy Policy", "プライバシーポリシー"},
     {"授權", "许可", "License", "ライセンス"},
     {"引擎與詞庫", "引擎与词库", "Engine and dictionaries", "エンジンと辞書"},

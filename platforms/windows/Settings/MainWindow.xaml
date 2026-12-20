@@ -511,6 +511,9 @@
           <tk:SettingsCard Header="GitHub">
             <HyperlinkButton Content="KoukeNeko/Project-Key" NavigateUri="https://github.com/KoukeNeko/Project-Key" />
           </tk:SettingsCard>
+          <tk:SettingsCard x:Name="SponsorCard" Header="贊助 Project Key">
+            <HyperlinkButton Content="Buy Me a Coffee" NavigateUri="https://buymeacoffee.com/doeshing" />
+          </tk:SettingsCard>
           <tk:SettingsCard x:Name="PrivacyPolicyCard" Header="隱私權政策">
             <HyperlinkButton Content="PRIVACY.md" NavigateUri="https://github.com/KoukeNeko/Project-Key/blob/main/PRIVACY.md" />
           </tk:SettingsCard>

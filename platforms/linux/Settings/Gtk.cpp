@@ -2107,6 +2107,12 @@ void Activate(GtkApplication* app) {
   gtk_widget_set_valign(project, GTK_ALIGN_CENTER);
   adw_action_row_add_suffix(ADW_ACTION_ROW(repo), project);
   adw_preferences_group_add(ADW_PREFERENCES_GROUP(credits), repo);
+  GtkWidget* sponsor = adw_action_row_new();
+  adw_preferences_row_set_title(ADW_PREFERENCES_ROW(sponsor), "贊助 Project Key");
+  GtkWidget* sponsorLink = gtk_link_button_new_with_label(kSponsorUrl, "Buy Me a Coffee");
+  gtk_widget_set_valign(sponsorLink, GTK_ALIGN_CENTER);
+  adw_action_row_add_suffix(ADW_ACTION_ROW(sponsor), sponsorLink);
+  adw_preferences_group_add(ADW_PREFERENCES_GROUP(credits), sponsor);
   GtkWidget* privacy = adw_action_row_new();
   adw_preferences_row_set_title(ADW_PREFERENCES_ROW(privacy), "隱私權政策");
   GtkWidget* policyLink = gtk_link_button_new_with_label(kPrivacyUrl, "PRIVACY.md");

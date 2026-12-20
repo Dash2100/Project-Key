@@ -16,6 +16,7 @@
   <a href="https://github.com/KoukeNeko/Project-Key/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/KoukeNeko/Project-Key?style=for-the-badge&label=RELEASE&color=2196F3"></a>
   <a href="https://github.com/KoukeNeko/Project-Key/releases"><img alt="Downloads" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fkoukeneko.github.io%2FProject-Key%2Fdownloads.json&style=for-the-badge"></a>
   <a href="https://github.com/KoukeNeko/Project-Key/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/KoukeNeko/Project-Key/ci.yml?branch=main&style=for-the-badge&label=CI"></a>
+  <a href="https://buymeacoffee.com/doeshing"><img alt="贊助 Project Key（Buy Me a Coffee）" src="https://img.shields.io/badge/贊助_Project_Key-FFDD00?style=for-the-badge&amp;logo=buymeacoffee&amp;logoColor=black"></a>
 </p>
 
 <p align="center">

@@ -155,6 +155,9 @@ struct ContentView: View {
           TextField("輸入文字", text: $text, axis: .vertical)
             .lineLimit(3...8)
         }
+        Section {
+          Link("贊助 Project Key · Buy Me a Coffee", destination: URL(string: "https://buymeacoffee.com/doeshing")!)
+        }
       }
       .navigationTitle("Project Key")
     }

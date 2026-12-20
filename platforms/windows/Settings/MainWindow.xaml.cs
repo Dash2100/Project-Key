@@ -144,6 +144,7 @@ public sealed partial class MainWindow : Window {
       Translated65.Text = tr("歷史更新紀錄");
       Translated66.Text = tr("專案資訊");
       Translated67.Header = tr("版本");
+      SponsorCard.Header = tr("贊助 Project Key");
       PrivacyPolicyCard.Header = tr("隱私權政策");
       Translated68.Header = tr("授權");
       Translated69.Header = tr("引擎與詞庫");
@@ -2793,6 +2794,7 @@ internal static class InterfaceLanguage {
     ["僅在本機產生。分享前請確認內容。"] = new[] { "仅在本机产生。分享前请确认内容。", "Generated locally. Review before sharing.", "端末内で生成されます。共有前に内容を確認してください。" },
     ["無法複製"] = new[] { "无法复制", "Copy failed", "コピーできませんでした" },
     ["版本"] = new[] { "版本", "Version", "バージョン" },
+    ["贊助 Project Key"] = new[] { "赞助 Project Key", "Support Project Key", "Project Key を支援" },
     ["隱私權政策"] = new[] { "隐私权政策", "Privacy Policy", "プライバシーポリシー" },
     ["授權"] = new[] { "许可", "License", "ライセンス" },
     ["引擎與詞庫"] = new[] { "引擎与词库", "Engine and dictionaries", "エンジンと辞書" },

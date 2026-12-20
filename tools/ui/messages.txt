@@ -300,6 +300,7 @@ Fcitx5 沒有回應，設定沒有改變。|Fcitx5 didn’t respond. Settings ar
 僅在本機產生。分享前請確認內容。|Generated locally. Review before sharing.|端末内で生成されます。共有前に内容を確認してください。
 無法複製|Copy failed|コピーできませんでした
 版本|Version|バージョン
+贊助 Project Key|Support Project Key|Project Key を支援
 隱私權政策|Privacy Policy|プライバシーポリシー
 授權|License|ライセンス
 引擎與詞庫|Engine and dictionaries|エンジンと辞書

@@ -39,6 +39,7 @@ constexpr char kReleases[] = "https://api.github.com/repos/KoukeNeko/Project-Key
 // shortcut: add-on releases (speech-, advanced-) are found only within the newest 100 releases, GitHub's
 // page limit; page through the list once an add-on release falls further back.
 constexpr char kAllReleases[] = "https://api.github.com/repos/KoukeNeko/Project-Key/releases?per_page=100";
+constexpr char kSponsorUrl[] = "https://buymeacoffee.com/doeshing";
 constexpr char kPrivacyUrl[] = "https://github.com/KoukeNeko/Project-Key/blob/main/PRIVACY.md";
 constexpr char kRepository[] = "https://github.com/KoukeNeko/Project-Key";
 constexpr char kReleasesPage[] = "https://github.com/KoukeNeko/Project-Key/releases";

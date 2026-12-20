@@ -1062,6 +1062,7 @@ void SettingsWindow::BuildAbout() {
     return button;
   };
   AddCard(page, "GitHub", nullptr, link(L"KoukeNeko/Project-Key", L"https://github.com/KoukeNeko/Project-Key"));
+  AddCard(page, "贊助 Project Key", nullptr, link(L"Buy Me a Coffee", L"https://buymeacoffee.com/doeshing"));
   AddCard(page, "隱私權政策", nullptr, link(L"PRIVACY.md", L"https://github.com/KoukeNeko/Project-Key/blob/main/PRIVACY.md"));
   AddCard(page, "授權", nullptr, Text(L"MITNC-1.0"));
   AddCard(page, "引擎與詞庫", nullptr, link(L"McBopomofo", L"https://github.com/openvanilla/McBopomofo"));

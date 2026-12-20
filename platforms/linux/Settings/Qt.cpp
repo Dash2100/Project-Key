@@ -1850,6 +1850,9 @@ int main(int argc, char** argv) {
   auto* repo = new QLabel(QString("<a href=\"%1\">KoukeNeko/Project-Key</a>").arg(kRepository));
   repo->setOpenExternalLinks(true);
   about->addRow("GitHub：", repo);
+  auto* sponsor = new QLabel(QString("<a href=\"%1\">Buy Me a Coffee</a>").arg(kSponsorUrl));
+  sponsor->setOpenExternalLinks(true);
+  about->addRow("贊助 Project Key：", sponsor);
   auto* privacy = new QLabel(QString("<a href=\"%1\">PRIVACY.md</a>").arg(kPrivacyUrl));
   privacy->setOpenExternalLinks(true);
   about->addRow("隱私權政策：", privacy);
