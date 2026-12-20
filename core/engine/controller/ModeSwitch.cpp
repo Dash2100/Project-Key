@@ -82,7 +82,11 @@ bool Controller::loadJapanese(bool pairs) {
     auto japanese = std::make_shared<Lexicon>();
     japanese->loadLanguageModel(env_.japanesePath.c_str());
     japanese->setJapanese(Utf8(Path(env_.japanesePath).parent_path() / "japanese-readings.tsv"));
-    if (japanese->isDataModelLoaded()) env_.japanese = japanese;
+    if (japanese->isDataModelLoaded()) {
+      env_.japanese = japanese;
+      // The Mandarin file may have been loaded before the Japanese lexicon existed.
+      env_.userPhrasesStamp.reset();
+    }
     if (!env_.japanese) env_.japanesePath.clear();  // tried once, not at every key the Tab offers look at
   }
   if (pairs && env_.japanese && !env_.japaneseBigram) {
@@ -103,6 +107,7 @@ bool Controller::setJapaneseMode(bool japanese) {
 }
 
 void Controller::setMode(InputMode mode) {
+  endLookup();
   if (mode == InputMode::kJapanese && env_.settings->flag(Setting::kJapanese)) {
     env_.japaneseMode = loadJapanese(/*pairs=*/true);
   } else {
@@ -510,6 +515,7 @@ bool Controller::convertEnglishRun() {
 }
 
 bool Controller::willHandleTab(bool shift) const {
+  if (lookup_) return true;
   if (!env_.lm || associated_) return false;
   const bool inEnglish = EnglishModeActive(env_) &&
                          (!composer_->isEmpty() || SwitchesMode(*env_.settings, Setting::kShiftToggle) ||

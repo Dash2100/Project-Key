@@ -7,6 +7,8 @@
 #include <unordered_set>
 
 #include "common/TypingStats.h"
+#include "common/PhraseFile.h"
+#include "common/SharedPhrases.h"
 #include "controller/LearningStore.h"
 #include "controller/Typing.h"
 #include "engines/japanese/JapaneseComposer.h"
@@ -94,6 +96,7 @@ bool Controller::privateJapanese() const {
 void Controller::setPersonalEnabled(bool enabled) {
   if (personal_ == enabled) return;
   env_.refines->drop(refineGeneration_);
+  if (!enabled) endLookup();
   personal_ = enabled;
   if (!enabled) finishReview(false);
   lastJapaneseText_.clear();
@@ -172,7 +175,7 @@ std::unique_ptr<IComposer> Controller::makeMandarin() const {
   // An app that is not trusted with what was typed elsewhere neither reads nor teaches the choices either.
   bool learns = spec_.rememberChoices && personal_;
   Romanization rom = RomanizationOf(spec_.keyboardLayout);
-  if (rom != Romanization::kNone) EnsurePinyinLearning(env_);
+  if (learns || rom != Romanization::kNone) EnsurePinyinLearning(env_);
   auto userModel = rom != Romanization::kNone ? env_.pinyinUserModel : env_.userModel;
   auto userChoices = rom != Romanization::kNone ? env_.pinyinUserChoices : env_.userChoices;
   std::unique_ptr<IComposer> composer;
@@ -211,7 +214,7 @@ void Controller::learn(const std::string& committed) {
 bool Controller::handleReviewableCommit(const KeyEvent& event) {
   captureReview_ = (event.key == Key::kReturn || event.key == Key::kTab) && personal_ &&
       !japanese_ && !romanized() && !boBan() && !WritesSimplified(env_) &&
-      !choosing_ && !associated_ && !composer_->isEmpty() &&
+      !choosing_ && !associated_ && !lookup_ && !composer_->isEmpty() &&
       !event.control && !event.alt && !event.win && CurrentMode(env_) == InputMode::kChinese;
   bool handled = handleKey(event);
   captureReview_ = false;
@@ -341,6 +344,7 @@ void Controller::rememberCommitted(const std::string& text) {
 
 void Controller::clearTransientState() {
   closeCorrection();
+  endLookup();
   lastJapaneseText_.clear();
   lastJapaneseKana_.clear();
   shiftAlone_ = false;
@@ -520,8 +524,110 @@ bool Controller::settleRefine() {
   return composer_->refine();  // nothing to rerank, or a composer that reranks only in refine()
 }
 
+namespace {
+std::string CangjieCode(char32_t cp) {
+  // Upper bits are the code point, low 25 bits are five little-endian letters.
+  static constexpr uint64_t table[] = {
+#include "../../data/cangjie5.inc"
+  };
+  auto it = std::lower_bound(std::begin(table), std::end(table), uint64_t(cp) << 25);
+  if (it == std::end(table) || (*it >> 25) != cp) return {};
+  std::string result;
+  for (auto bits = *it & 0x1ffffff; bits; bits >>= 5) result += char('a' - 1 + (bits & 31));
+  return result;
+}
+}  // namespace
+
+void Controller::endLookup() {
+  if (!lookup_) return;
+  lookup_.reset();
+  client_.setComposition(Composition{});
+}
+
+bool Controller::lookupKey(const KeyEvent& event) {
+  if (!lookup_) {
+    auto text = ReadWholeFile(env_.userPhrasesPath);
+    PhraseLookup lookup;
+    std::unordered_map<char32_t, std::string> codes;
+    std::istringstream lines(text);
+    for (std::string line; std::getline(lines, line);) {
+      SharedPhrase phrase(line);
+      if (phrase.word.empty() || !phrase.zhuyin || !phrase.pinyin) continue;
+      for (size_t i = 0; i < phrase.word.size();) {
+        auto cp = NextCodePoint(phrase.word, i);
+        if (!codes.contains(cp)) codes.emplace(cp, CangjieCode(cp));
+      }
+      if (!phrase.shortcut.empty()) {
+        auto& matches = lookup.index[phrase.shortcut];
+        if (std::find(matches.begin(), matches.end(), phrase.word) == matches.end()) matches.push_back(phrase.word);
+      }
+    }
+    for (bool quick : {false, true}) {
+      for (auto& [key, words] : ShapePhrases(text, codes, quick)) {
+        auto joined = key;
+        std::erase(joined, '-');
+        auto& matches = lookup.index[joined];
+        for (const auto& word : words)
+          if (std::find(matches.begin(), matches.end(), word) == matches.end()) matches.push_back(word);
+      }
+    }
+    if (lookup.index.empty()) return false;
+    lookup_ = std::move(lookup);
+    hidePanel();
+  } else if (event.control || event.alt || event.win || event.dead || event.key == Key::kEscape) {
+    endLookup();
+    return event.key == Key::kEscape;
+  } else if (event.key == Key::kBackspace) {
+    if (lookup_->keys.empty()) { endLookup(); return true; }
+    lookup_->keys.pop_back();
+    lookup_->selection = 0;
+  } else if (event.key == Key::kCharacter) {
+    auto key = Lowercase(event.characters);
+    if (key.size() != 1 || key[0] < 'a' || key[0] > 'z') { endLookup(); return false; }
+    if (lookup_->keys.size() < 64) lookup_->keys += key;
+    lookup_->selection = 0;
+  } else if (event.key == Key::kTab) {
+    ++lookup_->selection;
+  } else if (event.key != Key::kReturn && event.key != Key::kSpace) {
+    endLookup();
+    return false;
+  }
+  auto& state = *lookup_;
+  std::string marked = "詞庫 " + state.keys;
+  auto it = state.index.find(state.keys);
+  bool confirm = event.key == Key::kReturn || event.key == Key::kSpace;
+  if (it != state.index.end()) {
+    auto& matches = it->second;
+    state.selection %= matches.size();
+    auto word = matches[state.selection];
+    if (confirm) {
+      endLookup();
+      insertText(word);
+      rememberCommitted(word);
+      return true;
+    }
+    marked += "  " + word;
+    if (matches.size() > 1) marked += "  " + std::to_string(state.selection + 1) + "/" + std::to_string(matches.size());
+  } else if (confirm) {
+    client_.beep();
+  }
+  Composition shown;
+  shown.text = marked;
+  shown.caret = Utf16Length(marked);
+  client_.setComposition(shown);
+  return true;
+}
+
 bool Controller::handleKeyEvent(const KeyEvent& original) {
   if (!env_.lm) return false;  // no dictionary loaded, even the bundled one: the keys go to the app
+  if (lookup_ || (original.control && original.shift && !original.alt && !original.win &&
+                  (original.characters == ";" || original.characters == ":") && personal_ &&
+                  CurrentMode(env_) == InputMode::kChinese && composer_->isEmpty() && !associated_ &&
+                  !choosing_ && !env_.userPhrasesPath.empty())) {
+    shiftAlone_ = false;
+    dictation_.interrupt();
+    return lookupKey(original);
+  }
   // Let ordinary Zhuyin reading keys keep typing without stalling synchronously on a deferred sentence rerank.
   auto defersRefine = [&]() {
     if (choosing_ || env_.englishMode || japanese_ || romanized() || associated_ || composer_->isEmpty() ||
@@ -1085,6 +1191,7 @@ void Controller::commitOverflow() {
 }
 
 void Controller::commit() {
+  endLookup();
   if (roman_.preferred && !composer_->isEmpty()) {
     sendRoman(roman_.offers.front());
     return;

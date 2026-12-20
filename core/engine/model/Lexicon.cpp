@@ -1,3 +1,4 @@
+#include "common/SharedPhrases.h"
 #include "model/Lexicon.h"
 
 #include <algorithm>
@@ -68,6 +69,14 @@ std::string StripBom(std::string text) {
   return text;
 }
 
+// A file can outlive its keyboard layout. Prefer portable Hanyu, then legacy spellings.
+std::string PhraseGrid(Romanization layout, const std::string& reading) {
+  auto grid = Reading::ToGridReading(Romanization::kHanyu, reading);
+  if (grid.empty() && layout != Romanization::kNone && layout != Romanization::kHanyu)
+    grid = Reading::ToGridReading(layout, reading);
+  return grid;
+}
+
 bool IsRomanized(const std::string& reading) {
   char first = reading.empty() ? 0 : reading[0];
   return (first >= 'a' && first <= 'z') || (first >= 'A' && first <= 'Z');
@@ -121,8 +130,7 @@ std::pair<int, std::string> FirstBadLine(const std::string& text, const std::str
     }
     std::string where = name + "第 " + std::to_string(number) + " 行的";
     if (IsRomanized(reading)) {
-      if (romanization == Romanization::kNone) return {number, where + "拼音「" + reading + "」用注音時不會出現"};
-      if (Reading::ToGridReading(romanization, reading).empty()) return {number, where + "拼音「" + reading + "」無法辨識，不會出現"};
+      if (PhraseGrid(romanization, reading).empty()) return {number, where + "拼音「" + reading + "」無法辨識，不會出現"};
     } else if (!valid) {
       return {number, where + "注音「" + reading + "」無法辨識，不會出現"};
     }
@@ -694,16 +702,16 @@ Lexicon::ReadingPrior Lexicon::readingPrior(const std::string& reading, const st
   return {};
 }
 
-void Lexicon::loadUserPhrases(const std::string& path, const std::string& excludedPath, Romanization romanization) {
+void Lexicon::loadUserPhrases(const std::string& path, const std::string& excludedPath, Romanization romanization, const std::string& aliases) {
   auto inZhuyin = [&](const std::string& text) {
-    if (romanization == Romanization::kNone) return text;
+    if (japanese_) return text;
     std::istringstream lines(text);
     std::string zhuyin;
     for (std::string line; std::getline(lines, line);) {
       std::istringstream columns(line);
       std::string word, reading;
       std::string grid = columns >> word >> reading && word[0] != '#' && IsRomanized(reading)
-                             ? Reading::ToGridReading(romanization, reading)
+                             ? PhraseGrid(romanization, reading)
                              : "";
       if (grid.empty()) {
         zhuyin += line + '\n';
@@ -739,8 +747,23 @@ void Lexicon::loadUserPhrases(const std::string& path, const std::string& exclud
   std::pair<int, std::string> phrasesInferErr{0, ""}, excludedInferErr{0, ""};
   if (!japanese_) {
     std::string_view lexiconContent = file_.data() ? std::string_view(file_.data(), file_.length()) : std::string_view();
+    auto filter = [&](std::string& text) {
+      std::istringstream lines(text);
+      text.clear();
+      for (std::string line; std::getline(lines, line);) {
+        SharedPhrase phrase(line);
+        if (!phrase.word.empty() && !phrase.reading.empty()) {
+          bool enabled = romanization == Romanization::kNone ? phrase.zhuyin : phrase.pinyin;
+          line = enabled ? phrase.word + " " + phrase.reading : "";
+        }
+        text += line + '\n';
+      }
+    };
+    filter(phrases);
+    filter(excluded);
     ResolveWordOnlyFiles(phrases, excluded, lexiconContent, pages_, phrasesInferErr, excludedInferErr);
   }
+  if (japanese_ && !aliases.empty()) phrases += "\n" + aliases;
   std::string phrasesText = inZhuyin(phrases), excludedText = inZhuyin(excluded);
   userPhrases_.close();
   excludedPhrases_.close();

@@ -1346,7 +1346,7 @@ bool PinyinComposer::choose(const Segment& segment, const std::string& value, bo
         if (!recentSinglePicks_.empty() && recentSinglePicks_.back().pos + 1 != chosenStartSyl) {
           recentSinglePicks_.clear();
         }
-        recentSinglePicks_.push_back({chosenStartSyl, learnReading, value});
+        recentSinglePicks_.push_back({chosenStartSyl, cand.tonedReading.empty() ? learnReading : cand.tonedReading, value});
         if (recentSinglePicks_.size() > 4) recentSinglePicks_.erase(recentSinglePicks_.begin());
         if (recentSinglePicks_.size() >= 2) {
           std::string joinedReading, joinedWord;

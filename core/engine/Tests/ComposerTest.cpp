@@ -1030,16 +1030,21 @@ int main(int argc, char** argv) {
     lm->loadUserPhrases(phrases, "");
     assert(lm->userPhrasesProblem().empty());
     // Spelled in the romanization typed with: a tone digit (1 the first) gives the syllable's, none stands for any;
-    // in Zhuyin, or spelling no syllable, the line is named.
+    // Hanyu entries survive changes of input method.
     std::ofstream(phrases, std::ios::binary) << "小鍵 xiao3-jian4\n鍵盤王 Jian-pan1-wang\n# 註解 zhu4-jie3\n";
     lm->loadUserPhrases(phrases, "", Romanization::kHanyu);
     assert(lm->userPhrasesProblem().empty() && lm->isUserPhrase("ㄒㄧㄠˇ-ㄐㄧㄢˋ", "小鍵") && !lm->isUserPhrase("ㄒㄧㄠ-ㄐㄧㄢˋ", "小鍵"));
     assert(lm->isUserPhrase("ㄐㄧㄢ-ㄆㄢ-ㄨㄤˊ", "鍵盤王") && lm->isUserPhrase("ㄐㄧㄢˋ-ㄆㄢ-ㄨㄤˋ", "鍵盤王"));
     assert(!lm->isUserPhrase("ㄐㄧㄢˋ-ㄆㄢˊ-ㄨㄤˊ", "鍵盤王"));
     lm->loadUserPhrases(phrases, "", Romanization::kWadeGiles);
-    assert(lm->userPhrasesProblem() == "自訂詞第 1 行的拼音「xiao3-jian4」無法辨識，不會出現");
+    assert(lm->userPhrasesProblem().empty() && lm->isUserPhrase("ㄒㄧㄠˇ-ㄐㄧㄢˋ", "小鍵"));
     lm->loadUserPhrases(phrases, "");
-    assert(lm->userPhrasesProblem() == "自訂詞第 1 行的拼音「xiao3-jian4」用注音時不會出現" && !lm->isUserPhrase("ㄒㄧㄠˇ-ㄐㄧㄢˋ", "小鍵"));
+    assert(lm->userPhrasesProblem().empty() && lm->isUserPhrase("ㄒㄧㄠˇ-ㄐㄧㄢˋ", "小鍵"));
+    std::ofstream(phrases) << "小鍵 xiao3-jian4 @pinyin\n小健 xiao3-jian4 @zhuyin\n";
+    lm->loadUserPhrases(phrases, "");
+    assert(!lm->isUserPhrase("ㄒㄧㄠˇ-ㄐㄧㄢˋ", "小鍵") && lm->isUserPhrase("ㄒㄧㄠˇ-ㄐㄧㄢˋ", "小健"));
+    lm->loadUserPhrases(phrases, "", Romanization::kXiaohe);
+    assert(lm->isUserPhrase("ㄒㄧㄠˇ-ㄐㄧㄢˋ", "小鍵") && !lm->isUserPhrase("ㄒㄧㄠˇ-ㄐㄧㄢˋ", "小健"));
     std::ofstream(phrases, std::ios::binary) << "小鍵 hsiao3-chien4\n";
     lm->loadUserPhrases(phrases, "", Romanization::kWadeGiles);
     assert(lm->userPhrasesProblem().empty() && lm->isUserPhrase("ㄒㄧㄠˇ-ㄐㄧㄢˋ", "小鍵"));

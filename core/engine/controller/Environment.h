@@ -74,7 +74,7 @@ struct Environment {
   bool userChoicesDirty = false;
   std::chrono::steady_clock::time_point userChoicesSaved;
   // Separate selection memory for romanized/pinyin input (pinyin-choices.txt beside choices.txt),
-  // lazily initialized when a romanized layout is used so Zhuyin and Pinyin never cross-contaminate.
+  // linked for shared word boosts while keeping context records local.
   std::shared_ptr<McBopomofo::UserOverrideModel> pinyinUserModel;
   std::shared_ptr<UserChoices> pinyinUserChoices;
   std::string pinyinUserChoicesPath;

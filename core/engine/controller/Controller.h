@@ -108,7 +108,7 @@ class Controller {
   // focus); refinePending() stays, so the next refine() or Enter reranks the composition anew.
   void dropRefine() { env_.refines->drop(std::exchange(refineGeneration_, 0)); }
 
-  bool isComposing() const { return !composer_->isEmpty(); }
+  bool isComposing() const { return lookup_.has_value() || !composer_->isEmpty(); }
   // A syllable is still being typed: Space gives it tone 1.
   bool isTypingSyllable() const { return composer_->hasPendingReading(); }
   // The syllable being typed, its Zhuyin without a tone; empty when none is.
@@ -215,6 +215,14 @@ class Controller {
   void flushDictation();
   std::string dictated_;
   bool handleKeyEvent(const KeyEvent& event);
+  struct PhraseLookup {
+    std::unordered_map<std::string, std::vector<std::string>> index;
+    std::string keys;
+    size_t selection = 0;
+  };
+  std::optional<PhraseLookup> lookup_;
+  bool lookupKey(const KeyEvent& event);
+  void endLookup();
   // The selected candidate is never offered again: it goes in exclude-phrases.txt.
   void excludeSelected();
   // Forgets persistent learned records for the selected candidate (Option+Backspace).

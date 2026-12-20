@@ -2,6 +2,7 @@
 // user does: type a sentence, fix a doubtful word, commit.
 // Usage: ControllerTest <path to data.txt>, with associated-phrases-v2.txt beside it
 #undef NDEBUG
+#include "common/SharedPhrases.h"
 #include "SentenceModelFile.h"
 #include "TestDirectory.h"
 #include <algorithm>
@@ -1614,6 +1615,22 @@ int main(int argc, char** argv) {
     Environment words;
     words.userPhrasesPath = phrases.string();
     assert((DictationWords(words) == std::vector<std::string>{"大鍵", "小鍵"}));
+    std::ofstream(phrases) << "東京 ㄉㄨㄥ-ㄐㄧㄥ @ja=と-う-きょ-う @nospeech\n";
+    assert(DictationWords(words).empty());
+    assert(JapaneseAliases("東京 ㄉㄨㄥ-ㄐㄧㄥ @ja=と-う-きょ-う @nospeech") == "東京 と-う-き-ょ-う\n");
+    assert(ShapePhrases("東京", {{U'東', "dw"}, {U'京', "yrf"}}, true).at("dw-yf").front() == "東京");
+    words.userChoices = std::make_shared<UserChoices>();
+    EnsurePinyinLearning(words);
+    auto& py = *words.pinyinUserChoices;
+    assert(py.learnNewWord("ㄒㄧㄠˇ-ㄐㄧㄢˋ", "小鍵"));
+    assert(words.userChoices->newWordsFor("ㄒㄧㄠˇ-ㄐㄧㄢˋ").front() == "小鍵");
+    assert(py.newWordsFor("ㄒㄧㄠ*-ㄐㄧㄢ*") == std::vector<std::string>{"小鍵"});
+    assert(py.newWordsFor("ㄒㄧㄠ-ㄐㄧㄢ").empty());
+    double shared = words.userChoices->boost("", "", "ㄒㄧㄠˇ-ㄐㄧㄢˋ", "小鍵");
+    assert(shared > 0 && shared < py.boost("", "", "ㄒㄧㄠˇ-ㄐㄧㄢˋ", "小鍵"));
+    assert(DictationWords(words) == std::vector<std::string>{"小鍵"});
+    std::ofstream(phrases) << "小鍵 xiao3-jian4 @nospeech\n";
+    assert(DictationWords(words).empty());
     std::filesystem::remove(phrases);
     assert(DictationWords(Environment{}).empty());
   }
@@ -2146,6 +2163,10 @@ int main(int argc, char** argv) {
       // Edited elsewhere (the settings' 編輯…), the file is read again at the next composition.
       std::ofstream(dir / "japanese-phrases.txt") << "カン字 か-ん-じ\n";
       assert(typed("kanji") == "カン字");
+      std::ofstream(env.userPhrasesPath) << "鍵小鍵 jian4-xiao3-jian4 @ja=こかぎ\n";
+      assert(typed("kokagi") == "鍵小鍵");
+      std::filesystem::remove(env.userPhrasesPath);
+      assert(typed("kokagi") != "鍵小鍵");
       env.userPhrasesPath = savedPath;
       std::filesystem::remove_all(dir, mapped);
     }
@@ -2802,7 +2823,7 @@ int main(int argc, char** argv) {
   assert(client.marked != "鍵小");
   EscapeAll(controller, client);
   // A reading spelled in the romanization typed with, without tones standing for any: read again when the layout
-  // changes, and of no effect in a Zhuyin one.
+  // changes, including when switching back to Zhuyin.
   std::ofstream(env.userPhrasesPath) << "鍵小 xiao-jian\n";
   settings.set(Setting::kKeyboardLayout, 5);
   for (const char* keys : {"xiaojian ", "xiao2jian3 "}) {
@@ -2812,9 +2833,35 @@ int main(int argc, char** argv) {
   }
   settings.set(Setting::kKeyboardLayout, 0);
   Type(controller, "vul3ru04");
-  assert(client.marked != "鍵小");
+  assert(client.marked == "鍵小");
   EscapeAll(controller, client);
   std::filesystem::remove(env.userPhrasesPath);
+
+  {
+    std::ofstream(env.userPhrasesPath) << "東京 dong1-jing1 @key=tokyo\n";
+    auto lookup = Shifted(":");
+    lookup.control = true;
+    for (auto keys : {"dwyrf", "dwyf", "tokyo"}) {
+      assert(controller.handleKey(lookup) && controller.isComposing());
+      Type(controller, keys);
+      assert(Contains(client.marked, "東京"));
+      auto before = client.committed.size();
+      assert(controller.handleKey(Special(ProjectKey::Key::kReturn)));
+      assert(client.committed.substr(before) == "東京" && !controller.isComposing());
+    }
+    assert(controller.handleKey(lookup));
+    Type(controller, "dw");
+    assert(controller.handleKey(Special(ProjectKey::Key::kEscape)) && client.marked.empty());
+    std::ofstream(env.userPhrasesPath) << "東京 dong1-jing1 @key=city\n京都 jing1-du1 @key=city\n";
+    assert(controller.handleKey(lookup));
+    Type(controller, "city");
+    assert(controller.willHandleTab(false));
+    assert(controller.handleKey(Special(ProjectKey::Key::kTab)) && Contains(client.marked, "京都"));
+    controller.setPersonalEnabled(false);
+    assert(!controller.isComposing() && client.marked.empty());
+    controller.setPersonalEnabled(true);
+    std::filesystem::remove(env.userPhrasesPath);
+  }
 
   // Word-only user phrases (#51): inferred automatically in Zhuyin and Pinyin layouts,
   // included in DictationWords, reporting unreadable characters in the proof row, and
