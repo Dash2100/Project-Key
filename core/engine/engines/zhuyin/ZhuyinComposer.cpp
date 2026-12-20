@@ -476,6 +476,9 @@ IComposer::KeyResult ZhuyinComposer::typeReadingKey(char key, bool singleSyllabl
 IComposer::KeyResult ZhuyinComposer::completeWithFirstTone() {
   KeepMemo keep(keepMemo_);
   if (reading_.isEmpty()) {
+    // Space after a hyphenated word must not reinterpret its last letters as a first-tone syllable.
+    if (trailingPureEnglish() && grid_.cursor() == meta_.size() &&
+        meta_.back().mixed.rawKeys.find('-') != std::string::npos) return KeyResult::kInvalid;
     // Symbols an English word took, which the first tone makes a syllable of out of order.
     if (!mixedActive() || !pendingKeys_.empty() || !endsReordered(activeRunKeys() + ' ')) return KeyResult::kInvalid;
     pendingKeys_ = " ";
@@ -2106,6 +2109,29 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
     }
   }
 
+  // #88: '-' is also ㄦ. Require English on both sides except at the live end of the run.
+  auto hyphenated = [&](const std::string& word, bool live) {
+    if (word.front() == '-' || word.find("--") != std::string::npos) return false;
+    if (mixedConfig_.mixedWords) {
+      std::string compact = word;
+      std::erase(compact, '-');
+      auto canonical = mixedConfig_.mixedWords->officialCase(compact);
+      if (canonical && LowercaseAscii(*canonical) == word) return true;  // yt-dlp, Type-C
+    }
+    // A single initial (e-mail, x-ray) needs a complete word after it before it can outweigh ㄦ.
+    bool initial = word[1] == '-' && word[0] >= 'a' && word[0] <= 'z';
+    for (size_t start = initial ? 2 : 0;;) {
+      size_t end = word.find('-', start);
+      std::string part = word.substr(start, end - start);
+      if (!englishOf(part, 0)) {
+        return live && !(initial && start == 2) && end == std::string::npos &&
+               part.find_first_not_of("abcdefghijklmnopqrstuvwxyz") == std::string::npos;
+      }
+      if (end == std::string::npos) return true;
+      start = end + 1;
+    }
+  };
+
   // English edges (from state 0 -> state 1).
   if (mixedConfig_.englishEnabled) {
     for (size_t i = 0; i < N; i++) {
@@ -2120,7 +2146,7 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
         dotted = dotted || lastCh == '.';
         spaced = spaced || lastCh == ' ' || lastCh == kSoftSpace;
         if (j - i > 32 && (!dotted || spaced)) break;  // past an English word's length, only a domain goes on
-        if (lastCh == ' ' || lastCh == kSoftSpace || lastCh == '.' || lastCh == '-') continue;
+        if (lastCh == ' ' || lastCh == kSoftSpace || lastCh == '.' || (lastCh == '-' && j != N)) continue;
         std::string slice = rawKeys.substr(i, j - i);
         bool hasSoft = slice.find(kSoftSpace) != std::string::npos;
         std::string typed = ReplaceSoftSpaces(slice);
@@ -2136,11 +2162,12 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
               TopLevelDomainOf(std::string_view(full).substr(1)) != DomainEnding::kNone) {
             ending = DomainEnding::kOther;
           }
-          if (ending == DomainEnding::kNone) continue;
+          bool compound = !dotted && !spaced && hyphenated(full, j == N);
+          if (!compound && ending == DomainEnding::kNone) continue;
           // Typed without tones, keys that are Zhuyin syllables all through are Chinese (g.hk is 手冊,
           // ut.ai50 一籌莫展) unless a label is an English word of four letters or more (jig is 我手); the domain then stays a
           // runner-up.
-          bool zhuyin = (abbreviated_ || omitTones_) && !cap && spellsSyllables(rawKeys.substr(i), j - i);
+          bool zhuyin = !compound && (abbreviated_ || omitTones_) && !cap && spellsSyllables(rawKeys.substr(i), j - i);
           for (size_t start = 0; zhuyin;) {
             size_t end = full.find_first_of(".-", start);
             if (end == std::string::npos) break;  // the top-level domain
@@ -2378,6 +2405,13 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
         continue;
       }
       MixedSlot m = e.mixed;
+      // Separate English edges cannot share a phrase when one contains a hyphen.
+      if (m.pureEnglish && carry.size() == 1 && carry.front() == kSoftSpace && trailingPureEnglish() &&
+          (meta_.back().mixed.rawKeys.find('-') != std::string::npos || m.rawKeys.find('-') != std::string::npos)) {
+        m.display.insert(0, " ");
+        m.candidateDisplay.insert(0, " ");
+        for (auto& alternative : m.alternatives) alternative.insert(0, " ");
+      }
       m.rawKeys = carry + rawKeys.substr(e.from, e.to - e.from);
       carry.clear();
       std::string key = kMixedPrefix + std::to_string(nextMixedId_++);

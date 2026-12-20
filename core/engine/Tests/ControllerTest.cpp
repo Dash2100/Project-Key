@@ -2262,6 +2262,9 @@ int main(int argc, char** argv) {
   assert(client.indicator == "Ａ半" && ProjectKey::ModeGlyphOf(client.indicator)->glyph == "A");
   controller.handleCapsLock(false);
   assert(client.indicator == "ａ半" && ProjectKey::ModeGlyphOf(client.indicator)->glyph == "a");
+  // #88: half-width English passes the entire word through to the application.
+  for (char c : std::string("hello-world")) assert(!controller.handleKey(Press(std::string(1, c))));
+  assert(!controller.isComposing());
   // When Caps Lock is repurposed as the 中/英 switch, letters stay lowercase so English mode shows ａ even with capsLock on.
   settings.set(Setting::kCapsLockToggle, 1);
   controller.setCapsLock(true);
@@ -5120,6 +5123,29 @@ int main(int argc, char** argv) {
     for (int mode : {0, 1, 2}) {
       settings.set(Setting::kAbbreviated, mode == 0);
       settings.set(Setting::kOmitTones, mode == 2);
+      // #88: keep the literal hyphen during typing and editing, including between Chinese words.
+      for (const char* word : {"hello-world", "well-known", "my-site", "state-of-the-art", "yt-dlp", "e-mail", "x-ray", "t-shirt"}) {
+        assert(typeAndReturn(word) == word);
+      }
+      assert(typeAndReturn("ji3hello-worldt86") == "我hello-world查");
+      engCtrl.reset();
+      Type(engCtrl, "hello-w");
+      assert(engClient.marked == "hello-w");
+      assert(engCtrl.handleKey(Special(ProjectKey::Key::kBackspace)) && engClient.marked == "hello-");
+      assert(engCtrl.handleKey(Special(ProjectKey::Key::kBackspace)) && engClient.marked == "hello");
+      std::string prefix = "hello";
+      for (char c : std::string("-world")) {
+        Type(engCtrl, std::string(1, c));
+        prefix += c;
+        assert(engClient.marked == prefix);
+      }
+      assert(typeAndReturn("hello-world ") == "hello-world");
+      assert(typeAndReturn("hello-world next") == "hello-world next");
+      assert(typeAndReturn("type-cji3") == "type-c我");
+      assert(typeAndReturn("wi-fiji3") == "wi-fi我");
+      assert(typeAndReturn("hello-6") == "hello而");
+      assert(typeAndReturn("-6") == "而");
+      engCtrl.reset();
       for (const char* domain : {"example.com", "example.com.tw", "www.example.com", "github.com", "my-site.com"}) {
         engClient.marked.clear();
         engCtrl.reset();
