@@ -27,6 +27,9 @@ struct MenuItem {
   bool checked = false;
 };
 
+// The on-screen keyboard stays out of the menus until its windows look and work the same everywhere.
+inline constexpr bool kOnScreenKeyboardInMenu = false;
+
 // simplifiedOffered: 簡體中文 is on in the settings, which offers the switch; release: a newer one to
 // update to, or empty; keyboardOffered: offers the on-screen keyboard toggle.
 inline std::vector<MenuItem> InputMenu(bool simplifiedOffered, bool simplified, bool fullWidth, const std::string& release,
@@ -34,7 +37,7 @@ inline std::vector<MenuItem> InputMenu(bool simplifiedOffered, bool simplified, 
   std::vector<MenuItem> items;
   if (simplifiedOffered) items.push_back({MenuCommand::kSimplified, "簡體中文", true, simplified});
   if (widthOffered) items.push_back({MenuCommand::kFullWidth, "全形", true, fullWidth});
-  if (keyboardOffered) items.push_back({MenuCommand::kOnScreenKeyboard, "螢幕鍵盤", true, keyboardVisible});
+  if (keyboardOffered && kOnScreenKeyboardInMenu) items.push_back({MenuCommand::kOnScreenKeyboard, "螢幕鍵盤", true, keyboardVisible});
   if (!items.empty()) items.push_back({MenuCommand::kSeparator, ""});
   if (!release.empty()) items.push_back({MenuCommand::kUpdate, "更新到 " + release});
   items.push_back({MenuCommand::kSettings, "設定…"});

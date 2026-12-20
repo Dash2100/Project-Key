@@ -529,6 +529,11 @@ class Session : public fcitx::InputContextProperty, public Client {
   // its top line, then the selection's row as the candidate list, or the
   // expanded grid's rows as lines of text.
   void showPanel(const PanelContent& content) override {
+    if (panel_.keyboardShown()) {  // the candidates go in the keyboard, as on macOS
+      panel_.hide(ic_);
+      panel_.setKeyboardContent(content);
+      return;
+    }
     if (ownPanel()) {
       panel_.show(ic_, content, panelAnchor(), /*preedit=*/true);
       return;
@@ -642,6 +647,7 @@ class Session : public fcitx::InputContextProperty, public Client {
 
   void hidePanel() override {
     panel_.hide(ic_);
+    panel_.setKeyboardContent(std::nullopt);
     shown_.reset();
     fcitx::InputPanel& panel = ic_.inputPanel();
     panel.setAuxUp(fcitx::Text());
@@ -1152,33 +1158,37 @@ class Engine : public fcitx::InputMethodEngineV2 {
       });
     });
     instance_->inputContextManager().registerProperty("projectkey", &factory_);
-    panel_.keyboardClick = [this](int x, int y) {
+    panel_.keyboardClicked = [this](const DesktopKeyboard::Click& click) {
       auto* ic = instance_->mostRecentInputContext();
       if (!keyboardVisible_ || !ic || !ic->hasFocus() || instance_->inputMethodEngine(ic) != this) return;
-      if (y < 34 && x > DesktopKeyboard::width - 44) {
+      if (click.kind == DesktopKeyboard::Hit::kClose) {
         runMenuCommand(MenuCommand::kOnScreenKeyboard, ic);
-        return;
-      }
-      auto tap = panel_.keys.tap(x, y);
-      if (!tap) {
-        panel_.paintKeyboard();
         return;
       }
       Session* session = ic->propertyFor(&factory_);
       Active active(session);
       auto& controller = session->controller;
+      if (click.kind == DesktopKeyboard::Hit::kExpand) {
+        controller.toggleGrid();
+        return;
+      }
+      if (click.kind == DesktopKeyboard::Hit::kCandidate) {
+        controller.clickCandidate(click.row, click.index);
+        return;
+      }
+      const OskTapResult& tap = *click.tap;
       auto flags = ic->capabilityFlags();
       controller.setPersonalEnabled(!flags.test(fcitx::CapabilityFlag::Password) &&
                                     !flags.test(fcitx::CapabilityFlag::Sensitive));
-      if (tap->hasKeyEvent && controller.handleKey(tap->keyEvent)) {
+      if (tap.hasKeyEvent && controller.handleKey(tap.keyEvent)) {
         if (controller.refinePending()) controller.refine();
-      } else if (tap->hasKeyEvent && tap->keyEvent.key == Key::kBackspace) {
+      } else if (tap.hasKeyEvent && tap.keyEvent.key == Key::kBackspace) {
         fcitx::Key back(FcitxKey_BackSpace);
         ic->forwardKey(back);
         ic->forwardKey(back, true);
-      } else if (!tap->directText.empty()) {
+      } else if (!tap.directText.empty()) {
         if (controller.isComposing()) controller.deactivate();
-        ic->commitString(tap->directText);
+        ic->commitString(tap.directText);
       }
     };
     panel_.clicked = [this](fcitx::InputContext& ic, const Metrics::PanelHit& hit) {
@@ -1509,8 +1519,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
       case MenuCommand::kOnScreenKeyboard:
         keyboardVisible_ = !keyboardVisible_;
         if (keyboardVisible_) {
-          panel_.keys.open(settings_.get(Setting::kKeyboardLayout) >= 5);
-          panel_.showKeyboard(*ic);
+          panel_.showKeyboard(*ic, settings_.get(Setting::kKeyboardLayout) >= 5);
         } else {
           panel_.hideKeyboard();
         }

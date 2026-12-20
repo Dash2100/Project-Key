@@ -336,6 +336,9 @@ namespace {
 DesktopKeyboard keyboard;
 HWND keyboardWindow = nullptr;
 
+// shortcut: an estimate of the candidates' width; the window shows none until it draws them as macOS does.
+float MeasureKeyboardText(const std::string& text, float size, bool) { return size * 0.6f * static_cast<float>(text.size()); }
+
 // A non-activating window leaves the foreground app and its TSF context in charge.
 void SendTap(const OskTapResult& tap) {
   std::vector<INPUT> events;
@@ -370,14 +373,19 @@ LRESULT CALLBACK KeyboardProc(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
     case WM_DESTROY: keyboardWindow = nullptr; return 0;
     case WM_LBUTTONDOWN: {
       int x = LOWORD(lp), y = HIWORD(lp);
-      if (y < 34) {
-        if (x > keyboard.width - 44) DestroyWindow(hwnd);
-        else SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, GetMessagePos());
-      } else if (auto tap = keyboard.tap(x, y)) {
-        SendTap(*tap);
-      } else {
-        InvalidateRect(hwnd, nullptr, FALSE);
+      int at = keyboard.itemAt(static_cast<float>(x), static_cast<float>(y));
+      if (at >= 0 && keyboard.items[at].kind == DesktopKeyboard::Hit::kDrag) {
+        SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, GetMessagePos());
+        return 0;
       }
+      DesktopKeyboard::Click click = keyboard.click(static_cast<float>(x), static_cast<float>(y));
+      if (click.kind == DesktopKeyboard::Hit::kClose) {
+        DestroyWindow(hwnd);
+        return 0;
+      }
+      keyboard.layout(MeasureKeyboardText);
+      if (click.tap) SendTap(*click.tap);
+      InvalidateRect(hwnd, nullptr, FALSE);
       return 0;
     }
     case WM_PAINT: {
@@ -385,20 +393,25 @@ LRESULT CALLBACK KeyboardProc(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
       HDC dc = BeginPaint(hwnd, &paint);
       auto brush = static_cast<HBRUSH>(GetStockObject(DC_BRUSH));
       SetDCBrushColor(dc, RGB(26, 31, 38));
-      RECT bounds{0, 0, keyboard.width, keyboard.height};
+      RECT bounds{0, 0, static_cast<LONG>(OskMetrics::kPanelWidth), static_cast<LONG>(keyboard.height())};
       FillRect(dc, &bounds, brush);
       HFONT font = CreateFontW(-18, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                                0, 0, CLEARTYPE_QUALITY, 0, L"Microsoft JhengHei UI");
       auto old = SelectObject(dc, font);
       SetBkMode(dc, TRANSPARENT);
       SetTextColor(dc, RGB(255, 255, 255));
-      TextOutW(dc, 12, 6, L"Project Key", 11);
-      TextOutW(dc, keyboard.width - 28, 6, L"×", 1);
-      for (auto& c : keyboard.cells) {
-        RECT r{c.x, c.y, c.x + c.w, c.y + c.h};
-        SetDCBrushColor(dc, RGB(54, 64, c.key.isFunction ? 102 : 74));
-        FillRect(dc, &r, brush);
-        DrawTextW(dc, Widen(c.key.label).c_str(), -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+      for (const auto& item : keyboard.items) {
+        RECT r{static_cast<LONG>(item.x), static_cast<LONG>(item.y), static_cast<LONG>(item.x + item.w), static_cast<LONG>(item.y + item.h)};
+        std::string label = item.kind == DesktopKeyboard::Hit::kKey ? item.key.label
+                          : item.kind == DesktopKeyboard::Hit::kClose ? "×"
+                          : item.kind == DesktopKeyboard::Hit::kLayoutSwitch ? DesktopKeyboard::MetaFor(keyboard.page).switchLabel
+                          : item.text;
+        if (label.empty()) continue;
+        if (item.kind == DesktopKeyboard::Hit::kKey) {
+          SetDCBrushColor(dc, RGB(54, 64, item.key.isFunction ? 102 : 74));
+          FillRect(dc, &r, brush);
+        }
+        DrawTextW(dc, Widen(label).c_str(), -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
       }
       SelectObject(dc, old);
       DeleteObject(font);
@@ -417,6 +430,7 @@ void ToggleKeyboard(bool romanized) {
       return;
     }
     keyboard.open(romanized);
+    keyboard.layout(MeasureKeyboardText);
     WNDCLASSW wc{};
     wc.lpfnWndProc = KeyboardProc;
     wc.hInstance = gInstance;
@@ -426,9 +440,10 @@ void ToggleKeyboard(bool romanized) {
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(MonitorFromWindow(GetForegroundWindow(), MONITOR_DEFAULTTOPRIMARY), &info);
     RECT r = info.rcWork;
+    const int width = static_cast<int>(OskMetrics::kPanelWidth), height = static_cast<int>(keyboard.height());
     keyboardWindow = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, wc.lpszClassName,
-        L"Project Key", WS_POPUP, (r.left + r.right - keyboard.width) / 2, r.bottom - keyboard.height - 12,
-        keyboard.width, keyboard.height, nullptr, nullptr, gInstance, nullptr);
+        L"Project Key", WS_POPUP, (r.left + r.right - width) / 2, r.bottom - height - 12,
+        width, height, nullptr, nullptr, gInstance, nullptr);
     if (keyboardWindow) ShowWindow(keyboardWindow, SW_SHOWNOACTIVATE);
   });
 }

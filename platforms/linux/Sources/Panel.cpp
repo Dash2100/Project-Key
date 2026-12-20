@@ -1399,7 +1399,73 @@ void Panel::paintBadge() {
 
 namespace ProjectKey {
 
-void Panel::showKeyboard(fcitx::InputContext& ic) {
+namespace {
+
+// The macOS keyboard's colors (OnScreenKeyboardPanel.mm CurrentPalette): a color and its alpha.
+struct Tint {
+  uint32_t rgb;
+  float alpha = 1;
+};
+struct KeyboardPalette {
+  Tint background, surface, key, keyHover, keyFunction, keyFunctionHover, keyTone, keyEdge, keyLip;
+  Tint text, muted, subLabel, rule, edge, accent, soft;
+};
+
+KeyboardPalette KeyboardPaletteOf(bool light, const Theme& theme) {
+  namespace Osk = OskMetrics;
+  if (light) {
+    return {{Osk::Light::kBackground}, {Osk::Light::kSurface}, {Osk::Light::kKey}, {Osk::Light::kKeyHover},
+            {Osk::Light::kKeyFn}, {Osk::Light::kKeyFnHover}, {Osk::Light::kKeyTone}, {0x000000, 0.06f},
+            {0x000000, 0.16f}, {Light::kText}, {Light::kMuted}, {Osk::Light::kSubLabel}, {Light::kLine},
+            {0x000000, 0.12f}, {theme.accent}, {theme.lightAccentSoft}};
+  }
+  return {{kBackground}, {Osk::Dark::kSurface}, {Osk::Dark::kKey}, {Osk::Dark::kKeyHover}, {Osk::Dark::kKeyFn},
+          {Osk::Dark::kKeyFnHover}, {Osk::Dark::kKeyTone}, {0xffffff, 0.07f}, {0x000000, 0.38f}, {kText}, {kMuted},
+          {Osk::Dark::kSubLabel}, {kLine}, {0xffffff, 0.08f}, {theme.accent}, {theme.accentSoft}};
+}
+
+void SetTint(cairo_t* cr, Tint tint) { SetColor(cr, tint.rgb, tint.alpha); }
+
+void FillRounded(cairo_t* cr, float x, float y, float w, float h, float radius, Tint tint) {
+  RoundedRect(cr, x, y, x + w, y + h, radius);
+  SetTint(cr, tint);
+  cairo_fill(cr);
+}
+
+// The macOS panel's fonts: PingFang TC for regular text, the system font for heavier and the
+// monospaced one for numbers and key hints.
+enum class Face { kText, kMono };
+
+struct KeyboardText {
+  PangoLayout* layout;
+  float width, height;
+  KeyboardText(PangoContext* context, const std::string& text, float size, PangoWeight weight, Face face) {
+    PangoFontDescription* font = Font(face == Face::kMono ? kMonoFont : kTextFont, size, weight);
+    layout = pango_layout_new(context);
+    pango_layout_set_font_description(layout, font);
+    pango_layout_set_text(layout, text.data(), static_cast<int>(text.size()));
+    pango_font_description_free(font);
+    PangoRectangle logical;
+    pango_layout_get_extents(layout, nullptr, &logical);
+    width = static_cast<float>(logical.width) / PANGO_SCALE;
+    height = static_cast<float>(logical.height) / PANGO_SCALE;
+  }
+  ~KeyboardText() { g_object_unref(layout); }
+  KeyboardText(const KeyboardText&) = delete;
+  KeyboardText& operator=(const KeyboardText&) = delete;
+  void draw(cairo_t* cr, float x, float y, Tint tint) const {
+    SetTint(cr, tint);
+    cairo_move_to(cr, x, y);
+    pango_cairo_show_layout(cr, layout);
+  }
+  void drawCentered(cairo_t* cr, const DesktopKeyboard::Item& item, Tint tint, float dy = 0) const {
+    draw(cr, item.x + (item.w - width) / 2, item.y + (item.h - height) / 2 + dy, tint);
+  }
+};
+
+}  // namespace
+
+void Panel::showKeyboard(fcitx::InputContext& ic, std::optional<bool> romanized) {
   auto* screen = screenFor(ic);
   if (!screen) return;
   if (keyboardScreen_ != screen) {
@@ -1410,44 +1476,261 @@ void Panel::showKeyboard(fcitx::InputContext& ic) {
       keyboardScreen_ = nullptr;
       return;
     }
-    keyboard_->clicked = keyboardClick;
+    keyboard_->clicked = [this](int x, int y) {
+      DesktopKeyboard::Click click = keys_.click(x / keyboardScale_, y / keyboardScale_);
+      relayoutKeyboard();
+      using Hit = DesktopKeyboard::Hit;
+      bool forwarded = click.tap || click.kind == Hit::kCandidate || click.kind == Hit::kExpand || click.kind == Hit::kClose;
+      if (forwarded && keyboardClicked) keyboardClicked(click);
+    };
+    keyboard_->moved = [this](int x, int y) {
+      int hovered = x < 0 ? -1 : keys_.itemAt(x / keyboardScale_, y / keyboardScale_);
+      if (hovered == keys_.hovered) return;
+      keys_.hovered = hovered;
+      paintKeyboard();
+    };
     keyboard_->needsCaret = false;
   }
-  int x = screen->compositorPlaces() ? 0 : std::max(0, (screen->width() - keys.width) / 2);
-  int y = screen->compositorPlaces() ? 160 : std::max(0, screen->height() - keys.height - 64);
-  keyboard_->place({x, y, keys.width, keys.height});
+  if (romanized) keys_.open(*romanized);
+  keyboardScale_ = screen->scale();
+  light_ = light();
+  theme_ = ThemeOf(settings_.get(Setting::kThemeColor), accentColor_.value_or(kNoColor), settings_.get(Setting::kCustomThemeColor));
+  relayoutKeyboard();
+  int width = static_cast<int>(std::ceil(OskMetrics::kPanelWidth * keyboardScale_));
+  int height = static_cast<int>(std::ceil(keys_.height() * keyboardScale_));
+  int x = screen->compositorPlaces() ? 0 : std::max(0, (screen->width() - width) / 2);
+  int y = screen->compositorPlaces() ? 160 : std::max(0, screen->height() - height - static_cast<int>(48 * keyboardScale_));
+  keyboard_->place({x, y, width, height});
   keyboard_->map(ic);
+  paintKeyboard();
+}
+
+void Panel::hideKeyboard() {
+  if (keyboard_) keyboard_->unmap();
+  keys_.content.reset();
+}
+
+void Panel::setKeyboardContent(const std::optional<PanelContent>& content) {
+  if (!keyboardShown() || keys_.content == content) return;
+  keys_.content = content;
+  relayoutKeyboard();
+}
+
+void Panel::relayoutKeyboard() {
+  if (!keyboard_) return;
+  keys_.layout([this](const std::string& text, float size, bool mono) {
+    return KeyboardText(context_, text, size, mono ? PANGO_WEIGHT_MEDIUM : PANGO_WEIGHT_NORMAL, mono ? Face::kMono : Face::kText).width;
+  });
+  keys_.hovered = -1;
+  int height = static_cast<int>(std::ceil(keys_.height() * keyboardScale_));
+  if (keyboard_->mapped && height != keyboard_->frame.height) {
+    Frame frame = keyboard_->frame;
+    if (!keyboardScreen_->compositorPlaces()) frame.y = std::max(0, frame.y + frame.height - height);  // the bottom stays
+    frame.height = height;
+    keyboard_->place(frame);
+  }
   paintKeyboard();
 }
 
 void Panel::paintKeyboard() {
   if (!keyboard_ || !keyboard_->mapped) return;
-  auto* cr = keyboard_->beginPaint();
+  cairo_t* cr = keyboard_->beginPaint();
   if (!cr) return;
-  auto* label = pango_cairo_create_layout(cr);
-  auto* font = pango_font_description_from_string("Sans 13");
-  pango_layout_set_font_description(label, font);
-  pango_font_description_free(font);
-  auto draw = [&](const std::string& text, int x, int y) {
-    pango_layout_set_text(label, text.c_str(), -1);
-    int w, h;
-    pango_layout_get_pixel_size(label, &w, &h);
-    cairo_move_to(cr, x - w / 2, y - h / 2);
-    cairo_set_source_rgb(cr, 1, 1, 1);
-    pango_cairo_show_layout(cr, label);
-  };
-  cairo_set_source_rgb(cr, .10, .12, .15);
+  using namespace OskMetrics;
+  const KeyboardPalette p = KeyboardPaletteOf(light_, theme_);
+  const bool composing = keys_.composing();
+  setFontOptions(false);
+  pango_cairo_update_context(cr, context_);
+  cairo_save(cr);
+  cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
+  cairo_set_source_rgba(cr, 0, 0, 0, 0);
   cairo_paint(cr);
-  draw("Project Key", 68, 17);
-  draw("×", keys.width - 22, 17);
-  for (auto& c : keys.cells) {
-    cairo_set_source_rgb(cr, .21, .25, c.key.isFunction ? .40 : .29);
-    cairo_rectangle(cr, c.x, c.y, c.w, c.h);
+  cairo_restore(cr);
+  cairo_save(cr);
+  cairo_scale(cr, keyboardScale_, keyboardScale_);
+  const float width = kPanelWidth, height = keys_.height();
+  const float radius = keyboardScreen_->composited() ? kCornerRadius : 0;
+
+  RoundedRect(cr, 0, 0, width, height, radius);
+  cairo_clip(cr);
+  SetTint(cr, p.background);
+  cairo_paint(cr);
+  const float candidateTop = keys_.candidateTop();
+  SetTint(cr, p.surface);
+  cairo_rectangle(cr, 0, candidateTop + kCandRowHeight, width, height - candidateTop - kCandRowHeight);
+  cairo_fill(cr);
+
+  auto rule = [&](float y) {
+    SetTint(cr, p.rule);
+    cairo_rectangle(cr, 0, y - 1, width, 1);
     cairo_fill(cr);
-    draw(c.key.label, c.x + c.w / 2, c.y + c.h / 2);
+  };
+  drawKeyboardChrome(cr);
+  rule(kChromeHeight);
+  if (composing) {
+    drawKeyboardProof(cr);
+    rule(kChromeHeight + kProofHeight);
+  } else {
+    KeyboardText hint(context_, "滑鼠點擊開始輸入", 11.5f, PANGO_WEIGHT_NORMAL, Face::kText);
+    hint.draw(cr, width - 12 - hint.width, candidateTop + (kCandRowHeight - hint.height) / 2, p.muted);
   }
-  g_object_unref(label);
+  rule(candidateTop + kCandRowHeight);
+  if (float drawer = keys_.drawerHeight()) rule(candidateTop + kCandRowHeight + drawer);
+
+  using Hit = DesktopKeyboard::Hit;
+  const DesktopKeyboard::PageMeta meta = DesktopKeyboard::MetaFor(keys_.page);
+  for (int i = 0; i < static_cast<int>(keys_.items.size()); i++) {
+    const DesktopKeyboard::Item& item = keys_.items[i];
+    const bool hovered = i == keys_.hovered;
+    switch (item.kind) {
+      case Hit::kLayoutSwitch:
+      case Hit::kPin:
+      case Hit::kClose: {
+        if (hovered) FillRounded(cr, item.x, item.y, item.w, item.h, 5, p.keyHover);
+        Tint color = hovered ? p.text : p.muted;
+        std::string label = "✕";
+        if (item.kind == Hit::kLayoutSwitch) label = meta.switchLabel;
+        if (item.kind == Hit::kPin) {
+          label = keys_.pinned ? "釘選" : "浮動";
+          if (keys_.pinned && !hovered) color = p.soft;
+        }
+        KeyboardText(context_, label, 11.5f, PANGO_WEIGHT_MEDIUM, Face::kText).drawCentered(cr, item, color);
+        break;
+      }
+      case Hit::kExpand: {
+        if (hovered) FillRounded(cr, item.x, item.y, item.w, item.h, 7, p.keyHover);
+        float cx = item.x + item.w / 2, cy = item.y + item.h / 2, turn = keys_.content->expanded ? -2 : 2;
+        cairo_move_to(cr, cx - 4, cy - turn);
+        cairo_line_to(cr, cx, cy + turn);
+        cairo_line_to(cr, cx + 4, cy - turn);
+        cairo_set_line_width(cr, 1.6);
+        cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+        cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+        SetTint(cr, hovered ? p.text : p.muted);
+        cairo_stroke(cr);
+        break;
+      }
+      case Hit::kCandidate: {
+        const PanelContent& content = *keys_.content;
+        const bool selected = (item.row == content.selectedRow && item.index == content.selection) ||
+                              (content.selectedRow < 0 && item.row == 0 && item.index == content.selection);
+        const bool inDrawer = item.y >= candidateTop + kCandRowHeight - 1;
+        std::optional<Tint> fill;
+        if (selected) fill = content.excluding ? Tint{kDanger} : p.accent;
+        else if (hovered) fill = p.keyHover;
+        else if (inDrawer) fill = p.key;
+        if (fill) FillRounded(cr, item.x, item.y, item.w, item.h, DesktopKeyboard::kCandidateRadius, *fill);
+        Tint color = selected ? Tint{0xffffff} : p.text;
+        if (inDrawer) {
+          KeyboardText(context_, item.text, 17, PANGO_WEIGHT_NORMAL, Face::kText).drawCentered(cr, item, color);
+          break;
+        }
+        KeyboardText number(context_, std::to_string(item.index + 1), DesktopKeyboard::kCandidateNumberSize, PANGO_WEIGHT_MEDIUM, Face::kMono);
+        KeyboardText word(context_, item.text, DesktopKeyboard::kCandidateSize, PANGO_WEIGHT_NORMAL, Face::kText);
+        float x = item.x + DesktopKeyboard::kCandidatePadX, middle = item.y + item.h / 2;
+        number.draw(cr, x, middle - number.height / 2 + 1.5f, selected ? Tint{0xffffff, 0.74f} : p.muted);
+        word.draw(cr, x + number.width + 5, middle - word.height / 2, color);
+        break;
+      }
+      case Hit::kPunctuation:
+        if (hovered) FillRounded(cr, item.x, item.y, item.w, item.h, 7, p.keyHover);
+        KeyboardText(context_, item.text, 16, PANGO_WEIGHT_NORMAL, Face::kText).drawCentered(cr, item, p.text);
+        break;
+      case Hit::kKey: {
+        const OskKey& key = item.key;
+        const bool primary = key.action == OskKeyAction::kReturn && composing;
+        const bool space = key.action == OskKeyAction::kSpace;
+        const bool comma = key.input == "，" || key.input == ",";
+        FillRounded(cr, item.x, item.y + 1.5f, item.w, item.h, OskMetrics::kKeyRadius, p.keyLip);
+        Tint fill = p.key;
+        if (primary) fill = hovered ? Tint{Mix(p.accent.rgb, 0xffffff, 0.10f)} : p.accent;
+        else if (hovered) fill = key.isFunction ? p.keyFunctionHover : p.keyHover;
+        else if (key.isTone) fill = p.keyTone;
+        else if (key.isFunction) fill = p.keyFunction;
+        FillRounded(cr, item.x, item.y, item.w, item.h, OskMetrics::kKeyRadius, fill);
+        RoundedRect(cr, item.x + 0.5, item.y + 0.5, item.x + item.w - 0.5, item.y + item.h - 0.5, OskMetrics::kKeyRadius - 0.5);
+        SetTint(cr, p.keyEdge);
+        cairo_set_line_width(cr, 1);
+        cairo_stroke(cr);
+        float size = 17, dy = 0;
+        PangoWeight weight = PANGO_WEIGHT_MEDIUM;
+        Tint color = p.text;
+        if (primary) {
+          size = 13.5f;
+          weight = PANGO_WEIGHT_SEMIBOLD;
+          color = {0xffffff};
+        } else if (key.isTone) {
+          size = 21;
+          dy = 3;
+        } else if (space) {
+          size = 13;
+          weight = PANGO_WEIGHT_NORMAL;
+          color = p.muted;
+        } else if (comma) {
+          size = 18;
+        } else if (key.isFunction) {
+          size = 13;
+        }
+        KeyboardText(context_, key.label, size, weight, Face::kText).drawCentered(cr, item, color, dy);
+        if (!key.subLabel.empty()) {
+          KeyboardText sub(context_, key.subLabel, 9.5f, PANGO_WEIGHT_MEDIUM, Face::kMono);
+          sub.draw(cr, item.x + item.w - sub.width - 5, item.y + item.h - sub.height - 2, p.subLabel);
+        }
+        break;
+      }
+      case Hit::kDrag:
+      case Hit::kNone: break;
+    }
+  }
+
+  cairo_reset_clip(cr);
+  RoundedRect(cr, 0.5, 0.5, width - 0.5, height - 0.5, std::max(0.0f, radius - 0.5f));
+  SetTint(cr, p.edge);
+  cairo_set_line_width(cr, 1);
+  cairo_stroke(cr);
+  cairo_restore(cr);
   keyboard_->endPaint(cr);
+}
+
+void Panel::drawKeyboardChrome(cairo_t* cr) {
+  using namespace OskMetrics;
+  const KeyboardPalette p = KeyboardPaletteOf(light_, theme_);
+  const DesktopKeyboard::PageMeta meta = DesktopKeyboard::MetaFor(keys_.page);
+  DesktopKeyboard::Item badge{DesktopKeyboard::Hit::kNone, 12, (kChromeHeight - 18) / 2, 18, 18};
+  FillRounded(cr, badge.x, badge.y, badge.w, badge.h, 5, p.accent);
+  KeyboardText(context_, meta.badge, 11, PANGO_WEIGHT_SEMIBOLD, Face::kText).drawCentered(cr, badge, {0xffffff});
+  KeyboardText title(context_, meta.title, 11.5f, PANGO_WEIGHT_NORMAL, Face::kText);
+  title.draw(cr, badge.x + badge.w + 7, (kChromeHeight - title.height) / 2, p.muted);
+}
+
+void Panel::drawKeyboardProof(cairo_t* cr) {
+  using namespace OskMetrics;
+  const KeyboardPalette p = KeyboardPaletteOf(light_, theme_);
+  const PanelContent& content = *keys_.content;
+  const float top = kChromeHeight;
+  float x = DesktopKeyboard::kProofPadX;
+  for (size_t i = 0; i < content.segments.size(); i++) {
+    const bool active = static_cast<int>(i) == content.activeSegment;
+    const bool doubtful = i < content.doubtful.size() && content.doubtful[i];
+    KeyboardText segment(context_, content.segments[i], 13.5f, PANGO_WEIGHT_NORMAL, Face::kText);
+    float y = top + (kProofHeight - segment.height) / 2;
+    segment.draw(cr, x, y, active ? p.soft : p.text);
+    if (active || doubtful) {
+      SetTint(cr, {p.soft.rgb, active ? 1 : 0.7f});
+      cairo_rectangle(cr, x + 1, y + segment.height + 2, std::max(segment.width - 2, 2.0f), 2);
+      cairo_fill(cr);
+    }
+    x += segment.width;
+  }
+  if (!content.pendingReading.empty()) {
+    KeyboardText reading(context_, content.pendingReading, 12, PANGO_WEIGHT_MEDIUM, Face::kText);
+    if (x > DesktopKeyboard::kProofPadX) x += 8;
+    DesktopKeyboard::Item pill{DesktopKeyboard::Hit::kNone, x, top + (kProofHeight - (reading.height + 4)) / 2, reading.width + 12, reading.height + 4};
+    FillRounded(cr, pill.x, pill.y, pill.w, pill.h, 4, p.surface);
+    reading.drawCentered(cr, pill, p.soft);
+  }
+  KeyboardText hint(context_, "點字選詞 · ⏎ 送出", 11, PANGO_WEIGHT_NORMAL, Face::kText);
+  hint.draw(cr, kPanelWidth - DesktopKeyboard::kProofPadX - hint.width, top + (kProofHeight - hint.height) / 2, p.muted);
 }
 
 }  // namespace ProjectKey

@@ -36,11 +36,15 @@ class Panel {
   Panel(const Panel&) = delete;
   Panel& operator=(const Panel&) = delete;
 
-  void showKeyboard(fcitx::InputContext& ic);
-  void hideKeyboard() { if (keyboard_) keyboard_->unmap(); }
-  std::function<void(int, int)> keyboardClick;
-  DesktopKeyboard keys;
-  void paintKeyboard();
+  // The on-screen keyboard, drawn as on macOS (DesktopKeyboard). While it shows, the candidates go
+  // in it rather than in the candidate window.
+  // romanized opens it afresh on 拼音's page or else 注音's; without it, as it was.
+  void showKeyboard(fcitx::InputContext& ic, std::optional<bool> romanized = std::nullopt);
+  void hideKeyboard();
+  bool keyboardShown() const { return keyboard_ && keyboard_->mapped; }
+  void setKeyboardContent(const std::optional<PanelContent>& content);
+  // A click the keyboard does not handle itself: a tap to type, a candidate, ⌄ or ✕.
+  std::function<void(const DesktopKeyboard::Click&)> keyboardClicked;
   bool ok() const { return screen_ != nullptr; }
   // Whether the windows can go at ic's caret; Fcitx5's panel stands in where not.
   bool shows(const fcitx::InputContext& ic) const { return screenFor(ic) != nullptr; }
@@ -157,6 +161,13 @@ class Panel {
   std::vector<std::unique_ptr<Screen>> screens_;
   std::unique_ptr<Window> keyboard_;
   Screen* keyboardScreen_ = nullptr;
+  DesktopKeyboard keys_;
+  float keyboardScale_ = 1;
+  // Lays the keyboard out again, its window growing or shrinking upward.
+  void relayoutKeyboard();
+  void paintKeyboard();
+  void drawKeyboardChrome(cairo_t* cr);
+  void drawKeyboardProof(cairo_t* cr);
   Screen* screen_ = nullptr;  // the one of screens_ the windows are on
   float scale_ = 1;
   bool light_ = false;  // light() as the windows last showed

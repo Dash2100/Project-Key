@@ -11,6 +11,7 @@
 #import "../Sources/SettingsWindow.h"
 
 #include "../Sources/IntlDataCache.h"
+#include "common/InputMenu.h"
 #include <cassert>
 #include <cstdio>
 #include <fstream>
@@ -940,14 +941,13 @@ int main() {
 
       NSMenu *initialMenu = [oskController menu];
       NSMenuItem *oskItem = [initialMenu itemWithTitle:@"螢幕鍵盤"];
-      assert(oskItem != nil);
-      assert(oskItem.action == @selector(toggleOnScreenKeyboard:));
-      assert(oskItem.state == NSControlStateValueOff);
+      assert(ProjectKey::kOnScreenKeyboardInMenu ? oskItem.action == @selector(toggleOnScreenKeyboard:) && oskItem.state == NSControlStateValueOff
+                                                 : oskItem == nil);
       assert(!PKOnScreenKeyboard.shared.visible);
 
       [oskController toggleOnScreenKeyboard:nil];
       assert(PKOnScreenKeyboard.shared.visible);
-      assert([[oskController menu] itemWithTitle:@"螢幕鍵盤"].state == NSControlStateValueOn);
+      assert(!ProjectKey::kOnScreenKeyboardInMenu || [[oskController menu] itemWithTitle:@"螢幕鍵盤"].state == NSControlStateValueOn);
 
       PKOnScreenKeyboard *osk = PKOnScreenKeyboard.shared;
       // Avoid 今天, which can expand to a date macro.
@@ -974,7 +974,7 @@ int main() {
 
       [oskController toggleOnScreenKeyboard:nil];
       assert(!PKOnScreenKeyboard.shared.visible);
-      assert([[oskController menu] itemWithTitle:@"螢幕鍵盤"].state == NSControlStateValueOff);
+      assert(!ProjectKey::kOnScreenKeyboardInMenu || [[oskController menu] itemWithTitle:@"螢幕鍵盤"].state == NSControlStateValueOff);
       [prefs removeObjectForKey:@"ProofPreview"];
     }
 

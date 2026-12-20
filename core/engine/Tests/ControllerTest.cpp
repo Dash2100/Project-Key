@@ -378,9 +378,11 @@ int main(int argc, char** argv) {
   assert(InputMenu(false, false, false, "", false).front().command == MenuCommand::kSettings);
   assert(titles(InputMenu(false, false, false, "", true)) == "全形||設定…|編輯自訂詞…|編輯排除詞…|");
   assert(titles(InputMenu(true, true, true, "1.2.3", true)) == "✓簡體中文|✓全形||更新到 1.2.3|設定…|編輯自訂詞…|編輯排除詞…|");
-  assert(titles(InputMenu(false, false, false, "", false, true, false)) == "螢幕鍵盤||設定…|編輯自訂詞…|編輯排除詞…|");
+  const std::string keyboard = kOnScreenKeyboardInMenu ? "螢幕鍵盤|" : "";
+  assert(titles(InputMenu(false, false, false, "", false, true, false)) ==
+         keyboard + (kOnScreenKeyboardInMenu ? "|" : "") + "設定…|編輯自訂詞…|編輯排除詞…|");
   assert(titles(InputMenu(true, true, true, "1.2.3", true, true, true)) ==
-         "✓簡體中文|✓全形|✓螢幕鍵盤||更新到 1.2.3|設定…|編輯自訂詞…|編輯排除詞…|");
+         "✓簡體中文|✓全形|" + (kOnScreenKeyboardInMenu ? "✓" + keyboard : "") + "|更新到 1.2.3|設定…|編輯自訂詞…|編輯排除詞…|");
 
   // 語音模型 台灣黑熊 without it downloaded becomes the Qwen3-ASR downloaded, as an install from before 台灣黑熊 has.
   {
@@ -5119,13 +5121,48 @@ int main(int argc, char** argv) {
     ClearChoices(env);
 
     DesktopKeyboard keyboard;
+    auto measure = [](const std::string& text, float size, bool) { return size * 0.6f * static_cast<float>(text.size()); };
     keyboard.open(false);
-    assert(keyboard.cells.size() == 47);
-    auto press = [&](int index) {
-      auto cell = keyboard.cells.at(index);
-      return keyboard.tap(cell.x + cell.w / 2, cell.y + cell.h / 2);
+    keyboard.layout(measure);
+    auto items = [&](DesktopKeyboard::Hit kind) {
+      std::vector<DesktopKeyboard::Item> found;
+      for (const auto& item : keyboard.items) if (item.kind == kind) found.push_back(item);
+      return found;
     };
-    assert(!keyboard.tap(0, 0));
+    auto clickOn = [&](const DesktopKeyboard::Item& item) {
+      auto click = keyboard.click(item.x + item.w / 2, item.y + item.h / 2);
+      keyboard.layout(measure);
+      return click;
+    };
+    assert(items(DesktopKeyboard::Hit::kKey).size() == 47);
+    auto press = [&](int index) { return clickOn(items(DesktopKeyboard::Hit::kKey).at(index)).tap; };
+    assert(!keyboard.click(-1, -1).tap);
+    assert(items(DesktopKeyboard::Hit::kPin).empty() && items(DesktopKeyboard::Hit::kClose).size() == 1);
+    assert(clickOn(items(DesktopKeyboard::Hit::kPunctuation).at(0)).tap->directText == OskIdlePunctuations()[0]);
+    // Composing, as on macOS: the proof row comes, the first candidates take the punctuation's place,
+    // and ⌄ unfolds the rest above the keys.
+    float idle = keyboard.height();
+    PanelContent shown;
+    shown.segments = {"今天"};
+    shown.rows = {{"今天", "金天", "今", "金"}, {"斤", "巾"}};
+    shown.pageLabel = "1/2";
+    keyboard.content = shown;
+    keyboard.layout(measure);
+    assert(keyboard.height() == idle + OskMetrics::kProofHeight && items(DesktopKeyboard::Hit::kPunctuation).empty());
+    auto candidates = items(DesktopKeyboard::Hit::kCandidate);
+    assert(candidates.size() == 4 && candidates[1].text == "金天");
+    auto picked = clickOn(candidates[1]);
+    assert(picked.kind == DesktopKeyboard::Hit::kCandidate && picked.row == 0 && picked.index == 1);
+    assert(clickOn(items(DesktopKeyboard::Hit::kExpand).at(0)).kind == DesktopKeyboard::Hit::kExpand);
+    keyboard.content->expanded = true;
+    keyboard.layout(measure);
+    assert(keyboard.height() > idle + OskMetrics::kProofHeight && items(DesktopKeyboard::Hit::kCandidate).size() == 4 + 6);
+    assert(items(DesktopKeyboard::Hit::kKey).front().y >= keyboard.keysTop());
+    keyboard.content.reset();
+    keyboard.layout(measure);
+    assert(clickOn(items(DesktopKeyboard::Hit::kLayoutSwitch).at(0)).kind == DesktopKeyboard::Hit::kLayoutSwitch &&
+           keyboard.page == OskPage::kPinyin);
+    clickOn(items(DesktopKeyboard::Hit::kLayoutSwitch).at(0));
     assert(press(0)->keyEvent.characters == "1");
     assert(press(44)->keyEvent.characters == "-");
     assert(press(45)->keyEvent.key == Key::kBackspace);
