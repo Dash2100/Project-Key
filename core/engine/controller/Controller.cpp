@@ -475,6 +475,20 @@ void Controller::setDeferredRerank(bool deferred) {
   composer_->setDeferredRerank(deferred);
 }
 
+// Pinyin reranks synchronously, even with a background coordinator. A new word
+// boundary can change the Space/Tab decision without changing the sentence text.
+bool Controller::refineComposer() {
+  const bool checkWord = composer_->refinePending() && roman_.known && !roman_.literal &&
+                         spec_.abbreviated && RomanizationOf(spec_.keyboardLayout) == Romanization::kHanyu;
+  const bool wasWord = checkWord && MatchesAbbreviatedWord(*composer_, roman_.keys);
+  const bool changed = composer_->refine();
+  if (checkWord && wasWord != MatchesAbbreviatedWord(*composer_, roman_.keys)) {
+    updateRomanOffers();
+    return true;
+  }
+  return changed;
+}
+
 void Controller::refine(bool synchronous) {
   // Not under an open candidate list, whose words are those of the text as it stands.
   if (choosing_) return;
@@ -485,7 +499,7 @@ void Controller::refine(bool synchronous) {
   }
   const bool pending = composer_->refinePending();
   const std::vector<Segment> shown = composer_->segments();
-  if (composer_->refine() || pending) showRefined(shown);
+  if (refineComposer() || pending) showRefined(shown);
 }
 
 // Drawn again only where the rerank changes it: with the segments as they were, at most the row of guesses,
@@ -517,7 +531,7 @@ void Controller::onRefineReady(RefineCoordinator::Apply apply) {
 // either way no result of it shows after. A key's waits share that limit: Enter settles as it arrives and again
 // as it commits.
 bool Controller::settleRefine() {
-  if (!env_.refines->background()) return composer_->refine();
+  if (!env_.refines->background()) return refineComposer();
   if (env_.refines->current(refineGeneration_) || submitRefine()) {
     const uint64_t generation = std::exchange(refineGeneration_, 0);
     const auto now = std::chrono::steady_clock::now();
@@ -529,14 +543,14 @@ bool Controller::settleRefine() {
       if (auto apply = env_.refines->join(generation, kSettledRefineLimit)) return apply();
       if (!env_.refines->current(generation)) {
         env_.refines->waitOwner(this);
-        return composer_->refine();
+        return refineComposer();
       }
     }
     env_.refines->drop(generation);
     return false;
   }
   env_.refines->waitOwner(this);
-  return composer_->refine();  // nothing to rerank, or a composer that reranks only in refine()
+  return refineComposer();  // nothing to rerank, or a composer that reranks only in refine()
 }
 
 void Controller::endLookup() {

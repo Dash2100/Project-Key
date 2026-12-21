@@ -3673,6 +3673,32 @@ int main(int argc, char** argv) {
     Type(input, "shed");
     assert(app.panel.rows.front().front() == "設定");
   }
+  // A deferred model can split 設定 into 社 + 的, restoring the English default.
+  {
+    const auto path = (TestRoot() / "ControllerTest-shed.bin").string();
+    WriteSentenceModel(path, {"設", "定", "的", "大", "到", "得", "地", "多", "都", "是", "社", "射", "捨"}, "社");
+    auto model = std::make_shared<ProjectKey::SentenceModel>();
+    assert(model->load(path));
+    MemorySettings prefs;
+    prefs.set(Setting::kKeyboardLayout, 5);
+    prefs.set(Setting::kAbbreviated, 1);
+    prefs.set(Setting::kMixedInput, 1);
+    prefs.set(Setting::kTypingCandidates, 1);
+    prefs.set(Setting::kProofPreview, 0);
+    Environment local;
+    local.settings = &prefs;
+    local.lm = env.lm;
+    local.sentences = model;
+    local.isEnglish = [](const std::string& word) { return word == "shed"; };
+    FakeClient app;
+    Controller input(local, app);
+    input.setDeferredRerank(true);
+    Type(input, "shed");
+    assert(app.panel.rows.front().front() == "設定");
+    input.refine();
+    assert(app.panel.rows.front().front() == "shed" && app.panel.keyHint == local.tabKeycap);
+    assert(input.handleKey(Special(ProjectKey::Key::kSpace)) && app.committed == "shed");
+  }
   // The Latin candidate consumes the entire run, even if the phonetic parser stopped at "gi".
   {
     MemorySettings prefs;

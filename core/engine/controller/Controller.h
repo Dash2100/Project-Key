@@ -335,6 +335,7 @@ class Controller {
   // from the text it sent just before, while the caret has stayed after it. learn() takes it as the composition had it.
   void sendComposed(const std::string& text);
   // The rerank of the composition as shown, before its text is sent: whether that changed it.
+  bool refineComposer();
   bool settleRefine();
   bool submitRefine();
   void onRefineReady(RefineCoordinator::Apply apply);
