@@ -8,6 +8,7 @@ unauthenticated rate limits. Keeps existing files untouched if GitHub is unreach
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
@@ -159,7 +160,7 @@ def main() -> int:
                 profile = fetch_json(f"https://api.github.com/users/{login}")
                 avatar_url = profile.get("avatar_url") or avatar_url
                 display_name = display_name or (profile.get("name") or "").strip()
-            except (OSError, ValueError) as error:
+            except (OSError, ValueError, http.client.HTTPException) as error:
                 print(f"Cannot fetch profile for {login}: {error}", file=sys.stderr)
         if not display_name:
             display_name = login

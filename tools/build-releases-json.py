@@ -40,14 +40,14 @@ def git_tag_dates(repo_root: Path) -> dict[str, str]:
         out = subprocess.check_output(
             ["git", "for-each-ref", "--format=%(refname:short)\t%(creatordate:short)", "refs/tags/v*"],
             cwd=repo_root,
-            text=True,
+            encoding="utf-8",
             stderr=subprocess.DEVNULL,
         )
         for line in out.splitlines():
             if "\t" in line:
                 tag, date = line.split("\t", 1)
                 dates[tag] = date.strip()
-    except (OSError, subprocess.CalledProcessError) as error:
+    except (OSError, UnicodeDecodeError, subprocess.CalledProcessError) as error:
         print(f"Cannot read Git tag dates: {error}", file=sys.stderr)
     return dates
 

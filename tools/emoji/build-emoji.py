@@ -4,7 +4,7 @@
 # ///
 """Builds core/data/emoji.txt from Unicode CLDR's Traditional Chinese emoji annotations.
 
-  tools/emoji/build-emoji.py --data data.txt --annotations annotations/zh_Hant.xml \
+  uv run --script tools/emoji/build-emoji.py --data data.txt --annotations annotations/zh_Hant.xml \
       --emoji-test emoji-test.txt --output core/data/emoji.txt
 
 The inputs are CLDR's common/annotations/zh_Hant.xml, Unicode's emoji-test.txt (the order and the groups)
