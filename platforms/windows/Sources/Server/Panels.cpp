@@ -186,13 +186,19 @@ void Show(Windows& w, uint64_t connection, const std::vector<Protocol::Operation
     if (o.op == Protocol::Op::kDictation) dictation = &o;
   }
   // An app that draws the candidates itself (CandidateList) keeps the window hidden.
-  if (panel && panel->op == Protocol::Op::kShowPanel && anchor && !place.appDraws) {
+  if (panel && panel->op == Protocol::Op::kShowPanel && !place.appDraws) {
+    const RECT* panelAnchor = anchor;
+    RECT fallback{};
+    if (!panelAnchor) {
+      fallback = FallbackAnchor(owner);
+      panelAnchor = &fallback;
+    }
     if (hidPanel) {
       w.candidates.hide();
       w.proof.hide();
       w.hint.hide();
     }
-    ShowPanel(w, panel->panel, *anchor, owner);
+    ShowPanel(w, panel->panel, *panelAnchor, owner);
   } else if (panel) {
     w.candidates.hide();
     w.proof.hide();

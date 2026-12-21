@@ -1023,20 +1023,26 @@ void JapaneseComposer::walk() {
   segments_ = std::move(decoded.segments);
   segmentWords_ = std::move(decoded.segmentWords);
   // Short standalone readings depend heavily on sentence-initial usage.
-  bool protectedPath = lattice.length <= 3 && segments_.size() == 1;
+  // Explicit choices, user phrases, learned choices and unknown long names stay pinned without
+  // disabling POS/neural reranking for the rest of the sentence.
+  bool skipRerank = lattice.length <= 3 && segments_.size() == 1;
+  std::vector<bool> pinned(segments_.size(), false);
+  bool allPinned = !segments_.empty();
   std::string lastReading, lastWord;
-  for (const auto& segment : segments_) {
+  for (size_t i = 0; i < segments_.size(); ++i) {
+    const auto& segment = segments_[i];
     if (segment.chosen || (segment.length > 8 && !context.lookup(segment.reading, segment.text).known) ||
         lm_->isUserPhrase(segment.reading, segment.text) ||
         (userModel_ && userModel_->suggest(LatticeDecoder::UserKey(lastReading, lastWord, segment.reading), Now()).candidate == segment.text)) {
-      protectedPath = true;
-      break;
+      pinned[i] = true;
+    } else {
+      allPinned = false;
     }
     lastReading = segment.reading;
     lastWord = segment.text;
   }
-  if (!protectedPath) {
-    auto paths = JapanesePaths(context, lattice, segments_, sentences_ ? JapaneseRerank::kPaths : 1);
+  if (!skipRerank && !allPinned) {
+    auto paths = JapanesePaths(context, lattice, segments_, sentences_ ? JapaneseRerank::kPaths : 1, pinned);
     if (!paths.empty()) {
       auto path = std::move(paths[sentences_ ? JapaneseRerank(*sentences_).choose(paths, sentenceCache_) : 0].segments);
       // Keep lexical context for a final homophone after a particle when
@@ -1051,7 +1057,8 @@ void JapaneseComposer::walk() {
       for (auto& word : path) {
         while (i < segments_.size() && segments_[i].start < word.start) ++i;
         if (i < segments_.size() && segments_[i].start == word.start && segments_[i].length == word.length) {
-          word.doubtful = segments_[i].doubtful || word.text != segments_[i].text;
+          word.chosen = segments_[i].chosen;
+          word.doubtful = segments_[i].chosen ? false : (segments_[i].doubtful || word.text != segments_[i].text);
           auto& words = segmentWords_[i];
           std::erase(words, word.text);
           words.insert(words.begin(), word.text);

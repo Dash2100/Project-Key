@@ -689,7 +689,7 @@ void Serve(HANDLE pipe) {
           Dictation::Shared().turn(gSettings.flag(Setting::kDictation));  // turned on or off in the settings since
           break;
         case Protocol::Request::kShowSettings:
-          if (plainApp) showSettings = true;  // after the lock, which every app's keys wait on
+          showSettings = true;  // rate-limited by kSettingsInterval; needed from sandboxed apps too
           break;
         case Protocol::Request::kState: break;
         case Protocol::Request::kPlace: {
