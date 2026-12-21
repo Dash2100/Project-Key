@@ -1203,10 +1203,14 @@ int main(int argc, char** argv) {
     auto repair = Special(ProjectKey::Key::kReturn);
     repair.shift = true;
     assert(controller.handleKey(repair));
-    assert(client.panel.segments.front() == "修正讀音　原音 ㄏㄠˋ");
+    assert(client.panel.showsProof && client.panel.activeSegment == 0);
+    assert(client.panel.segments == std::vector<std::string>{"好"} && client.marked == marked);
+    assert(client.panel.keyHint.find("原音 ㄏㄠˋ") != std::string::npos);
     assert(client.panel.rows.front().front() == "好 ㄏㄠˇ");
     assert(client.panel.rows != rows && client.panel.selection == 0);
     assert(controller.handleKey(Special(ProjectKey::Key::kRight)));
+    assert(client.panel.selection == 1 && client.marked == marked);
+    assert(client.panel.rows.front()[1].starts_with(client.panel.segments.front() + " "));
     assert(controller.handleKey(Special(ProjectKey::Key::kEscape)));
     assert(client.panel.rows == rows && client.marked == marked);
     assert(controller.handleKey(repair));
@@ -1219,9 +1223,13 @@ int main(int argc, char** argv) {
     Type(controller, "su3cl3");
     assert(controller.handleKey(Special(ProjectKey::Key::kSpace)));
     assert(controller.handleKey(repair));
-    auto shown = client.panel.segments.front();
+    auto shown = client.panel.activeSegment;
+    marked = client.marked;
+    assert(client.panel.segments.size() == 2 && (shown == 0 || shown == 1));
+    assert(client.panel.segments[1 - shown] == (shown ? "你" : "好"));
     assert(controller.handleKey(Special(ProjectKey::Key::kDown)));
-    assert(client.panel.segments.front() != shown);
+    assert(client.panel.activeSegment == 1 - shown && client.marked == marked);
+    assert(client.panel.segments[shown] == (shown ? "好" : "你"));
     EscapeAll(controller, client);
   }
 
@@ -3889,6 +3897,15 @@ int main(int argc, char** argv) {
     Type(input, "github");
     press(ProjectKey::Key::kLeft);
     Type(input, "ji3");
+    press(ProjectKey::Key::kHome);
+    press(ProjectKey::Key::kSpace);
+    auto repairMixed = Special(ProjectKey::Key::kReturn);
+    repairMixed.shift = true;
+    assert(input.handleKey(repairMixed));
+    assert(app.panel.activeSegment == 0 && app.panel.segments.back() == "GitHub");
+    assert(app.marked == "我GitHub");
+    press(ProjectKey::Key::kEscape);
+    press(ProjectKey::Key::kEscape);
     press(ProjectKey::Key::kReturn);
     assert(app.committed == "我GitHub");
     app.committed.clear();
