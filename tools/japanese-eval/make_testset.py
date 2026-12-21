@@ -38,7 +38,7 @@ def in_corpus(candidates, corpus):
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".txt") as patterns:
         patterns.write("\n".join(long) + "\n")
         patterns.flush()
-        result = subprocess.run(["/usr/bin/grep", "-hFf", patterns.name, "--", *corpus], capture_output=True, text=True)
+        result = subprocess.run(["/usr/bin/grep", "-hFf", patterns.name, "--", *corpus], capture_output=True, text=True, check=False)
         if result.returncode != 1:
             result.check_returncode()
         lines = result.stdout

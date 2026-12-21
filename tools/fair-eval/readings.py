@@ -26,8 +26,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "corpus-evaluator"))
 sys.dont_write_bytecode = True
-import moe  # noqa: E402
 import annotate as mcb  # noqa: E402  (tools/corpus-evaluator/annotate.py)
+import moe  # noqa: E402
 
 MAX_WORD = 8
 
@@ -238,7 +238,7 @@ def main():
     print(f"{len(swaps)} spans read as the 簡編本 reads them")
     for s, syls in final.items():  # the proposal's own syllables too
         bad = [i for i, syl in enumerate(syls) if syl not in listed(s, i, table)]
-        if not (not bad):
+        if bad:
             raise AssertionError((s, bad, syls))
     lexicon = mcb.load_lexicon(mcb.fetch_data())
     typed = {s: typed_form(final[s], s, mcb.annotate(s, *lexicon)[0].split(), table) for s in by_sentence}

@@ -57,6 +57,5 @@ for mode in ('拼音','注音'):
     print(mode, '修正前', sum(r[3] == r[9] for r in sample),
           '修正後', sum(r[3] == output[r[0],mode][-1] for r in sample))
     for r in sample:
-        if r[9] == r[3]:
-            if not (output[r[0],mode][-1] == r[3]):
-                raise AssertionError(r[0])
+        if r[9] == r[3] and output[r[0], mode][-1] != r[3]:
+            raise AssertionError(r[0])

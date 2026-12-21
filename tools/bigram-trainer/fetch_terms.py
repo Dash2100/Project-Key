@@ -1,10 +1,17 @@
 """Taiwan's wording of the terms in Chinese Wikipedia's conversion groups (Module:CGroup/*, Template:CGroup/*;
 CC BY-SA 4.0): anime, games, films, computing, medicine and the rest. Usage: fetch_terms.py <out.tsv>
 Each row: word, TAB, group page@revision."""
-import json, re, sys, time, urllib.parse, urllib.request
+import json
+import re
+import sys
+import time
+import urllib.parse
+import urllib.request
 from pathlib import Path
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from https_download import download
+
 API = "https://zh.wikipedia.org/w/api.php"
 
 

@@ -24,6 +24,7 @@ import struct
 from pathlib import Path
 
 import numpy as np
+from model_source import model_source
 
 MAGIC_V1 = b"PKSM0001"
 MAGIC_V2 = b"PKSM0002"
@@ -109,8 +110,9 @@ def convert_v1_to_v2(in_path, out_path, flags=0):
 def export_huggingface(model_dir, out_path, quant="fp16", flags=0, self_norm_logz=None, auto_self_norm=True):
     from transformers import BertTokenizerFast, GPT2LMHeadModel
 
-    model = GPT2LMHeadModel.from_pretrained(model_dir, local_files_only=True, trust_remote_code=False, use_safetensors=True)
-    tokenizer = BertTokenizerFast.from_pretrained(model_dir, local_files_only=True, trust_remote_code=False)
+    source, revision = model_source(model_dir)
+    model = GPT2LMHeadModel.from_pretrained(source, revision=revision, local_files_only=True, trust_remote_code=False, use_safetensors=True)
+    tokenizer = BertTokenizerFast.from_pretrained(source, revision=revision, local_files_only=True, trust_remote_code=False)
     config = model.config
     if not (config.activation_function == "gelu_new" and config.tie_word_embeddings):
         raise AssertionError("Failed check: config.activation_function == 'gelu_new' and config.tie_word_embeddings")

@@ -9,6 +9,7 @@ Without the second argument the list is downloaded from https://data.iana.org/TL
 """
 import sys
 from pathlib import Path
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from https_download import download
 

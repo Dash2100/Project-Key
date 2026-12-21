@@ -17,6 +17,7 @@ The data is under the Unicode License v3 (core/data/EMOJI-NOTICE.txt).
 import argparse
 import re
 import sys
+
 from lxml import etree as ET
 
 GROUPS = {  # emoji-test.txt's group names, as the table names them

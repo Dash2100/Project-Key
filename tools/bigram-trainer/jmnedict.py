@@ -6,7 +6,9 @@ import gzip
 import pathlib
 import sys
 import unicodedata
+
 from lxml import etree as ET
+
 
 def hiragana(text):
     return "".join(chr(ord(c) - 96) if "ァ" <= c <= "ヶ" else c

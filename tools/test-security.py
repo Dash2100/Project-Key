@@ -8,14 +8,23 @@ import unittest
 from pathlib import Path
 from urllib.request import Request
 
-from lxml import etree
-
 from https_download import _Redirect, download
+from lxml import etree
 
 entries = runpy.run_path(str(Path(__file__).parent / "bigram-trainer/jmnedict.py"))["entries"]
 
 
 class SecurityTests(unittest.TestCase):
+    def test_model_source(self):
+        trainer = Path(__file__).parent / "lm-trainer"
+        source = runpy.run_path(str(trainer / "model_source.py"))["model_source"]
+        self.assertEqual(source(trainer), (trainer.resolve(), None))
+        sha = "a" * 40
+        self.assertEqual(source("org/model@" + sha), ("org/model", sha))
+        for name in ("org/model", "org/model@main", "org/model@abc123"):
+            with self.assertRaises(ValueError):
+                source(name)
+
     def test_schemes(self):
         for url in ("http://example.org", "file:///tmp/test", "data:,test", "https://user@example.org"):
             with self.assertRaises(ValueError):

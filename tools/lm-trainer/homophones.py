@@ -39,7 +39,7 @@ def sample(sentences, groups, per_word, min_count, rng):
         for i, char in enumerate(sentence):
             if char not in firsts:
                 continue
-            for length in range(2, MAX_WORD + 1):
+            for length in range(2, min(MAX_WORD, len(sentence) - i) + 1):
                 word = sentence[i:i + length]
                 if word in words:
                     counts[word] += 1
@@ -64,8 +64,8 @@ def test():
     out = list(sample(["衛星定位很準"] * 10 + ["餐廳很難訂位", "今天很好吃"], groups, 4, 1, random.Random(0)))
     if not (out.count("衛星定位很準") == 4 and out.count("餐廳很難訂位") == 3 and "今天很好吃" not in out):
         raise AssertionError("Failed check: out.count('衛星定位很準') == 4 and out.count('餐廳很難訂位') == 3 and ('今天很好吃' not in out)")
-    if not (not list(sample(["衛星定位很準"] * 10, groups, 4, 1, random.Random(0)))):
-        raise AssertionError("Failed check: not list(sample(['衛星定位很準'] * 10, groups, 4, 1, random.Random(0)))")  # 訂位 never seen: no pair
+    if list(sample(["衛星定位很準"], groups, 4, 1, None)):
+        raise AssertionError("A reading with only one observed word must not produce pairs")
     print("ok")
 
 

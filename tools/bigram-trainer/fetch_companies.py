@@ -8,9 +8,10 @@ import argparse
 import csv
 import io
 import re
-import urllib.request
 import sys
+import urllib.request
 from pathlib import Path
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from https_download import download
 

@@ -7,12 +7,13 @@ One JSON object per article: url, title, created, text (the plain text of the cu
 revision's lead section, from the TextExtracts API, which gives whole articles only one at a time). Redirects and pages that are gone are skipped.
 """
 import json
+import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-import sys
 from pathlib import Path
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from https_download import download
 

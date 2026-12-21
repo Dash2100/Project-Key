@@ -8,11 +8,12 @@ Needs opencc-python-reimplemented when running queries."""
 import argparse
 import json
 import re
+import sys
 import time
 import urllib.parse
 import urllib.request
-import sys
 from pathlib import Path
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from https_download import download
 
