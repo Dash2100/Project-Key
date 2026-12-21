@@ -498,7 +498,10 @@ void Controller::refresh() {
     if (composition.caret < letters.size()) letters.insert(composition.caret, u"‸");
     content.spelling = ToUtf8(letters);
   }
-  if (showsProof && !choosing_) content.keyHint = hintApart ? env_.shiftTabKeycap : env_.tabKeycap;  // Tab sends it
+  if (showsProof && !choosing_) {
+    content.keyHint = (hintApart || roman_.tabOnly) ? env_.shiftTabKeycap : env_.tabKeycap;
+    if (roman_.tabOnly) content.keyHint += "　" + env_.tabKeycap + " " + roman_.keys;
+  }
   if (choosing_) {
     fillGrid(content);
     if (!corrections_.empty()) content.keyHint = "Enter 確認　Esc 返回";

@@ -434,6 +434,7 @@ class Controller {
     std::vector<std::string> offers;
     bool literal = false;
     bool preferred = false;
+    bool tabOnly = false;  // English yields first place to an abbreviated Pinyin word.
     bool known = false;
   } roman_;
   bool romanCandidate(int index) const;
