@@ -1615,6 +1615,19 @@ bool ValidateDimensions(int vocab, int layers, int heads, int embd, int context)
 
 }  // namespace
 
+#ifdef _WIN32
+// PROJECTKEY_LAYER_STREAM=0 turns streaming off. There is no switch for low memory on purpose:
+// disabling streaming would keep all weights resident exactly when memory is short, and the OS
+// trims those pages anyway.
+bool LayerStreamActive() {
+  static const bool enabled = [] {
+    const char* value = std::getenv("PROJECTKEY_LAYER_STREAM");
+    return !(value && value[0] == '0');
+  }();
+  return enabled;
+}
+#endif
+
 void SentenceModel::SetWorkerStart(void (*start)(), bool wideBatches) {
   gWideBatches.store(wideBatches);
   gWorkerStart.store(start, std::memory_order_release);
@@ -2173,7 +2186,14 @@ bool SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
   static const bool forceExactSoftmax = std::getenv("PK_EXACT_SOFTMAX") != nullptr;
   const bool skipSoftmax = (flags_ & kFlagSelfNormalized) != 0 && !forceExactSoftmax;
 
-#if !PK_KEEP_COMPOSITION_PAGES && (defined(__linux__) || defined(__APPLE__))
+#if defined(_WIN32)
+  // Stream the layers' pages on Windows as the Linux/Apple path does: a layer's pages go back to
+  // the system once it has run and the next layer's are prefetched, keeping only the active layer
+  // resident instead of the whole weight file. VirtualUnlock only removes pages from the working
+  // set without invalidating addresses, so concurrent worker threads stay safe.
+  const bool streamLayers = LayerStreamActive();
+#endif
+#if (!PK_KEEP_COMPOSITION_PAGES && (defined(__linux__) || defined(__APPLE__))) || defined(_WIN32)
   // Both formats store the four matrices in order. Treat them and their small
   // intervening biases/scales as one page range per layer.
   auto address = [&](const WeightMatrix& w) {
@@ -2184,13 +2204,24 @@ bool SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
     return address(w) + static_cast<size_t>(w.rows) * w.cols * (w.fp16 ? sizeof(uint16_t) : sizeof(int8_t));
   };
   auto layerPages = [&](const Layer& layer, auto use) {
+#if defined(_WIN32)
+    static const size_t page = [] {
+      SYSTEM_INFO info{};
+      GetSystemInfo(&info);
+      return static_cast<size_t>(info.dwPageSize);
+    }();
+#else
     static const size_t page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+#endif
     const size_t from = address(layer.attnW) & ~(page - 1);
     const size_t to = endOf(layer.fcProjW);
     if (from < to && to <= file_.length()) use(from, to - from);
   };
   // The sparse embedding lookups can bring most of the vocabulary into RSS.
   // It isn't needed again until the last layer has left memory.
+#if defined(_WIN32)
+  if (streamLayers)
+#endif
   pages_.release(0, endOf(tokenEmbedding_));
 #endif
 
@@ -2336,6 +2367,21 @@ bool SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
     layerPages(layer, [&](size_t from, size_t length) { pages_.release(from, length); });
     if (next) populateLayerPages(*next);
     else if (!skipSoftmax) pages_.populate(0, endOf(tokenEmbedding_));
+  };
+#elif defined(_WIN32)
+  // PrefetchVirtualMemory brings the next layer's pages into standby/memory before the first touch.
+  auto prefetch = [&](size_t from, size_t length) {
+    WIN32_MEMORY_RANGE_ENTRY range{const_cast<char*>(file_.data()) + from, length};
+    PrefetchVirtualMemory(GetCurrentProcess(), 1, &range, 0);
+  };
+  auto populateLayerPages = [&](const Layer& layer) {
+    if (streamLayers) layerPages(layer, prefetch);
+  };
+  auto releaseLayerPages = [&](const Layer& layer, const Layer* next) {
+    if (!streamLayers) return;
+    layerPages(layer, [&](size_t from, size_t length) { pages_.release(from, length); });
+    if (next) populateLayerPages(*next);
+    else if (!skipSoftmax) prefetch(0, endOf(tokenEmbedding_));
   };
 #else
   auto populateLayerPages = [](const Layer&) {};
@@ -2662,7 +2708,10 @@ std::vector<double> SentenceModel::log10Probabilities(const std::vector<std::vec
   // Release transient widened/logit scratch buffers immediately so they do not stay resident while composing.
   ScratchBuffer<float>().swap(cache.scratch.widened);
   ScratchBuffer<float>().swap(cache.scratch.all);
-#if defined(__linux__) || defined(__APPLE__)
+#if defined(__linux__) || defined(__APPLE__) || defined(_WIN32)
+#if defined(_WIN32)
+  if (LayerStreamActive())
+#endif
   releasePages();  // the token rows, which the layers' pages have gone before (run)
 #endif
 #endif
