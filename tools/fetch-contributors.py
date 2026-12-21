@@ -14,6 +14,7 @@ import re
 import sys
 import urllib.error
 import urllib.request
+from https_download import download
 from pathlib import Path
 
 REPO = os.environ.get("GITHUB_REPOSITORY", "KoukeNeko/Project-Key")
@@ -33,7 +34,7 @@ def api_headers() -> dict[str, str]:
 
 def fetch_bytes(url: str, headers: dict[str, str] | None = None) -> bytes:
     req = urllib.request.Request(url, headers=headers or {"User-Agent": "ProjectKey"})
-    with urllib.request.urlopen(req, timeout=20) as resp:
+    with download(req, timeout=20) as resp:
         return resp.read()
 
 
@@ -158,8 +159,8 @@ def main() -> int:
                 profile = fetch_json(f"https://api.github.com/users/{login}")
                 avatar_url = profile.get("avatar_url") or avatar_url
                 display_name = display_name or (profile.get("name") or "").strip()
-            except Exception:
-                pass
+            except (OSError, ValueError) as error:
+                print(f"Cannot fetch profile for {login}: {error}", file=sys.stderr)
         if not display_name:
             display_name = login
         display_name = display_name.replace("\t", " ").replace("\n", " ").strip()

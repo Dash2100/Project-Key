@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# /// script
+# dependencies = ["lxml>=6.1"]
+# ///
 """Builds core/data/emoji.txt from Unicode CLDR's Traditional Chinese emoji annotations.
 
   tools/emoji/build-emoji.py --data data.txt --annotations annotations/zh_Hant.xml \
@@ -14,7 +17,7 @@ The data is under the Unicode License v3 (core/data/EMOJI-NOTICE.txt).
 import argparse
 import re
 import sys
-import xml.etree.ElementTree as ET
+from lxml import etree as ET
 
 GROUPS = {  # emoji-test.txt's group names, as the table names them
     "Smileys & Emotion": "表情",
@@ -59,7 +62,7 @@ def main():
     by_plain = {e.replace("️", ""): e for e in order}
 
     keywords = {}  # keyword -> emoji
-    for note in ET.parse(args.annotations).getroot().iter("annotation"):
+    for note in ET.parse(args.annotations, ET.XMLParser(resolve_entities=False, no_network=True)).getroot().iter("annotation"):
         if note.get("type") == "tts" or not note.text:
             continue
         emoji = by_plain.get(note.get("cp").replace("️", ""))

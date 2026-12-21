@@ -59,10 +59,13 @@ def sample(sentences, groups, per_word, min_count, rng):
 
 def test():
     groups = homophone_words(["ㄉㄧㄥˋ-ㄨㄟˋ 定位 -4", "ㄉㄧㄥˋ-ㄨㄟˋ 訂位 -5", "ㄇㄠ 貓 -3", "ㄏㄠˇ-ㄔ 好吃 -4"])
-    assert list(groups.values()) == [{"定位", "訂位"}]
+    if not (list(groups.values()) == [{"定位", "訂位"}]):
+        raise AssertionError("Failed check: list(groups.values()) == [{'定位', '訂位'}]")
     out = list(sample(["衛星定位很準"] * 10 + ["餐廳很難訂位", "今天很好吃"], groups, 4, 1, random.Random(0)))
-    assert out.count("衛星定位很準") == 4 and out.count("餐廳很難訂位") == 3 and "今天很好吃" not in out
-    assert not list(sample(["衛星定位很準"] * 10, groups, 4, 1, random.Random(0)))  # 訂位 never seen: no pair
+    if not (out.count("衛星定位很準") == 4 and out.count("餐廳很難訂位") == 3 and "今天很好吃" not in out):
+        raise AssertionError("Failed check: out.count('衛星定位很準') == 4 and out.count('餐廳很難訂位') == 3 and ('今天很好吃' not in out)")
+    if not (not list(sample(["衛星定位很準"] * 10, groups, 4, 1, random.Random(0)))):
+        raise AssertionError("Failed check: not list(sample(['衛星定位很準'] * 10, groups, 4, 1, random.Random(0)))")  # 訂位 never seen: no pair
     print("ok")
 
 

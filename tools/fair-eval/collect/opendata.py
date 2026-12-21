@@ -94,7 +94,8 @@ def wiki_api(**params):
 
 
 def wiki():
-    assert SINCE and UNTIL != "9999", "wiki needs --since and --until"
+    if not (SINCE and UNTIL != "9999"):
+        raise AssertionError("wiki needs --since and --until")
     created, cont = [], {}
     while True:
         d = wiki_api(action="query", list="recentchanges", rctype="new", rcnamespace=0, rcshow="!redirect|!bot", rclimit=500, rcdir="newer",

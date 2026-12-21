@@ -48,7 +48,9 @@ def allowed(url):
 def get(url, cache=True, **kw):
     """Return decoded text, or raise. Cached by URL under fresh/raw/<host>/."""
     p = urllib.parse.urlsplit(url)
-    path = os.path.join(RAW, p.netloc, hashlib.sha1(url.encode()).hexdigest()[:16] + ".html")
+    if p.scheme not in ("http", "https") or not p.hostname or p.hostname in (".", "..") or "\\" in p.netloc or p.username is not None:
+        raise ValueError("Invalid cache host")
+    path = os.path.join(RAW, p.netloc, hashlib.sha256(url.encode()).hexdigest()[:16] + ".html")
     if cache and os.path.exists(path):
         with open(path, encoding="utf-8") as f:
             return f.read()

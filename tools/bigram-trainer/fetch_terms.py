@@ -2,6 +2,9 @@
 CC BY-SA 4.0): anime, games, films, computing, medicine and the rest. Usage: fetch_terms.py <out.tsv>
 Each row: word, TAB, group page@revision."""
 import json, re, sys, time, urllib.parse, urllib.request
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from https_download import download
 API = "https://zh.wikipedia.org/w/api.php"
 
 
@@ -10,7 +13,7 @@ def get(**params):
     for attempt in range(5):
         try:
             request = urllib.request.Request(url, headers={"User-Agent": "lexicon-research/0.1 (generic client)"})
-            return json.load(urllib.request.urlopen(request, timeout=60))
+            return json.load(download(request, timeout=60))
         except Exception as error:  # the API asks clients to back off and retry
             print("retry", error, file=sys.stderr)
             time.sleep(5 * (attempt + 1))

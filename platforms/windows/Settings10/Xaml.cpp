@@ -553,9 +553,11 @@ bool CopyText(HWND owner, const std::wstring& text) {
   HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes);
   bool copied = false;
   if (memory) {
-    memcpy(GlobalLock(memory), text.c_str(), bytes);
-    GlobalUnlock(memory);
-    copied = SetClipboardData(CF_UNICODETEXT, memory) != nullptr;
+    if (void* target = GlobalLock(memory)) {
+      memcpy(target, text.c_str(), bytes);
+      GlobalUnlock(memory);
+      copied = SetClipboardData(CF_UNICODETEXT, memory) != nullptr;
+    }
     if (!copied) GlobalFree(memory);
   }
   CloseClipboard();

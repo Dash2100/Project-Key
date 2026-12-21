@@ -18,6 +18,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 REPO = "KoukeNeko/Project-Key"
@@ -46,8 +47,8 @@ def git_tag_dates(repo_root: Path) -> dict[str, str]:
             if "\t" in line:
                 tag, date = line.split("\t", 1)
                 dates[tag] = date.strip()
-    except Exception:
-        pass
+    except (OSError, subprocess.CalledProcessError) as error:
+        print(f"Cannot read Git tag dates: {error}", file=sys.stderr)
     return dates
 
 
