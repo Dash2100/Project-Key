@@ -111,3 +111,17 @@ C	readme	README
 C	esim	eSIM
 C	displayport	DisplayPort
 C	utf	UTF
+C	api	API
+C	url	URL
+C	sql	SQL
+C	vip	VIP
+C	led	LED
+C	lcd	LCD
+C	bios	BIOS
+C	ip	IP
+C	cd	CD
+C	qa	QA
+C	pm	PM
+C	ci	CI
+C	ai	AI
+C	pr	PR
