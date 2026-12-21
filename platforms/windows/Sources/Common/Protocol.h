@@ -294,6 +294,7 @@ struct Message {
   Place place;             // kPlace
   bool refines = false;    // as read: the text service asks kRefine after a reply with Reply::refine
   bool reviewable = false;
+  bool pollsRefine = false;
   uint32_t version = kVersion;  // as read: the version the text service wrote it in
 };
 
@@ -320,8 +321,9 @@ inline std::string WriteMessage(const Message& m) {
   w.boolean(true);  // refines
   w.boolean(m.place.scrolls);
   w.boolean(m.key.emojiList);
-  if (m.key.physicalKey || m.reviewable) w.u8(m.key.physicalKey);
-  if (m.reviewable) w.boolean(true);
+  if (m.key.physicalKey || m.reviewable || m.pollsRefine) w.u8(m.key.physicalKey);
+  if (m.reviewable || m.pollsRefine) w.boolean(m.reviewable);
+  if (m.pollsRefine) w.boolean(true);
   return w.bytes();
 }
 
@@ -357,6 +359,7 @@ inline bool ReadMessage(const std::string& bytes, Message& m) {
   if (r.more()) m.key.emojiList = r.boolean();
   if (r.more()) m.key.physicalKey = r.u8();
   if (r.more()) m.reviewable = r.boolean();
+  if (r.more()) m.pollsRefine = r.boolean();
   return r.ok();
 }
 

@@ -64,3 +64,23 @@ platforms\windows\install.ps1    # 安裝到 C:\Program Files\Project Key 並註
 - **本機資料保護**：Windows 版使用目前帳戶的 DPAPI 加密中日文自訂詞、排除詞、選字學習紀錄及打字統計。請透過「設定 → 詞庫與學習」編輯詞彙，直接以文字編輯器覆寫加密檔會造成資料遺失。加密檔通常無法直接移至其他帳戶或電腦使用。詳見[隱私權政策](../../PRIVACY.md)。
 - **Windows 11 外觀材質、TSF／IMM32 差異與測試腳本**：見 [Wiki：macOS 與 Windows 平台細節](https://github.com/KoukeNeko/Project-Key/wiki/Windows-and-macOS-Notes)
 - **上下文模型與架構**：見 [Wiki：架構與上下文模型](https://github.com/KoukeNeko/Project-Key/wiki/Architecture-and-Models)
+
+## #101 背景重排實驗
+
+兩個開關都預設關閉。請用同一版 TextService 與 ProjectKeyServer，在 PowerShell 設定目前使用者的 DWORD。先測基準，再把 BackgroundRefine 改為 1。每次切換後，先完成組字、關閉測試程式，再重啟 ProjectKeyServer 和測試程式。
+
+```powershell
+reg.exe add HKCU\Software\ProjectKey /v TraceRefine /t REG_DWORD /d 1 /f
+reg.exe add HKCU\Software\ProjectKey /v BackgroundRefine /t REG_DWORD /d 0 /f
+```
+
+啟用後，伺服器共用一條重排執行緒，只保留最新工作。TSF 仍優先處理佇列中的按鍵，再用計時器取回該連線的結果。其他連線搶先送出新工作時，舊連線可能要等下一鍵或送出時才重排。送出時若等了 30 ms 仍未完成，會繼續等候有效結果，只有取不到結果才同步重排，因此送出可能超過 30 ms。
+
+用 DebugView 擷取 Win32 OutputDebugString，每種設定各存一份 UTF-8 記錄。只保留含 PK101 的行，避免收集其他程式的除錯資訊。從專案根目錄執行 `python platforms/windows/Tests/RefineTrace.py run.log`。實驗記錄不含按鍵字元或組字內容。量測本身會增加負擔，兩組都要開啟 TraceRefine。
+
+- `PK101` 記錄連線、事件、收到請求的單調時間、等待全域鎖和鎖內處理的微秒數、回覆是否要求重排、實驗模式。背景模式的 refine 包含提交與輪詢，不能當成模型推論耗時。
+- `PK101TSF` 記錄執行緒、事件、按鍵 IPC 往返微秒數，以及按鍵訊息時間與上一輪重排請求重疊的毫秒估計值。GetMessageTime 與 GetTickCount 解析度有限，部分 TSF 事件也沒有對應的佇列訊息。零值無法排除短暫等待。IPC 不含 TSF 套用及繪製時間。
+- until_last_poll_ms 從伺服器收到按鍵算到同連線最後一筆重排回覆準備完成，包含計時器等待。interrupted 表示下一鍵先到的比例，不能視為模型取消次數。未配對的尾筆不計入。
+- 同機同模型暖機後交錯回放，分別測連打、停頓、快速退格、切換視窗、末鍵立刻按 Enter、Tab 或數字選字。比對候選順序及送出文字。另以畫面錄製與效能追蹤核對畫面穩定時間、CPU 和記憶體。
+
+結束時將兩個 DWORD 設回 0 並重啟。Linux 的 RefineReplay 可用 `sync` 與 `strict` 比較核心送出策略，不涵蓋 Windows 訊息佇列與計時器。

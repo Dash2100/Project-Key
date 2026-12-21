@@ -107,8 +107,17 @@ class Controller {
   // and its result shows when post has RefineCoordinator::deliver() called: the keys that only type, delete
   // or move in the composition no longer wait for it, and those that send text wait kRefineJoinLimit at most.
   void setDeferredRerank(bool deferred);
+  // A polling front end must only deliver its own result, with its client recording this reply.
+  bool pollRefine() {
+    if (!env_.refines->current(refineGeneration_)) return false;
+    env_.refines->deliver();
+    return env_.refines->current(refineGeneration_);
+  }
+  void requireSettledRefine() { requireSettledRefine_ = true; }
+  bool canRefine() const { return !choosing_ && refinePending(); }
   bool refinePending() const { return composer_->refinePending(); }
-  void refine();
+  void refine(bool synchronous = false);
+  bool refining() const { return env_.refines->current(refineGeneration_); }
   // Drops this controller's rerank, queued, running or done but not shown, where it is not to show (a field out of
   // focus); refinePending() stays, so the next refine() or Enter reranks the composition anew.
   void dropRefine() { env_.refines->drop(std::exchange(refineGeneration_, 0)); }
@@ -318,6 +327,7 @@ class Controller {
   bool submitRefine();
   void onRefineReady(RefineCoordinator::Apply apply);
   void showRefined(const std::vector<Segment>& shown);
+  bool requireSettledRefine_ = false;
   uint64_t refineGeneration_ = 0;  // of the background rerank of the composition as shown, while current
   std::optional<std::chrono::steady_clock::time_point> keyDeadline_;  // of settleRefine's waits, in handleKey
   void refresh();

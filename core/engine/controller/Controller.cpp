@@ -461,10 +461,14 @@ void Controller::setDeferredRerank(bool deferred) {
   composer_->setDeferredRerank(deferred);
 }
 
-void Controller::refine() {
+void Controller::refine(bool synchronous) {
   // Not under an open candidate list, whose words are those of the text as it stands.
   if (choosing_) return;
-  if (env_.refines->background() && (env_.refines->current(refineGeneration_) || submitRefine())) return;
+  if (!synchronous && env_.refines->background() && (refining() || submitRefine())) return;
+  if (synchronous && env_.refines->background()) {
+    dropRefine();  // A legacy client must not cancel another connection.
+    env_.refines->waitIdle();
+  }
   const bool pending = composer_->refinePending();
   const std::vector<Segment> shown = composer_->segments();
   if (composer_->refine() || pending) showRefined(shown);
@@ -504,6 +508,12 @@ bool Controller::settleRefine() {
     const auto now = std::chrono::steady_clock::now();
     const auto limit = keyDeadline_ ? std::max(*keyDeadline_, now) - now : std::chrono::steady_clock::duration(kRefineJoinLimit);
     if (RefineCoordinator::Apply apply = env_.refines->join(generation, limit)) return apply();
+    if (requireSettledRefine_) {
+      // Keep the valid result past the deadline instead of decoding the same sentence twice.
+      env_.refines->waitIdle();
+      if (auto apply = env_.refines->join(generation, std::chrono::steady_clock::duration::zero())) return apply();
+      return composer_->refine();
+    }
     env_.refines->drop(generation);
     return false;
   }

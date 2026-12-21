@@ -4481,6 +4481,9 @@ int main(int argc, char** argv) {
       first.refine();
       Type(second, "c.4vm03y4");
       second.refine();  // in place of first's
+      background.refines->waitIdle();
+      assert(!first.pollRefine() && secondClient.marked == "候選字");
+      assert(!second.pollRefine() && secondClient.marked == "候選自");
       settle();
       assert(secondClient.marked == "候選自" && first.refinePending());
       first.refine();
@@ -4583,6 +4586,33 @@ int main(int argc, char** argv) {
     settle();
     assert(timeoutClient.committed == fallback && timeoutClient.marked.empty());
     assert(!background.personal->empty());
+
+    const auto emptyJob = background.refines->submit([](const CancelToken&) { return RefineCoordinator::Apply{}; }, {});
+    background.refines->waitIdle();
+    assert(!background.refines->current(emptyJob));
+
+    // Windows experiment: a worker still busy past the deadline cannot change the committed word.
+    localSettings.set(Setting::kRememberChoices, 0);
+    FakeClient strictClient;
+    Controller strict(background, strictClient, false);
+    strict.setDeferredRerank(true);
+    strict.requireSettledRefine();
+    Type(strict, "c.4vm03y4");
+    assert(strictClient.marked == "候選字");
+    std::promise<void> busy;
+    background.refines->submit([&](const CancelToken&) {
+      busy.set_value();
+      std::this_thread::sleep_for(std::chrono::milliseconds(60));
+      return RefineCoordinator::Apply{};
+    }, {});
+    busy.get_future().wait();
+    assert(strict.handleKey(Special(ProjectKey::Key::kReturn)));
+    settle();
+    assert(strictClient.committed == "候選自" && strictClient.marked.empty());
+    Type(strict, "c.4vm03y4");
+    strict.refine();
+    strict.refine(/*synchronous=*/true);
+    assert(!strict.pollRefine() && strictClient.marked == "候選自");
   }
   // With digit picking, the row shown while typing is numbered and a digit takes its word; a digit
   // with nothing composed is the app's.

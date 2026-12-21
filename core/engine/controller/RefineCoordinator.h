@@ -150,6 +150,9 @@ class RefineCoordinator {
         finished_ = std::move(apply);
         finishedGeneration_ = token.generation;
         post = post_;
+      } else if (!token.isStale()) {
+        // A job with no result is terminal too. Polling clients must stop waiting.
+        active_.fetch_add(1, std::memory_order_acq_rel);
       }
       apply = nullptr;
       changed_.notify_all();

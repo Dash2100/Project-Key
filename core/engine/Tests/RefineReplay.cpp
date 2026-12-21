@@ -7,7 +7,7 @@
 // "pause", Enter comes once the last rerank has shown.
 // With "cancel", it measures instead how long a rerank takes to stop once dropped (RefineCoordinator::cancelAndWait),
 // at a random point of each sentence's rerank.
-// Usage: RefineReplay <data.txt> <bigram.bin> [sync|pause|cancel] < keys   (chars.bin and sentence.bin beside bigram.bin)
+// Usage: RefineReplay <data.txt> <bigram.bin> [sync|pause|cancel|strict] < keys   (chars.bin and sentence.bin beside bigram.bin)
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -132,8 +132,9 @@ int main(int argc, char** argv) {
   SentClient client;
   Controller controller(env, client, /*personal=*/false);
   controller.setDeferredRerank(true);
+  if (mode == "strict") controller.requireSettledRefine();  // Windows commit policy
   auto runPosted = [&] {
-    if (posted.exchange(false)) env.refines->deliver();
+    if (posted.exchange(false)) controller.pollRefine();
   };
   std::vector<double> enters, tones;
   for (std::string line; std::getline(std::cin, line);) {

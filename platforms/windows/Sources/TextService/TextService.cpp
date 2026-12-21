@@ -5,6 +5,8 @@
 #include "Common/ReviewRange.h"
 #include <algorithm>
 #include <cstdlib>
+#include <chrono>
+#include <cstdio>
 #include <utility>
 
 #include "Common/Win.h"
@@ -869,7 +871,20 @@ void TextService::keyDown(ITfContext* context, WPARAM wParam, LPARAM lParam, BOO
   if ((englishMode_ && wParam == VK_TAB) || (!englishMode_ && !composition_ && (typing || reconvert))) {
     message.context = textBeforeCaret(context);
   }
+  using Clock = std::chrono::steady_clock;
+  const auto start = traceRefine_ ? Clock::now() : Clock::time_point{};
+  const DWORD posted = traceRefine_ ? static_cast<DWORD>(GetMessageTime()) : 0;
   std::optional<Protocol::Reply> reply = engine_.send(message);
+  if (traceRefine_) {
+    const auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start).count();
+    // Approximate overlap only. TSF does not always originate from a queued key message.
+    const DWORD overlap = posted - refineStart_ < refineEnd_ - refineStart_ ? refineEnd_ - posted : 0;
+    char line[128];
+    std::snprintf(line, sizeof(line), "PK101TSF,%lu,%s,%lld,%lu\n", GetCurrentThreadId(),
+                  wParam == VK_RETURN ? "enter" : wParam == VK_TAB ? "tab" : "key",
+                  static_cast<long long>(elapsed), overlap);
+    OutputDebugStringA(line);
+  }
   if (!reply) return;
   // In 英, the preview offers to turn Zhuyin into a composition, which needs the
   // text before the caret; documents of apps reached through the IMM32
@@ -947,6 +962,7 @@ void TextService::refreshDictationConfig(bool force) {
   ULONGLONG now = GetTickCount64();
   if (!force && dictationConfigAt_ && now - dictationConfigAt_ < 250) return;
   dictationConfigAt_ = now;
+  traceRefine_ = false;
   reviewEnabled_ = false;
   dictationEnabled_ = false;
   dictationBinding_ = {};
@@ -955,6 +971,7 @@ void TextService::refreshDictationConfig(bool force) {
   emojiBinding_ = {kDefaultEmojiVk, kDefaultEmojiMods};
   HKEY key = nullptr;
   if (RegOpenKeyExW(HKEY_CURRENT_USER, kSettingsKey, 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS) return;
+  traceRefine_ = ReadRegistryBool(key, L"TraceRefine");
   reviewEnabled_ = ReadRegistryBool(key, L"ZhuyinReconversion");
   dictationEnabled_ = ReadRegistryBool(key, L"Dictation");
   emojiListEnabled_ = ReadRegistryBool(key, L"EmojiList");
@@ -1111,7 +1128,13 @@ LRESULT CALLBACK TextService::ClickProc(HWND hwnd, UINT message, WPARAM wParam, 
       return 0;
     }
     KillTimer(hwnd, kRefineTimer);
-    if (self->compositionContext_) self->request(self->compositionContext_, {Protocol::Request::kRefine});
+    if (self->compositionContext_) {
+      Protocol::Message poll{Protocol::Request::kRefine};
+      poll.pollsRefine = true;
+      if (self->traceRefine_) self->refineStart_ = GetTickCount();
+      self->request(self->compositionContext_, poll);
+      if (self->traceRefine_) self->refineEnd_ = GetTickCount();
+    }
     return 0;
   }
   if (message == WM_TIMER && wParam == kDictationTimer && self) {
@@ -1196,7 +1219,18 @@ void TextService::requestForFocus(const Protocol::Message& message) {
 
 std::optional<Protocol::Reply> TextService::request(ITfContext* context, const Protocol::Message& message) {
   std::optional<Protocol::Reply> reply = engine_.send(message);
-  if (reply && context) apply(context, *reply, message.type == Protocol::Request::kReview);
+  if (reply && context) {
+    // Retry pending work after input, never in a loop of posted messages.
+    if (message.pollsRefine && reply->refine && clickWindow_) {
+      if (!SetTimer(clickWindow_, kRefineTimer, USER_TIMER_MINIMUM, nullptr)) {
+        // Without a timer, let the server finish synchronously as for an older client.
+        reply = engine_.send({Protocol::Request::kRefine});
+        if (!reply) return reply;
+      }
+      reply->refine = false;
+    }
+    apply(context, *reply, message.type == Protocol::Request::kReview);
+  }
   return reply;
 }
 
