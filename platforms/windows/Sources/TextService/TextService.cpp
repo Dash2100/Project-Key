@@ -1128,7 +1128,8 @@ LRESULT CALLBACK TextService::ClickProc(HWND hwnd, UINT message, WPARAM wParam, 
   }
   if (message == clickMessage && self) {
     Metrics::PanelHit hit;
-    hit.kind = wParam == Metrics::PanelHit::kChevron ? Metrics::PanelHit::kChevron : Metrics::PanelHit::kCandidate;
+    if ((wParam >> 8) != (self->reviewing_ ? self->reviewPanel_ : 0)) return 0;
+    hit.kind = (wParam & 0xff) == Metrics::PanelHit::kChevron ? Metrics::PanelHit::kChevron : Metrics::PanelHit::kCandidate;
     hit.row = HIWORD(lParam);
     hit.index = LOWORD(lParam);
     self->candidateClicked(hit);
@@ -1264,15 +1265,18 @@ void TextService::apply(ITfContext* context, const Protocol::Reply& reply, bool 
     placeReply(reply, context, nullptr, nullptr);
     return;
   }
+  // Invalidate queued clicks before the host can defer placement of the new preview.
+  const auto preview = reviewReply && reviewing_ ? Protocol::NextReviewPanel(reviewPanel_) : 0;
+  if (preview) reviewPanel_ = preview;
   // An app may run the session later, once the caller has let go of the context.
   context->AddRef();
   std::shared_ptr<ITfContext> held(context, [](ITfContext* c) { c->Release(); });
   auto anchorPosition = reply.reviewText.empty() ? std::shared_ptr<ReviewAnchor>{} : std::make_shared<ReviewAnchor>();
   if (anchorPosition && clickWindow_) KillTimer(clickWindow_, kReviewTimer);
   HRESULT hr = editSession(composition_ ? compositionContext_ : context, writesDocument ? TF_ES_READWRITE : TF_ES_READ,
-                           [this, held, reply, orphaned, writesDocument, anchorPosition](TfEditCookie cookie) {
+                           [this, held, reply, orphaned, writesDocument, anchorPosition, preview](TfEditCookie cookie) {
     // An app may run the session later, after Deactivate let go of the composition and sinks.
-    if (!threadMgr_) return;
+    if (!threadMgr_ || (preview && (!reviewing_ || preview != reviewPanel_))) return;
     if (orphaned && composition_) keepComposition(cookie);
     ITfContext* target = composition_ ? compositionContext_ : held.get();
     target->AddRef();
@@ -1338,6 +1342,7 @@ void TextService::place(const RECT* anchor, HWND window, bool appDraws) {
   message.place.appDraws = appDraws;
   message.place.clicks = reinterpret_cast<uintptr_t>(clickWindow_);
   message.place.scrolls = true;
+  if (reviewing_) message.place.reviewPanel = reviewPanel_;
   if (anchor && anchor->bottom > anchor->top) {
     // The server draws at physical pixels; an app that is not per-monitor DPI aware measures in its own.
     POINT corners[2] = {{anchor->left, anchor->top}, {anchor->right, anchor->bottom}};

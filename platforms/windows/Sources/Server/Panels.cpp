@@ -145,9 +145,6 @@ void Show(Windows& w, uint64_t connection, const std::vector<Protocol::Operation
   w.owner = owner;
   w.clicks = reinterpret_cast<HWND>(static_cast<uintptr_t>(place.clicks));
   HWND clicks = w.clicks;
-  w.candidates.clicked = [clicks](const Metrics::PanelHit& hit) {
-    if (clicks) PostMessageW(clicks, clickMessage, hit.kind, MAKELPARAM(hit.index, hit.row));
-  };
   bool scrolls = place.scrolls;
   w.candidates.scrolled = [clicks, scrolls](int rows) {
     if (clicks && scrolls) PostMessageW(clicks, clickMessage, Protocol::kScrolled, rows);
@@ -187,6 +184,11 @@ void Show(Windows& w, uint64_t connection, const std::vector<Protocol::Operation
   }
   // An app that draws the candidates itself (CandidateList) keeps the window hidden.
   if (panel && panel->op == Protocol::Op::kShowPanel && !place.appDraws) {
+    // A press or a queued click must not follow the index to another word.
+    w.candidates.cancelPress();
+    w.candidates.clicked = [clicks, id = place.reviewPanel](const Metrics::PanelHit& hit) {
+      if (clicks) PostMessageW(clicks, clickMessage, Protocol::ClickParam(hit.kind, id), MAKELPARAM(hit.index, hit.row));
+    };
     const RECT* panelAnchor = anchor;
     RECT fallback{};
     if (!panelAnchor) {

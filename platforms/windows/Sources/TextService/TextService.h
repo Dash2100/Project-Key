@@ -155,6 +155,7 @@ class TextService : public ITfTextInputProcessorEx,
   HHOOK keyHook_ = nullptr;
   bool inHook_ = false;
   static constexpr UINT_PTR kReviewTimer = 3;
+  uint32_t reviewPanel_ = 0;
   bool reviewEnabled_ = false, reviewing_ = false;
   struct ReviewAnchor {
     LONG position = -1;

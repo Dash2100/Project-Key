@@ -44,6 +44,7 @@ class CandidateWindow {
   RECT frame() const;
   const std::optional<PanelContent>& content() const { return content_; }
   // A left click on a candidate or the chevron; unset, clicks go to the app.
+  void cancelPress() { pressed_ = {}; }
   std::function<void(const Metrics::PanelHit&)> clicked;
   // The wheel over it: that many rows on, back when negative. Only while it takes clicks.
   std::function<void(int rows)> scrolled;
