@@ -4213,6 +4213,23 @@ int main(int argc, char** argv) {
           assert(input.handleKey(Special(ProjectKey::Key::kReturn)));
           assert(app.committed == (enter ? "我 coWoS 我" : "我 CoWoS 我"));
         }
+        {
+          struct BlindClient : FakeClient {
+            std::string textBeforeCaret() override { return {}; }
+            bool knowsTextBeforeCaret() const override { return false; }
+          } blind;
+          Controller terminal(local, blind);
+          Type(terminal, "ji3");
+          terminal.toggleMode();
+          for (char c : std::string("ssh")) {
+            assert(!terminal.handleKey(Press(std::string(1, c))));
+            blind.committed += c;
+          }
+          terminal.toggleMode();
+          Type(terminal, "ji3");
+          assert(terminal.handleKey(Special(ProjectKey::Key::kReturn)));
+          assert(blind.committed == "我 ssh 我");
+        }
         prefs.remove(Setting::kCjkSpacing);
       }
 

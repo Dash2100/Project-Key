@@ -693,6 +693,13 @@ bool Controller::handleKeyEvent(const KeyEvent& original) {
     recentText_.clear();
     if (typeFullWidth(SingleCharacter(event))) return true;
     if (plainTab && convertEnglishRun()) return true;
+    // Without surrounding text, keep just the last printable ASCII key as
+    // the spacing boundary. Navigation and editing keys invalidate it above.
+    if (event.key == Key::kCharacter && !client_.knowsTextBeforeCaret() &&
+        env_.settings->flag(Setting::kCjkSpacing)) {
+      char c = SingleCharacter(event);
+      if (c >= '!' && c <= '~') recentText_.assign(1, c);
+    }
     trackEnglish(event);
     // Passed through, the app would capitalize it; insert the lowercase letter instead.
     if (capsLetter) insertText(event.characters);
