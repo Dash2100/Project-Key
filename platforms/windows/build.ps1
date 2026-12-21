@@ -141,6 +141,7 @@ $tests = @(
   @{ Name = 'ControllerTest'; Source = "$Core\Tests\ControllerTest.cpp", "$PSScriptRoot\Tests\CrashReport.cpp" },
   @{ Name = 'ProtocolTest'; Source = "$PSScriptRoot\Tests\ProtocolTest.cpp" },
   @{ Name = 'LearningFileTest'; Source = "$PSScriptRoot\Tests\LearningFileTest.cpp" },
+  @{ Name = 'LayerStreamTest'; Source = "$PSScriptRoot\Tests\LayerStreamTest.cpp" },
   # KeyOdds.mm is plain C++ (/TP); the wasm bridge is the C ABI the test calls.
   @{ Name = 'UpgradesTest'; Source = "$Core\Tests\UpgradesTest.cpp", "$PSScriptRoot\..\..\tools\wasm\wasm_bridge.cpp", "$PSScriptRoot\..\ios\Keyboard\KeyOdds.mm"
      Flags = '/W3', '/TP', "/I$PSScriptRoot\..\ios\Keyboard"; Args = "$PSScriptRoot\..\..\core\data\mixed-words" })

@@ -54,6 +54,10 @@ platforms\windows\install.ps1    # 安裝到 C:\Program Files\Project Key 並註
 
 以 `install.ps1` 安裝後開啟歡迎視窗按「加入」即可加入鍵盤清單（安裝程式會自動加入），以 `Win+Space` 切換；更新後已開啟的 App 不必重新開啟：選字、排序與視窗外觀隨伺服器立即更新，新版 DLL 於 App 下次開啟時載入。
 
+### 句子模型記憶體（Windows）
+
+句子模型在 Windows 上採逐層串流：每層計算完成即歸還該層的權重頁並預取下一層（對齊 Linux／Apple 路徑），避免整份權重檔常駐於工作集。預設開啟；若要關閉，可在啟動引擎前設定環境變數 `PROJECTKEY_LAYER_STREAM=0`。
+
 ## 測試
 
 `build.ps1` 自動執行 `ComposerTest`、`ControllerTest`、`ProtocolTest` 與 `EngineClientTest`。安裝後於已解鎖桌面可執行 `Tests\ServerTest.ps1`、`Tests\TypingTest.ps1`、`Tests\BrowserTest.ps1` 與 `Tests\RestoreKeyboard.ps1`，詳見 [Wiki：macOS 與 Windows 平台細節](https://github.com/KoukeNeko/Project-Key/wiki/Windows-and-macOS-Notes)。

@@ -31,6 +31,12 @@ struct CancelToken {
 };
 struct Cancelled {};
 
+#ifdef _WIN32
+// Whether the sentence model streams layer pages on Windows (see SentenceModel::run);
+// PROJECTKEY_LAYER_STREAM=0 turns it off.
+bool LayerStreamActive();
+#endif
+
 class SentenceModel {
  public:
   SentenceModel() = default;
