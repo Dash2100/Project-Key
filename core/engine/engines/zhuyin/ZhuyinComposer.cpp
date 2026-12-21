@@ -756,6 +756,16 @@ bool ZhuyinComposer::insertSymbols(const std::string& reading, const std::string
   return true;
 }
 
+// Repeated initials normally correct the preceding key. In standard Zhuyin
+// they cannot form one syllable, but may be intentional in shorthand modes.
+bool ZhuyinComposer::consecutiveInitials(const std::string& keys) const {
+  const auto* layout = reading_.keyboardLayout();
+  return !abbreviated_ && !omitTones_ && layout == BopomofoKeyboardLayout::StandardLayout() &&
+         std::all_of(keys.begin(), keys.end(), [layout](char c) {
+           return c >= 'a' && c <= 'z' && layout->syllableFromKeySequence(std::string(1, c)).hasConsonant();
+         });
+}
+
 bool ZhuyinComposer::isSyllableKeys(const std::string& keys) const {
   if (keys.empty()) return false;
   std::string typed = keys.back() == ' ' ? keys.substr(0, keys.size() - 1) : keys;
@@ -1860,6 +1870,17 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
   size_t cursor = grid_.cursor();
   size_t runStart = cursor;
   while (runStart > 0 && !meta_[runStart - 1].locked && !meta_[runStart - 1].rawKeys.empty()) runStart--;
+  // A tone typed after an unknown initial run starts a new reading.
+  for (size_t s = cursor; s > runStart; --s) {
+    const auto& slot = meta_[s - 1];
+    const auto& next = s == cursor ? pendingKeys_ : meta_[s].rawKeys;
+    if (slot.isMixed && slot.mixed.pureEnglish && slot.rawKeys.size() >= 4 &&
+        !next.empty() && isToneKey(next.front()) && consecutiveInitials(slot.rawKeys) &&
+        !englishOf(slot.rawKeys, 0)) {
+      runStart = s;
+      break;
+    }
+  }
   bool hasCap = (runStart == 0 && leadingCapital_ != 0);
 
   bool allCleanToned = true;
@@ -2309,6 +2330,26 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
     for (size_t i = 0; i < N; i++) {
       if (!canStartRun[i] || rawKeys[i] == kSoftSpace) continue;
       char cap = (i == 0 && hasCap) ? leadingCapital_ : 0;
+      // Keep unknown initials as one token independently of the dictionary's
+      // 32-character lookup limit. A soft space starts a fresh token.
+      if (!cap && N - i >= 4 && (i == 0 || rawKeys[i - 1] == kSoftSpace || isToneKey(rawKeys[i - 1]))) {
+        size_t end = rawKeys.find(kSoftSpace, i);
+        if (end == std::string::npos) end = N;
+        std::string token = rawKeys.substr(i, end - i);
+        if (token.size() >= 4 && consecutiveInitials(token) &&
+            (token.size() > 32 || !englishOf(token, 0))) {
+          Edge literal;
+          literal.from = i;
+          literal.to = end;
+          literal.kind = EdgeKind::kEnglish;
+          literal.score = 0.0;
+          literal.mixed.rawKeys = token;
+          literal.mixed.pureEnglish = true;
+          literal.mixed.alternatives.push_back(token);
+          applyMixedAlternatives(literal.mixed, 0);
+          edges.push_back(std::move(literal));
+        }
+      }
       bool dotted = false, spaced = false;
       for (size_t j = i + 1; j <= N && j - i <= kMaxDomainLength; j++) {
         char lastCh = rawKeys[j - 1];
