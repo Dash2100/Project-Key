@@ -1210,6 +1210,12 @@ void Panel::follow(fcitx::InputContext& ic, const fcitx::Rect& anchor) {
 // MARK: Badge
 
 void Panel::showBadge(fcitx::InputContext& ic, const std::string& label, const fcitx::Rect& anchor) {
+  // A hidden Wayland popup still follows text-input focus changes. Give each
+  // mode flash its own surface so stale popup placements cannot show its pixels.
+  if (badge_ && screen_->compositorPlaces()) {
+    unmapBadge();
+    badge_.reset();
+  }
   badgeLabel_ = label;
   dictation_.reset();
   dictationLeaving_ = false;
