@@ -204,6 +204,16 @@ Project Key 會根據游標前的文字與正在輸入的句子排列候選字�
 
 [各平台建置指令與工具需求](docs/installation.md#相容性與從原始碼建置) · [架構與上下文模型](https://github.com/KoukeNeko/Project-Key/wiki/Architecture-and-Models) · [評測工具](tools/fair-eval/README.md)
 
+## 星星歷史紀錄
+
+<a href="https://www.star-history.com/?repos=koukeneko%2Fproject-key&type=date&releases=&legend=top-left">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=koukeneko/project-key&type=date&theme=dark&legend=top-left" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=koukeneko/project-key&type=date&legend=top-left" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=koukeneko/project-key&type=date&legend=top-left" />
+ </picture>
+</a>
+
 ## 授權
 
 Project Key 以 [MITNC-1.0](LICENSE)（MIT + NO CLAUDE License）授權發布。詞庫與選字引擎源自 [McBopomofo](https://github.com/openvanilla/McBopomofo)（MIT）。發行版所附上下文模型以 CC BY-SA 4.0 授權，補充詞彙後的詞庫以 LGPL-2.1-or-later 授權；詳見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
