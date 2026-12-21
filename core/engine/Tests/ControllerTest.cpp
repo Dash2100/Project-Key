@@ -550,20 +550,65 @@ int main(int argc, char** argv) {
     assert(!std::move(cancelled).finish(true).corrected);
   }
 
+  // Navigate by occurrence, skipping literal spans and words without alternatives.
+  {
+    using ProjectKey::CommitReview;
+    using Action = CommitReview::Action;
+    struct Word { std::string text; std::string value() const { return text; } };
+    std::vector<std::string> queries;
+    auto lookup = [&](const std::string& reading) {
+      queries.push_back(reading);
+      if (reading == "b") return std::vector<Word>{{"時"}};
+      return std::vector<Word>{{"程式"}, {"成事"}};
+    };
+    CommitReview review("城市GitHub城市時城市🙂https://a.co", "城市 GitHub 城市時城市🙂https://a.co", "",
+                        {{"城市", "a"}, {"GitHub", ""}, {"城市", "a"}, {"時", "b"},
+                         {"城市", "a"}, {"🙂https://a.co", ""}});
+    auto open = Special(ProjectKey::Key::kBackspace);
+    open.shift = true;
+    auto left = Special(ProjectKey::Key::kLeft);
+    auto right = Special(ProjectKey::Key::kRight);
+    left.control = right.control = true;
+    assert(review.handle(left, lookup) == Action::PassThrough);
+    assert(review.handle(open, lookup) == Action::Update);
+    auto modified = left;
+    modified.shift = true;
+    assert(review.handle(modified, lookup) == Action::PassThrough);
+    modified = Special(ProjectKey::Key::kReturn);
+    modified.control = true;
+    assert(review.handle(modified, lookup) == Action::PassThrough);
+    assert(queries.size() == 1 && review.panel().segments.at(0) == "城市 GitHub 城市時");
+    assert(review.handle(right, lookup) == Action::Ignore);
+    assert(review.handle(Special(ProjectKey::Key::kDown), lookup) == Action::Update);
+    assert(review.handle(left, lookup) == Action::Update);
+    assert((queries == std::vector<std::string>{"a", "b", "a"}));
+    assert(review.panel().selection == 0 && review.panel().segments.at(0) == "城市 GitHub ");
+    assert(review.handle(left, lookup) == Action::Update && review.panel().segments.at(0).empty());
+    assert(review.handle(left, lookup) == Action::Ignore);
+    assert(review.handle(right, lookup) == Action::Update);
+    KeyEvent digit;
+    digit.characters = "1";
+    assert(review.handle(digit, lookup) == Action::Confirm);
+    assert(review.replacement() == "城市 GitHub 程式時城市🙂https://a.co");
+    assert(std::move(review).finish(true).learningText == "城市GitHub程式時城市🙂https://a.co");
+  }
+
   // Review offsets count UTF-8 bytes in the original and spaced texts separately.
   {
-    using ProjectKey::FindReviewTarget;
+    using ProjectKey::FindReviewTargets;
     const std::vector<ProjectKey::Segment> parts = {{"甲", "a"}, {"X", ""}, {"乙", "b"}, {"。", "_punct"}};
-    auto target = FindReviewTarget("甲X乙。", " 甲 X 乙。", parts);
-    assert(target && target->reading == "b" && target->rawStart == 4 && target->sentStart == 7 && target->length == 3);
-    assert(!FindReviewTarget("甲X乙。", "甲 X 乙！", parts));
-    assert(!FindReviewTarget("甲X乙。", "甲 X 乙", parts));
-    assert(!FindReviewTarget("甲X乙。", "甲 X 乙。 ", parts));
-    assert(!FindReviewTarget("甲X乙", "甲 X 乙。", parts));
-    assert(!FindReviewTarget("甲X", "甲 X", {{"甲X", "a"}}));
-    assert(!FindReviewTarget("甲", "  甲", {{"甲", "a"}}));
-    auto fallback = FindReviewTarget("甲乙丙", "甲乙丙", {{"甲", "a"}, {"乙", "b*"}, {"丙", "c/d"}});
-    assert(fallback && fallback->reading == "a");
+    auto target = FindReviewTargets("甲X乙。", " 甲 X 乙。", parts);
+    assert(target.size() == 2 && target.front().rawStart == 0 && target.front().sentStart == 1);
+    assert(target.back().reading == "b" && target.back().rawStart == 4 &&
+           target.back().sentStart == 7 && target.back().length == 3);
+    assert(FindReviewTargets("甲X乙。", "甲 X 乙！", parts).empty());
+    assert(FindReviewTargets("甲X乙。", "甲 X 乙", parts).empty());
+    assert(FindReviewTargets("甲X乙。", "甲 X 乙。 ", parts).empty());
+    assert(FindReviewTargets("甲X乙", "甲 X 乙。", parts).empty());
+    assert(FindReviewTargets("甲X", "甲 X", {{"甲X", "a"}}).empty());
+    assert(FindReviewTargets("甲", "  甲", {{"甲", "a"}}).empty());
+    auto fallback = FindReviewTargets("甲乙丙", "甲乙丙", {{"甲", "a"}, {"乙", "b*"}, {"丙", "c/d"}});
+    assert(fallback.size() == 1 && fallback.front().reading == "a");
   }
 
   // The last review page can be partial. Unused digits must not confirm a choice.

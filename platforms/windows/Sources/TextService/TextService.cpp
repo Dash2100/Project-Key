@@ -666,6 +666,7 @@ void TextService::finishReview(bool applied) {
     }
     return;
   }
+  const bool wasShowing = reviewing_;
   reviewWindow_ = nullptr;
   reviewAnchor_ = {};
   reviewing_ = false;
@@ -679,7 +680,7 @@ void TextService::finishReview(bool applied) {
   }
   reviewCookie_ = TF_INVALID_COOKIE;
   auto reply = engine_.send({Protocol::Request::kFinishReview, {}, applied});
-  if (reply && !reply->operations.empty()) {
+  if (wasShowing || (reply && !reply->operations.empty())) {
     if (candidateList_) candidateList_->end(threadMgr_);
     hideWindows();
   }
@@ -734,7 +735,13 @@ bool TextService::checkReview(ITfContext* context, const std::string* replacemen
     if (replacement) {
       auto text = Widen(*replacement);
       if (text.empty() || text == actual) return;
-      const auto [prefix, suffix] = ChangedRange(actual, text);
+      auto [prefix, suffix] = ChangedRange(actual, text);
+      // Chromium commits through the caret even when SetText ends earlier.
+      // Include the verified tail in both the range and the replacement there.
+      // Keep the minimal edit in rich-text hosts such as Word.
+      wchar_t windowClass[128]{};
+      if (suffix && GetClassNameW(GetAncestor(reviewWindow_, GA_ROOT), windowClass, 128) &&
+          std::wstring_view(windowClass).starts_with(L"Chrome_WidgetWin_")) suffix = 0;
       const LONG left = static_cast<LONG>(prefix), right = static_cast<LONG>(suffix);
       if ((left && (range->ShiftStart(cookie, left, &shifted, nullptr) != S_OK || shifted != left)) ||
           (right && (range->ShiftEnd(cookie, -right, &shifted, nullptr) != S_OK || shifted != -right))) return;
@@ -758,7 +765,7 @@ void TextService::keyDown(ITfContext* context, WPARAM wParam, LPARAM lParam, BOO
   bool repeat = (lParam & (1 << 30)) != 0;
   UINT vk = ResolveEventVk(wParam, lParam);
   if (!repeat) refreshDictationConfig();
-  if (reviewWindow_ && (!reviewEnabled_ || wParam == VK_CAPITAL || wParam == VK_CONTROL ||
+  if (reviewWindow_ && (!reviewEnabled_ || wParam == VK_CAPITAL || (wParam == VK_CONTROL && !reviewing_) ||
                         wParam == VK_MENU || wParam == VK_LWIN || wParam == VK_RWIN)) finishReview();
   if (!keyHook_ && !IsSettingsRecording()) {
     if (dictationEnabled_) {
@@ -834,7 +841,9 @@ void TextService::keyDown(ITfContext* context, WPARAM wParam, LPARAM lParam, BOO
                       key.key == Key::kLeft || key.key == Key::kRight || key.key == Key::kUp || key.key == Key::kDown ||
                       (key.key == Key::kCharacter && key.characters.size() == 1 &&
                        key.characters[0] >= '1' && key.characters[0] <= '6');
-    if (!key.control && !key.alt && !key.win && (shortcut || (reviewing_ && navigation)) && checkReview(context)) {
+    bool switchWord = reviewing_ && key.control && !key.shift && (key.key == Key::kLeft || key.key == Key::kRight);
+    bool reviewKey = !key.control && (shortcut || (reviewing_ && navigation));
+    if (!key.alt && !key.win && (switchWord || reviewKey) && checkReview(context)) {
       if (shortcut && repeat && reviewing_) {
         *eaten = TRUE;  // holding the shortcut must not delete the original
         return;
@@ -1126,7 +1135,8 @@ LRESULT CALLBACK TextService::ClickProc(HWND hwnd, UINT message, WPARAM wParam, 
   }
   if (message == clickMessage && self) {
     Metrics::PanelHit hit;
-    hit.kind = wParam == Metrics::PanelHit::kChevron ? Metrics::PanelHit::kChevron : Metrics::PanelHit::kCandidate;
+    if ((wParam >> 8) != (self->reviewing_ ? self->reviewPanel_ : 0)) return 0;
+    hit.kind = (wParam & 0xff) == Metrics::PanelHit::kChevron ? Metrics::PanelHit::kChevron : Metrics::PanelHit::kCandidate;
     hit.row = HIWORD(lParam);
     hit.index = LOWORD(lParam);
     self->candidateClicked(hit);
@@ -1262,15 +1272,18 @@ void TextService::apply(ITfContext* context, const Protocol::Reply& reply, bool 
     placeReply(reply, context, nullptr, nullptr);
     return;
   }
+  // Invalidate queued clicks before the host can defer placement of the new preview.
+  const auto preview = reviewReply && reviewing_ ? Protocol::NextReviewPanel(reviewPanel_) : 0;
+  if (preview) reviewPanel_ = preview;
   // An app may run the session later, once the caller has let go of the context.
   context->AddRef();
   std::shared_ptr<ITfContext> held(context, [](ITfContext* c) { c->Release(); });
   auto anchorPosition = reply.reviewText.empty() ? std::shared_ptr<ReviewAnchor>{} : std::make_shared<ReviewAnchor>();
   if (anchorPosition && clickWindow_) KillTimer(clickWindow_, kReviewTimer);
   HRESULT hr = editSession(composition_ ? compositionContext_ : context, writesDocument ? TF_ES_READWRITE : TF_ES_READ,
-                           [this, held, reply, orphaned, writesDocument, anchorPosition](TfEditCookie cookie) {
+                           [this, held, reply, orphaned, writesDocument, anchorPosition, preview](TfEditCookie cookie) {
     // An app may run the session later, after Deactivate let go of the composition and sinks.
-    if (!threadMgr_) return;
+    if (!threadMgr_ || (preview && (!reviewing_ || preview != reviewPanel_))) return;
     if (orphaned && composition_) keepComposition(cookie);
     ITfContext* target = composition_ ? compositionContext_ : held.get();
     target->AddRef();
@@ -1336,6 +1349,7 @@ void TextService::place(const RECT* anchor, HWND window, bool appDraws) {
   message.place.appDraws = appDraws;
   message.place.clicks = reinterpret_cast<uintptr_t>(clickWindow_);
   message.place.scrolls = true;
+  if (reviewing_) message.place.reviewPanel = reviewPanel_;
   if (anchor && anchor->bottom > anchor->top) {
     // The server draws at physical pixels; an app that is not per-monitor DPI aware measures in its own.
     POINT corners[2] = {{anchor->left, anchor->top}, {anchor->right, anchor->bottom}};
