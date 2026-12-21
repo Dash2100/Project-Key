@@ -107,7 +107,9 @@ constexpr int kLogitChunk = 2048;                 // online log-sum-exp chunk fo
 constexpr int kVocabTile = 72;                    // L1-resident tile (multiple of 3, 4, 8) for fused vocab matmul + logSumExp
 constexpr int kMatMulKTile = 256;                 // K-tile keeping 16-col FP16/INT8 weight strip inside 32 KiB L1D
 #endif
-constexpr int kMaxPoolWorkers = 3;                // up to 4 total threads (1 per physical core on 4C/8T)
+constexpr int kDefaultThreads = 4;
+constexpr int kWideThreads = 8;
+std::atomic<bool> gWideBatches{false};
 constexpr int kBarrierSpinIters = 1024;
 constexpr int kDoneSpinIters = 128;
 constexpr float kLayerNormEps = 1e-5f;
@@ -254,7 +256,11 @@ class BurstStages {
 class Pool {
  public:
   static Pool& Shared() {
-    static Pool pool(std::clamp(DetectPhysicalCores() - 1, 0, kMaxPoolWorkers));
+    static Pool pool([] {
+      const int cores = DetectPhysicalCores();
+      if (gWideBatches.load() && cores >= kWideThreads) return kWideThreads - 1;
+      return std::clamp(cores - 1, 0, kDefaultThreads - 1);
+    }());
     return pool;
   }
   int maxThreads() const { return static_cast<int>(workers_.size()) + 1; }
@@ -1543,7 +1549,8 @@ bool ValidateDimensions(int vocab, int layers, int heads, int embd, int context)
 
 }  // namespace
 
-void SentenceModel::SetWorkerStart(void (*start)()) {
+void SentenceModel::SetWorkerStart(void (*start)(), bool wideBatches) {
+  gWideBatches.store(wideBatches);
   gWorkerStart.store(start, std::memory_order_release);
 }
 
@@ -2237,10 +2244,12 @@ bool SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
     for (const Node* at = nodes[r]; at; at = at->parent) chainSlots[atIdx++] = at->slot;
   }
 
-  const int maxPool = Pool::Shared().maxThreads();
+  // Cold prefixes at immediate commit usually arrive in large batches. Keep small
+  // batches at four chunks to avoid extra barriers and narrow projection strips.
+  const int maxPool = std::min(Pool::Shared().maxThreads(), rows >= 16 && cache.cancel ? kWideThreads : kDefaultThreads);
   const int chunks = rows == 1 ? (skipSoftmax ? 1 : std::min(2, maxPool)) : maxPool;  // per stage, one per thread
-  std::array<std::array<double, kRunRows>, kMaxPoolWorkers + 1> chunkMax{};
-  std::array<std::array<double, kRunRows>, kMaxPoolWorkers + 1> chunkSum{};
+  std::array<std::array<double, kRunRows>, kWideThreads> chunkMax{};
+  std::array<std::array<double, kRunRows>, kWideThreads> chunkSum{};
 
 #if defined(__linux__) || defined(__APPLE__)
   auto populateLayerPages = [&](const Layer& layer) {

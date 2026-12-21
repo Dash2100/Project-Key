@@ -1,5 +1,5 @@
 // Stress test for the thread pool in SentenceModel.cpp (class Pool), which runs the sentence
-// model's matrix products. Usage: PoolStressTest [seconds, default 60] [spinning threads, default 0]
+// model's matrix products. Usage: PoolStressTest [seconds, default 60] [spinning threads, default 0] [wide]
 //
 // Runs of random size back to back, with spinning threads taking cores from the pool's workers so
 // that one is late. A worker late from one call must take an index of the next call only with that
@@ -35,6 +35,9 @@ void burn(int rounds) {
 int main(int argc, char** argv) {
   int seconds = argc > 1 ? std::atoi(argv[1]) : 60;
   int spinners = argc > 2 ? std::atoi(argv[2]) : 0;
+  const bool wide = argc > 3 && std::string(argv[3]) == "wide";
+  ProjectKey::SentenceModel::SetWorkerStart(nullptr, wide);
+  const int threads = ProjectKey::Pool::Shared().maxThreads();
 
   std::atomic<uint64_t> calls{0}, repeated{0}, missed{0};
   std::atomic<bool> finished{false};
@@ -89,7 +92,7 @@ int main(int argc, char** argv) {
       const int stageCount = 1 + static_cast<int>(random() % 6);
       ProjectKey::BurstStages stages(stageCount);
       std::atomic<int> finished[8] = {};
-      ProjectKey::Pool::Shared().runBurst(1 + static_cast<int>(random() % 4), [&] {
+      ProjectKey::Pool::Shared().runBurst(1 + static_cast<int>(random() % threads), [&] {
         for (int s = 0; s < stageCount; s++) {
           stages.run(s, count, [&](int chunk) {
             if (s > 0 && finished[s - 1].load() != count) missed++;  // started before the last stage was done
@@ -131,7 +134,7 @@ int main(int argc, char** argv) {
           for (auto& a : localRan) a.store(0, std::memory_order_relaxed);
           if (t % 2) {
             ProjectKey::BurstStages stages(1);
-            ProjectKey::Pool::Shared().runBurst(4, [&] {
+            ProjectKey::Pool::Shared().runBurst(threads, [&] {
               stages.run(0, count, [&](int chunk) { localRan[chunk].fetch_add(1, std::memory_order_relaxed); });
             });
           } else {

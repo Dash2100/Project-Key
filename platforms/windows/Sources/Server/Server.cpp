@@ -914,7 +914,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR arguments, int) {
 
   CoInitializeEx(nullptr, COINIT_MULTITHREADED);
   // The pool a key's sentence model waits on, as the thread that waits.
-  SentenceModel::SetWorkerStart(PrioritizeTypingThread);
+  const bool backgroundRefine = ExperimentFlag(L"BackgroundRefine");
+  SentenceModel::SetWorkerStart(PrioritizeTypingThread, backgroundRefine);
   // The installed models, or newer ones the settings app downloaded.
   if (!UseNewestModels()) {
     Log(L"cannot load data.txt");
@@ -957,7 +958,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR arguments, int) {
   }
   gEnvironment.settings = &gSettings;
   // The owning pipe delivers under gLock with its Recorder active.
-  if (ExperimentFlag(L"BackgroundRefine")) gEnvironment.refines->setPost([] {});
+  if (backgroundRefine) gEnvironment.refines->setPost([] {});
   Dictation::Shared().turn(gSettings.flag(Setting::kDictation));
   gEnvironment.hintWindow = true;
   gFonts = std::make_unique<Layout::Fonts>();

@@ -49,7 +49,8 @@ class SentenceModel {
   void releasePages() const;
   // Called on each thread of the pool the matrix products share, as it starts, so that a platform can
   // schedule them like the thread that waits on them. Set it before the first call to a model.
-  static void SetWorkerStart(void (*start)());
+  // Large background batches can use eight physical cores when available.
+  static void SetWorkerStart(void (*start)(), bool wideBatches = false);
 
   std::optional<uint32_t> tokenId(uint32_t codePoint) const;
   // Token ids for Han characters, or nullopt when one is outside the vocabulary.

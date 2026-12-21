@@ -83,4 +83,12 @@ reg.exe add HKCU\Software\ProjectKey /v BackgroundRefine /t REG_DWORD /d 0 /f
 - until_last_poll_ms 從伺服器收到按鍵算到同連線最後一筆重排回覆準備完成，包含計時器等待。interrupted 表示下一鍵先到的比例，不能視為模型取消次數。未配對的尾筆不計入。
 - 同機同模型暖機後交錯回放，分別測連打、停頓、快速退格、切換視窗、末鍵立刻按 Enter、Tab 或數字選字。比對候選順序及送出文字。另以畫面錄製與效能追蹤核對畫面穩定時間、CPU 和記憶體。
 
-結束時將兩個 DWORD 設回 0 並重啟。Linux 的 RefineReplay 可用 `sync` 與 `strict` 比較核心送出策略，不涵蓋 Windows 訊息佇列與計時器。
+結束時將兩個 DWORD 設回 0 並重啟。啟用 BackgroundRefine 時，至少有 8 個實體核心的機器會在背景推論批次達 16 列時使用最多 8 條執行緒，含呼叫者。較小批次仍上限 4 條。更多執行緒可能增加 CPU 用量。
+
+核心回放工具 RefineReplay 的 `sync` 是同步基準，`strict` 是原本最多 4 條執行緒的背景模式，`wide` 是本實驗。三者都不涵蓋 TSF 訊息佇列與繪製。每行輸入一串標準注音鍵，保留代表一聲的行尾空白。混打回放將 MixedInput.tsv 第一欄的分段記號 `|` 移除，略過註解，另傳 `core/data` 載入英文與混打詞庫並關閉簡拼。加上候選記錄檔名時，會等重排完成再記錄末鍵的候選列，該輪不計入立即送出延遲。
+
+```sh
+RefineReplay data.txt bigram.bin wide < keys
+RefineReplay data.txt bigram.bin wide core/data < mixed.keys
+RefineReplay data.txt bigram.bin wide core/data candidates.txt < mixed.keys
+```
