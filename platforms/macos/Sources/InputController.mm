@@ -834,6 +834,11 @@ class ClientAdapter : public ProjectKey::Client {
   id client;
   NSString *bundleId;
   bool hasBundleId = false;
+  // Chromium keeps an interrupted first symbol as text it never lets IMK read back.
+  // With the caret before that symbol, a pure focus change leaves the caret at 0,
+  // while a page that rewrites the field moves it to the end.
+  bool caretBeforeLoneSymbol = false;
+  bool replaceAfterCaret = false;
 
   void setClient(id nextClient) {
     if (nextClient != client) {
@@ -881,12 +886,14 @@ class ClientAdapter : public ProjectKey::Client {
   void setComposition(const ProjectKey::Composition &composition) override {
     if (!client) return;
     NSString *text = String(composition.text);
-    // The marked text takes the place of English Tab converted; apps
+    // The marked text replaces a converted word or an interrupted reading. Apps
     // honor a replacement range there more widely than an empty insertText.
     NSRange replacing = kNoReplacementRange;
     if (composition.replaceBefore) {
       NSRange selection = SafeSelectedRange(client);
-      if (selection.location != NSNotFound && selection.location >= composition.replaceBefore) {
+      if (replaceAfterCaret && selection.location != NSNotFound) {
+        replacing = NSMakeRange(selection.location, composition.replaceBefore);
+      } else if (selection.location != NSNotFound && selection.location >= composition.replaceBefore) {
         replacing = NSMakeRange(selection.location - composition.replaceBefore, composition.replaceBefore);
       }
     }
@@ -909,6 +916,7 @@ class ClientAdapter : public ProjectKey::Client {
         }
       }
       NSUInteger caret = std::min<NSUInteger>(composition.caret, text.length);
+      if (caretBeforeLoneSymbol && composition.pendingZhuyin == 1 && text.length == 1 && !markedLength_) caret = 0;
       [client setMarkedText:marked selectionRange:NSMakeRange(caret, 0) replacementRange:replacing];
       ++revision_;
       tracker_.edit(composition);
@@ -1352,7 +1360,29 @@ ProjectKey::Composer::Profile ProfileForBundle(NSString *bundleId) {
 
 }  // namespace
 
+// Some search fields end the inline session on the first input event. Keep
+// only one pending symbol, never the surrounding text or a retained IMK proxy.
+struct BrowserReading {
+  __weak id client;
+  NSRect caret;
+  NSTimeInterval started;
+  std::string symbol;
+  bool interrupted = false;
+  bool reactivated = false;
+  bool caretBefore = false;
+
+  bool sameLine(NSRect rect) const {
+    return fabs(NSMinY(rect) - NSMinY(caret)) <= 1 && fabs(NSHeight(rect) - NSHeight(caret)) <= 1;
+  }
+};
+
+static bool BrowserClient(NSString *bundle) {
+  return [bundle isEqualToString:@"com.apple.Safari"] || [bundle isEqualToString:@"com.google.Chrome"] ||
+         [bundle isEqualToString:@"com.google.Chrome.beta"];
+}
+
 @implementation PKInputController {
+  std::optional<BrowserReading> _reading;
   std::unique_ptr<ClientAdapter> _client;
   std::unique_ptr<ProjectKey::Controller> _controller;
   BOOL _hasServer;  // super's lifecycle methods dereference _private, which only initWithServer: initializes
@@ -1419,12 +1449,20 @@ ProjectKey::Composer::Profile ProfileForBundle(NSString *bundleId) {
   if (_hasServer) [super activateServer:sender];
   gFocused = self;
   TabEventTap::Shared().bumpSession();
+  if (_reading) {
+    if (_reading->interrupted && _reading->client == sender && !_reading->reactivated) {
+      _reading->reactivated = true;
+    } else {
+      _reading.reset();
+    }
+  }
   _client->setClient(sender);
   // Floating panels (e.g. Raycast, Spotlight) can dismiss and re-activate without firing
   // deactivateServer:; clear any leftover composition/choosing state so keys are never eaten.
   _client->clearMarked();
   _controller->reset();
   NSString *bundleId = [self syncContextPolicy:sender];
+  if (!_controller->personalEnabled()) _reading.reset();
   ProjectKey::DiagLog::Shared().record(ProjectKey::DiagEvent::kActivate, bundleId.UTF8String ?: "");
   _controller->setApp(bundleId.UTF8String ?: "");
   _controller->setCapsLock(([NSEvent modifierFlags] & NSEventModifierFlagCapsLock) != 0);
@@ -1441,6 +1479,7 @@ ProjectKey::Composer::Profile ProfileForBundle(NSString *bundleId) {
   TabEventTap::Shared().bumpSession();
   _client->setClient(sender);
   [self syncContextPolicy:sender];  // what is committed now is learned only if this field is not sensitive
+  if (_reading && (!_reading->interrupted || _reading->reactivated)) _reading.reset();
   _controller->deactivate();
   _client->setClient(nil);
   malloc_zone_pressure_relief(nullptr, 0);
@@ -1456,6 +1495,19 @@ ProjectKey::Composer::Profile ProfileForBundle(NSString *bundleId) {
     }
     _client->setClient(sender);
     [self syncContextPolicy:sender];
+    if (_reading && _reading->client == sender && _controller->isTypingSyllable() &&
+        _controller->personalEnabled() && NSProcessInfo.processInfo.systemUptime - _reading->started < 0.15) {
+      _reading->interrupted = true;
+      // A cancelled session may never receive another key.
+      __weak PKInputController *owner = self;
+      NSTimeInterval started = _reading->started;
+      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        PKInputController *target = owner;
+        if (target && target->_reading && target->_reading->started == started) target->_reading.reset();
+      });
+    } else {
+      _reading.reset();
+    }
     _controller->deactivate();
   } @catch (NSException *exception) {
     NSLog(@"Project Key: commitComposition failed: %@", exception);
@@ -1728,9 +1780,82 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
     if (target && target->_client->client) target->_controller->refine();
   });
 }
+
+- (BOOL)handleReadingKey:(NSEvent *)event {
+  auto key = KeyEventFrom(event);
+  auto previous = std::exchange(_reading, std::nullopt);
+  id client = _client->client;
+  // WebKit can move focus without ending the first mark. A new empty
+  // field at a different position must not inherit the old reading.
+  if (previous && !previous->interrupted && _controller->personalEnabled() && _controller->isTypingSyllable() &&
+      [_client->bundleId isEqualToString:@"com.apple.Safari"] &&
+      NSEqualRanges(SafeSelectedRange(client), NSMakeRange(0, 0))) {
+    NSRect rect = SafeLineRect(client);
+    if (NSHeight(rect) > 0 && (!previous->sameLine(rect) || fabs(NSMinX(rect) - NSMinX(previous->caret)) > 1)) {
+      _client->clearMarked();
+      _controller->reset();
+    }
+  }
+  if (_controller->isComposing() || key.key != Key::kCharacter || key.characters.size() != 1 ||
+      key.shift || key.control || key.win || key.alt || key.numpad || key.capsLock || event.isARepeat ||
+      !_controller->personalEnabled() || _controller->englishMode() || !BrowserClient(_client->bundleId) ||
+      SharedEnvironment().settings->flag(ProjectKey::Setting::kInputWindow)) {
+    return _controller->handleKey(key);
+  }
+  NSRange selection = SafeSelectedRange(client);
+  if (selection.length || selection.location > 1 || (selection.location && !previous)) {
+    return _controller->handleKey(key);
+  }
+  NSRect caret = SafeLineRect(client);
+  if (NSHeight(caret) <= 0 || NSEqualPoints(caret.origin, NSZeroPoint)) return _controller->handleKey(key);
+  NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+  if (previous && previous->interrupted && previous->client == client && now - previous->started < 1 &&
+      previous->sameLine(caret) &&
+      CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateCombinedSessionState, kCGEventLeftMouseDown) >
+          now - previous->started) {
+    CGFloat advance = NSMinX(caret) - NSMinX(previous->caret);
+    // shortcut: a page that rewrites the symbol and then puts the caret back at 0
+    // loses the character after the caret; reading the field over AX would need consent.
+    bool forward = previous->caretBefore && !selection.location;
+    bool retained = forward || selection.location == 1;
+    bool matches = fabs(advance) <= 1;
+    if (retained && !forward) {
+      NSString *prefix = SafeSubstringBeforeCaret(client, 1);
+      if (prefix) {
+        matches = [prefix isEqualToString:String(previous->symbol)] && fabs(advance) <= NSHeight(caret) + 1;
+      } else {
+        // Chromium can keep reporting offset 1 after clearing the field.
+        // Never replace unreadable text, even when the caret moved by one glyph.
+        retained = false;
+        matches = [_client->bundleId hasPrefix:@"com.google.Chrome"] &&
+                  (matches || (previous->reactivated && fabs(advance) <= NSHeight(caret) + 1));
+      }
+    }
+    if (matches && _controller->resumeZhuyin(previous->symbol, key.characters.front(), retained)) {
+      _client->replaceAfterCaret = forward;
+      BOOL handled = _controller->handleKey(key);
+      _client->replaceAfterCaret = false;
+      return handled;
+    }
+  }
+  bool caretBefore = !selection.location && [_client->bundleId hasPrefix:@"com.google.Chrome"];
+  _client->caretBeforeLoneSymbol = caretBefore;
+  BOOL handled = _controller->handleKey(key);
+  _client->caretBeforeLoneSymbol = false;
+  if (handled && !selection.location && _controller->isTypingSyllable() && client == _client->client) {
+    auto symbol = _controller->typingReading();
+    if (String(symbol).length == 1 && symbol >= "ㄅ" && symbol <= "ㄩ") {
+      _reading = BrowserReading{client, caret, NSProcessInfo.processInfo.systemUptime, symbol};
+      _reading->caretBefore = caretBefore;
+    }
+  }
+  return handled;
+}
+
 - (BOOL)handleEvent:(NSEvent *)event client:(id)client {
   if (!event) {
     // macOS IMK can pass a nil event (FB11472618); commit and fall through safely.
+    _reading.reset();
     [self commitComposition:client];
     return NO;
   }
@@ -1743,6 +1868,9 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
                         // lookup, but refresh privacy policy before any dictation release.
                         if (event.type == NSEventTypeKeyUp && !self->_heldDictationBinding) return NO;
                         [self syncContextPolicy:client];
+                        if (event.type != NSEventTypeKeyDown || event.keyCode == kVK_Tab || (self->_reading && self->_reading->client != client)) {
+                          self->_reading.reset();
+                        }
                         if (event.type == NSEventTypeFlagsChanged) {
                           [self handleFlagsChanged:event];
                           return NO;
@@ -1798,7 +1926,7 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
                           [self refineAfterKey];
                           return handled;
                         }
-                        BOOL taken = self->_controller->handleKey(KeyEventFrom(event));
+                        BOOL taken = [self handleReadingKey:event];
                         [self refineAfterKey];
                         return taken;
                       }];

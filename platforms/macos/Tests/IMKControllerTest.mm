@@ -32,6 +32,7 @@
 @property(nonatomic, copy) NSString *bundle;
 @property(nonatomic) BOOL throwOnSubstring;
 @property(nonatomic) BOOL throwOnSelectedRange;
+@property(nonatomic) BOOL caretAtStart;
 @property(nonatomic) BOOL throwOnLineRect;
 @property(nonatomic) BOOL returnNonAttributedSubstring;
 @property(nonatomic) NSUInteger bundleLookupCount;
@@ -63,11 +64,14 @@
 }
 - (NSRange)selectedRange {
   if (_throwOnSelectedRange) [NSException raise:NSRangeException format:@"simulated selectedRange failure"];
-  return NSMakeRange(_committed.length, 0);
+  return NSMakeRange(_caretAtStart ? 0 : _committed.length, 0);
 }
 - (void)setMarkedText:(id)string selectionRange:(NSRange)selection replacementRange:(NSRange)range {
   _lastSetMarkedReplacementRange = range;
-  if (range.location != NSNotFound) [_committed deleteCharactersInRange:range];  // the marked text takes its place
+  // The marked text takes its place; like Chromium, ignore the part past the text.
+  if (range.location != NSNotFound) {
+    [_committed deleteCharactersInRange:NSIntersectionRange(range, NSMakeRange(0, _committed.length))];
+  }
   _markedCaret = selection.location;
   _marked = [string isKindOfClass:NSAttributedString.class] ? [string string] : string;
   if (!_marked.length) _emptyMarkedClearCount++;
@@ -565,6 +569,103 @@ int main() {
     assert(client.marked.length == 0 && client.emptyInsertCount == 0 && client.emptyMarkedClearCount > 0);
     assert(client.lastSetMarkedReplacementRange.location == NSNotFound &&
            client.lastSetMarkedReplacementRange.length == NSNotFound);
+
+    // A host clearing its display alone leaves the first reading in the engine.
+    Type(controller, client, @"j");
+    assert([client.marked isEqualToString:@"ㄨ"]);
+    client.marked = @"";
+    Type(controller, client, @"i");
+    assert([client.marked isEqualToString:@"ㄨㄛ"]);
+    Type(controller, client, @"3");
+    assert([client.marked isEqualToString:@"我"]);
+    assert([controller handleEvent:Key(@"\x1b", kVK_Escape) client:client]);
+
+    // In contrast, each session boundary drops the pending first reading.
+    auto checkInterruptedReading = [&](auto interrupt) {
+      Type(controller, client, @"j");
+      assert([client.marked isEqualToString:@"ㄨ"]);
+      interrupt();
+      Type(controller, client, @"i");
+      assert([client.marked isEqualToString:@"ㄛ"]);
+      assert([controller handleEvent:Key(@"\x1b", kVK_Escape) client:client]);
+    };
+    checkInterruptedReading([&] { [controller commitComposition:client]; });
+    checkInterruptedReading([&] { assert(![controller handleEvent:nil client:client]); });
+    checkInterruptedReading([&] { [controller activateServer:client]; });
+    checkInterruptedReading([&] {
+      [controller deactivateServer:client];
+      [controller activateServer:client];
+    });
+
+    // Browser search fields can end the mark immediately after the first input.
+    FakeClient *search = [[FakeClient alloc] init];
+    search.bundle = @"com.google.Chrome";
+    auto interruptSearch = [&] {
+      [search.committed setString:@""];
+      Type(controller, search, @"j");
+      assert([search.marked isEqualToString:@"ㄨ"]);
+      [controller commitComposition:search];
+    };
+    interruptSearch();
+    Type(controller, search, @"i3");
+    assert([search.marked isEqualToString:@"我"]);
+    [controller handleEvent:Key(@"\x1b", kVK_Escape) client:search];
+    interruptSearch();
+    [search.committed setString:@"ㄨ"];
+    Type(controller, search, @"i");
+    assert(search.committed.length == 0 && [search.marked isEqualToString:@"ㄨㄛ"]);
+    [controller handleEvent:Key(@"\x1b", kVK_Escape) client:search];
+    // Chromium never lets IMK read the kept symbol back; a caret still before it
+    // shows that only the focus moved.
+    [search.committed setString:@""];
+    Type(controller, search, @"j");
+    assert([search.marked isEqualToString:@"ㄨ"] && search.markedCaret == 0);
+    [controller commitComposition:search];
+    [search.committed setString:@"ㄨ"];
+    search.caretAtStart = YES;
+    search.throwOnSubstring = YES;
+    Type(controller, search, @"i");
+    assert(search.committed.length == 0 && [search.marked isEqualToString:@"ㄨㄛ"]);
+    [controller handleEvent:Key(@"\x1b", kVK_Escape) client:search];
+    search.caretAtStart = NO;
+    search.throwOnSubstring = NO;
+    interruptSearch();
+    [search.committed setString:@"X"];
+    Type(controller, search, @"i");
+    assert([search.committed isEqualToString:@"X"] && [search.marked isEqualToString:@"ㄛ"]);
+    [controller handleEvent:Key(@"\x1b", kVK_Escape) client:search];
+    interruptSearch();
+    [search.committed setString:@"漢"];
+    search.throwOnSubstring = YES;
+    search.lineRectForIndex = ^NSRect(NSUInteger) { return NSMakeRect(218, 600, 0, 20); };
+    Type(controller, search, @"i");
+    assert([search.committed isEqualToString:@"漢"] && [search.marked isEqualToString:@"ㄛ"]);
+    [controller handleEvent:Key(@"\x1b", kVK_Escape) client:search];
+    search.throwOnSubstring = NO;
+    interruptSearch();
+    search.lineRectForIndex = ^NSRect(NSUInteger) { return NSMakeRect(400, 600, 0, 20); };
+    Type(controller, search, @"i");
+    assert([search.marked isEqualToString:@"ㄛ"]);
+    [controller handleEvent:Key(@"\x1b", kVK_Escape) client:search];
+    interruptSearch();
+    [controller handleEvent:Key(@"\x1b", kVK_Escape) client:search];
+    Type(controller, search, @"i");
+    assert([search.marked isEqualToString:@"ㄛ"]);
+    [controller handleEvent:Key(@"\x1b", kVK_Escape) client:search];
+
+    interruptSearch();
+    [controller deactivateServer:search];
+    [controller activateServer:search];
+    Type(controller, search, @"i3");
+    assert([search.marked isEqualToString:@"我"]);
+    [controller handleEvent:Key(@"\x1b", kVK_Escape) client:search];
+    interruptSearch();
+    FakeClient *another = [[FakeClient alloc] init];
+    another.bundle = search.bundle;
+    another.lineRectForIndex = search.lineRectForIndex;
+    Type(controller, another, @"i");
+    assert([another.marked isEqualToString:@"ㄛ"]);
+    [controller handleEvent:Key(@"\x1b", kVK_Escape) client:another];
 
     // Floating panels (e.g. Raycast) may re-activate without a prior deactivateServer:;
     // activateServer: must clear stale composition/choosing state so Delete passes through to the app.

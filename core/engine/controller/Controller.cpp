@@ -414,6 +414,19 @@ void Controller::insertText(const std::string& text) {
   }
 }
 
+bool Controller::resumeZhuyin(const std::string& initial, char next, bool replaceInitial) {
+  if (isComposing() || choosing_ || englishMode() || !zhuyinComposer() || !composer_->isReadingKey(next)) return false;
+  const auto* layout = KeyboardLayout(spec_.keyboardLayout);
+  auto first = layout->keySequenceFromSyllable(Formosa::Mandarin::BopomofoSyllable::FromComposedString(initial));
+  if (first.size() != 1 || layout->syllableFromKeySequence(first).composedString() != initial) return false;
+  auto joined = layout->syllableFromKeySequence(first + next);
+  if (layout->keySequenceFromSyllable(joined) != first + next ||
+      !joined.composedString().starts_with(initial)) return false;
+  if (composer_->typeReadingKey(first.front(), boBan()) != Composer::KeyResult::kHandled) return false;
+  replacing_ = replaceInitial ? 1 : 0;
+  return true;
+}
+
 bool Controller::handleKey(const KeyEvent& event) {
   if (review_) finishReview(false);
   if (event.physicalKey) {

@@ -36,6 +36,8 @@ class Controller {
 
   // A key press; true when the input method takes it, false when the app should.
   bool handleKey(const KeyEvent& event);
+  // Seed an interrupted Zhuyin syllable without replaying a key or rendering an intermediate mark.
+  bool resumeZhuyin(const std::string& initial, char next, bool replaceInitial);
   // Pure in-memory check of whether a plain or shifted Tab may be consumed right now
   // (used by macOS's CGEventTap to avoid IPC on unrelated Tabs).
   bool willHandleTab(bool shift) const;
