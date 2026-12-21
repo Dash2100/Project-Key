@@ -316,7 +316,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          python3 tools/update-site-downloads.py site/index.html "$TAG"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets > assets.json
+          python3 tools/update-site-downloads.py site/index.html assets.json
           sudo apt-get update
           sudo apt-get install -y reprepro createrepo-c
           sh platforms/linux/publish-repos.sh in site

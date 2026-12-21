@@ -5,12 +5,13 @@ The page's script does the same from the GitHub API at load time; this keeps the
 the HTML current for when the API can't be reached, and fails when a link matches no file, so a
 renamed release file can't leave the site pointing at an old one.
 
-Usage: python3 tools/update-site-downloads.py site/index.html v1.2.3
+Usage:
+  gh release view v1.2.3 --json assets > assets.json
+  python3 tools/update-site-downloads.py site/index.html assets.json
 """
 
 import json
 import re
-import subprocess
 import sys
 
 LINK = re.compile(
@@ -36,22 +37,21 @@ def update(html: str, assets: list[dict]) -> str:
     html, count = LINK.subn(replace, html)
     if count == 0:
         sys.exit("no download links (data-asset) found")
+    if count != html.count("data-asset="):
+        sys.exit("a data-asset link is not in the form this script rewrites")
     if missing:
         sys.exit("no release file matches: " + ", ".join(missing))
     return html
 
 
 def main() -> None:
-    path, tag = sys.argv[1:]
-    release = subprocess.run(
-        ["gh", "release", "view", tag, "--repo", "KoukeNeko/Project-Key", "--json", "assets"],
-        check=True, capture_output=True, text=True,
-    )
-    assets = json.loads(release.stdout)["assets"]
+    path, assets_path = sys.argv[1:]
+    with open(assets_path, encoding="utf-8") as f:
+        assets = json.load(f)["assets"]
     with open(path, encoding="utf-8") as f:
-        html = f.read()
+        html = update(f.read(), assets)
     with open(path, "w", encoding="utf-8") as f:
-        f.write(update(html, assets))
+        f.write(html)
 
 
 if __name__ == "__main__":
