@@ -14,7 +14,6 @@
 #include <numeric>
 #include <thread>
 
-
 #if defined(_WIN32)
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -95,6 +94,14 @@ constexpr int kMaxContext = 4096;
 // Amortize per-layer page population and barriers across more prefixes
 // on Linux x86 without increasing the cache eviction threshold.
 constexpr size_t kCacheSlack = 32;
+// Keep one context of hot prefixes for incremental reads. makeRoom protects
+// every ancestor still needed by a live branch, even beyond this target.
+#ifdef __APPLE__
+constexpr size_t kPrefixBudget = 80 + kCacheSlack;
+#else
+constexpr size_t kPrefixBudget = 64;
+#endif
+constexpr size_t kPrefixRows = 32;
 #if defined(__linux__) && defined(__x86_64__)
 constexpr size_t kRunRows = 64;
 #else
@@ -107,7 +114,9 @@ constexpr int kLogitChunk = 2048;                 // online log-sum-exp chunk fo
 constexpr int kVocabTile = 72;                    // L1-resident tile (multiple of 3, 4, 8) for fused vocab matmul + logSumExp
 constexpr int kMatMulKTile = 256;                 // K-tile keeping 16-col FP16/INT8 weight strip inside 32 KiB L1D
 #endif
-constexpr int kMaxPoolWorkers = 3;                // up to 4 total threads (1 per physical core on 4C/8T)
+constexpr int kDefaultThreads = 4;
+constexpr int kWideThreads = 8;
+std::atomic<bool> gWideBatches{false};
 constexpr int kBarrierSpinIters = 1024;
 constexpr int kDoneSpinIters = 128;
 constexpr float kLayerNormEps = 1e-5f;
@@ -254,7 +263,11 @@ class BurstStages {
 class Pool {
  public:
   static Pool& Shared() {
-    static Pool pool(std::clamp(DetectPhysicalCores() - 1, 0, kMaxPoolWorkers));
+    static Pool pool([] {
+      const int cores = DetectPhysicalCores();
+      if (gWideBatches.load() && cores >= kWideThreads) return kWideThreads - 1;
+      return std::clamp(cores - 1, 0, kDefaultThreads - 1);
+    }());
     return pool;
   }
   int maxThreads() const { return static_cast<int>(workers_.size()) + 1; }
@@ -416,6 +429,7 @@ class Pool {
 struct CpuFeatures {
   bool avx2Fma = false;
   bool f16c = false;
+  bool avx512 = false;
 };
 
 const CpuFeatures& X86Features() {
@@ -434,8 +448,10 @@ const CpuFeatures& X86Features() {
       bool avx2 = (info7[1] & (1 << 5)) != 0;
       f.avx2Fma = osxsave && avx2 && fma;
       f.f16c = osxsave && f16c;
+      f.avx512 = osxsave && (_xgetbv(0) & 0xe6) == 0xe6 && (info7[1] & (1 << 16));
     }
 #elif defined(__GNUC__) || defined(__clang__)
+    f.avx512 = __builtin_cpu_supports("avx512f");
     f.avx2Fma = __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma");
     f.f16c = __builtin_cpu_supports("avx2") && __builtin_cpu_supports("f16c");
 #endif
@@ -718,12 +734,18 @@ PK_TARGET_F16C void MatMulBlockFp16Avx2(const float* PK_RESTRICT x, int rows, in
 }
 
 #if defined(__GNUC__) || defined(__clang__)
+#define PK_TARGET_512 __attribute__((target("avx512f")))
+#define PK_UNROLL _Pragma("GCC unroll 12")
+#else
+#define PK_TARGET_512 __declspec(noinline)
+#define PK_UNROLL
+#endif
 // Keep two vectors per prefix in the 32 ZMM registers. Share each widened weight
 // across up to twelve prefixes, without quantizing activations or regrouping sums.
 template <int R>
-__attribute__((target("avx512f"))) void Project32(const float* x, int in, int out, const int8_t* w,
-                                                 const float* bias, float* y) {
+PK_TARGET_512 void Project32(const float* x, int in, int out, const int8_t* w, const float* bias, float* y) {
   __m512 lo[R], hi[R];
+  PK_UNROLL
   for (int r = 0; r < R; ++r) {
     lo[r] = _mm512_loadu_ps(bias);
     hi[r] = _mm512_loadu_ps(bias + 16);
@@ -732,18 +754,19 @@ __attribute__((target("avx512f"))) void Project32(const float* x, int in, int ou
     const auto* q = reinterpret_cast<const __m128i*>(w + static_cast<size_t>(k) * out);
     const __m512 a = _mm512_cvtepi32_ps(_mm512_cvtepi8_epi32(_mm_loadu_si128(q)));
     const __m512 b = _mm512_cvtepi32_ps(_mm512_cvtepi8_epi32(_mm_loadu_si128(q + 1)));
+    PK_UNROLL
     for (int r = 0; r < R; ++r) {
       const __m512 v = _mm512_set1_ps(x[r * in + k]);
       lo[r] = _mm512_fmadd_ps(v, a, lo[r]);
       hi[r] = _mm512_fmadd_ps(v, b, hi[r]);
     }
   }
+  PK_UNROLL
   for (int r = 0; r < R; ++r) {
     _mm512_storeu_ps(y + r * out, lo[r]);
     _mm512_storeu_ps(y + r * out + 16, hi[r]);
   }
 }
-#endif
 
 template <int R>
 PK_TARGET_AVX2_FMA void MatMulStrip16Int8Avx2(const float* PK_RESTRICT x, int in, int out, const int8_t* PK_RESTRICT w,
@@ -901,23 +924,32 @@ PK_TARGET_AVX2_FMA void MatMulTransposedTileInt8Avx2(const float* PK_RESTRICT x,
   const float* xp[R];
   const int8_t* wp[V];
   __m256 acc[R][V];
+  PK_UNROLL
   for (int r = 0; r < R; r++) xp[r] = x + static_cast<size_t>(b0 + r) * in;
+  PK_UNROLL
   for (int v = 0; v < V; v++) wp[v] = w + static_cast<size_t>(v0 + v) * in;
+  PK_UNROLL
   for (int r = 0; r < R; r++) {
+    PK_UNROLL
     for (int v = 0; v < V; v++) acc[r][v] = _mm256_setzero_ps();
   }
   int k = 0;
   for (; k + 8 <= in; k += 8) {
     __m256 wv[V];
+    PK_UNROLL
     for (int v = 0; v < V; v++) {
       wv[v] = _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(wp[v] + k))));
     }
+    PK_UNROLL
     for (int r = 0; r < R; r++) {
       __m256 vx = _mm256_loadu_ps(xp[r] + k);
+      PK_UNROLL
       for (int v = 0; v < V; v++) acc[r][v] = _mm256_fmadd_ps(vx, wv[v], acc[r][v]);
     }
   }
+  PK_UNROLL
   for (int r = 0; r < R; r++) {
+    PK_UNROLL
     for (int v = 0; v < V; v++) {
       float d = HorizontalSum256(acc[r][v]);
       for (int kt = k; kt < in; kt++) d += xp[r][kt] * static_cast<float>(wp[v][kt]);
@@ -926,10 +958,50 @@ PK_TARGET_AVX2_FMA void MatMulTransposedTileInt8Avx2(const float* PK_RESTRICT x,
   }
 }
 
+#if defined(__GNUC__) || defined(__clang__)
+// Each half accumulates one prefix in the original order.
+__attribute__((target("avx512f,avx512dq"))) void Vocab8x6(const float* x, int in, int out, const int8_t* w,
+                                                      const float* scales, float* y) {
+  __m512 acc[4][6]{};
+  for (int k = 0; k < in; k += 8) {
+    __m512 weights[6];
+    PK_UNROLL
+    for (int v = 0; v < 6; ++v) {
+      __m256 a = _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(w + v * in + k))));
+      weights[v] = _mm512_insertf32x8(_mm512_castps256_ps512(a), a, 1);
+    }
+    PK_UNROLL
+    for (int r = 0; r < 4; ++r) {
+      const float* row = x + 2 * r * in + k;
+      __m512 pair = _mm512_insertf32x8(_mm512_castps256_ps512(_mm256_loadu_ps(row)), _mm256_loadu_ps(row + in), 1);
+      PK_UNROLL
+      for (int v = 0; v < 6; ++v) acc[r][v] = _mm512_fmadd_ps(pair, weights[v], acc[r][v]);
+    }
+  }
+  PK_UNROLL
+  for (int r = 0; r < 4; ++r) {
+    PK_UNROLL
+    for (int v = 0; v < 6; ++v) {
+      y[2 * r * out + v] = HorizontalSum256(_mm512_castps512_ps256(acc[r][v])) * scales[v];
+      y[(2 * r + 1) * out + v] = HorizontalSum256(_mm512_extractf32x8_ps(acc[r][v], 1)) * scales[v];
+    }
+  }
+}
+#endif
+
 PK_TARGET_AVX2_FMA void MatMulTransposedBlockInt8Avx2(const float* PK_RESTRICT x, int rows, int in, int out,
                                                       const int8_t* PK_RESTRICT w, const float* PK_RESTRICT scales,
                                                       float* PK_RESTRICT y, int from, int to) {
   int b = 0;
+#if defined(__GNUC__) || defined(__clang__)
+  if (in % 8 == 0 && __builtin_cpu_supports("avx512dq")) {
+    for (; b + 8 <= rows; b += 8) {
+      int v = from;
+      for (; v + 6 <= to; v += 6) Vocab8x6(x + b * in, in, out, w + v * in, scales + v, y + b * out + v);
+      for (; v < to; ++v) MatMulTransposedTileInt8Avx2<8, 1>(x, in, out, w, scales, y, b, v);
+    }
+  }
+#endif
   for (; b + 4 <= rows; b += 4) {
     int v = from;
     for (; v + 3 <= to; v += 3) MatMulTransposedTileInt8Avx2<4, 3>(x, in, out, w, scales, y, b, v);
@@ -1543,7 +1615,8 @@ bool ValidateDimensions(int vocab, int layers, int heads, int embd, int context)
 
 }  // namespace
 
-void SentenceModel::SetWorkerStart(void (*start)()) {
+void SentenceModel::SetWorkerStart(void (*start)(), bool wideBatches) {
+  gWideBatches.store(wideBatches);
   gWorkerStart.store(start, std::memory_order_release);
 }
 
@@ -1831,8 +1904,7 @@ void MatMulColsRange(const float* x, int rows, int in, int out, const uint16_t* 
     return;
   }
   if (!fp16 && cpu.avx2Fma) {
-#if defined(__GNUC__) || defined(__clang__)
-    if (__builtin_cpu_supports("avx512f")) {
+    if (cpu.avx512) {
       for (; from + 32 <= to; from += 32) {
         int r = 0;
         auto project = [&]<int R>() {
@@ -1847,7 +1919,6 @@ void MatMulColsRange(const float* x, int rows, int in, int out, const uint16_t* 
         project.operator()<1>();
       }
     }
-#endif
     if (from < to) MatMulBlockInt8Avx2(x, rows, in, out, int8, bias, y, from, to);
     return;
   }
@@ -1999,7 +2070,13 @@ void SentenceModel::assignSlots(Node* const* nodes, int rows, Cache& cache) cons
   if (static_cast<size_t>(cache.slotCount) * kvStride > cache.keySlab.size()) {
     const size_t slots = cache.slotCount;
     if (cache.keySlab.capacity() == 0) {
-      const size_t initial = std::max(slots, kCacheSize + static_cast<size_t>(context_) + kRunRows);
+      const size_t capacity = cache.cancel && cache.cancel->checkpoint ? kPrefixBudget + kPrefixRows : kCacheSize + kRunRows;
+      size_t initial = std::max(slots, capacity + static_cast<size_t>(context_));
+#if defined(__linux__) || (defined(__APPLE__) && TARGET_OS_OSX)
+      // ScratchBuffer is mmap-backed here, so reserving extra virtual capacity costs no physical
+      // pages until touched and avoids 2x slab reallocation spikes on ambiguous sentences.
+      initial = std::max<size_t>(initial, 512);
+#endif
       cache.keySlab.reserve(initial * kvStride);
       cache.valueSlab.reserve(initial * kvStride);
       cache.outputSlab.reserve(initial * embd_);
@@ -2053,20 +2130,26 @@ bool SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
   const size_t kvStride = static_cast<size_t>(layers_) * e;
   const float invSqrtHead = 1.0f / std::sqrt(static_cast<float>(headSize));
   const size_t xSize = static_cast<size_t>(rows) * e;
+  if (buf.x.empty() && cache.cancel && cache.cancel->checkpoint) {
+    buf.x.reserve(kPrefixRows * e);
+    buf.a.reserve(kPrefixRows * e);
+    buf.out.reserve(kPrefixRows * e);
+    buf.hidden.reserve(kPrefixRows * 4 * e);
+  }
   buf.x.resize(xSize);
   buf.a.resize(xSize);
   buf.out.resize(xSize);
   buf.hidden.resize(static_cast<size_t>(rows) * 4 * e);
   buf.tokRow.resize(static_cast<size_t>(e));
   buf.weights.resize(static_cast<size_t>(context_));
-  std::vector<float>& x = buf.x;
-  std::vector<float>& a = buf.a;
+  ScratchBuffer<float>& x = buf.x;
+  ScratchBuffer<float>& a = buf.a;
   // QKV is dead before the feed-forward expansion. Attention consumes
   // QKV only, so it can overwrite the normalized input after projection.
-  std::vector<float>& qkv = buf.hidden;
-  std::vector<float>& attended = buf.a;
-  std::vector<float>& out = buf.out;
-  std::vector<float>& hidden = buf.hidden;
+  ScratchBuffer<float>& qkv = buf.hidden;
+  ScratchBuffer<float>& attended = buf.a;
+  ScratchBuffer<float>& out = buf.out;
+  ScratchBuffer<float>& hidden = buf.hidden;
   std::vector<float>& tokRow = buf.tokRow;
   assignSlots(nodes, rows, cache);
   for (int r = 0; r < rows; r++) {
@@ -2113,7 +2196,7 @@ bool SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
 
 #if PK_USE_APPLE_ACCELERATE
   std::vector<float>& weights = buf.weights;
-  std::vector<float> head(static_cast<size_t>(headSize));
+  float* head = tokRow.data();  // token embedding lookup is done; tokRow has embd_ >= headSize floats
   const size_t tileFloats =
       std::max(static_cast<size_t>(4) * e, std::min(static_cast<size_t>(4) * e * e, kAccelerateTileFloats));
   buf.widened.resize(tileFloats);
@@ -2153,8 +2236,8 @@ bool SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
           float weight = weights[k] * invSum;
           const uint16_t* vh = valueSlab + static_cast<size_t>(at->slot) * kvStride + static_cast<size_t>(l) * e +
                                static_cast<size_t>(h) * headSize;
-          WidenFp16Row(vh, head.data(), headSize);
-          AddScaled(o, head.data(), weight, headSize);
+          WidenFp16Row(vh, head, headSize);
+          AddScaled(o, head, weight, headSize);
         }
       }
     }
@@ -2196,8 +2279,8 @@ bool SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
   float* all = logitsSize <= hidden.size() ? hidden.data() : buf.all.data();
   std::vector<double> rowMax(static_cast<size_t>(rows), -std::numeric_limits<double>::infinity());
   std::vector<double> rowSum(static_cast<size_t>(rows), 0.0);
-  std::vector<float> shifted(static_cast<size_t>(logitChunk));
-  std::vector<float> exps(static_cast<size_t>(logitChunk));
+  std::array<float, kLogitChunk> shifted;
+  std::array<float, kLogitChunk> exps;
   for (int from = 0; from < vocab_; from += logitChunk) {
     const int count = std::min(logitChunk, vocab_ - from);
     matMulTransposedSlice(a.data(), rows, tokenEmbedding_, from, count, all, scratch);
@@ -2237,10 +2320,12 @@ bool SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
     for (const Node* at = nodes[r]; at; at = at->parent) chainSlots[atIdx++] = at->slot;
   }
 
-  const int maxPool = Pool::Shared().maxThreads();
+  // Cold prefixes at immediate commit usually arrive in large batches. Keep small
+  // batches at four chunks to avoid extra barriers and narrow projection strips.
+  const int maxPool = std::min(Pool::Shared().maxThreads(), rows >= 16 && cache.cancel ? kWideThreads : kDefaultThreads);
   const int chunks = rows == 1 ? (skipSoftmax ? 1 : std::min(2, maxPool)) : maxPool;  // per stage, one per thread
-  std::array<std::array<double, kRunRows>, kMaxPoolWorkers + 1> chunkMax{};
-  std::array<std::array<double, kRunRows>, kMaxPoolWorkers + 1> chunkSum{};
+  std::array<std::array<double, kRunRows>, kWideThreads> chunkMax{};
+  std::array<std::array<double, kRunRows>, kWideThreads> chunkSum{};
 
 #if defined(__linux__) || defined(__APPLE__)
   auto populateLayerPages = [&](const Layer& layer) {
@@ -2463,7 +2548,7 @@ std::vector<double> SentenceModel::log10Probabilities(const std::vector<std::vec
   // then what it has; in each, the longest unread first, then the deepest. A call so holds at most
   // kCacheSize + context + kRunRows nodes, and all but the ones it drops stay for the next call.
   auto makeRoom = [&] {
-    const size_t limit = kCacheSize + kCacheSlack;
+    const size_t limit = cache.cancel && cache.cancel->checkpoint ? kPrefixBudget : kCacheSize + kCacheSlack;
     if (cache.nodes.size() <= limit) return;
     const auto first = order.begin() + static_cast<ptrdiff_t>(scored);
     auto ahead = [&](const std::u32string& prefix) {  // if any sentence from first on starts with it, the first not before it does
@@ -2494,6 +2579,9 @@ std::vector<double> SentenceModel::log10Probabilities(const std::vector<std::vec
   };
   // A stale rerank leaves the cache as its last finished batch did.
   auto dropBatch = [&] {
+#if defined(__linux__)
+    releasePages();
+#endif
     for (auto it = cache.nodes.begin(); it != cache.nodes.end();) {
       if (std::find(batch.begin(), batch.end(), &it->second) == batch.end()) {
         ++it;
@@ -2513,6 +2601,9 @@ std::vector<double> SentenceModel::log10Probabilities(const std::vector<std::vec
       ++inferenceStats().batches;
       inferenceStats().prefixes += batch.size();
       if (!run(batch.data(), tokens.data(), static_cast<int>(batch.size()), cache)) dropBatch();
+      if (!ephemeral && cache.cancel && cache.cancel->checkpoint) {
+        cache.cancel->checkpoint(cache.cancel->owner, cache.cancel->generation);
+      }
     }
     cache.computed += batch.size();
     batch.clear();
@@ -2559,7 +2650,7 @@ std::vector<double> SentenceModel::log10Probabilities(const std::vector<std::vec
         node.parent = parent;
         batch.push_back(&node);
         tokens.push_back(prefix.back());
-        if (batch.size() == kRunRows) flush(k);
+        if (batch.size() == (cache.cancel && cache.cancel->checkpoint ? kPrefixRows : kRunRows)) flush(k);
       } else if (!ephemeral) {
         node.ephemeral = false;
       }

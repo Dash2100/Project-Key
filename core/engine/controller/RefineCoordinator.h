@@ -50,11 +50,14 @@ class RefineCoordinator {
   bool background() const { return worker_.joinable(); }
 
   // Queues the job in place of any other, for ready to get its result in deliver(). Its generation, never 0.
-  uint64_t submit(IComposer::RefineJob job, std::function<void(Apply)> ready) {
+  uint64_t submit(IComposer::RefineJob job, std::function<void(Apply)> ready, bool incremental = false,
+                  const void* owner = nullptr) {
     std::lock_guard<std::mutex> lock(mutex_);
     const uint64_t generation = active_.fetch_add(1, std::memory_order_acq_rel) + 1;
     queued_ = std::move(job);
     queuedGeneration_ = generation;
+    queuedOwner_ = owner;
+    incremental_ = incremental;
     finished_ = nullptr;
     ready_ = std::move(ready);
     changed_.notify_all();
@@ -76,6 +79,12 @@ class RefineCoordinator {
   void waitIdle() {
     std::unique_lock<std::mutex> lock(mutex_);
     changed_.wait(lock, [&] { return !running_ && !queued_; });
+  }
+  // Until no job belonging to `owner` is queued or runs; unrelated owners are not waited on.
+  void waitOwner(const void* owner) {
+    if (!owner) return;
+    std::unique_lock<std::mutex> lock(mutex_);
+    changed_.wait(lock, [&] { return (!running_ || runningOwner_ != owner) && (!queued_ || queuedOwner_ != owner); });
   }
   // Every controller's job, before what any job reads changes: the learned words, the lexicon.
   void cancel() {
@@ -103,6 +112,21 @@ class RefineCoordinator {
     return std::exchange(finished_, nullptr);
   }
 
+  // A checkpoint is not a result. Leave delivery and the rest of the job to the
+  // worker. The caller must not hold a server-wide lock or wait on the key path.
+  void waitForPrefix(uint64_t generation) {
+    if (!generation) return;
+    std::unique_lock lock(mutex_);
+#ifdef __APPLE__
+    constexpr auto budget = std::chrono::milliseconds(11);
+#else
+    constexpr auto budget = std::chrono::microseconds(3500);
+#endif
+    changed_.wait_for(lock, budget, [&] {
+      return checkpoint_ == generation || !current(generation) || finished_ || (!running_ && !queued_);
+    });
+  }
+
   // From post, on the main thread: hands the newest job's result to its ready.
   void deliver() {
     Apply apply;
@@ -120,9 +144,13 @@ class RefineCoordinator {
   void invalidate() {  // under mutex_
     active_.fetch_add(1, std::memory_order_acq_rel);
     queued_ = nullptr;
+    queuedOwner_ = nullptr;
     finished_ = nullptr;
     ready_ = nullptr;
+    changed_.notify_all();
   }
+
+  uint64_t checkpoint_ = 0;
 
   void work() {
 #ifdef __APPLE__
@@ -134,7 +162,15 @@ class RefineCoordinator {
       changed_.wait(lock, [&] { return stopping_ || queued_; });
       if (stopping_) return;
       IComposer::RefineJob job = std::exchange(queued_, nullptr);
-      const CancelToken token{&active_, queuedGeneration_};
+      runningOwner_ = std::exchange(queuedOwner_, nullptr);
+      CancelToken token{&active_, queuedGeneration_, this, [](void* owner, uint64_t generation) {
+        auto& self = *static_cast<RefineCoordinator*>(owner);
+        std::lock_guard lock(self.mutex_);
+        if (self.checkpoint_ == generation) return;
+        self.checkpoint_ = generation;
+        self.changed_.notify_all();
+      }};
+      if (!incremental_) token.checkpoint = nullptr;
       running_ = true;
       lock.unlock();
       Apply apply;
@@ -145,11 +181,15 @@ class RefineCoordinator {
       job = nullptr;
       lock.lock();
       running_ = false;
+      runningOwner_ = nullptr;
       std::function<void()> post;
       if (apply && !token.isStale()) {
         finished_ = std::move(apply);
         finishedGeneration_ = token.generation;
         post = post_;
+      } else if (!token.isStale()) {
+        // A job with no result is terminal too. Polling clients must stop waiting.
+        active_.fetch_add(1, std::memory_order_acq_rel);
       }
       apply = nullptr;
       changed_.notify_all();
@@ -167,7 +207,10 @@ class RefineCoordinator {
   std::function<void()> post_;
   IComposer::RefineJob queued_;
   uint64_t queuedGeneration_ = 0;
+  const void* queuedOwner_ = nullptr;
+  const void* runningOwner_ = nullptr;
   bool running_ = false;
+  bool incremental_ = false;
   Apply finished_;
   uint64_t finishedGeneration_ = 0;
   std::function<void(Apply)> ready_;

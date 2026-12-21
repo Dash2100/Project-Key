@@ -25,6 +25,8 @@ namespace ProjectKey {
 struct CancelToken {
   const std::atomic<uint64_t>* active = nullptr;
   uint64_t generation = 0;
+  void* owner = nullptr;
+  void (*checkpoint)(void*, uint64_t) = nullptr;
   bool isStale() const { return active && active->load(std::memory_order_acquire) != generation; }
 };
 struct Cancelled {};
@@ -49,7 +51,8 @@ class SentenceModel {
   void releasePages() const;
   // Called on each thread of the pool the matrix products share, as it starts, so that a platform can
   // schedule them like the thread that waits on them. Set it before the first call to a model.
-  static void SetWorkerStart(void (*start)());
+  // Large background batches can use eight physical cores when available.
+  static void SetWorkerStart(void (*start)(), bool wideBatches = false);
 
   std::optional<uint32_t> tokenId(uint32_t codePoint) const;
   // Token ids for Han characters, or nullopt when one is outside the vocabulary.
@@ -77,7 +80,8 @@ class SentenceModel {
   // longest unread first, only until there is room (log10Probabilities).
   struct Cache {
     struct Scratch {
-      std::vector<float> x, a, out, hidden, weights, tokRow;
+      ScratchBuffer<float> x, a, out, hidden;
+      std::vector<float> weights, tokRow;
       ScratchBuffer<float> all, widened;
     };
     std::unordered_map<std::u32string, Node> nodes;
@@ -98,10 +102,10 @@ class SentenceModel {
       ScratchBuffer<float>().swap(outputSlab);
       ScratchBuffer<float>().swap(scratch.all);
       ScratchBuffer<float>().swap(scratch.widened);
-      std::vector<float>().swap(scratch.x);
-      std::vector<float>().swap(scratch.a);
-      std::vector<float>().swap(scratch.out);
-      std::vector<float>().swap(scratch.hidden);
+      ScratchBuffer<float>().swap(scratch.x);
+      ScratchBuffer<float>().swap(scratch.a);
+      ScratchBuffer<float>().swap(scratch.out);
+      ScratchBuffer<float>().swap(scratch.hidden);
       std::vector<float>().swap(scratch.weights);
       std::vector<float>().swap(scratch.tokRow);
       freeSlots.clear();

@@ -13,6 +13,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <condition_variable>
 #include <cwctype>
 #include <deque>
@@ -534,7 +535,15 @@ bool IsChat(const std::wstring& program) {
                           L"whatsapp.root.exe", L"signal.exe", L"messenger.exe"});
 }
 
+bool ExperimentFlag(const wchar_t* name) {
+  DWORD value = 0, size = sizeof(value);
+  return RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, name, RRF_RT_REG_DWORD, nullptr, &value, &size) == ERROR_SUCCESS &&
+         value == 1;
+}
+
 void Serve(HANDLE pipe) {
+  const bool trace = ExperimentFlag(L"TraceRefine");
+  using Clock = std::chrono::steady_clock;
   PrioritizeTypingThread();
   CoInitializeEx(nullptr, COINIT_MULTITHREADED);
   Recorder recorder;
@@ -545,6 +554,7 @@ void Serve(HANDLE pipe) {
   {
     std::lock_guard lock(gLock);
     controller = std::make_unique<Controller>(gEnvironment, recorder, personal);
+    if (gEnvironment.refines->background()) controller->requireSettledRefine(/*incremental=*/true);
     controller->setApp(Narrow(program));
     if (IsChat(program)) controller->setProfile(Composer::Profile::kChat);
   }
@@ -585,16 +595,23 @@ void Serve(HANDLE pipe) {
   ULONG clientProcess = 0;
   GetNamedPipeClientProcessId(pipe, &clientProcess);
   std::string bytes;
+  bool awaitingRefine = false;
   while (ReadMessage(pipe, bytes)) {
     Protocol::Message message;
     if (!Protocol::ReadMessage(bytes, message)) break;
     std::string reply;
     bool showSettings = false;
+    uint64_t prefixTicket = 0;
+    const auto received = trace ? Clock::now() : Clock::time_point{};
+    Clock::time_point acquired{};
     {
       std::lock_guard lock(gLock);
+      if (trace) acquired = Clock::now();
       recorder.reply = {};
       recorder.context = message.context;
       controller->setDeferredRerank(message.refines);
+      if (message.type != Protocol::Request::kRefine && message.type != Protocol::Request::kPlace &&
+          message.type != Protocol::Request::kState) awaitingRefine = false;
       switch (message.type) {
         case Protocol::Request::kKeyDown:
           if (message.reviewable) {
@@ -720,7 +737,16 @@ void Serve(HANDLE pipe) {
           unplaced.clear();
           Panels::Hide(connection);
           break;
-        case Protocol::Request::kRefine: controller->refine(); break;
+        case Protocol::Request::kRefine:
+          // A displaced poll must not requeue and evict another connection's newer job.
+          if (message.pollsRefine && (awaitingRefine || controller->refining())) {
+            awaitingRefine = controller->pollRefine();
+          } else if (controller->canRefine()) {
+            controller->refine(!message.pollsRefine);
+            awaitingRefine = controller->refining();
+            prefixTicket = controller->prefixTicket();
+          }
+          break;
       }
       if (message.version >= Protocol::kFirstFramed) {
         for (const Protocol::Operation& o : recorder.reply.operations) {
@@ -741,13 +767,29 @@ void Serve(HANDLE pipe) {
       recorder.reply.themeColor = gSettings.get(Setting::kThemeColor);
       recorder.reply.customThemeColor = static_cast<uint32_t>(gSettings.get(Setting::kCustomThemeColor));
       recorder.reply.capsLockSwitch = SwitchesMode(gSettings, Setting::kCapsLockToggle);
-      recorder.reply.refine = controller->refinePending();
+      recorder.reply.refine = message.type == Protocol::Request::kRefine ? awaitingRefine : controller->canRefine();
       recorder.reply.japanese = JapaneseModeActive(gEnvironment);
       if (gSettings.flag(Setting::kCheckForUpdates)) {  // turning it off takes the menu item away at once
         std::lock_guard update(gUpdateLock);
         recorder.reply.update = gUpdate;
       }
       reply = Protocol::WriteReply(recorder.reply, message.version);
+    }
+    // Only the deferred request can yield to the first batch. Never hold gLock
+    // while waiting, and never retry the wait on a timer poll.
+    if (prefixTicket) gEnvironment.refines->waitForPrefix(prefixTicket);
+    if (trace && (message.type == Protocol::Request::kKeyDown || message.type == Protocol::Request::kRefine)) {
+      const auto end = Clock::now();
+      const char* event = message.type == Protocol::Request::kRefine ? "refine" :
+                          message.key.key == Key::kReturn ? "enter" : message.key.key == Key::kTab ? "tab" : "key";
+      char line[192];
+      auto us = [](Clock::duration d) {
+        return static_cast<long long>(std::chrono::duration_cast<std::chrono::microseconds>(d).count());
+      };
+      std::snprintf(line, sizeof(line), "PK101,%llu,%s,%lld,%lld,%lld,%d,%d\n",
+                    static_cast<unsigned long long>(connection), event, us(received.time_since_epoch()),
+                    us(acquired - received), us(end - acquired), int(recorder.reply.refine), int(gEnvironment.refines->background()));
+      OutputDebugStringA(line);
     }
     if (showSettings) {
       auto now = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -877,7 +919,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR arguments, int) {
 
   CoInitializeEx(nullptr, COINIT_MULTITHREADED);
   // The pool a key's sentence model waits on, as the thread that waits.
-  SentenceModel::SetWorkerStart(PrioritizeTypingThread);
+  const bool backgroundRefine = ExperimentFlag(L"BackgroundRefine");
+  SentenceModel::SetWorkerStart(PrioritizeTypingThread, backgroundRefine);
   // The installed models, or newer ones the settings app downloaded.
   if (!UseNewestModels()) {
     Log(L"cannot load data.txt");
@@ -919,6 +962,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR arguments, int) {
       Log(L"Cannot load protected typing statistics");
   }
   gEnvironment.settings = &gSettings;
+  // The owning pipe delivers under gLock with its Recorder active.
+  if (backgroundRefine) gEnvironment.refines->setPost([] {});
   Dictation::Shared().turn(gSettings.flag(Setting::kDictation));
   gEnvironment.hintWindow = true;
   gFonts = std::make_unique<Layout::Fonts>();

@@ -78,7 +78,9 @@ jobs:
       # llama.cpp for the advanced model (core/engine/AdvancedModel.h), at LLAMA_RELEASE.
       - run: tools/fetch-llama.sh llama.cpp
         shell: bash
-      - run: platforms/windows/build.ps1
+      - run: |
+          $replay = $env:GITHUB_HEAD_REF -eq 'experiment/windows-refine-101'
+          platforms/windows/build.ps1 -RefineReplay:$replay
         shell: pwsh
         env:
           PROJECTKEY_LLAMA: ${{ github.workspace }}\llama.cpp

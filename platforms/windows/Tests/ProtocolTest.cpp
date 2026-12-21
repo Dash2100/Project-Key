@@ -13,6 +13,16 @@ using namespace ProjectKey;
 
 int main() {
   {
+    Protocol::Message poll{Protocol::Request::kRefine}, decoded;
+    poll.pollsRefine = true;
+    auto bytes = Protocol::WriteMessage(poll);
+    assert(Protocol::ReadMessage(bytes, decoded) && decoded.pollsRefine && !decoded.reviewable && !decoded.key.physicalKey &&
+           !decoded.place.reviewPanel);
+    bytes.pop_back();
+    Protocol::Message legacy;
+    assert(Protocol::ReadMessage(bytes, legacy) && !legacy.pollsRefine && !legacy.place.reviewPanel);
+  }
+  {
     // Use explicit UTF-16 units even when running this test on Linux.
     std::wstring emoji{0xd83d, 0xde00};
     std::wstring prefix = emoji + L"城市與 GitHub ";

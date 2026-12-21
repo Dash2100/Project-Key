@@ -1093,6 +1093,15 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice, const CancelToken* c
         }
         const size_t prefixLength = prefixTokens.size() - prefixFrom;
         checkCancel();
+#ifdef __linux__
+        // The walk is complete. Avoid retaining the dictionary and model working sets together.
+        if (cancel && cancel->checkpoint) {
+          FileReads::DropCache();
+          if (lexicon_) lexicon_->releasePages();
+          if (bigram_) bigram_->releasePages();
+          if (chars_) chars_->releasePages();
+        }
+#endif
         std::vector<double> lm = sentences_->log10Probabilities(encoded, sentenceCache_);
         const double weight = profile_ == DecodeProfile::kChat ? kChatSentenceWeight : kSentenceWeight;
         const std::vector<int> walked = uniquePaths[scored[walkScoredPos]].indices;

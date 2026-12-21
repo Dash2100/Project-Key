@@ -79,6 +79,12 @@ namespace ProjectKey {
 
 namespace {
 
+bool PrefixRefineEnabled() {
+  static const char* value = std::getenv("PK_REFINE_PREFIX");
+  static const bool enabled = value && std::strcmp(value, "1") == 0;
+  return enabled;
+}
+
 constexpr char kConfigPath[] = "conf/projectkey.conf";
 constexpr uint64_t kFirstUpdateCheckUs = 60000000;  // a minute after Fcitx5 starts
 // Dictation's key is taken only where the speech model can run: built with llama.cpp.
@@ -463,6 +469,7 @@ class Session : public fcitx::InputContextProperty, public Client {
   using Dictate = std::function<bool(DictationStep, fcitx::InputContext&)>;
   Session(Environment& environment, fcitx::Instance* instance, Panel& panel, fcitx::InputContext& ic, const Dictate& dictate)
       : instance_(instance), panel_(panel), ic_(ic), dictate_(dictate), environment_(environment), controller(environment, *this) {
+    if (PrefixRefineEnabled()) controller.requireSettledRefine(/*incremental=*/true);
     controller.setDeferredRerank(true);  // keyEvent asks for the reranking once the key's preedit is out
   }
   ~Session() override { panel_.hide(ic_); }
@@ -1141,6 +1148,8 @@ class Engine : public fcitx::InputMethodEngineV2 {
       for (auto* mode : {&config_.speechChinese, &config_.speechEnglish, &config_.speechJapanese}) mode->setValue(SpeechModelChoice::Qwen3ASR);
       fcitx::safeSaveAsIni(config_, kConfigPath);
     }
+    // Configure wide background batches before loading SentenceModel, whose computeRoot() initializes Pool::Shared().
+    if (PrefixRefineEnabled()) SentenceModel::SetWorkerStart(nullptr, true);
     // The installed models, or newer ones the settings windows downloaded.
     if (!UseNewestModels(environment_)) FCITX_ERROR() << "Project Key: cannot load " << PROJECTKEY_DATA_DIR << "/data.txt";
     EnableStorage();
@@ -1410,7 +1419,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
           Session* refining = context->propertyFor(&factory_);
           Active active(refining);
           refining_ = context->watch();
-          refining->controller.refine();
+          refining->controller.refineAfterKey();
         }
         refined_.reset();
         return true;

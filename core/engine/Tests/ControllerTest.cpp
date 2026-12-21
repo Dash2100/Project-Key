@@ -4594,6 +4594,9 @@ int main(int argc, char** argv) {
       first.refine();
       Type(second, "c.4vm03y4");
       second.refine();  // in place of first's
+      background.refines->waitIdle();
+      assert(!first.pollRefine() && secondClient.marked == "候選字");
+      assert(!second.pollRefine() && secondClient.marked == "候選自");
       settle();
       assert(secondClient.marked == "候選自" && first.refinePending());
       first.refine();
@@ -4696,6 +4699,82 @@ int main(int argc, char** argv) {
     settle();
     assert(timeoutClient.committed == fallback && timeoutClient.marked.empty());
     assert(!background.personal->empty());
+
+    const auto emptyJob = background.refines->submit([](const CancelToken&) { return RefineCoordinator::Apply{}; }, {});
+    background.refines->waitIdle();
+    assert(!background.refines->current(emptyJob));
+
+    // A cached prefix is not a completed rerank. The next key may still cancel
+    // the rest, and an old notification cannot deliver a different generation.
+    std::promise<void> cached, resume;
+    bool delivered = false;
+    auto ticket = background.refines->submit([&](const CancelToken& token) {
+      assert(token.checkpoint);
+      token.checkpoint(token.owner, token.generation);
+      cached.set_value();
+      assert(resume.get_future().wait_for(std::chrono::seconds(5)) == std::future_status::ready);
+      return RefineCoordinator::Apply([] { return true; });
+    }, [&](RefineCoordinator::Apply) { delivered = true; }, true);
+    cached.get_future().wait();
+    background.refines->waitForPrefix(ticket);
+    background.refines->deliver();
+    assert(!delivered && background.refines->current(ticket));
+    background.refines->drop(ticket);
+    resume.set_value();
+    settle();
+    assert(!delivered);
+
+    // Windows experiment: a worker still busy past the deadline cannot change the committed word.
+    localSettings.set(Setting::kRememberChoices, 0);
+    FakeClient strictClient;
+    Controller strict(background, strictClient, false);
+    strict.setDeferredRerank(true);
+    strict.requireSettledRefine();
+    Type(strict, "c.4vm03y4");
+    assert(strictClient.marked == "候選字");
+    std::promise<void> busy;
+    background.refines->submit([&](const CancelToken&) {
+      busy.set_value();
+      std::this_thread::sleep_for(std::chrono::milliseconds(60));
+      return RefineCoordinator::Apply{};
+    }, {});
+    busy.get_future().wait();
+    assert(strict.handleKey(Special(ProjectKey::Key::kReturn)));
+    settle();
+    assert(strictClient.committed == "候選自" && strictClient.marked.empty());
+    Type(strict, "c.4vm03y4");
+    strict.refine();
+    strict.refine(/*synchronous=*/true);
+    assert(!strict.pollRefine() && strictClient.marked == "候選自");
+
+    // Neither a non-ASCII literal (e.g. ü) nor another connection's synchronous fallback may block on an unrelated job.
+    FakeClient nonBlockClient;
+    Controller nonBlock(background, nonBlockClient, false);
+    nonBlock.setDeferredRerank(true);
+    nonBlock.requireSettledRefine(/*incremental=*/true);
+    Type(nonBlock, "c.4vm03y4");
+    assert(nonBlockClient.marked == "候選字");
+    std::promise<void> otherStarted, otherRelease;
+    int otherOwner = 0;
+    auto otherTicket = background.refines->submit(
+        [&](const CancelToken&) {
+          otherStarted.set_value();
+          assert(otherRelease.get_future().wait_for(std::chrono::seconds(5)) == std::future_status::ready);
+          return RefineCoordinator::Apply{};
+        },
+        {}, false, &otherOwner);
+    otherStarted.get_future().wait();
+    // Synchronous fallback on `nonBlock` does not wait for `otherOwner`'s running job or cancel it.
+    nonBlock.refine(/*synchronous=*/true);
+    assert(nonBlockClient.marked == "候選自" && background.refines->current(otherTicket));
+    // Non-ASCII character inserts directly into the composition without settling on the blocked worker.
+    KeyEvent umlaut;
+    umlaut.key = ProjectKey::Key::kCharacter;
+    umlaut.characters = "ü";
+    assert(nonBlock.handleKey(umlaut));
+    assert(nonBlockClient.marked == "候選字ü" && nonBlock.refinePending() && background.refines->current(otherTicket));
+    otherRelease.set_value();
+    settle();
   }
   // With digit picking, the row shown while typing is numbered and a digit takes its word; a digit
   // with nothing composed is the app's.
