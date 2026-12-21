@@ -685,6 +685,11 @@ bool Controller::handleKeyEvent(const KeyEvent& original) {
   }
   bool plainTab = event.key == Key::kTab && !event.shift;
   if (env_.englishMode) {
+    // Only the first key after switching can still follow our own commit.
+    if (!env_.fullWidth && !recentText_.empty() && event.key == Key::kCharacter &&
+        SingleCharacter(event) && composedText(event.characters) != event.characters) {
+      insertText(" ");
+    }
     recentText_.clear();
     if (typeFullWidth(SingleCharacter(event))) return true;
     if (plainTab && convertEnglishRun()) return true;
@@ -796,8 +801,7 @@ void Controller::sendRoman(std::string word, bool learn) {
     env_.userChoicesDirty = true;
     SaveUserChoices(env_, false);
   }
-  insertText(word);
-  rememberCommitted(word);
+  sendComposed(word);
   composer_->clear();
   roman_ = {};
   choosing_ = false;

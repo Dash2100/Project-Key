@@ -4190,6 +4190,19 @@ int main(int argc, char** argv) {
         type("ji3");
         assert(input.handleKey(Special(ProjectKey::Key::kReturn)) && app.committed == "我用 GitHub 我 Kit 我");
         prefs.remove(Setting::kReturnAction);
+        // #115: switch with a live composition or after Enter. Only space the first letter.
+        for (bool enter : {false, true}) {
+          input.reset();
+          app.committed.clear();
+          type("ji3");
+          if (enter) assert(input.handleKey(Special(ProjectKey::Key::kReturn)));
+          input.toggleMode();
+          type(enter ? "coWoS" : "CoWoS");
+          input.toggleMode();
+          type("ji3");
+          assert(input.handleKey(Special(ProjectKey::Key::kReturn)));
+          assert(app.committed == (enter ? "我 coWoS 我" : "我 CoWoS 我"));
+        }
         prefs.remove(Setting::kCjkSpacing);
       }
 
