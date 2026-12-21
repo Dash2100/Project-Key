@@ -235,6 +235,7 @@ void Controller::toggleMode() {
 }
 
 void Controller::forgetEnglishRun() {
+  spacedPrefix_.clear();
   englishRun_.clear();
   englishHintReplaceable_ = false;
   if (panel_ && !panel_->keyHint.empty()) hidePanel();

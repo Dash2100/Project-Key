@@ -4230,6 +4230,15 @@ int main(int argc, char** argv) {
           assert(terminal.handleKey(Special(ProjectKey::Key::kReturn)));
           assert(blind.committed == "我 ssh 我");
         }
+        for (std::string address : {"https://example.com", "hi+test@example.com"}) {
+          input.reset();
+          app.committed.clear();
+          type("ji3");
+          input.toggleMode();
+          type(address);
+          input.toggleMode();
+          assert(app.committed == "我" + address);
+        }
         prefs.remove(Setting::kCjkSpacing);
       }
 
