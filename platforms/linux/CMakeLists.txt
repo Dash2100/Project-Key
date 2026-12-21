@@ -210,7 +210,8 @@ install(FILES ../../core/data/emoji.txt ../../core/data/EMOJI-NOTICE.txt DESTINA
 # The English words typed among Zhuyin, and their license (tools/english-words/build-english-words.py).
 install(FILES ../../core/data/english-words.txt ../../core/data/SCOWL-LICENSE.txt DESTINATION "${DATA_DIR}")
 # OpenCC's table for 簡體中文, and its license.
-install(DIRECTORY ../../core/data/contributors DESTINATION "${DATA_DIR}")
+install(DIRECTORY DESTINATION "${DATA_DIR}/contributors")
+install(DIRECTORY ../../core/data/contributors DESTINATION "${DATA_DIR}" OPTIONAL)
 install(DIRECTORY ../../core/data/mixed-words DESTINATION "${DATA_DIR}")
 install(FILES ../../core/data/TSCharacters.txt ../../core/data/OPENCC-LICENSE.txt ../../core/data/changelog.json DESTINATION "${DATA_DIR}")
 # From tools/bigram-trainer when it was run: the dictionary with the words McBopomofo

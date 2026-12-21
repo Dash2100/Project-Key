@@ -31,26 +31,24 @@ class CommitReview {
     pending_.reset();
     if (!showing()) {
       if (!event.shift || event.key != Key::kBackspace) return Action::PassThrough;
-      auto target = FindReviewTarget(original_, sent_, segments_);
-      if (!target) return Action::PassThrough;
-      const auto word = original_.substr(target->rawStart, target->length);
-      for (const auto& unigram : lookup(target->reading)) {
-        choices_.add(unigram.value(), word);
-        if (choices_.full()) break;
-      }
-      if (choices_.empty()) return Action::PassThrough;
-      target_ = std::move(*target);
-      return Action::Update;
+      targets_ = FindReviewTargets(original_, sent_, segments_);
+      index_ = targets_.size();
+      return moveTarget(false, lookup);
+    }
+    if (event.control) {
+      if (event.shift || event.alt || event.win || (event.key != Key::kLeft && event.key != Key::kRight))
+        return Action::PassThrough;
+      return moveTarget(event.key == Key::kRight, lookup);
     }
     auto action = choices_.handle(event);
     if (action == Action::Confirm) {
       pending_ = sent_;
-      pending_->replace(target_.sentStart, target_.length, choices_.selected());
+      pending_->replace(targets_[index_].sentStart, targets_[index_].length, choices_.selected());
     }
     return action;
   }
 
-  PanelContent panel() const { return choices_.panel(sent_, target_.sentStart, target_.length); }
+  PanelContent panel() const { return choices_.panel(sent_, targets_[index_].sentStart, targets_[index_].length); }
   const std::string& replacement() const { return pending_.value(); }
 
   struct Result {
@@ -62,15 +60,38 @@ class CommitReview {
   Result finish(bool applied) && {
     auto pending = std::exchange(pending_, std::nullopt);
     if (!applied || !pending) return {std::exchange(original_, {}), {}, std::nullopt};
-    original_.replace(target_.rawStart, target_.length, choices_.selected());
+    original_.replace(targets_[index_].rawStart, targets_[index_].length, choices_.selected());
     return {std::exchange(original_, {}), std::move(previous_), std::move(pending)};
   }
 
  private:
+  // Only replace the visible choices once a different word has alternatives.
+  template <typename Lookup>
+  Action moveTarget(bool forward, Lookup& lookup) {
+    size_t i = index_;
+    while (forward ? i + 1 < targets_.size() : i > 0) {
+      if (forward) ++i;
+      else --i;
+      const auto& target = targets_[i];
+      const auto word = original_.substr(target.rawStart, target.length);
+      ReviewCandidates next;
+      for (const auto& unigram : lookup(target.reading)) {
+        next.add(unigram.value(), word);
+        if (next.full()) break;
+      }
+      if (next.empty()) continue;
+      choices_ = std::move(next);
+      index_ = i;
+      return Action::Update;
+    }
+    return showing() ? Action::Ignore : Action::PassThrough;
+  }
+
   std::string original_, sent_, previous_;
   std::vector<Segment> segments_;
   Clock::time_point expires_;
-  ReviewTarget target_{};
+  std::vector<ReviewTarget> targets_;
+  size_t index_ = 0;
   ReviewCandidates choices_;
   std::optional<std::string> pending_;
 };

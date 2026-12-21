@@ -406,6 +406,10 @@ std::vector<std::pair<std::string, std::string>> Controller::englishTyped() {
     found.emplace(env_.settings->flag(Setting::kEnglishPhraseFirst) ? found.begin() : found.end(),
                   wordsOf(zhuyinKeys_.substr(0, run)), *english);
   }
+  // Tab can recover a shorter correction sequence before automatic recognition.
+  if (found.empty() && !capital_ && spec_.mixedInput && zhuyinKeys_.size() >= 2 &&
+      zhuyinComposer() && zhuyinComposer()->consecutiveInitials(zhuyinKeys_))
+    found.emplace_back("", zhuyinKeys_);
   return found;
 }
 

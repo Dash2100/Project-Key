@@ -16,10 +16,11 @@ int main() {
     Protocol::Message poll{Protocol::Request::kRefine}, decoded;
     poll.pollsRefine = true;
     auto bytes = Protocol::WriteMessage(poll);
-    assert(Protocol::ReadMessage(bytes, decoded) && decoded.pollsRefine && !decoded.reviewable && !decoded.key.physicalKey);
+    assert(Protocol::ReadMessage(bytes, decoded) && decoded.pollsRefine && !decoded.reviewable && !decoded.key.physicalKey &&
+           !decoded.place.reviewPanel);
     bytes.pop_back();
     Protocol::Message legacy;
-    assert(Protocol::ReadMessage(bytes, legacy) && !legacy.pollsRefine);
+    assert(Protocol::ReadMessage(bytes, legacy) && !legacy.pollsRefine && !legacy.place.reviewPanel);
   }
   {
     // Use explicit UTF-16 units even when running this test on Linux.
@@ -198,6 +199,14 @@ int main() {
   rightShift.key.physicalKey = Protocol::kRightShiftCode;
   Protocol::Message readRightShift;
   assert(Protocol::ReadMessage(Protocol::WriteMessage(rightShift), readRightShift) && Protocol::ShiftSide(readRightShift.key) == ShiftKey::kRight);
+  Protocol::Message preview{Protocol::Request::kPlace}, decoded;
+  preview.place.reviewPanel = Protocol::NextReviewPanel(0);
+  assert(Protocol::ReadMessage(Protocol::WriteMessage(preview), decoded));
+  auto previewClick = Protocol::ClickParam(1, decoded.place.reviewPanel);
+  assert((previewClick & 0xff) == 1 && (previewClick >> 8) == preview.place.reviewPanel);
+  assert((previewClick >> 8) != Protocol::NextReviewPanel(preview.place.reviewPanel));
+  assert(Protocol::NextReviewPanel(0xffffff) == 1 && Protocol::ClickParam(1, 0) == 1);
+
   Protocol::Message scrolls{Protocol::Request::kPlace};
   scrolls.place.scrolls = true;
   Protocol::Message readScrolls;

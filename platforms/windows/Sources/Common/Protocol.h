@@ -81,6 +81,7 @@ struct Place {
   bool appDraws = false;   // the app draws the candidates itself (CandidateList): the window stays hidden
   uint64_t clicks = 0;     // the text service's window that takes clicks on the candidates (kClickMessage)
   bool scrolls = false;    // it takes the wheel too (kScrolled); absent from text services from before it
+  uint32_t reviewPanel = 0;  // Nonzero only for clicks on a specific review preview.
 };
 
 // The server's window classes: the candidates (the name the IME requirements ask for), and the mode badge.
@@ -88,10 +89,16 @@ struct Place {
 constexpr const wchar_t* kCandidateClass = L"IME_Candidate_Window";
 constexpr const wchar_t* kBadgeClass = L"ProjectKeyModeBadge";
 
-// Posted to Place::clicks: wParam the PanelHit kind, lParam its row (high word) and index (low word).
+// Posted to Place::clicks: wParam the PanelHit kind in the low byte and reviewPanel above it, lParam its row (high word) and index (low word).
 constexpr const wchar_t* kClickMessage = L"ProjectKeyCandidateClick";
 // kClickMessage's wParam for the wheel, with the rows in lParam; any other is a Metrics::PanelHit::Kind.
 constexpr unsigned kScrolled = 100;
+constexpr uint32_t NextReviewPanel(uint32_t current) {
+  return current >= 0xffffff ? 1 : current + 1;
+}
+constexpr uint32_t ClickParam(uint32_t kind, uint32_t panel) {
+  return (panel << 8) | kind;
+}
 
 // What the text service does with the document and windows, in order.
 enum class Op : uint8_t {
@@ -321,8 +328,9 @@ inline std::string WriteMessage(const Message& m) {
   w.boolean(true);  // refines
   w.boolean(m.place.scrolls);
   w.boolean(m.key.emojiList);
-  if (m.key.physicalKey || m.reviewable || m.pollsRefine) w.u8(m.key.physicalKey);
-  if (m.reviewable || m.pollsRefine) w.boolean(m.reviewable);
+  if (m.key.physicalKey || m.reviewable || m.place.reviewPanel || m.pollsRefine) w.u8(m.key.physicalKey);
+  if (m.reviewable || m.place.reviewPanel || m.pollsRefine) w.boolean(m.reviewable);
+  if (m.place.reviewPanel || m.pollsRefine) w.u32(m.place.reviewPanel);
   if (m.pollsRefine) w.boolean(true);
   return w.bytes();
 }
@@ -359,6 +367,7 @@ inline bool ReadMessage(const std::string& bytes, Message& m) {
   if (r.more()) m.key.emojiList = r.boolean();
   if (r.more()) m.key.physicalKey = r.u8();
   if (r.more()) m.reviewable = r.boolean();
+  m.place.reviewPanel = r.more() ? r.u32() : 0;
   if (r.more()) m.pollsRefine = r.boolean();
   return r.ok();
 }

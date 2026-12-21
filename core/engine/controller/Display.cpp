@@ -12,6 +12,56 @@
 
 namespace ProjectKey {
 
+// Slice only the target word. A mixed slot can display many characters.
+static bool PreviewCorrection(PanelContent& panel, const std::vector<Segment>& segments,
+                              const ZhuyinComposer::Correction& item) {
+  std::string before, after;
+  bool found = false;
+  for (const auto& segment : segments) {
+    if (item.at < segment.start || item.at >= segment.start + segment.length) {
+      (found ? after : before) += segment.text;
+      continue;
+    }
+    size_t pos = 0, begin = 0, end = 0;
+    for (size_t i = 0; i < segment.length; ++i) {
+      if (pos == segment.text.size()) return false;
+      size_t start = pos;
+      NextCodePoint(segment.text, pos);
+      if (segment.start + i == item.at) {
+        begin = start;
+        end = pos;
+      }
+    }
+    if (pos != segment.text.size()) return false;
+    before.append(segment.text, 0, begin);
+    after.append(segment.text, end);
+    found = true;
+  }
+  if (!found) return false;
+
+  // Bound long proof rows around the selected character, including long URL slots.
+  constexpr size_t context = 16;
+  size_t left = before.size(), right = 0;
+  for (size_t i = 0; i < context; ++i) {
+    if (left) {
+      --left;
+      while (left && (static_cast<unsigned char>(before[left]) & 0xc0) == 0x80) --left;
+    }
+    if (right < after.size()) NextCodePoint(after, right);
+  }
+  if (left) before = "…" + before.substr(left);
+  if (right < after.size()) after.replace(right, std::string::npos, "…");
+  panel.segments.clear();
+  if (!before.empty()) panel.segments.push_back(before);
+  panel.activeSegment = static_cast<int>(panel.segments.size());
+  panel.segments.push_back(item.word);
+  if (!after.empty()) panel.segments.push_back(after);
+  panel.doubtful.assign(panel.segments.size(), false);
+  panel.caret = Utf16Length(before) + Utf16Length(item.word);
+  panel.showsProof = true;
+  return true;
+}
+
 Setting Controller::proofKey() const {
   return choosing_ ? Setting::kChoosingProof : Setting::kProofPreview;
 }
@@ -458,7 +508,10 @@ void Controller::refresh() {
         content.keyHint = "Shift+↵ 修正讀音";
     }
     content.labels = SelectionKeys(*env_.settings);
-    if (excludeConfirm_ || !notice_.empty()) {  // in the proof row, as the Tab hint is
+    if (static_cast<size_t>(selection_) < corrections_.size() &&
+        PreviewCorrection(content, composer_->segments(), corrections_[selection_])) {
+      content.keyHint = "局部預覽　" + notice_ + "　↵ 確認　Esc 返回";
+    } else if (excludeConfirm_ || !notice_.empty()) {  // in the proof row, as the Tab hint is
       std::string text = excludeConfirm_ ? "按 " + env_.deleteKeycap + " 排除「" + candidates_[selection_] + "」，之後不再出現" : notice_;
       content.segments = {text};
       content.doubtful = {false};

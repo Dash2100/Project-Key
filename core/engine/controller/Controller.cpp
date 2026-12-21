@@ -241,7 +241,7 @@ bool Controller::reviewKey(const KeyEvent& event, std::string& replacement) {
   replacement.clear();
   if (!review_ || japanese_ || romanized() || boBan() || !personal_ || isComposing() || choosing_ || associated_ ||
       CurrentMode(env_) != InputMode::kChinese || WritesSimplified(env_) ||
-      event.control || event.alt || event.win || review_->expired(CommitReview::Clock::now()))
+      (event.control && !review_->showing()) || event.alt || event.win || review_->expired(CommitReview::Clock::now()))
     return false;
   shiftAlone_ = false;
   auto lookup = [this](const std::string& reading) { return env_.lm->getUnigrams(reading); };

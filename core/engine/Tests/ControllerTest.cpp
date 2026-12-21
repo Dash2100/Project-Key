@@ -550,20 +550,65 @@ int main(int argc, char** argv) {
     assert(!std::move(cancelled).finish(true).corrected);
   }
 
+  // Navigate by occurrence, skipping literal spans and words without alternatives.
+  {
+    using ProjectKey::CommitReview;
+    using Action = CommitReview::Action;
+    struct Word { std::string text; std::string value() const { return text; } };
+    std::vector<std::string> queries;
+    auto lookup = [&](const std::string& reading) {
+      queries.push_back(reading);
+      if (reading == "b") return std::vector<Word>{{"時"}};
+      return std::vector<Word>{{"程式"}, {"成事"}};
+    };
+    CommitReview review("城市GitHub城市時城市🙂https://a.co", "城市 GitHub 城市時城市🙂https://a.co", "",
+                        {{"城市", "a"}, {"GitHub", ""}, {"城市", "a"}, {"時", "b"},
+                         {"城市", "a"}, {"🙂https://a.co", ""}});
+    auto open = Special(ProjectKey::Key::kBackspace);
+    open.shift = true;
+    auto left = Special(ProjectKey::Key::kLeft);
+    auto right = Special(ProjectKey::Key::kRight);
+    left.control = right.control = true;
+    assert(review.handle(left, lookup) == Action::PassThrough);
+    assert(review.handle(open, lookup) == Action::Update);
+    auto modified = left;
+    modified.shift = true;
+    assert(review.handle(modified, lookup) == Action::PassThrough);
+    modified = Special(ProjectKey::Key::kReturn);
+    modified.control = true;
+    assert(review.handle(modified, lookup) == Action::PassThrough);
+    assert(queries.size() == 1 && review.panel().segments.at(0) == "城市 GitHub 城市時");
+    assert(review.handle(right, lookup) == Action::Ignore);
+    assert(review.handle(Special(ProjectKey::Key::kDown), lookup) == Action::Update);
+    assert(review.handle(left, lookup) == Action::Update);
+    assert((queries == std::vector<std::string>{"a", "b", "a"}));
+    assert(review.panel().selection == 0 && review.panel().segments.at(0) == "城市 GitHub ");
+    assert(review.handle(left, lookup) == Action::Update && review.panel().segments.at(0).empty());
+    assert(review.handle(left, lookup) == Action::Ignore);
+    assert(review.handle(right, lookup) == Action::Update);
+    KeyEvent digit;
+    digit.characters = "1";
+    assert(review.handle(digit, lookup) == Action::Confirm);
+    assert(review.replacement() == "城市 GitHub 程式時城市🙂https://a.co");
+    assert(std::move(review).finish(true).learningText == "城市GitHub程式時城市🙂https://a.co");
+  }
+
   // Review offsets count UTF-8 bytes in the original and spaced texts separately.
   {
-    using ProjectKey::FindReviewTarget;
+    using ProjectKey::FindReviewTargets;
     const std::vector<ProjectKey::Segment> parts = {{"甲", "a"}, {"X", ""}, {"乙", "b"}, {"。", "_punct"}};
-    auto target = FindReviewTarget("甲X乙。", " 甲 X 乙。", parts);
-    assert(target && target->reading == "b" && target->rawStart == 4 && target->sentStart == 7 && target->length == 3);
-    assert(!FindReviewTarget("甲X乙。", "甲 X 乙！", parts));
-    assert(!FindReviewTarget("甲X乙。", "甲 X 乙", parts));
-    assert(!FindReviewTarget("甲X乙。", "甲 X 乙。 ", parts));
-    assert(!FindReviewTarget("甲X乙", "甲 X 乙。", parts));
-    assert(!FindReviewTarget("甲X", "甲 X", {{"甲X", "a"}}));
-    assert(!FindReviewTarget("甲", "  甲", {{"甲", "a"}}));
-    auto fallback = FindReviewTarget("甲乙丙", "甲乙丙", {{"甲", "a"}, {"乙", "b*"}, {"丙", "c/d"}});
-    assert(fallback && fallback->reading == "a");
+    auto target = FindReviewTargets("甲X乙。", " 甲 X 乙。", parts);
+    assert(target.size() == 2 && target.front().rawStart == 0 && target.front().sentStart == 1);
+    assert(target.back().reading == "b" && target.back().rawStart == 4 &&
+           target.back().sentStart == 7 && target.back().length == 3);
+    assert(FindReviewTargets("甲X乙。", "甲 X 乙！", parts).empty());
+    assert(FindReviewTargets("甲X乙。", "甲 X 乙", parts).empty());
+    assert(FindReviewTargets("甲X乙。", "甲 X 乙。 ", parts).empty());
+    assert(FindReviewTargets("甲X乙", "甲 X 乙。", parts).empty());
+    assert(FindReviewTargets("甲X", "甲 X", {{"甲X", "a"}}).empty());
+    assert(FindReviewTargets("甲", "  甲", {{"甲", "a"}}).empty());
+    auto fallback = FindReviewTargets("甲乙丙", "甲乙丙", {{"甲", "a"}, {"乙", "b*"}, {"丙", "c/d"}});
+    assert(fallback.size() == 1 && fallback.front().reading == "a");
   }
 
   // The last review page can be partial. Unused digits must not confirm a choice.
@@ -1203,10 +1248,14 @@ int main(int argc, char** argv) {
     auto repair = Special(ProjectKey::Key::kReturn);
     repair.shift = true;
     assert(controller.handleKey(repair));
-    assert(client.panel.segments.front() == "修正讀音　原音 ㄏㄠˋ");
+    assert(client.panel.showsProof && client.panel.activeSegment == 0);
+    assert(client.panel.segments == std::vector<std::string>{"好"} && client.marked == marked);
+    assert(client.panel.keyHint.find("原音 ㄏㄠˋ") != std::string::npos);
     assert(client.panel.rows.front().front() == "好 ㄏㄠˇ");
     assert(client.panel.rows != rows && client.panel.selection == 0);
     assert(controller.handleKey(Special(ProjectKey::Key::kRight)));
+    assert(client.panel.selection == 1 && client.marked == marked);
+    assert(client.panel.rows.front()[1].starts_with(client.panel.segments.front() + " "));
     assert(controller.handleKey(Special(ProjectKey::Key::kEscape)));
     assert(client.panel.rows == rows && client.marked == marked);
     assert(controller.handleKey(repair));
@@ -1219,9 +1268,13 @@ int main(int argc, char** argv) {
     Type(controller, "su3cl3");
     assert(controller.handleKey(Special(ProjectKey::Key::kSpace)));
     assert(controller.handleKey(repair));
-    auto shown = client.panel.segments.front();
+    auto shown = client.panel.activeSegment;
+    marked = client.marked;
+    assert(client.panel.segments.size() == 2 && (shown == 0 || shown == 1));
+    assert(client.panel.segments[1 - shown] == (shown ? "你" : "好"));
     assert(controller.handleKey(Special(ProjectKey::Key::kDown)));
-    assert(client.panel.segments.front() != shown);
+    assert(client.panel.activeSegment == 1 - shown && client.marked == marked);
+    assert(client.panel.segments[shown] == (shown ? "好" : "你"));
     EscapeAll(controller, client);
   }
 
@@ -3889,6 +3942,15 @@ int main(int argc, char** argv) {
     Type(input, "github");
     press(ProjectKey::Key::kLeft);
     Type(input, "ji3");
+    press(ProjectKey::Key::kHome);
+    press(ProjectKey::Key::kSpace);
+    auto repairMixed = Special(ProjectKey::Key::kReturn);
+    repairMixed.shift = true;
+    assert(input.handleKey(repairMixed));
+    assert(app.panel.activeSegment == 0 && app.panel.segments.back() == "GitHub");
+    assert(app.marked == "我GitHub");
+    press(ProjectKey::Key::kEscape);
+    press(ProjectKey::Key::kEscape);
     press(ProjectKey::Key::kReturn);
     assert(app.committed == "我GitHub");
     app.committed.clear();
@@ -3916,6 +3978,57 @@ int main(int argc, char** argv) {
     EscapeAll(input, app);
     assert(app.committed.empty());
   }
+  // #103: unknown runs of initials keep their original spelling.
+  {
+    MemorySettings prefs;
+    prefs.set(Setting::kTabSwitchesMode, 0);
+    Environment local;
+    local.settings = &prefs;
+    local.lm = env.lm;
+    local.isEnglish = [](const std::string&) { return false; };
+    FakeClient app;
+    Controller input(local, app);
+    for (const auto& keys : std::vector<std::string>{"ythn", "ythnb", "asdfgh", std::string(33, 'y')}) {
+      Type(input, keys);
+      assert(app.marked == keys);
+      assert(input.handleKey(Special(ProjectKey::Key::kReturn)));
+      assert(app.committed == keys);
+      app.committed.clear();
+    }
+    Type(input, "ythn su3");
+    assert(app.marked == "ythn 你");
+    EscapeAll(input, app);
+    Type(input, "qwer7");
+    assert(app.marked.starts_with("qwer"));
+    EscapeAll(input, app);
+    for (auto [keys, marked] : std::vector<std::pair<std::string, std::string>>{
+             {"yt", "ㄔ"}, {"yth", "ㄘ"}, {"ythnb", "ythnb"}}) {
+      app.committed.clear();
+      Type(input, keys);
+      assert(app.marked == marked);
+      assert(input.handleKey(Special(ProjectKey::Key::kTab)));
+      assert(app.committed == keys && app.marked.empty());
+    }
+
+    for (auto setting : {Setting::kMixedInput, Setting::kZhuyinToEnglish, Setting::kAbbreviated, Setting::kOmitTones}) {
+      prefs.set(setting, setting == Setting::kAbbreviated || setting == Setting::kOmitTones);
+      FakeClient other;
+      Controller guarded(local, other);
+      Type(guarded, "ythnb");
+      // Compare with the same mode without inline English.
+      MemorySettings baseline = prefs;
+      baseline.set(Setting::kMixedInput, 0);
+      Environment reference;
+      reference.settings = &baseline;
+      reference.lm = env.lm;
+      FakeClient expected;
+      Controller plain(reference, expected);
+      Type(plain, "ythnb");
+      assert(!other.marked.empty() && other.marked == expected.marked && other.marked != "ythnb");
+      prefs.remove(setting);
+    }
+  }
+
   // #40: a Zhuyin key typed in another's place corrects the syllable with inline English as without, though
   // the keys before it are a word: ㄏㄠ, ㄡ and the tone are 後, not cl and 噢; zs took ㄈㄋ before ㄟˇ.
   for (int english : {1, 0}) {

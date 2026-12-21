@@ -24,6 +24,7 @@ env:
 
 permissions:
   contents: read
+  issues: read
 
 concurrency:
   group: release
