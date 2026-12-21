@@ -376,7 +376,7 @@ void Controller::trackZhuyin(const KeyEvent& event) {
 
 std::vector<std::pair<std::string, std::string>> Controller::englishTyped() {
   std::vector<std::pair<std::string, std::string>> found;
-  if (zhuyinEdited_ || japanese_ || !env_.settings->flag(Setting::kZhuyinToEnglish)) return found;
+  if (zhuyinEdited_ || japanese_ || (!spec_.mixedInput && !env_.settings->flag(Setting::kZhuyinToEnglish))) return found;
   auto wordsOf = [&](const std::string& keys) {
     IComposer& words = mandarin();  // first: it drops mandarinWords_ when they are out of date
     for (const auto& [typed, text] : mandarinWords_) {

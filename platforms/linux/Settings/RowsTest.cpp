@@ -183,7 +183,10 @@ int main() {
     return RowEnabled(*rows.at(key), [&](const std::string& name) { return config[name]; });
   };
   auto visible = [&](const char* key) {
-    return ShowRow(*rows.at(key), [&](const std::string& name) { return config[name]; });
+    return ShowRow(*rows.at(key), readLanguage);
+  };
+  auto detail = [&](const char* key) {
+    return std::string(RowDetail(*rows.at(key), readLanguage));
   };
   assert(!visible("JapaneseTraditional") && !visible("JapanesePrivate"));
   config["Japanese"] = "羅馬字";
@@ -203,9 +206,16 @@ int main() {
   assert(pages.at("TabSwitchesMode") == "快捷鍵");
   assert(pages.at("TypingStats") == "打字統計" && !enabled("SwitchLife"));
   assert(sections.at("MixedInput") == "中文共用" && enabled("MixedInput"));
+  assert(enabled("ZhuyinToEnglish") && detail("ZhuyinToEnglish") == rows.at("ZhuyinToEnglish")->detail);
+  config["MixedInput"] = "True";
+  assert(!enabled("ZhuyinToEnglish"));
+  assert(detail("ZhuyinToEnglish") == kMixedInputDisablesTabDetail);
+  assert(visible("EnglishPhraseFirst") && enabled("EnglishPhraseFirst"));
   config["BoBan"] = "True";
   assert(!enabled("MixedInput"));
+  assert(enabled("ZhuyinToEnglish") && detail("ZhuyinToEnglish") == rows.at("ZhuyinToEnglish")->detail);
   config.erase("BoBan");
+  config.erase("MixedInput");
   // 自訂選字鍵 (#56): its field only with 自訂 chosen, and nine different letters or digits.
   assert(!enabled(kCustomSelectionKeys));
   config["SelectionKeys"] = "自訂";

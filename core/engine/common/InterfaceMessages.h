@@ -491,6 +491,7 @@ inline constexpr const char* messages[][4] = {
     {"變更尚未儲存。請確認寫入權限及磁碟空間後重試。", "变更尚未保存。请确认写入权限及磁碟空间后重试。", "Changes haven’t been saved. Check write permissions and free disk space, then retry.", "変更を保存できません。書き込み権限とディスクの空き容量を確認して再試行してください。"},
     {"詞庫已在其他視窗或輸入法中更新。請先複製變更，再重新開啟詞庫。", "词库已在其他窗口或输入法中更新。请先复制变更，再重新开启词库。", "The dictionary changed elsewhere. Copy your edits before reopening it.", "辞書が別の場所で更新されました。変更内容をコピーしてから辞書を開き直してください。"},
     {"無法解密，原檔已保留。請解鎖原帳戶的鑰匙圈，或從備份還原。", "无法解密，原档已保留。请解锁原帐户的钥匙圈，或从备份还原。", "Couldn’t decrypt the file. The original is intact. Unlock the original account’s keyring or restore a backup.", "復号できません。元のファイルは保持されています。元のアカウントのキーリングを解除するか、バックアップから復元してください。"},
+    {"已開啟中英混打，中文模式會直接輸入英文；關閉後可調整此項目", "已开启中英混打，中文模式会直接输入英语；关闭后可调整此项目", "Mixed Chinese and English is on, so English is typed inline in Chinese mode; turn it off to change this", "中英混在入力がオンのため、中国語モードで直接英語が入力されます。変更するにはオフにしてください"},
 // End generated messages
 };
 inline const char* Translate(const char* source, int index) {

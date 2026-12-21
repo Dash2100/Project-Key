@@ -684,6 +684,8 @@ struct SettingsForm: View {
   private var zhuyinSentence: Bool { hasZhuyin && !boBan }
   private var canOmitTones: Bool { zhuyinSentence && !abbreviated }
   private var chineseSentence: Bool { hasPinyin || zhuyinSentence }
+  private var mixedInputActive: Bool { chineseSentence && mixedInput }
+  private var canZhuyinToEnglish: Bool { !mixedInputActive }
   private var doubtfulInput: Bool { zhuyinSentence || japaneseOn }
   private var sentenceInput: Bool { chineseSentence || japaneseOn }
   private var canPickByKeypad: Bool { (sentenceInput && typingCandidates) || (chineseSentence && associatedPhrases) }
@@ -703,8 +705,9 @@ struct SettingsForm: View {
   }
 
   private var englishLabel: Color { englishMode ? .primary : Color(nsColor: .disabledControlTextColor) }
-  private var phraseFirstLabel: Color { zhuyinToEnglish ? .primary : Color(nsColor: .disabledControlTextColor) }
-  private var tabConverts: Bool { englishMode && (zhuyinToEnglish || englishToZhuyin) }
+  private var zhuyinToEnglishLabel: Color { canZhuyinToEnglish ? .primary : Color(nsColor: .disabledControlTextColor) }
+  private var phraseFirstLabel: Color { (zhuyinToEnglish || mixedInputActive) ? .primary : Color(nsColor: .disabledControlTextColor) }
+  private var tabConverts: Bool { englishMode && (zhuyinToEnglish || mixedInputActive || englishToZhuyin) }
   private var tabSwitchLabel: Color { tabConverts ? .primary : Color(nsColor: .disabledControlTextColor) }
   private var shiftLabel: Color { canShift ? .primary : Color(nsColor: .disabledControlTextColor) }
   private var scriptKeyLabel: Color { canSwitchScript && simplifiedToggle ? .primary : Color(nsColor: .disabledControlTextColor) }
@@ -871,7 +874,7 @@ struct SettingsForm: View {
             Text(ui("切換英文與上次使用的語言。關閉 ⇧ 切換時可輪流切換所有語言"))
           }
         }
-        if zhuyinToEnglish {
+        if zhuyinToEnglish || mixedInputActive {
           Toggle(isOn: $englishPhraseFirst) {
             Text(ui("整段英文優先")).foregroundStyle(phraseFirstLabel)
             Text(ui("開頭可當注音時，「up next」列在「next」前"))
@@ -959,9 +962,12 @@ struct SettingsForm: View {
         }
         .disabled(!englishMode)
         Toggle(isOn: $zhuyinToEnglish) {
-          Text(ui("中文或日文轉英文"))
-          Text(ui("中文或日文（羅馬字）模式打的 hello 按 ⇥ 成英文，注音也列入候選"))
+          Text(ui("中文或日文轉英文")).foregroundStyle(zhuyinToEnglishLabel)
+          Text(ui(mixedInputActive
+            ? "已開啟中英混打，中文模式會直接輸入英文；關閉後可調整此項目"
+            : "中文或日文（羅馬字）模式打的 hello 按 ⇥ 成英文，注音也列入候選"))
         }
+        .disabled(!canZhuyinToEnglish)
         Toggle(isOn: $tabSwitchesMode) {
           Text(ui("轉換後切換語言")).foregroundStyle(tabSwitchLabel)
         }
@@ -3051,7 +3057,7 @@ private let interfaceMessages: [String: [String]] = [
   "恢復設定": ["恢复设置", "Reset settings", "設定をリセット"],
   "一併刪除資料": ["一并删除数据", "Also delete data", "データも削除"],
   "恢復原廠設定？": ["恢撤销厂设置？", "Restore default settings?", "設定を初期状態に戻しますか？"],
-  "設定將改回預設值。「一併刪除資料」另刪除自訂詞、排除詞、選字紀錄與打字統計，無法復原；下載的語音模型保留。": ["设置将改回默认值。“一并删除数据”另删除自定义词、排除词、选字记录与打字统计，无法撤销；下载的语音模型保留。", "Settings will return to their defaults. “Also delete data” permanently deletes custom and excluded words, selection history and typing statistics. Downloaded speech models are kept.", "設定を初期状態に戻します。「データも削除」を選ぶと登録単語、除外単語、選択履歴、入力統計も削除され、復元できません。ダウンロード済みの音声モデルは残ります。"],
+  "設定將改回預設值。「一併刪除資料」另刪除自訂詞、排除詞、選字紀錄與打字統計，無法復原；下載的選字模型保留。": ["设置将改回默认值。“一并删除数据”另删除自定义词、排除词、选字记录与打字统计，无法撤销；下载的选字模型保留。", "Settings will return to their defaults. “Also delete data” permanently deletes custom and excluded words, selection history and typing statistics. Downloaded models are kept.", "設定を初期状態に戻します。「データも削除」を選ぶと登録単語、除外単語、選択履歴、入力統計も削除され、復元できません。ダウンロード済みのモデルは残ります。"],
   "重設": ["重置", "Reset", "リセット"],
   "取消": ["取消", "Cancel", "キャンセル"],
   "好": ["确定", "OK", "OK"],
@@ -3144,8 +3150,7 @@ private let interfaceMessages: [String: [String]] = [
   "複製指令": ["复制指令", "Copy command", "コマンドをコピー"],
   "已複製": ["已复制", "Copied", "コピーしました"],
   "正在下載更新…": ["正在下载更新…", "Downloading update…", "アップデートをダウンロード中…"],
-  "正在開啟安裝程式…": ["正在打开安装程序…", "Opening Installer…", "インストーラを開いています…"],
-  "請在安裝程式中完成更新": ["请在安装程序中完成更新", "Complete the update in Installer", "インストーラで更新を完了してください"],
+  "正在安裝並重啟輸入法…": ["正在安装并重启输入法…", "Installing and restarting the input method…", "インストールして入力メソッドを再起動中…"],
   "無法完成更新": ["无法完成更新", "Couldn’t finish updating", "更新を完了できません"],
   "請重試，或前往下載頁手動安裝": ["请重试，或前往下载页手动安装", "Try again or install manually from the downloads page.", "再試行するか、ダウンロードページから手動でインストールしてください。"],
   "複製 brew 指令": ["复制 brew 指令", "Copy brew command", "brew コマンドをコピー"],
@@ -3225,7 +3230,7 @@ private let interfaceMessages: [String: [String]] = [
   "選單鍵": ["菜单键", "Menu key", "メニューキー"],
   "羅馬字": ["罗马字", "Romaji", "ローマ字"],
   "按 %s 開啟；~ 直接打出～": ["按 %s 开启；~ 直接打出～", "Press %s to open. The ~ key types ～.", "%s で開きます。~ キーで ～ を入力します。"],
-  "驗證 SHA-256": ["验证 SHA-256", "Verifying SHA-256", "SHA-256 を検証中"],
+  "驗證 SHA-256 並套用新版": ["验证 SHA-256 并应用新版", "Verifying SHA-256 and applying the update", "SHA-256 を検証してアップデートを適用中"],
   "進度 ": ["进度 ", "Progress: ", "進行状況："],
   "左 ": ["左 ", "Left ", "左"],
   "右 ": ["右 ", "Right ", "右"],
@@ -3256,5 +3261,6 @@ private let interfaceMessages: [String: [String]] = [
   "變更尚未儲存。請確認寫入權限及磁碟空間後重試。": ["变更尚未保存。请确认写入权限及磁碟空间后重试。", "Changes haven’t been saved. Check write permissions and free disk space, then retry.", "変更を保存できません。書き込み権限とディスクの空き容量を確認して再試行してください。"],
   "詞庫已在其他視窗或輸入法中更新。請先複製變更，再重新開啟詞庫。": ["词库已在其他窗口或输入法中更新。请先复制变更，再重新开启词库。", "The dictionary changed elsewhere. Copy your edits before reopening it.", "辞書が別の場所で更新されました。変更内容をコピーしてから辞書を開き直してください。"],
   "無法解密，原檔已保留。請解鎖原帳戶的鑰匙圈，或從備份還原。": ["无法解密，原档已保留。请解锁原帐户的钥匙圈，或从备份还原。", "Couldn’t decrypt the file. The original is intact. Unlock the original account’s keyring or restore a backup.", "復号できません。元のファイルは保持されています。元のアカウントのキーリングを解除するか、バックアップから復元してください。"],
+  "已開啟中英混打，中文模式會直接輸入英文；關閉後可調整此項目": ["已开启中英混打，中文模式会直接输入英语；关闭后可调整此项目", "Mixed Chinese and English is on, so English is typed inline in Chinese mode; turn it off to change this", "中英混在入力がオンのため、中国語モードで直接英語が入力されます。変更するにはオフにしてください"],
 // End generated messages
 ]

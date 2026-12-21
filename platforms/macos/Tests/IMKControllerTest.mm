@@ -456,11 +456,18 @@ int main() {
     assert(![controller handleEvent:Key(@"r") client:client]);  // now in 英
     [controller handleEvent:Shift(YES) client:client];
     [controller handleEvent:Shift(NO) client:client];
-    // Turned off in settings: no preview.
+    // With MixedInput on, inline English stays active even if ZhuyinToEnglish was turned off earlier.
     [NSUserDefaults.standardUserDefaults setBool:NO forKey:@"ZhuyinToEnglish"];
     Type(controller, client, @"hello");
+    assert([client.marked isEqualToString:@"hello"] && !PKCandidatePanel.hint.visible);
+    while (client.marked.length) [controller handleEvent:Key(@"\x1b", kVK_Escape) client:client];
+    // With both MixedInput and ZhuyinToEnglish off: no inline English and no Tab preview.
+    [NSUserDefaults.standardUserDefaults setBool:NO forKey:@"MixedInput"];
+    Type(controller, client, @"hello");
+    assert(![client.marked isEqualToString:@"hello"]);
     assert(!PKCandidatePanel.hint.visible && (!PKCandidatePanel.proof.visible || PKCandidatePanel.proof.content.replacedText == nil));
     while (client.marked.length) [controller handleEvent:Key(@"\x1b", kVK_Escape) client:client];
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:@"MixedInput"];
     [NSUserDefaults.standardUserDefaults removeObjectForKey:@"ZhuyinToEnglish"];
     // Real Zhuyin is left alone, even when it spells something: "su " is ㄋㄧ as well as "su".
     Type(controller, client, @"su ");

@@ -1475,6 +1475,11 @@ int main(int argc, char** argv) {
         if (each.detail) each.detail->setVisible(visible);
         if (label) label->setVisible(visible);
       }
+      if (each.detail && each.row->key && strcmp(each.row->key, "ZhuyinToEnglish") == 0) {
+        if (const char* detail = RowDetail(*each.row, value)) {
+          if (auto* noteLabel = qobject_cast<QLabel*>(each.detail)) noteLabel->setText(Interface::Tr(detail));
+        }
+      }
       if (label) label->setEnabled(on);
     }
   };
