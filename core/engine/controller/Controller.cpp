@@ -18,6 +18,18 @@ namespace ProjectKey {
 
 namespace {
 
+// Require a full first syllable followed by one initial (she + d). Short English
+// words such as "the" and "not" collide too often with looser abbreviations.
+bool MatchesAbbreviatedWord(const IComposer& composer, const std::string& keys) {
+  const auto& segments = composer.segments();
+  if (keys.size() < 4 || segments.size() != 1 || segments.front().length != 2) return false;
+  const auto first = composer.typedLetters(0);
+  const auto last = composer.typedLetters(1);
+  return last.size() == 1 && first + last == keys &&
+         !Reading::WholeSyllables(Romanization::kHanyu, first).empty() &&
+         !Reading::InitialsFor(Romanization::kHanyu, last).empty();
+}
+
 // How long a key that sends the composition waits for its background rerank, past which it sends the text as shown.
 constexpr std::chrono::milliseconds kRefineJoinLimit{30};
 // Hard ceiling for requireSettledRefine_ past kRefineJoinLimit, staying well below a front end's IPC timeout (2000 ms on Windows).
@@ -463,6 +475,20 @@ void Controller::setDeferredRerank(bool deferred) {
   composer_->setDeferredRerank(deferred);
 }
 
+// Pinyin reranks synchronously, even with a background coordinator. A new word
+// boundary can change the Space/Tab decision without changing the sentence text.
+bool Controller::refineComposer() {
+  const bool checkWord = composer_->refinePending() && roman_.known && !roman_.literal &&
+                         spec_.abbreviated && RomanizationOf(spec_.keyboardLayout) == Romanization::kHanyu;
+  const bool wasWord = checkWord && MatchesAbbreviatedWord(*composer_, roman_.keys);
+  const bool changed = composer_->refine();
+  if (checkWord && wasWord != MatchesAbbreviatedWord(*composer_, roman_.keys)) {
+    updateRomanOffers();
+    return true;
+  }
+  return changed;
+}
+
 void Controller::refine(bool synchronous) {
   // Not under an open candidate list, whose words are those of the text as it stands.
   if (choosing_) return;
@@ -473,7 +499,7 @@ void Controller::refine(bool synchronous) {
   }
   const bool pending = composer_->refinePending();
   const std::vector<Segment> shown = composer_->segments();
-  if (composer_->refine() || pending) showRefined(shown);
+  if (refineComposer() || pending) showRefined(shown);
 }
 
 // Drawn again only where the rerank changes it: with the segments as they were, at most the row of guesses,
@@ -505,7 +531,7 @@ void Controller::onRefineReady(RefineCoordinator::Apply apply) {
 // either way no result of it shows after. A key's waits share that limit: Enter settles as it arrives and again
 // as it commits.
 bool Controller::settleRefine() {
-  if (!env_.refines->background()) return composer_->refine();
+  if (!env_.refines->background()) return refineComposer();
   if (env_.refines->current(refineGeneration_) || submitRefine()) {
     const uint64_t generation = std::exchange(refineGeneration_, 0);
     const auto now = std::chrono::steady_clock::now();
@@ -517,14 +543,14 @@ bool Controller::settleRefine() {
       if (auto apply = env_.refines->join(generation, kSettledRefineLimit)) return apply();
       if (!env_.refines->current(generation)) {
         env_.refines->waitOwner(this);
-        return composer_->refine();
+        return refineComposer();
       }
     }
     env_.refines->drop(generation);
     return false;
   }
   env_.refines->waitOwner(this);
-  return composer_->refine();  // nothing to rerank, or a composer that reranks only in refine()
+  return refineComposer();  // nothing to rerank, or a composer that reranks only in refine()
 }
 
 void Controller::endLookup() {
@@ -726,7 +752,7 @@ bool Controller::offersAt(const Segment& segment) const {
 
 void Controller::updateRomanOffers() {
   roman_.offers.clear();
-  roman_.preferred = roman_.known = false;
+  roman_.preferred = roman_.known = roman_.tabOnly = false;
   const auto& keys = roman_.keys;
   std::string lower = Lowercase(keys);
   if (keys.empty()) return;
@@ -768,14 +794,17 @@ void Controller::updateRomanOffers() {
         }
       }
     }
-    roman_.known = !roman_.offers.empty() || std::find(std::begin(common), std::end(common), lower) != std::end(common) ||
-                   (env_.isEnglish && env_.isEnglish(lower));
+    bool builtIn = !roman_.offers.empty() || std::find(std::begin(common), std::end(common), lower) != std::end(common);
+    roman_.known = builtIn || (env_.isEnglish && env_.isEnglish(lower));
+    roman_.tabOnly = !builtIn && roman_.known && !whole && !roman_.literal && keys == lower &&
+                     spec_.abbreviated && RomanizationOf(spec_.keyboardLayout) == Romanization::kHanyu &&
+                     MatchesAbbreviatedWord(*composer_, lower);
   }
   bool explicitCase = keys != lower;
   std::erase(roman_.offers, keys);
   if (explicitCase) roman_.offers.insert(roman_.offers.begin(), keys);
   else roman_.offers.push_back(keys);
-  roman_.preferred = roman_.literal || explicitCase || mixed || (roman_.known && !whole);
+  roman_.preferred = roman_.literal || explicitCase || mixed || (roman_.known && !whole && !roman_.tabOnly);
   if (!explicitCase && roman_.known && personal_ && spec_.rememberChoices && env_.userChoices) {
     double best = 0;
     for (auto it = roman_.offers.begin(); it != roman_.offers.end(); ++it) {
@@ -784,6 +813,7 @@ void Controller::updateRomanOffers() {
         best = score;
         std::rotate(roman_.offers.begin(), it, it + 1);
         roman_.preferred = true;
+        roman_.tabOnly = false;
       }
     }
   }
@@ -807,10 +837,12 @@ void Controller::sendRoman(std::string word, bool learn) {
 bool Controller::handleComposing(const KeyEvent& event) {
   bool empty = composer_->isEmpty();
   // Space stays in Chinese. Only an explicit Tab may switch languages.
-  if (roman_.preferred && !selectAnchor_ &&
-      (event.key == Key::kSpace || (event.key == Key::kTab && (!event.shift || roman_.literal)) ||
-       (event.key == Key::kReturn && env_.settings->get(Setting::kReturnAction) == 1))) {
-    bool english = event.key == Key::kTab && !event.shift && roman_.known &&
+  const bool plainTab = event.key == Key::kTab && !event.shift;
+  const bool acceptPreferred = roman_.preferred &&
+      (event.key == Key::kSpace || plainTab || (event.key == Key::kTab && roman_.literal) ||
+       (event.key == Key::kReturn && env_.settings->get(Setting::kReturnAction) == 1));
+  if (!selectAnchor_ && (acceptPreferred || (roman_.tabOnly && plainTab))) {
+    bool english = plainTab && roman_.known &&
                    (spec_.mixedInput || env_.settings->flag(Setting::kZhuyinToEnglish)) && env_.settings->flag(Setting::kEnglishMode) &&
                    env_.settings->flag(Setting::kTabSwitchesMode) &&
                    roman_.offers.front().find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-") == std::string::npos;

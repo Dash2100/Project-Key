@@ -3598,6 +3598,107 @@ int main(int argc, char** argv) {
   controller.toggleFullWidth();
   controller.toggleFullWidth();
   assert(client.indicator == "拼半");  // the badge tells pinyin from Zhuyin
+  // #110: an English dictionary match can also be a whole abbreviated Pinyin word.
+  {
+    MemorySettings prefs;
+    prefs.set(Setting::kKeyboardLayout, 5);
+    prefs.set(Setting::kAbbreviated, 1);
+    prefs.set(Setting::kMixedInput, 1);
+    prefs.set(Setting::kTypingCandidates, 1);
+    prefs.set(Setting::kRememberChoices, 1);
+    prefs.set(Setting::kProofPreview, 0);
+    Environment local;
+    local.settings = &prefs;
+    local.lm = env.lm;
+    local.userChoices = std::make_shared<UserChoices>();
+    local.isEnglish = [](const std::string& word) {
+      return word == "the" || word == "not" || word == "shed" || word == "want" ||
+             word == "send" || word == "help" || word == "left" || word == "desk";
+    };
+    FakeClient app;
+    Controller input(local, app);
+    auto press = [&](ProjectKey::Key key) { assert(input.handleKey(Special(key))); };
+    for (auto keys : {"the", "not", "send", "help", "left", "desk"}) {
+      Type(input, keys);
+      assert(app.panel.rows.front().front() == keys);
+      EscapeAll(input, app);
+    }
+    Type(input, "want");
+    assert(app.panel.rows.front().at(1) == "want");
+    EscapeAll(input, app);
+
+    const auto shedHint = local.shiftTabKeycap + "　" + local.tabKeycap + " shed";
+    prefs.set(Setting::kTypingCandidates, 0);
+    Type(input, "shed");
+    assert(app.panel.rows.empty() && app.panel.keyHint == shedHint);
+    EscapeAll(input, app);
+    prefs.set(Setting::kTypingCandidates, 1);
+    Type(input, "shed");
+    assert(app.panel.rows.front().front() == "設定");
+    assert(app.panel.rows.front().at(1) == "shed");
+    assert(app.panel.keyHint == shedHint);
+    press(ProjectKey::Key::kSpace);
+    assert(app.committed == "設定");
+    app.committed.clear();
+
+    Type(input, "shed");
+    assert(input.handleKey(shiftTab) && app.committed == "設定");
+    app.committed.clear();
+
+    const auto version = local.userChoices->version();
+    prefs.set(Setting::kEnglishMode, 1);
+    for (int switches : {0, 1}) {
+      prefs.set(Setting::kTabSwitchesMode, switches);
+      Type(input, "shed");
+      press(ProjectKey::Key::kTab);
+      assert(app.committed == "shed" && local.englishMode == (switches != 0));
+      assert(local.userChoices->version() == version);
+      local.englishMode = false;
+      app.committed.clear();
+    }
+    Type(input, "shed");
+    assert(app.panel.rows.front().front() == "設定");
+    press(ProjectKey::Key::kDown);
+    press(ProjectKey::Key::kRight);
+    press(ProjectKey::Key::kSpace);
+    assert(app.committed == "shed");
+    app.committed.clear();
+    Type(input, "shed");
+    assert(app.panel.rows.front().front() == "shed");
+    press(ProjectKey::Key::kDown);
+    press(ProjectKey::Key::kRight);
+    press(ProjectKey::Key::kSpace);
+    press(ProjectKey::Key::kSpace);  // Commit the chosen Chinese word.
+    assert(app.committed == "設定");
+    Type(input, "shed");
+    assert(app.panel.rows.front().front() == "設定");
+  }
+  // A deferred model can split 設定 into 社 + 的, restoring the English default.
+  {
+    const auto path = (TestRoot() / "ControllerTest-shed.bin").string();
+    WriteSentenceModel(path, {"設", "定", "的", "大", "到", "得", "地", "多", "都", "是", "社", "射", "捨"}, "社");
+    auto model = std::make_shared<ProjectKey::SentenceModel>();
+    assert(model->load(path));
+    MemorySettings prefs;
+    prefs.set(Setting::kKeyboardLayout, 5);
+    prefs.set(Setting::kAbbreviated, 1);
+    prefs.set(Setting::kMixedInput, 1);
+    prefs.set(Setting::kTypingCandidates, 1);
+    prefs.set(Setting::kProofPreview, 0);
+    Environment local;
+    local.settings = &prefs;
+    local.lm = env.lm;
+    local.sentences = model;
+    local.isEnglish = [](const std::string& word) { return word == "shed"; };
+    FakeClient app;
+    Controller input(local, app);
+    input.setDeferredRerank(true);
+    Type(input, "shed");
+    assert(app.panel.rows.front().front() == "設定");
+    input.refine();
+    assert(app.panel.rows.front().front() == "shed" && app.panel.keyHint == local.tabKeycap);
+    assert(input.handleKey(Special(ProjectKey::Key::kSpace)) && app.committed == "shed");
+  }
   // The Latin candidate consumes the entire run, even if the phonetic parser stopped at "gi".
   {
     MemorySettings prefs;
