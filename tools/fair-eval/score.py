@@ -98,7 +98,8 @@ def main():
     systems = sorted((f.stem for f in a.results.glob("*.tsv")), key=lambda s: (s != "projectkey", s))
     out = {s: {r["id"]: r["output"] for r in read_tsv(a.results / f"{s}.tsv")} for s in systems}
     for s in systems:
-        assert set(out[s]) == {r["id"] for r in rows}, f"{s}: ids differ from the test set"
+        if not (set(out[s]) == {r["id"] for r in rows}):
+            raise AssertionError(f"{s}: ids differ from the test set")
     accepted = set()
     if a.adjudicated:
         for line in a.adjudicated.read_text(encoding="utf-8").splitlines():

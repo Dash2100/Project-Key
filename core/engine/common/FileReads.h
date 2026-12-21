@@ -193,6 +193,7 @@ class FileReads {
   }
   // Reads `size` bytes at `offset` into `buffer`: whether it got them all. Safe on several threads at once.
   bool read(char* buffer, size_t size, int64_t offset) const {
+    if (offset < 0 || size > INT32_MAX) return false;
 #ifdef _WIN32
     // OVERLAPPED's layout: a synchronous read at the offset it gives, which leaves no shared file position to race on.
     struct {

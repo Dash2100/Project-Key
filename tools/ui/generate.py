@@ -6,7 +6,8 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[2] / 'platforms'
 rows = [line.split('|') for line in Path(__file__).with_name('messages.txt').read_text().splitlines()]
 simplified = subprocess.check_output(['uconv', '-x', 'Traditional-Simplified'], input='\n'.join(r[0] for r in rows), text=True).splitlines()
-assert len(set(r[0] for r in rows)) == len(rows) == len(simplified)
+if not (len({r[0] for r in rows}) == len(rows) == len(simplified)):
+    raise AssertionError('Failed check: len(set((r[0] for r in rows))) == len(rows) == len(simplified)')
 # Mainland Chinese UI terminology differs from character-by-character conversion.
 terms = {
     "个人化": "个性化", "没有执行": "未运行", "没有在执行": "未运行", "没有回应": "无响应",
@@ -45,8 +46,10 @@ def mainland(text):
 
 tables = ['', '', '']
 for (key, en, ja), cn in zip(rows, simplified):
-    assert all(value.strip() for value in (key, cn, en, ja)), key
-    assert all(value.count("%s") == key.count("%s") for value in (cn, en, ja)), key
+    if not (all(value.strip() for value in (key, cn, en, ja))):
+        raise AssertionError(key)
+    if not (all(value.count("%s") == key.count("%s") for value in (cn, en, ja))):
+        raise AssertionError(key)
     key, cn, en, ja = [json.dumps(x, ensure_ascii=False) for x in (key, mainland(cn), en, ja)]
     tables[0] += f'    {{{key}, {cn}, {en}, {ja}}},\n'
     tables[1] += f'  {key}: [{cn}, {en}, {ja}],\n'

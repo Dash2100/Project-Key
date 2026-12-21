@@ -1008,7 +1008,7 @@ class Dictation {
       for (int i = 0; i < 20; i++) {
         pid_t waited = waitpid(pid, &status, WNOHANG);
         if (waited == pid || waited < 0) return;
-        usleep(10000);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
       }
     }
     kill(pid, SIGKILL);

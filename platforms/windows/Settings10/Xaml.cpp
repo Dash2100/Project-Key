@@ -547,15 +547,16 @@ bool Open(const std::wstring& target) {
 }
 
 bool CopyText(HWND owner, const std::wstring& text) {
-  if (!OpenClipboard(owner)) return false;
-  EmptyClipboard();
+  if (text.size() >= SIZE_MAX / sizeof(wchar_t) || !OpenClipboard(owner)) return false;
   size_t bytes = (text.size() + 1) * sizeof(wchar_t);
   HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes);
   bool copied = false;
   if (memory) {
-    memcpy(GlobalLock(memory), text.c_str(), bytes);
-    GlobalUnlock(memory);
-    copied = SetClipboardData(CF_UNICODETEXT, memory) != nullptr;
+    if (void* target = GlobalLock(memory)) {
+      std::copy_n(text.c_str(), text.size() + 1, static_cast<wchar_t*>(target));
+      GlobalUnlock(memory);
+      copied = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, memory) != nullptr;
+    }
     if (!copied) GlobalFree(memory);
   }
   CloseClipboard();
