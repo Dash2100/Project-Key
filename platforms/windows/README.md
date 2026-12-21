@@ -67,7 +67,7 @@ platforms\windows\install.ps1    # 安裝到 C:\Program Files\Project Key 並註
 
 ## #101 背景重排實驗
 
-兩個開關都預設關閉。請用同一版 TextService 與 ProjectKeyServer，在 PowerShell 設定目前使用者的 DWORD。先測基準，再把 BackgroundRefine 改為 1。每次切換後，先完成組字、關閉測試程式，再重啟 ProjectKeyServer 和測試程式。
+兩個開關都預設關閉，只有 DWORD 值為 1 時才開啟。請用同一版 TextService 與 ProjectKeyServer，在 PowerShell 設定目前使用者的 DWORD。先測基準，再把 BackgroundRefine 改為 1。每次切換後，先完成組字、關閉測試程式，再重啟 ProjectKeyServer 和測試程式。
 
 ```powershell
 reg.exe add HKCU\Software\ProjectKey /v TraceRefine /t REG_DWORD /d 1 /f
@@ -78,7 +78,7 @@ reg.exe add HKCU\Software\ProjectKey /v BackgroundRefine /t REG_DWORD /d 0 /f
 
 用 DebugView 擷取 Win32 OutputDebugString，每種設定各存一份 UTF-8 記錄。只保留含 PK101 的行，避免收集其他程式的除錯資訊。從專案根目錄執行 `python platforms/windows/Tests/RefineTrace.py run.log`。實驗記錄不含按鍵字元或組字內容。量測本身會增加負擔，兩組都要開啟 TraceRefine。
 
-- `PK101` 記錄連線、事件、收到請求的單調時間、等待全域鎖和取得鎖後到準備寫回的微秒數、回覆是否要求重排、實驗模式。背景模式的 refine 包含提交與輪詢，不能當成模型推論耗時。
+- `PK101` 記錄連線、事件、收到請求的單調時間、等待全域鎖和取得鎖後到準備寫回的微秒數（含鎖外前綴等待）、回覆是否要求重排、實驗模式。背景模式的 refine 包含提交與輪詢，不能當成模型推論耗時。
 - `PK101TSF` 記錄執行緒、事件、按鍵 IPC 往返微秒數，以及按鍵訊息時間與上一輪重排請求重疊的毫秒估計值。GetMessageTime 與 GetTickCount 解析度有限，部分 TSF 事件也沒有對應的佇列訊息。零值無法排除短暫等待。IPC 不含 TSF 套用及繪製時間。
 - until_last_poll_ms 從伺服器收到按鍵算到同連線最後一筆重排回覆準備完成，包含計時器等待。interrupted 表示下一鍵先到的比例，不能視為模型取消次數。未配對的尾筆不計入。
 - 同機同模型暖機後交錯回放，分別測連打、停頓、快速退格、切換視窗、末鍵立刻按 Enter、Tab 或數字選字。比對候選順序及送出文字。另以畫面錄製與效能追蹤核對畫面穩定時間、CPU 和記憶體。
@@ -94,3 +94,5 @@ RefineReplay data.txt bigram.bin wide < keys
 RefineReplay data.txt bigram.bin wide core/data < mixed.keys
 RefineReplay data.txt bigram.bin wide core/data candidates.txt < mixed.keys
 ```
+
+有完整模型時，可從專案根目錄執行 `platforms/windows/build.ps1 -RefineReplay`。這會用原生 MSVC 執行檔依序回放三種模式，從固定的 5,700 句每隔 19 句抽一筆。任一模式送出文字不同就會失敗。各模式另列出 Enter、聲調鍵、峰值工作集與峰值認可記憶體。CI 主機負載不固定，延遲只記錄供比較。

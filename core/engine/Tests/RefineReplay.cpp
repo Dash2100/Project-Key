@@ -24,6 +24,11 @@
 #include <thread>
 #include <vector>
 
+#ifdef _WIN32
+#include <windows.h>
+#include <psapi.h>
+#endif
+
 #include "controller/Controller.h"
 #include "model/EnglishWords.h"
 
@@ -82,7 +87,7 @@ int main(int argc, char** argv) {
   const bool mixed = argc > 4;
   if (mode == "wide") SentenceModel::SetWorkerStart(nullptr, true);
   std::string dir = argv[2];
-  dir = dir.substr(0, dir.find_last_of('/') + 1);
+  dir = dir.substr(0, dir.find_last_of("/\\") + 1);
   auto lm = std::make_shared<Lexicon>();
   lm->loadLanguageModel(argv[1]);
   auto bigram = std::make_shared<Bigram>();
@@ -198,6 +203,13 @@ int main(int argc, char** argv) {
     std::fflush(stdout);
     client.sent.clear();
   }
+#ifdef _WIN32
+  PROCESS_MEMORY_COUNTERS counters{};
+  if (GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof(counters))) {
+    std::fprintf(stderr, "peak working set: %zu KiB, peak commit: %zu KiB\n",
+                 counters.PeakWorkingSetSize / 1024, counters.PeakPagefileUsage / 1024);
+  }
+#endif
   Report("tone", tones);
   Report("enter", enters);
   std::fprintf(stderr, "enter past 30 ms: %zu\n",

@@ -971,7 +971,9 @@ void TextService::refreshDictationConfig(bool force) {
   emojiBinding_ = {kDefaultEmojiVk, kDefaultEmojiMods};
   HKEY key = nullptr;
   if (RegOpenKeyExW(HKEY_CURRENT_USER, kSettingsKey, 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS) return;
-  traceRefine_ = ReadRegistryBool(key, L"TraceRefine");
+  DWORD trace = 0, traceSize = sizeof(trace);
+  traceRefine_ = RegGetValueW(key, nullptr, L"TraceRefine", RRF_RT_REG_DWORD, nullptr, &trace, &traceSize) == ERROR_SUCCESS &&
+                 trace == 1;
   reviewEnabled_ = ReadRegistryBool(key, L"ZhuyinReconversion");
   dictationEnabled_ = ReadRegistryBool(key, L"Dictation");
   emojiListEnabled_ = ReadRegistryBool(key, L"EmojiList");

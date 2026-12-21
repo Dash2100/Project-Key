@@ -5,7 +5,7 @@
 # -RequireModels it stops unless the trained models (tools/bigram-trainer/fetch-models.sh)
 # are there, as releases need them. With -Llama, a llama.cpp checkout (MIT; PROJECTKEY_LLAMA by
 # default), the engine server runs the advanced model the settings window downloads.
-param([switch]$RequireModels, [string]$Llama = $env:PROJECTKEY_LLAMA)
+param([switch]$RequireModels, [switch]$RefineReplay, [string]$Llama = $env:PROJECTKEY_LLAMA)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 $Trained = "$PSScriptRoot\..\..\tools\bigram-trainer\.cache"
@@ -148,6 +148,11 @@ foreach ($test in $tests) {
   $flags = if ($test.Flags) { $test.Flags } else { @('/W3') }
   $objects = @(Compile $test.Name.ToLower() @($test.Source) $flags)
   Invoke-Native link.exe @LinkFlags "/OUT:$Obj\$($test.Name).exe" @objects "$Obj\engine.lib"
+}
+if ($RefineReplay) {
+  $replayObjects = @(Compile 'refinereplay' @("$Core\Tests\RefineReplay.cpp"))
+  Invoke-Native link.exe @LinkFlags "/OUT:$Obj\RefineReplay.exe" @replayObjects "$Obj\engine.lib" psapi.lib
+  Invoke-Native uv run --no-project --python 3.12 "$PSScriptRoot\..\..\tools\fair-eval\refine-replay.py" "$Obj\RefineReplay.exe"
 }
 $commonObjects = @(Compile 'common' @("$PSScriptRoot\Sources\Common\Layout.cpp", "$PSScriptRoot\Sources\Common\Win.cpp"))
 $SystemLibs = @('ole32.lib', 'oleaut32.lib', 'uuid.lib', 'advapi32.lib', 'user32.lib', 'gdi32.lib', 'shell32.lib', 'dwrite.lib', 'd2d1.lib',
