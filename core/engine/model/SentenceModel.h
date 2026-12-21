@@ -80,7 +80,8 @@ class SentenceModel {
   // longest unread first, only until there is room (log10Probabilities).
   struct Cache {
     struct Scratch {
-      std::vector<float> x, a, out, hidden, weights, tokRow;
+      ScratchBuffer<float> x, a, out, hidden;
+      std::vector<float> weights, tokRow;
       ScratchBuffer<float> all, widened;
     };
     std::unordered_map<std::u32string, Node> nodes;
@@ -101,10 +102,10 @@ class SentenceModel {
       ScratchBuffer<float>().swap(outputSlab);
       ScratchBuffer<float>().swap(scratch.all);
       ScratchBuffer<float>().swap(scratch.widened);
-      std::vector<float>().swap(scratch.x);
-      std::vector<float>().swap(scratch.a);
-      std::vector<float>().swap(scratch.out);
-      std::vector<float>().swap(scratch.hidden);
+      ScratchBuffer<float>().swap(scratch.x);
+      ScratchBuffer<float>().swap(scratch.a);
+      ScratchBuffer<float>().swap(scratch.out);
+      ScratchBuffer<float>().swap(scratch.hidden);
       std::vector<float>().swap(scratch.weights);
       std::vector<float>().swap(scratch.tokRow);
       freeSlots.clear();
@@ -157,7 +158,7 @@ class SentenceModel {
   Node& root(Cache& cache) const;
   void computeRoot();
   void matMul(const float* x, int rows, const WeightMatrix& weight, const std::vector<float>& bias, float* y,
-              ScratchBuffer<float>* scratch, bool split) const;
+              ScratchBuffer<float>* scratch) const;
   void matMulTransposedSlice(const float* x, int rows, const WeightMatrix& weight, int fromRow, int countRows, float* y,
                              ScratchBuffer<float>* scratch) const;
 

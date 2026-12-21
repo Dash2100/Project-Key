@@ -110,7 +110,7 @@ class RefineCoordinator {
     if (!generation) return;
     std::unique_lock lock(mutex_);
 #ifdef __APPLE__
-    constexpr auto budget = std::chrono::milliseconds(7);
+    constexpr auto budget = std::chrono::milliseconds(11);
 #else
     constexpr auto budget = std::chrono::microseconds(3500);
 #endif

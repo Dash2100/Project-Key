@@ -34,7 +34,6 @@
 #if defined(__APPLE__) && !defined(PK_NO_ACCELERATE)
 #define ACCELERATE_NEW_LAPACK
 #include <Accelerate/Accelerate.h>
-#include <dispatch/dispatch.h>
 #if defined(__aarch64__)
 #include <arm_neon.h>
 #endif
@@ -1991,7 +1990,7 @@ void MatMulTransposedRange(const float* x, int rows, int in, int out, const uint
 }  // namespace
 
 void SentenceModel::matMul(const float* x, int rows, const WeightMatrix& weight, const std::vector<float>& bias,
-                           float* y, ScratchBuffer<float>* scratch, bool split) const {
+                           float* y, ScratchBuffer<float>* scratch) const {
   const int in = weight.rows;
   const int out = weight.cols;
 #if PK_USE_APPLE_ACCELERATE
@@ -1999,31 +1998,11 @@ void SentenceModel::matMul(const float* x, int rows, const WeightMatrix& weight,
     if (__builtin_available(macOS 13.3, iOS 16.4, *)) {
       float* w = scratch->data();
       const int chunk = std::max(1, static_cast<int>(scratch->size()) / out);
-      // Partition output columns in the existing tile. Keep the K slices and
-      // accumulation order intact, and give each task disjoint scratch and output.
-      if (split && out % 128 == 0) {
-        const int width = out / 2;
-        dispatch_apply(2, DISPATCH_APPLY_AUTO, ^(size_t part) {
-          const int col = static_cast<int>(part) * width;
-          float* tile = w + part * chunk * width;
-          for (int from = 0; from < in; from += chunk) {
-            const int count = std::min(chunk, in - from);
-            for (int r = 0; r < count; ++r) {
-              const size_t offset = static_cast<size_t>(from + r) * out + col;
-              if (weight.fp16) WidenFp16Row(weight.fp16 + offset, tile + r * width, width);
-              else DequantizeInt8Row(weight.int8 + offset, weight.scales[from + r], tile + r * width, width);
-            }
-            cblas_sgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, rows, width, count, 1.0f, x + from, in, tile, width,
-                        from == 0 ? 0.0f : 1.0f, y + col, out);
-          }
-        });
-      } else {
-        for (int from = 0; from < in; from += chunk) {
-          int count = std::min(chunk, in - from);
-          Widen(weight.fp16, weight.int8, weight.scales, out, from, count, w);
-          cblas_sgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, rows, out, count, 1.0f, x + from, in, w, out,
-                      from == 0 ? 0.0f : 1.0f, y, out);
-        }
+      for (int from = 0; from < in; from += chunk) {
+        int count = std::min(chunk, in - from);
+        Widen(weight.fp16, weight.int8, weight.scales, out, from, count, w);
+        cblas_sgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, rows, out, count, 1.0f, x + from, in, w, out,
+                    from == 0 ? 0.0f : 1.0f, y, out);
       }
       for (int b = 0; b < rows; b++) {
         vDSP_vadd(y + static_cast<size_t>(b) * out, 1, bias.data(), 1, y + static_cast<size_t>(b) * out, 1,
@@ -2033,7 +2012,6 @@ void SentenceModel::matMul(const float* x, int rows, const WeightMatrix& weight,
     }
   }
 #else
-  (void)split;
   (void)scratch;
 #endif
   constexpr int kBlock = 64;
@@ -2093,7 +2071,12 @@ void SentenceModel::assignSlots(Node* const* nodes, int rows, Cache& cache) cons
     const size_t slots = cache.slotCount;
     if (cache.keySlab.capacity() == 0) {
       const size_t capacity = cache.cancel && cache.cancel->checkpoint ? kPrefixBudget + kPrefixRows : kCacheSize + kRunRows;
-      const size_t initial = std::max(slots, capacity + static_cast<size_t>(context_));
+      size_t initial = std::max(slots, capacity + static_cast<size_t>(context_));
+#if defined(__linux__) || (defined(__APPLE__) && TARGET_OS_OSX)
+      // ScratchBuffer is mmap-backed here, so reserving extra virtual capacity costs no physical
+      // pages until touched and avoids 2x slab reallocation spikes on ambiguous sentences.
+      initial = std::max<size_t>(initial, 512);
+#endif
       cache.keySlab.reserve(initial * kvStride);
       cache.valueSlab.reserve(initial * kvStride);
       cache.outputSlab.reserve(initial * embd_);
@@ -2159,14 +2142,14 @@ bool SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
   buf.hidden.resize(static_cast<size_t>(rows) * 4 * e);
   buf.tokRow.resize(static_cast<size_t>(e));
   buf.weights.resize(static_cast<size_t>(context_));
-  std::vector<float>& x = buf.x;
-  std::vector<float>& a = buf.a;
+  ScratchBuffer<float>& x = buf.x;
+  ScratchBuffer<float>& a = buf.a;
   // QKV is dead before the feed-forward expansion. Attention consumes
   // QKV only, so it can overwrite the normalized input after projection.
-  std::vector<float>& qkv = buf.hidden;
-  std::vector<float>& attended = buf.a;
-  std::vector<float>& out = buf.out;
-  std::vector<float>& hidden = buf.hidden;
+  ScratchBuffer<float>& qkv = buf.hidden;
+  ScratchBuffer<float>& attended = buf.a;
+  ScratchBuffer<float>& out = buf.out;
+  ScratchBuffer<float>& hidden = buf.hidden;
   std::vector<float>& tokRow = buf.tokRow;
   assignSlots(nodes, rows, cache);
   for (int r = 0; r < rows; r++) {
@@ -2213,19 +2196,18 @@ bool SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
 
 #if PK_USE_APPLE_ACCELERATE
   std::vector<float>& weights = buf.weights;
-  std::vector<float> head(static_cast<size_t>(headSize));
+  float* head = tokRow.data();  // token embedding lookup is done; tokRow has embd_ >= headSize floats
   const size_t tileFloats =
       std::max(static_cast<size_t>(4) * e, std::min(static_cast<size_t>(4) * e * e, kAccelerateTileFloats));
   buf.widened.resize(tileFloats);
   ScratchBuffer<float>* scratch = &buf.widened;
-  const bool split = cache.cancel && cache.cancel->checkpoint;
   // Between the two feed-forward projections the widening tile is idle.
   // Small models can have a tile shorter than the batch, so use slices.
   auto& geluInner = buf.widened;
   for (int l = 0; l < layers_; l++) {
     const Layer& layer = blocks_[l];
     LayerNorm(x.data(), rows, e, layer.ln1w, layer.ln1b, a.data());
-    matMul(a.data(), rows, layer.attnW, layer.attnB, qkv.data(), scratch, split);
+    matMul(a.data(), rows, layer.attnW, layer.attnB, qkv.data(), scratch);
     for (int r = 0; r < rows; r++) {
       const size_t kvBase = static_cast<size_t>(nodes[r]->slot) * kvStride + static_cast<size_t>(l) * e;
       std::memcpy(keySlab + kvBase, &qkv[static_cast<size_t>(r) * 3 * e + e], static_cast<size_t>(e) * sizeof(float));
@@ -2254,15 +2236,15 @@ bool SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
           float weight = weights[k] * invSum;
           const uint16_t* vh = valueSlab + static_cast<size_t>(at->slot) * kvStride + static_cast<size_t>(l) * e +
                                static_cast<size_t>(h) * headSize;
-          WidenFp16Row(vh, head.data(), headSize);
-          AddScaled(o, head.data(), weight, headSize);
+          WidenFp16Row(vh, head, headSize);
+          AddScaled(o, head, weight, headSize);
         }
       }
     }
-    matMul(attended.data(), rows, layer.projW, layer.projB, out.data(), scratch, split);
+    matMul(attended.data(), rows, layer.projW, layer.projB, out.data(), scratch);
     for (size_t i = 0; i < xSize; i++) x[i] += out[i];
     LayerNorm(x.data(), rows, e, layer.ln2w, layer.ln2b, a.data());
-    matMul(a.data(), rows, layer.fcW, layer.fcB, hidden.data(), scratch, split);
+    matMul(a.data(), rows, layer.fcW, layer.fcB, hidden.data(), scratch);
     for (size_t offset = 0; offset < hidden.size(); offset += geluInner.size()) {
       const int hCount = static_cast<int>(std::min(geluInner.size(), hidden.size() - offset));
       float* values = hidden.data() + offset;
@@ -2273,7 +2255,7 @@ bool SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
       vvtanhf(geluInner.data(), geluInner.data(), &hCount);
       for (int i = 0; i < hCount; i++) values[i] = 0.5f * values[i] * (1.0f + geluInner[i]);
     }
-    matMul(hidden.data(), rows, layer.fcProjW, layer.fcProjB, out.data(), scratch, split);
+    matMul(hidden.data(), rows, layer.fcProjW, layer.fcProjB, out.data(), scratch);
     for (size_t i = 0; i < xSize; i++) x[i] += out[i];
 #if !PK_KEEP_COMPOSITION_PAGES
     layerPages(layer, [&](size_t from, size_t length) { pages_.release(from, length); });
@@ -2297,8 +2279,8 @@ bool SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
   float* all = logitsSize <= hidden.size() ? hidden.data() : buf.all.data();
   std::vector<double> rowMax(static_cast<size_t>(rows), -std::numeric_limits<double>::infinity());
   std::vector<double> rowSum(static_cast<size_t>(rows), 0.0);
-  std::vector<float> shifted(static_cast<size_t>(logitChunk));
-  std::vector<float> exps(static_cast<size_t>(logitChunk));
+  std::array<float, kLogitChunk> shifted;
+  std::array<float, kLogitChunk> exps;
   for (int from = 0; from < vocab_; from += logitChunk) {
     const int count = std::min(logitChunk, vocab_ - from);
     matMulTransposedSlice(a.data(), rows, tokenEmbedding_, from, count, all, scratch);

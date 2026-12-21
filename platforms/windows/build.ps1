@@ -180,7 +180,7 @@ if ($RefineReplay) {
       } catch [IO.IOException] {
         # Child exited before draining stdin; report stderr and exit code below.
       }
-      $copy.GetAwaiter().GetResult()
+      [void]$copy.GetAwaiter().GetResult()
       $errText = $errTask.GetAwaiter().GetResult()
       $proc.WaitForExit()
       if ($errText) { Write-Host $errText.TrimEnd() }
