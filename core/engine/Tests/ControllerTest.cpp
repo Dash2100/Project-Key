@@ -2119,7 +2119,7 @@ int main(int argc, char** argv) {
     assert(!client.marked.empty());
     EscapeAll(controller, client);
     // The cursor goes back into a word, which shows as its kana to give it a place, and the list starts at it, as
-    // in 中. From the first word of an open list, Left leaves the list with the cursor a reading back.
+    // in 中. Once inside the candidate box, Left and Right move within the candidate box instead of leaving it.
     Type(controller, "minamikurihashi");
     for (int i = 0; i < 4; i++) assert(controller.handleKey(Special(ProjectKey::Key::kLeft)));
     assert(client.marked == "みなみくりはし" && client.caret == 3);
@@ -2131,8 +2131,37 @@ int main(int argc, char** argv) {
     }
     EscapeAll(controller, client);
     Type(controller, "minamikurihashi ");
+    assert(client.panelVisible && client.panel.selection == 0);
     assert(controller.handleKey(Special(ProjectKey::Key::kLeft)));
-    assert((!client.panelVisible || client.panel.rows.empty()) && client.marked == "みなみくりはし" && client.caret == 6);
+    assert(client.panelVisible && !client.panel.rows.empty() && client.panel.selection == 0);
+    EscapeAll(controller, client);
+    // In both folded and expanded grids, Left and Right move within the candidate box without exiting.
+    Type(controller, "kyou ");
+    assert(client.panelVisible && client.panel.selection == 0);
+    assert(controller.handleKey(Special(ProjectKey::Key::kLeft)));
+    assert(client.panelVisible && client.panel.selection == 0);
+    assert(controller.handleKey(Special(ProjectKey::Key::kRight)));
+    assert(client.panelVisible && client.panel.selection == 1);
+    assert(controller.handleKey(Special(ProjectKey::Key::kDown)) && client.panel.rows.size() > 1);
+    assert(controller.handleKey(Special(ProjectKey::Key::kDown)) && client.panel.selectedRow == 1);
+    int col = client.panel.selection;
+    assert(col > 0);
+    assert(controller.handleKey(Special(ProjectKey::Key::kLeft)));
+    assert(client.panelVisible && client.panel.selectedRow == 1 && client.panel.selection == col - 1);
+    assert(controller.handleKey(Special(ProjectKey::Key::kRight)));
+    assert(client.panelVisible && client.panel.selectedRow == 1 && client.panel.selection == col);
+    EscapeAll(controller, client);
+    // Tab / Shift+Tab switch segments without leaving the candidate box.
+    Type(controller, "kyouhaiitenkidesune ");
+    assert(client.panelVisible);
+    assert(controller.handleKey(Special(ProjectKey::Key::kTab)) && client.panelVisible);
+    auto firstSegmentCandidates = controller.candidates();
+    assert(controller.handleKey(Special(ProjectKey::Key::kTab)) && client.panelVisible);
+    assert(controller.candidates() != firstSegmentCandidates);
+    KeyEvent shiftTab = Special(ProjectKey::Key::kTab);
+    shiftTab.shift = true;
+    assert(controller.handleKey(shiftTab) && client.panelVisible);
+    assert(controller.candidates() == firstSegmentCandidates);
     EscapeAll(controller, client);
     // Shorter words from the same start follow the span's own, as in 中, and picking one goes on to the rest:
     // 南 of みなみくりはし, then くりはし's words.
@@ -2281,6 +2310,10 @@ int main(int argc, char** argv) {
         assert(kanji.text() == "感じを書く");
         kanji.setSentenceModel(sentences);
         assert(kanji.text() == "漢字を書く");
+        // Explicitly choosing one segment keeps it pinned without disabling reranking for the rest.
+        auto tail = kanji.segments().back();
+        assert(kanji.choose(tail, tail.text));
+        assert(kanji.text() == "漢字を書く" && kanji.segments().back().chosen);
       }
       assert(context.lookup("と-う-き-ょ-う", "東京").names & 2);
       assert(context.lookup("た-な-か", "田中").names & 1);

@@ -92,37 +92,41 @@ bool Controller::handleJapaneseConversion(const KeyEvent& event) {
     refresh();
     return true;
   }
-  if (event.key != Key::kLeft && event.key != Key::kRight) return false;
+  // Tab / Shift+Tab switch segments without leaving the candidate box; ←/→ stay inside the candidate box.
+  if (event.key == Key::kTab) {
+    auto current = activeSegment();
+    const auto& segments = kana->segments();
+    if (!current || segments.empty()) return true;
+    std::optional<size_t> next;
+    if (event.shift) {
+      for (const auto& segment : segments) {
+        if (segment.start < current->start) next = segment.start;
+      }
+      if (!next && segments.back().start != current->start) next = segments.back().start;
+    } else {
+      size_t end = current->start + current->length;
+      for (const auto& segment : segments) {
+        if (segment.start >= end) {
+          next = segment.start;
+          break;
+        }
+      }
+      if (!next && segments.front().start != current->start) next = segments.front().start;
+    }
+    if (next) startChoosingAt(*next);
+    return true;
+  }
+  if (!event.shift || (event.key != Key::kLeft && event.key != Key::kRight)) return false;
   bool right = event.key == Key::kRight;
   auto current = activeSegment();
   if (!current) return true;
-  if (event.shift) {
-    size_t end = current->start + current->length;
-    while (right ? end < kana->readingCount() : end > current->start + 1) {
-      if (right) ++end;
-      else --end;
-      if (kana->conversionSpan(current->start, end)) {
-        openListAt(current->start, true, "", end);
-        break;
-      }
-    }
-  } else {
-    std::optional<size_t> next;
-    for (const auto& segment : kana->segments()) {
-      if (right && segment.start > current->start) {
-        next = segment.start;
-        break;
-      }
-      if (!right && segment.start < current->start) next = segment.start;
-    }
-    if (next) {
-      startChoosingAt(*next);
-    } else if (!right) {  // nothing before: the list goes, and the cursor back into the text
-      choosing_ = expanded_ = false;
-      size_t at = std::min(composer_->cursor(), current->start + current->length);
-      composer_->setCursor(at ? at - 1 : 0);
-      cursorMoved_ = true;
-      refresh();
+  size_t end = current->start + current->length;
+  while (right ? end < kana->readingCount() : end > current->start + 1) {
+    if (right) ++end;
+    else --end;
+    if (kana->conversionSpan(current->start, end)) {
+      openListAt(current->start, true, "", end);
+      break;
     }
   }
   return true;
