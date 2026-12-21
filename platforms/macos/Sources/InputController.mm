@@ -862,9 +862,10 @@ class ClientAdapter : public ProjectKey::Client {
     deferredRetried_ = false;
   }
 
+  // An unreadable identifier is not kept, so the next event can recover from a transient XPC failure.
   void cacheBundleId(NSString *resolved) {
-    bundleId = resolved;
-    hasBundleId = true;
+    bundleId = resolved.length ? resolved : nil;
+    hasBundleId = bundleId != nil;
   }
 
   void insertText(const std::string &text) override {
@@ -1418,8 +1419,19 @@ static bool BrowserClient(NSString *bundle) {
 }
 
 - (NSString *)syncContextPolicy:(id)client {
-  NSString *bundleId = SafeBundleIdentifier(client);
-  _client->cacheBundleId(bundleId);
+  return [self syncContextPolicy:client refreshBundle:NO];
+}
+
+// An IMK client keeps its app for its lifetime, so its bundle identifier (a synchronous XPC call) is read
+// once per client and on activation. Secure input is still checked on every call.
+- (NSString *)syncContextPolicy:(id)client refreshBundle:(BOOL)refreshBundle {
+  NSString *bundleId;
+  if (!refreshBundle && client == _client->client && _client->hasBundleId) {
+    bundleId = _client->bundleId;
+  } else {
+    bundleId = SafeBundleIdentifier(client);
+    if (client == _client->client) _client->cacheBundleId(bundleId);
+  }
   bool sensitive = IsSensitiveContext(bundleId);
   bool wasEnabled = _controller->personalEnabled();
   _controller->setPersonalEnabled(!sensitive);
@@ -1462,7 +1474,7 @@ static bool BrowserClient(NSString *bundle) {
   // deactivateServer:; clear any leftover composition/choosing state so keys are never eaten.
   _client->clearMarked();
   _controller->reset();
-  NSString *bundleId = [self syncContextPolicy:sender];
+  NSString *bundleId = [self syncContextPolicy:sender refreshBundle:YES];
   if (!_controller->personalEnabled()) _reading.reset();
   ProjectKey::DiagLog::Shared().record(ProjectKey::DiagEvent::kActivate, bundleId.UTF8String ?: "");
   _controller->setApp(bundleId.UTF8String ?: "");
@@ -1531,6 +1543,19 @@ static bool BrowserClient(NSString *bundle) {
   if (_hasServer) [super inputControllerWillClose];
 }
 
+// The current mode, worded as the Windows language bar tooltip words it.
+static NSString *MenuModeStatusTitle(const ProjectKey::Environment &env, int language) {
+  const char *mode = ProjectKey::EnglishModeActive(env)    ? "英文"
+                     : ProjectKey::JapaneseModeActive(env) ? "日文"
+                     : ProjectKey::WritesSimplified(env)   ? "簡體中文"
+                                                           : "繁體中文";
+  std::string title = Interface::Translate(mode, language);
+  if (env.settings->flag(ProjectKey::Setting::kFullWidthToggle)) {
+    title += std::string(" · ") + Interface::Translate(env.fullWidth ? "全形" : "半形", language);
+  }
+  return @(title.c_str());
+}
+
 // The input method menu (InputMenu.h): each command's action.
 static SEL MenuAction(ProjectKey::MenuCommand command) {
   switch (command) {
@@ -1553,6 +1578,9 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
   NSInteger choice = [PKDefaults() integerForKey:@"InterfaceLanguage"];
   NSString *locale = NSLocale.preferredLanguages.firstObject;
   int language = choice ? (int)choice - 1 : [locale hasPrefix:@"ja"] ? 3 : ![locale hasPrefix:@"zh"] ? 2 : [locale containsString:@"Hans"] ? 1 : 0;
+  NSMenuItem *status = [menu addItemWithTitle:MenuModeStatusTitle(SharedEnvironment(), language) action:nil keyEquivalent:@""];
+  status.enabled = NO;
+  [menu addItem:NSMenuItem.separatorItem];
   for (const ProjectKey::MenuItem &item : ProjectKey::InputMenu(ProjectKey::SwitchesScript(settings),
                                                                 ProjectKey::WritesSimplified(SharedEnvironment()), SharedEnvironment().fullWidth, release,
                                                                 settings.flag(ProjectKey::Setting::kFullWidthToggle), /*keyboardOffered=*/true,
