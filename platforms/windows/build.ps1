@@ -152,7 +152,46 @@ foreach ($test in $tests) {
 if ($RefineReplay) {
   $replayObjects = @(Compile 'refinereplay' @("$Core\Tests\RefineReplay.cpp"))
   Invoke-Native link.exe @LinkFlags "/OUT:$Obj\RefineReplay.exe" @replayObjects "$Obj\engine.lib" psapi.lib
-  Invoke-Native uv run --no-project --python 3.12 "$PSScriptRoot\..\..\tools\fair-eval\refine-replay.py" "$Obj\RefineReplay.exe"
+  $replayDir = Join-Path $Obj 'refinereplay'
+  $sample = Join-Path $replayDir 'sample.keys'
+  $replayTool = "$PSScriptRoot\..\..\tools\fair-eval\refine-replay.py"
+  Invoke-Native uv run --no-project --python 3.12 $replayTool sample $sample
+  $sampleBytes = [IO.File]::ReadAllBytes($sample)
+  $outputs = @()
+  foreach ($mode in 'sync', 'strict', 'wide') {
+    Write-Host "RefineReplay $mode"
+    $outFile = Join-Path $replayDir "$mode.tsv"
+    $psi = [Diagnostics.ProcessStartInfo]::new("$Obj\RefineReplay.exe")
+    $psi.ArgumentList.Add("$Trained\data.txt")
+    $psi.ArgumentList.Add("$Trained\bigram.bin")
+    $psi.ArgumentList.Add($mode)
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardInput = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $proc = [Diagnostics.Process]::Start($psi)
+    $outStream = [IO.File]::Create($outFile)
+    try {
+      $copy = $proc.StandardOutput.BaseStream.CopyToAsync($outStream)
+      $errTask = $proc.StandardError.ReadToEndAsync()
+      try {
+        $proc.StandardInput.BaseStream.Write($sampleBytes, 0, $sampleBytes.Length)
+        $proc.StandardInput.Close()
+      } catch [IO.IOException] {
+        # Child exited before draining stdin; report stderr and exit code below.
+      }
+      $copy.GetAwaiter().GetResult()
+      $errText = $errTask.GetAwaiter().GetResult()
+      $proc.WaitForExit()
+      if ($errText) { Write-Host $errText.TrimEnd() }
+      if ($proc.ExitCode -ne 0) { throw "RefineReplay $mode exited with $($proc.ExitCode)" }
+    } finally {
+      $outStream.Dispose()
+      $proc.Dispose()
+    }
+    $outputs += $outFile
+  }
+  Invoke-Native uv run --no-project --python 3.12 $replayTool verify @outputs
 }
 $commonObjects = @(Compile 'common' @("$PSScriptRoot\Sources\Common\Layout.cpp", "$PSScriptRoot\Sources\Common\Win.cpp"))
 $SystemLibs = @('ole32.lib', 'oleaut32.lib', 'uuid.lib', 'advapi32.lib', 'user32.lib', 'gdi32.lib', 'shell32.lib', 'dwrite.lib', 'd2d1.lib',

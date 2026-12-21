@@ -1096,6 +1096,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice, const CancelToken* c
 #ifdef __linux__
         // The walk is complete. Avoid retaining the dictionary and model working sets together.
         if (cancel && cancel->checkpoint) {
+          FileReads::DropCache();
           if (lexicon_) lexicon_->releasePages();
           if (bigram_) bigram_->releasePages();
           if (chars_) chars_->releasePages();

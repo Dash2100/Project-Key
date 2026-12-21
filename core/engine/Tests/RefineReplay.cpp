@@ -87,7 +87,8 @@ int main(int argc, char** argv) {
   const bool mixed = argc > 4;
   if (mode == "wide") SentenceModel::SetWorkerStart(nullptr, true);
   std::string dir = argv[2];
-  dir = dir.substr(0, dir.find_last_of("/\\") + 1);
+  const size_t slash = dir.find_last_of("/\\");
+  dir.resize(slash == std::string::npos ? 0 : slash + 1);
   auto lm = std::make_shared<Lexicon>();
   lm->loadLanguageModel(argv[1]);
   auto bigram = std::make_shared<Bigram>();
