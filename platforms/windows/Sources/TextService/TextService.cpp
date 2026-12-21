@@ -666,6 +666,7 @@ void TextService::finishReview(bool applied) {
     }
     return;
   }
+  const bool wasShowing = reviewing_;
   reviewWindow_ = nullptr;
   reviewAnchor_ = {};
   reviewing_ = false;
@@ -679,7 +680,7 @@ void TextService::finishReview(bool applied) {
   }
   reviewCookie_ = TF_INVALID_COOKIE;
   auto reply = engine_.send({Protocol::Request::kFinishReview, {}, applied});
-  if (reply && !reply->operations.empty()) {
+  if (wasShowing || (reply && !reply->operations.empty())) {
     if (candidateList_) candidateList_->end(threadMgr_);
     hideWindows();
   }
@@ -734,7 +735,13 @@ bool TextService::checkReview(ITfContext* context, const std::string* replacemen
     if (replacement) {
       auto text = Widen(*replacement);
       if (text.empty() || text == actual) return;
-      const auto [prefix, suffix] = ChangedRange(actual, text);
+      auto [prefix, suffix] = ChangedRange(actual, text);
+      // Chromium commits through the caret even when SetText ends earlier.
+      // Include the verified tail in both the range and the replacement there.
+      // Keep the minimal edit in rich-text hosts such as Word.
+      wchar_t windowClass[128]{};
+      if (suffix && GetClassNameW(GetAncestor(reviewWindow_, GA_ROOT), windowClass, 128) &&
+          std::wstring_view(windowClass).starts_with(L"Chrome_WidgetWin_")) suffix = 0;
       const LONG left = static_cast<LONG>(prefix), right = static_cast<LONG>(suffix);
       if ((left && (range->ShiftStart(cookie, left, &shifted, nullptr) != S_OK || shifted != left)) ||
           (right && (range->ShiftEnd(cookie, -right, &shifted, nullptr) != S_OK || shifted != -right))) return;
