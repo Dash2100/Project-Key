@@ -758,7 +758,7 @@ void TextService::keyDown(ITfContext* context, WPARAM wParam, LPARAM lParam, BOO
   bool repeat = (lParam & (1 << 30)) != 0;
   UINT vk = ResolveEventVk(wParam, lParam);
   if (!repeat) refreshDictationConfig();
-  if (reviewWindow_ && (!reviewEnabled_ || wParam == VK_CAPITAL || wParam == VK_CONTROL ||
+  if (reviewWindow_ && (!reviewEnabled_ || wParam == VK_CAPITAL || (wParam == VK_CONTROL && !reviewing_) ||
                         wParam == VK_MENU || wParam == VK_LWIN || wParam == VK_RWIN)) finishReview();
   if (!keyHook_ && !IsSettingsRecording()) {
     if (dictationEnabled_) {
@@ -834,7 +834,9 @@ void TextService::keyDown(ITfContext* context, WPARAM wParam, LPARAM lParam, BOO
                       key.key == Key::kLeft || key.key == Key::kRight || key.key == Key::kUp || key.key == Key::kDown ||
                       (key.key == Key::kCharacter && key.characters.size() == 1 &&
                        key.characters[0] >= '1' && key.characters[0] <= '6');
-    if (!key.control && !key.alt && !key.win && (shortcut || (reviewing_ && navigation)) && checkReview(context)) {
+    bool switchWord = reviewing_ && key.control && !key.shift && (key.key == Key::kLeft || key.key == Key::kRight);
+    bool reviewKey = !key.control && (shortcut || (reviewing_ && navigation));
+    if (!key.alt && !key.win && (switchWord || reviewKey) && checkReview(context)) {
       if (shortcut && repeat && reviewing_) {
         *eaten = TRUE;  // holding the shortcut must not delete the original
         return;
