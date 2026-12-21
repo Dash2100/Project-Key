@@ -3939,17 +3939,30 @@ int main(int argc, char** argv) {
     Type(input, "qwer7");
     assert(app.marked.starts_with("qwer"));
     EscapeAll(input, app);
-    Type(input, "yth");
-    assert(app.marked == "ㄘ");
-    assert(input.handleKey(Special(ProjectKey::Key::kTab)));
-    assert(app.committed == "yth");
+    for (auto [keys, marked] : std::vector<std::pair<std::string, std::string>>{
+             {"yt", "ㄔ"}, {"yth", "ㄘ"}, {"ythnb", "ythnb"}}) {
+      app.committed.clear();
+      Type(input, keys);
+      assert(app.marked == marked);
+      assert(input.handleKey(Special(ProjectKey::Key::kTab)));
+      assert(app.committed == keys && app.marked.empty());
+    }
 
     for (auto setting : {Setting::kMixedInput, Setting::kZhuyinToEnglish, Setting::kAbbreviated, Setting::kOmitTones}) {
       prefs.set(setting, setting == Setting::kAbbreviated || setting == Setting::kOmitTones);
       FakeClient other;
       Controller guarded(local, other);
       Type(guarded, "ythnb");
-      assert(other.marked != "ythnb");
+      // Compare with the same mode without inline English.
+      MemorySettings baseline = prefs;
+      baseline.set(Setting::kMixedInput, 0);
+      Environment reference;
+      reference.settings = &baseline;
+      reference.lm = env.lm;
+      FakeClient expected;
+      Controller plain(reference, expected);
+      Type(plain, "ythnb");
+      assert(!other.marked.empty() && other.marked == expected.marked && other.marked != "ythnb");
       prefs.remove(setting);
     }
   }
