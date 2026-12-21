@@ -2023,14 +2023,20 @@ int main(int argc, char** argv) {
   TapShift(controller);
   assert(HasSuffix(client.committed, "ji3") && client.marked.empty() && !controller.englishMode());
   EscapeAll(controller, client);
-  // Turned off in settings: no inline English and no Tab preview, Tab sends the sentence as usual.
+  // While MixedInput is on, inline English stays active even if ZhuyinToEnglish was turned off earlier.
   settings.set(Setting::kZhuyinToEnglish, 0);
+  Type(controller, "hello");
+  assert(client.marked == "hello");
+  EscapeAll(controller, client);
+  // Both MixedInput and ZhuyinToEnglish off: no inline English and no Tab preview, Tab sends the sentence as usual.
+  settings.set(Setting::kMixedInput, 0);
   Type(controller, "hello");
   assert(client.marked != "hello");
   assert(!client.panelVisible || client.panel.replacedText.empty());
   assert(controller.handleKey(Special(ProjectKey::Key::kTab)) && client.marked.empty());
   assert(!HasSuffix(client.committed, "hello"));
   EscapeAll(controller, client);
+  settings.remove(Setting::kMixedInput);
   settings.remove(Setting::kZhuyinToEnglish);
   // A capital typed with Shift begins the word: H then "ello" shows "ello" inline, and Tab switches to 英.
   assert(!controller.handleKey(Shifted("H")));
@@ -4010,7 +4016,7 @@ int main(int argc, char** argv) {
       assert(app.committed == keys && app.marked.empty());
     }
 
-    for (auto setting : {Setting::kMixedInput, Setting::kZhuyinToEnglish, Setting::kAbbreviated, Setting::kOmitTones}) {
+    for (auto setting : {Setting::kMixedInput, Setting::kAbbreviated, Setting::kOmitTones}) {
       prefs.set(setting, setting == Setting::kAbbreviated || setting == Setting::kOmitTones);
       FakeClient other;
       Controller guarded(local, other);

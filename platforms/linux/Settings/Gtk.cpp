@@ -148,6 +148,12 @@ void RefreshEnabled(Gated* gated) {
   for (const auto& [row, widget] : gated->rows) {
     gtk_widget_set_sensitive(widget, RowEnabled(*row, value));
     if (row->kind == Row::kToggle || row->kind == Row::kChoice) gtk_widget_set_visible(widget, ShowRow(*row, value));
+    if (row->kind == Row::kToggle && row->key && strcmp(row->key, "ZhuyinToEnglish") == 0) {
+      if (const char* detail = RowDetail(*row, value)) {
+        g_object_set_data_full(G_OBJECT(widget), "source-subtitle", g_strdup(detail), g_free);
+        adw_action_row_set_subtitle(ADW_ACTION_ROW(widget), Interface::Tr(detail));
+      }
+    }
   }
 }
 

@@ -129,9 +129,9 @@ void Controller::makeComposer() {
   bool fuzzy = env_.settings->flag(Setting::kFuzzySounds);
   bool rememberChoices = !privateJapanese() && env_.settings->flag(Setting::kRememberChoices);
   bool openWord = !single && env_.settings->get(Setting::kReturnAction) == 1;
-  bool zhuyinToEnglish = !single && env_.settings->flag(Setting::kZhuyinToEnglish);
-  bool englishPhraseFirst = zhuyinToEnglish && env_.settings->flag(Setting::kEnglishPhraseFirst);
   bool mixedInput = !single && env_.settings->flag(Setting::kMixedInput);
+  bool zhuyinToEnglish = !single && (mixedInput || env_.settings->flag(Setting::kZhuyinToEnglish));
+  bool englishPhraseFirst = zhuyinToEnglish && env_.settings->flag(Setting::kEnglishPhraseFirst);
   if (!ChineseOn(*env_.settings)) loadJapanese(/*pairs=*/true);  // 日 alone: what is typed from the start
   int japanese = JapaneseModeActive(env_) ? env_.settings->get(Setting::kJapanese) : 0;
   if (!env_.settings->flag(Setting::kFullWidthToggle)) env_.fullWidth = false;  // turned off while it was on
@@ -811,7 +811,7 @@ bool Controller::handleComposing(const KeyEvent& event) {
       (event.key == Key::kSpace || (event.key == Key::kTab && (!event.shift || roman_.literal)) ||
        (event.key == Key::kReturn && env_.settings->get(Setting::kReturnAction) == 1))) {
     bool english = event.key == Key::kTab && !event.shift && roman_.known &&
-                   env_.settings->flag(Setting::kZhuyinToEnglish) && env_.settings->flag(Setting::kEnglishMode) &&
+                   (spec_.mixedInput || env_.settings->flag(Setting::kZhuyinToEnglish)) && env_.settings->flag(Setting::kEnglishMode) &&
                    env_.settings->flag(Setting::kTabSwitchesMode) &&
                    roman_.offers.front().find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-") == std::string::npos;
     sendRoman(roman_.offers.front());
