@@ -27,7 +27,6 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "corpus-evaluator"))
 sys.dont_write_bytecode = True
 import annotate as mcb  # noqa: E402  (tools/corpus-evaluator/annotate.py)
-import moe  # noqa: E402
 
 MAX_WORD = 8
 
@@ -174,6 +173,8 @@ def write_testset(path, rows, zhuyin):
 
 
 def main():
+    import moe
+
     p = argparse.ArgumentParser()
     p.add_argument("mode", choices=["propose", "agree", "apply"])
     p.add_argument("rows", type=Path)
