@@ -198,9 +198,9 @@ bool Controller::handleCorrection(const KeyEvent& event) {
     selection_ = firstRow_ = 0;
     expanded_ = false;
     const auto& item = corrections_.front();
-    notice_ = "修正讀音　原音 " + item.original;
+    notice_ = "原音 " + item.original;
     if (segment->length > 1)
-      notice_ += "　" + std::string(vertical ? "←→" : "↑↓") + " 切換音節 " +
+      notice_ += "　" + std::string(vertical ? "←→" : "↑↓") + " 音節 " +
                  std::to_string(item.at - segment->start + 1) + "/" + std::to_string(segment->length);
   } else if (event.key == previous || event.key == next) {
     int count = static_cast<int>(candidates_.size());
