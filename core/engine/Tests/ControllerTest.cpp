@@ -4746,6 +4746,35 @@ int main(int argc, char** argv) {
     strict.refine();
     strict.refine(/*synchronous=*/true);
     assert(!strict.pollRefine() && strictClient.marked == "候選自");
+
+    // Neither a non-ASCII literal (e.g. ü) nor another connection's synchronous fallback may block on an unrelated job.
+    FakeClient nonBlockClient;
+    Controller nonBlock(background, nonBlockClient, false);
+    nonBlock.setDeferredRerank(true);
+    nonBlock.requireSettledRefine(/*incremental=*/true);
+    Type(nonBlock, "c.4vm03y4");
+    assert(nonBlockClient.marked == "候選字");
+    std::promise<void> otherStarted, otherRelease;
+    int otherOwner = 0;
+    auto otherTicket = background.refines->submit(
+        [&](const CancelToken&) {
+          otherStarted.set_value();
+          assert(otherRelease.get_future().wait_for(std::chrono::seconds(5)) == std::future_status::ready);
+          return RefineCoordinator::Apply{};
+        },
+        {}, false, &otherOwner);
+    otherStarted.get_future().wait();
+    // Synchronous fallback on `nonBlock` does not wait for `otherOwner`'s running job or cancel it.
+    nonBlock.refine(/*synchronous=*/true);
+    assert(nonBlockClient.marked == "候選自" && background.refines->current(otherTicket));
+    // Non-ASCII character inserts directly into the composition without settling on the blocked worker.
+    KeyEvent umlaut;
+    umlaut.key = ProjectKey::Key::kCharacter;
+    umlaut.characters = "ü";
+    assert(nonBlock.handleKey(umlaut));
+    assert(nonBlockClient.marked == "候選字ü" && nonBlock.refinePending() && background.refines->current(otherTicket));
+    otherRelease.set_value();
+    settle();
   }
   // With digit picking, the row shown while typing is numbered and a digit takes its word; a digit
   // with nothing composed is the app's.

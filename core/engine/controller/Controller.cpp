@@ -20,6 +20,8 @@ namespace {
 
 // How long a key that sends the composition waits for its background rerank, past which it sends the text as shown.
 constexpr std::chrono::milliseconds kRefineJoinLimit{30};
+// Hard ceiling for requireSettledRefine_ past kRefineJoinLimit, staying well below a front end's IPC timeout (2000 ms on Windows).
+constexpr std::chrono::milliseconds kSettledRefineLimit{500};
 
 // Keys that delete, cancel or move the cursor, sending nothing: they act on the composition as shown, and drop
 // its background rerank rather than wait for it.
@@ -467,7 +469,7 @@ void Controller::refine(bool synchronous) {
   if (!synchronous && env_.refines->background() && (refining() || submitRefine())) return;
   if (synchronous && env_.refines->background()) {
     dropRefine();  // A legacy client must not cancel another connection.
-    env_.refines->waitIdle();
+    env_.refines->waitOwner(this);  // Only wait if this controller's own refiner is still running on the worker.
   }
   const bool pending = composer_->refinePending();
   const std::vector<Segment> shown = composer_->segments();
@@ -486,7 +488,7 @@ bool Controller::submitRefine() {
   IComposer::RefineJob job = composer_->refineJob();
   if (!job) return false;
   refineGeneration_ = env_.refines->submit(
-      std::move(job), [this](RefineCoordinator::Apply apply) { onRefineReady(std::move(apply)); }, incrementalRefine_);
+      std::move(job), [this](RefineCoordinator::Apply apply) { onRefineReady(std::move(apply)); }, incrementalRefine_, this);
   return true;
 }
 
@@ -510,14 +512,18 @@ bool Controller::settleRefine() {
     const auto limit = keyDeadline_ ? std::max(*keyDeadline_, now) - now : std::chrono::steady_clock::duration(kRefineJoinLimit);
     if (RefineCoordinator::Apply apply = env_.refines->join(generation, limit)) return apply();
     if (requireSettledRefine_) {
-      // Keep the valid result past the deadline instead of decoding the same sentence twice.
-      env_.refines->waitIdle();
-      if (auto apply = env_.refines->join(generation, std::chrono::steady_clock::duration::zero())) return apply();
-      return composer_->refine();
+      // Keep the valid result past kRefineJoinLimit instead of decoding the same sentence twice,
+      // while staying well within a front end's IPC reply deadline.
+      if (auto apply = env_.refines->join(generation, kSettledRefineLimit)) return apply();
+      if (!env_.refines->current(generation)) {
+        env_.refines->waitOwner(this);
+        return composer_->refine();
+      }
     }
     env_.refines->drop(generation);
     return false;
   }
+  env_.refines->waitOwner(this);
   return composer_->refine();  // nothing to rerank, or a composer that reranks only in refine()
 }
 
@@ -574,16 +580,17 @@ bool Controller::handleKeyEvent(const KeyEvent& original) {
     dictation_.interrupt();
     return lookupKey(original);
   }
-  // Let ordinary Zhuyin reading keys keep typing without stalling synchronously on a deferred sentence rerank.
+  // Let ordinary Zhuyin reading keys and non-ASCII literals keep typing without stalling on a deferred sentence rerank.
   auto defersRefine = [&]() {
     if (choosing_ || env_.englishMode || japanese_ || romanized() || associated_ || composer_->isEmpty() ||
-        original.control || original.alt || original.win || original.shift || original.numpad || original.dead) {
+        !corrections_.empty() || original.control || original.alt || original.win || original.numpad || original.dead) {
       return false;
     }
-    if (original.key == Key::kSpace) return composer_->hasPendingReading();
+    if (original.key == Key::kSpace) return !original.shift && composer_->hasPendingReading();
     if (original.key != Key::kCharacter) return false;
     char c = SingleCharacter(original);
-    return c >= 0x20 && c <= 0x7e && !digitsPick() && composer_->isReadingKey(c);
+    if (c < 0x20 || c > 0x7e) return !original.emojiList;  // Non-ASCII characters (e.g. ü) insert into the composition without committing.
+    return !original.shift && !digitsPick() && composer_->isReadingKey(c);
   };
   if (!env_.refines->background()) {
     if (!defersRefine()) refine();  // what the front end has not asked for yet: the key acts on the text as the sentence model has it
