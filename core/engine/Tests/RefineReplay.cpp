@@ -169,11 +169,7 @@ int main(int argc, char** argv) {
       KeyEvent event = KeyFor(key);
       event.shift = mixed && key >= 'A' && key <= 'Z';
       if (!controller.handleKey(event) && mixed) client.sent += key;
-      if (controller.refinePending()) {
-        const bool queued = controller.refining();
-        controller.refine();
-        if (!queued && mode == "wide") env.refines->waitForPrefix(controller.prefixTicket());
-      }
+      if (controller.refinePending()) controller.refineAfterKey();
       if (key == ' ' || key == '3' || key == '4' || key == '6' || key == '7') {
         tones.push_back(std::chrono::duration<double, std::milli>(Clock::now() - start).count());
       }

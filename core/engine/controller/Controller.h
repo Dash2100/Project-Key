@@ -120,6 +120,12 @@ class Controller {
   bool canRefine() const { return !choosing_ && refinePending(); }
   bool refinePending() const { return composer_->refinePending(); }
   void refine(bool synchronous = false);
+  // Only from a deferred callback. Pipe servers must release their lock before waiting.
+  void refineAfterKey() {
+    const bool queued = refining();
+    refine();
+    if (!queued) env_.refines->waitForPrefix(prefixTicket());
+  }
   // After the initial key reply, give a longer composition a chance to cache its
   // first batch before the next reading invalidates the speculative suffix.
   uint64_t prefixTicket() const { return incrementalRefine_ && refining() && composer_->cursor() >= 5 ? refineGeneration_ : 0; }

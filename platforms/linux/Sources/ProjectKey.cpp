@@ -79,6 +79,12 @@ namespace ProjectKey {
 
 namespace {
 
+bool PrefixRefineEnabled() {
+  static const char* value = std::getenv("PK_REFINE_PREFIX");
+  static const bool enabled = value && std::strcmp(value, "1") == 0;
+  return enabled;
+}
+
 constexpr char kConfigPath[] = "conf/projectkey.conf";
 constexpr uint64_t kFirstUpdateCheckUs = 60000000;  // a minute after Fcitx5 starts
 // Dictation's key is taken only where the speech model can run: built with llama.cpp.
@@ -463,6 +469,7 @@ class Session : public fcitx::InputContextProperty, public Client {
   using Dictate = std::function<bool(DictationStep, fcitx::InputContext&)>;
   Session(Environment& environment, fcitx::Instance* instance, Panel& panel, fcitx::InputContext& ic, const Dictate& dictate)
       : instance_(instance), panel_(panel), ic_(ic), dictate_(dictate), environment_(environment), controller(environment, *this) {
+    if (PrefixRefineEnabled()) controller.requireSettledRefine(/*incremental=*/true);
     controller.setDeferredRerank(true);  // keyEvent asks for the reranking once the key's preedit is out
   }
   ~Session() override { panel_.hide(ic_); }
@@ -1172,6 +1179,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
     environment_.appTypesUnhandledKeys = true;  // a key the engine does not filter reaches the app
     // The sentence reranks run in the background (Controller::refine), each result shown on the main loop, for the
     // session that asked last: deliver() hands it to its controller only while that is the newest rerank of all.
+    if (PrefixRefineEnabled()) SentenceModel::SetWorkerStart(nullptr, true);
     refineDispatcher_.attach(&instance_->eventLoop());
     environment_.refines->setPost([this] {
       refineDispatcher_.schedule([this] {
@@ -1410,7 +1418,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
           Session* refining = context->propertyFor(&factory_);
           Active active(refining);
           refining_ = context->watch();
-          refining->controller.refine();
+          refining->controller.refineAfterKey();
         }
         refined_.reset();
         return true;

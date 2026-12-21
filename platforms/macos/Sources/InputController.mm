@@ -1779,12 +1779,7 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
   dispatch_async(dispatch_get_main_queue(), ^{
     PKInputController *target = owner;
     if (!target || !target->_client->client) return;
-    auto &controller = *target->_controller;
-    const bool queued = controller.refining();
-    controller.refine();
-    if (!queued) {
-      SharedEnvironment().refines->waitForPrefix(controller.prefixTicket());
-    }
+    target->_controller->refineAfterKey();
   });
 }
 

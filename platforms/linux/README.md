@@ -51,3 +51,7 @@ sudo cmake --install platforms/linux/build     # 安裝到 /usr
 - **完整按鍵表**：見 [Wiki：完整按鍵表](https://github.com/KoukeNeko/Project-Key/wiki/Keybindings)
 - **設定、自訂詞與本機資料**：見 [Wiki：設定、隱私與本機資料](https://github.com/KoukeNeko/Project-Key/wiki/Settings-and-Privacy)
 - **架構與上下文模型**：見 [Wiki：架構與上下文模型](https://github.com/KoukeNeko/Project-Key/wiki/Architecture-and-Models)
+
+### 前綴重排實驗（預設關閉）
+
+在啟動 Fcitx5 的環境設定 `PK_REFINE_PREFIX=1`，重啟後生效。移除環境變數並重啟即可還原。實體鍵盤的延後回呼最多等 3.5 ms 讓背景模型保留一批前綴，可能延後下一鍵。Enter 會等完整重排結果。
