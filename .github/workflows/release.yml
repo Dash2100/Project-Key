@@ -284,7 +284,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: platforms/linux/publish-repos.sh
+          sparse-checkout: |
+            platforms/linux/publish-repos.sh
+            tools/update-site-downloads.py
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: gh-pages
@@ -311,15 +313,19 @@ jobs:
             gh release upload "$TAG" "$data" "$data.asc" --clobber --repo "$GITHUB_REPOSITORY"
           done
       - if: needs.version.outputs.prerelease != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets > assets.json
+          python3 tools/update-site-downloads.py site/index.html assets.json
           sudo apt-get update
           sudo apt-get install -y reprepro createrepo-c
           sh platforms/linux/publish-repos.sh in site
           cd site
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add apt rpm
-          git commit -m "Linux repositories for ${{ needs.version.outputs.version }}"
+          git add apt rpm index.html
+          git commit -m "Linux repositories and download links for ${{ needs.version.outputs.version }}"
           git push
   release:
     needs: [version, macos, windows, arch, linux-rpm-opensuse]
