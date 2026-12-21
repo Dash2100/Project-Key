@@ -85,6 +85,8 @@ reg.exe add HKCU\Software\ProjectKey /v BackgroundRefine /t REG_DWORD /d 0 /f
 
 結束時將兩個 DWORD 設回 0 並重啟。啟用 BackgroundRefine 時，至少有 8 個實體核心的機器會在背景推論批次達 16 列時使用最多 8 條執行緒，含呼叫者。較小批次仍上限 4 條。更多執行緒可能增加 CPU 用量。
 
+啟用後，延後的 refine 請求最多等 3.5 ms，讓較長組字的第一批模型前綴留在快取中。這段時間計入 service_ms，可能增加下一鍵的排隊時間。初次按鍵回覆和後續輪詢都不等這批前綴。
+
 核心回放工具 RefineReplay 的 `sync` 是同步基準，`strict` 是原本最多 4 條執行緒的背景模式，`wide` 是本實驗。三者都不涵蓋 TSF 訊息佇列與繪製。每行輸入一串標準注音鍵，保留代表一聲的行尾空白。混打回放將 MixedInput.tsv 第一欄的分段記號 `|` 移除，略過註解，另傳 `core/data` 載入英文與混打詞庫並關閉簡拼。加上候選記錄檔名時，會等重排完成再記錄末鍵的候選列，該輪不計入立即送出延遲。
 
 ```sh

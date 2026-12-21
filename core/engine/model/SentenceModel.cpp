@@ -14,7 +14,6 @@
 #include <numeric>
 #include <thread>
 
-
 #if defined(_WIN32)
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -35,6 +34,7 @@
 #if defined(__APPLE__) && !defined(PK_NO_ACCELERATE)
 #define ACCELERATE_NEW_LAPACK
 #include <Accelerate/Accelerate.h>
+#include <dispatch/dispatch.h>
 #if defined(__aarch64__)
 #include <arm_neon.h>
 #endif
@@ -95,6 +95,14 @@ constexpr int kMaxContext = 4096;
 // Amortize per-layer page population and barriers across more prefixes
 // on Linux x86 without increasing the cache eviction threshold.
 constexpr size_t kCacheSlack = 32;
+// Keep one context of hot prefixes for incremental reads. makeRoom protects
+// every ancestor still needed by a live branch, even beyond this target.
+#ifdef __APPLE__
+constexpr size_t kPrefixBudget = 80 + kCacheSlack;
+#else
+constexpr size_t kPrefixBudget = 64;
+#endif
+constexpr size_t kPrefixRows = 32;
 #if defined(__linux__) && defined(__x86_64__)
 constexpr size_t kRunRows = 64;
 #else
@@ -422,6 +430,7 @@ class Pool {
 struct CpuFeatures {
   bool avx2Fma = false;
   bool f16c = false;
+  bool avx512 = false;
 };
 
 const CpuFeatures& X86Features() {
@@ -440,8 +449,10 @@ const CpuFeatures& X86Features() {
       bool avx2 = (info7[1] & (1 << 5)) != 0;
       f.avx2Fma = osxsave && avx2 && fma;
       f.f16c = osxsave && f16c;
+      f.avx512 = osxsave && (_xgetbv(0) & 0xe6) == 0xe6 && (info7[1] & (1 << 16));
     }
 #elif defined(__GNUC__) || defined(__clang__)
+    f.avx512 = __builtin_cpu_supports("avx512f");
     f.avx2Fma = __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma");
     f.f16c = __builtin_cpu_supports("avx2") && __builtin_cpu_supports("f16c");
 #endif
@@ -724,12 +735,18 @@ PK_TARGET_F16C void MatMulBlockFp16Avx2(const float* PK_RESTRICT x, int rows, in
 }
 
 #if defined(__GNUC__) || defined(__clang__)
+#define PK_TARGET_512 __attribute__((target("avx512f")))
+#define PK_UNROLL _Pragma("GCC unroll 12")
+#else
+#define PK_TARGET_512 __declspec(noinline)
+#define PK_UNROLL
+#endif
 // Keep two vectors per prefix in the 32 ZMM registers. Share each widened weight
 // across up to twelve prefixes, without quantizing activations or regrouping sums.
 template <int R>
-__attribute__((target("avx512f"))) void Project32(const float* x, int in, int out, const int8_t* w,
-                                                 const float* bias, float* y) {
+PK_TARGET_512 void Project32(const float* x, int in, int out, const int8_t* w, const float* bias, float* y) {
   __m512 lo[R], hi[R];
+  PK_UNROLL
   for (int r = 0; r < R; ++r) {
     lo[r] = _mm512_loadu_ps(bias);
     hi[r] = _mm512_loadu_ps(bias + 16);
@@ -738,18 +755,19 @@ __attribute__((target("avx512f"))) void Project32(const float* x, int in, int ou
     const auto* q = reinterpret_cast<const __m128i*>(w + static_cast<size_t>(k) * out);
     const __m512 a = _mm512_cvtepi32_ps(_mm512_cvtepi8_epi32(_mm_loadu_si128(q)));
     const __m512 b = _mm512_cvtepi32_ps(_mm512_cvtepi8_epi32(_mm_loadu_si128(q + 1)));
+    PK_UNROLL
     for (int r = 0; r < R; ++r) {
       const __m512 v = _mm512_set1_ps(x[r * in + k]);
       lo[r] = _mm512_fmadd_ps(v, a, lo[r]);
       hi[r] = _mm512_fmadd_ps(v, b, hi[r]);
     }
   }
+  PK_UNROLL
   for (int r = 0; r < R; ++r) {
     _mm512_storeu_ps(y + r * out, lo[r]);
     _mm512_storeu_ps(y + r * out + 16, hi[r]);
   }
 }
-#endif
 
 template <int R>
 PK_TARGET_AVX2_FMA void MatMulStrip16Int8Avx2(const float* PK_RESTRICT x, int in, int out, const int8_t* PK_RESTRICT w,
@@ -907,23 +925,32 @@ PK_TARGET_AVX2_FMA void MatMulTransposedTileInt8Avx2(const float* PK_RESTRICT x,
   const float* xp[R];
   const int8_t* wp[V];
   __m256 acc[R][V];
+  PK_UNROLL
   for (int r = 0; r < R; r++) xp[r] = x + static_cast<size_t>(b0 + r) * in;
+  PK_UNROLL
   for (int v = 0; v < V; v++) wp[v] = w + static_cast<size_t>(v0 + v) * in;
+  PK_UNROLL
   for (int r = 0; r < R; r++) {
+    PK_UNROLL
     for (int v = 0; v < V; v++) acc[r][v] = _mm256_setzero_ps();
   }
   int k = 0;
   for (; k + 8 <= in; k += 8) {
     __m256 wv[V];
+    PK_UNROLL
     for (int v = 0; v < V; v++) {
       wv[v] = _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(wp[v] + k))));
     }
+    PK_UNROLL
     for (int r = 0; r < R; r++) {
       __m256 vx = _mm256_loadu_ps(xp[r] + k);
+      PK_UNROLL
       for (int v = 0; v < V; v++) acc[r][v] = _mm256_fmadd_ps(vx, wv[v], acc[r][v]);
     }
   }
+  PK_UNROLL
   for (int r = 0; r < R; r++) {
+    PK_UNROLL
     for (int v = 0; v < V; v++) {
       float d = HorizontalSum256(acc[r][v]);
       for (int kt = k; kt < in; kt++) d += xp[r][kt] * static_cast<float>(wp[v][kt]);
@@ -932,10 +959,50 @@ PK_TARGET_AVX2_FMA void MatMulTransposedTileInt8Avx2(const float* PK_RESTRICT x,
   }
 }
 
+#if defined(__GNUC__) || defined(__clang__)
+// Each half accumulates one prefix in the original order.
+__attribute__((target("avx512f,avx512dq"))) void Vocab8x6(const float* x, int in, int out, const int8_t* w,
+                                                      const float* scales, float* y) {
+  __m512 acc[4][6]{};
+  for (int k = 0; k < in; k += 8) {
+    __m512 weights[6];
+    PK_UNROLL
+    for (int v = 0; v < 6; ++v) {
+      __m256 a = _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(w + v * in + k))));
+      weights[v] = _mm512_insertf32x8(_mm512_castps256_ps512(a), a, 1);
+    }
+    PK_UNROLL
+    for (int r = 0; r < 4; ++r) {
+      const float* row = x + 2 * r * in + k;
+      __m512 pair = _mm512_insertf32x8(_mm512_castps256_ps512(_mm256_loadu_ps(row)), _mm256_loadu_ps(row + in), 1);
+      PK_UNROLL
+      for (int v = 0; v < 6; ++v) acc[r][v] = _mm512_fmadd_ps(pair, weights[v], acc[r][v]);
+    }
+  }
+  PK_UNROLL
+  for (int r = 0; r < 4; ++r) {
+    PK_UNROLL
+    for (int v = 0; v < 6; ++v) {
+      y[2 * r * out + v] = HorizontalSum256(_mm512_castps512_ps256(acc[r][v])) * scales[v];
+      y[(2 * r + 1) * out + v] = HorizontalSum256(_mm512_extractf32x8_ps(acc[r][v], 1)) * scales[v];
+    }
+  }
+}
+#endif
+
 PK_TARGET_AVX2_FMA void MatMulTransposedBlockInt8Avx2(const float* PK_RESTRICT x, int rows, int in, int out,
                                                       const int8_t* PK_RESTRICT w, const float* PK_RESTRICT scales,
                                                       float* PK_RESTRICT y, int from, int to) {
   int b = 0;
+#if defined(__GNUC__) || defined(__clang__)
+  if (in % 8 == 0 && __builtin_cpu_supports("avx512dq")) {
+    for (; b + 8 <= rows; b += 8) {
+      int v = from;
+      for (; v + 6 <= to; v += 6) Vocab8x6(x + b * in, in, out, w + v * in, scales + v, y + b * out + v);
+      for (; v < to; ++v) MatMulTransposedTileInt8Avx2<8, 1>(x, in, out, w, scales, y, b, v);
+    }
+  }
+#endif
   for (; b + 4 <= rows; b += 4) {
     int v = from;
     for (; v + 3 <= to; v += 3) MatMulTransposedTileInt8Avx2<4, 3>(x, in, out, w, scales, y, b, v);
@@ -1838,8 +1905,7 @@ void MatMulColsRange(const float* x, int rows, int in, int out, const uint16_t* 
     return;
   }
   if (!fp16 && cpu.avx2Fma) {
-#if defined(__GNUC__) || defined(__clang__)
-    if (__builtin_cpu_supports("avx512f")) {
+    if (cpu.avx512) {
       for (; from + 32 <= to; from += 32) {
         int r = 0;
         auto project = [&]<int R>() {
@@ -1854,7 +1920,6 @@ void MatMulColsRange(const float* x, int rows, int in, int out, const uint16_t* 
         project.operator()<1>();
       }
     }
-#endif
     if (from < to) MatMulBlockInt8Avx2(x, rows, in, out, int8, bias, y, from, to);
     return;
   }
@@ -1926,7 +1991,7 @@ void MatMulTransposedRange(const float* x, int rows, int in, int out, const uint
 }  // namespace
 
 void SentenceModel::matMul(const float* x, int rows, const WeightMatrix& weight, const std::vector<float>& bias,
-                           float* y, ScratchBuffer<float>* scratch) const {
+                           float* y, ScratchBuffer<float>* scratch, bool split) const {
   const int in = weight.rows;
   const int out = weight.cols;
 #if PK_USE_APPLE_ACCELERATE
@@ -1934,11 +1999,31 @@ void SentenceModel::matMul(const float* x, int rows, const WeightMatrix& weight,
     if (__builtin_available(macOS 13.3, iOS 16.4, *)) {
       float* w = scratch->data();
       const int chunk = std::max(1, static_cast<int>(scratch->size()) / out);
-      for (int from = 0; from < in; from += chunk) {
-        int count = std::min(chunk, in - from);
-        Widen(weight.fp16, weight.int8, weight.scales, out, from, count, w);
-        cblas_sgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, rows, out, count, 1.0f, x + from, in, w, out,
-                    from == 0 ? 0.0f : 1.0f, y, out);
+      // Partition output columns in the existing tile. Keep the K slices and
+      // accumulation order intact, and give each task disjoint scratch and output.
+      if (split && out % 128 == 0) {
+        const int width = out / 2;
+        dispatch_apply(2, DISPATCH_APPLY_AUTO, ^(size_t part) {
+          const int col = static_cast<int>(part) * width;
+          float* tile = w + part * chunk * width;
+          for (int from = 0; from < in; from += chunk) {
+            const int count = std::min(chunk, in - from);
+            for (int r = 0; r < count; ++r) {
+              const size_t offset = static_cast<size_t>(from + r) * out + col;
+              if (weight.fp16) WidenFp16Row(weight.fp16 + offset, tile + r * width, width);
+              else DequantizeInt8Row(weight.int8 + offset, weight.scales[from + r], tile + r * width, width);
+            }
+            cblas_sgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, rows, width, count, 1.0f, x + from, in, tile, width,
+                        from == 0 ? 0.0f : 1.0f, y + col, out);
+          }
+        });
+      } else {
+        for (int from = 0; from < in; from += chunk) {
+          int count = std::min(chunk, in - from);
+          Widen(weight.fp16, weight.int8, weight.scales, out, from, count, w);
+          cblas_sgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, rows, out, count, 1.0f, x + from, in, w, out,
+                      from == 0 ? 0.0f : 1.0f, y, out);
+        }
       }
       for (int b = 0; b < rows; b++) {
         vDSP_vadd(y + static_cast<size_t>(b) * out, 1, bias.data(), 1, y + static_cast<size_t>(b) * out, 1,
@@ -1948,6 +2033,7 @@ void SentenceModel::matMul(const float* x, int rows, const WeightMatrix& weight,
     }
   }
 #else
+  (void)split;
   (void)scratch;
 #endif
   constexpr int kBlock = 64;
@@ -2006,7 +2092,8 @@ void SentenceModel::assignSlots(Node* const* nodes, int rows, Cache& cache) cons
   if (static_cast<size_t>(cache.slotCount) * kvStride > cache.keySlab.size()) {
     const size_t slots = cache.slotCount;
     if (cache.keySlab.capacity() == 0) {
-      const size_t initial = std::max(slots, kCacheSize + static_cast<size_t>(context_) + kRunRows);
+      const size_t capacity = cache.cancel && cache.cancel->checkpoint ? kPrefixBudget + kPrefixRows : kCacheSize + kRunRows;
+      const size_t initial = std::max(slots, capacity + static_cast<size_t>(context_));
       cache.keySlab.reserve(initial * kvStride);
       cache.valueSlab.reserve(initial * kvStride);
       cache.outputSlab.reserve(initial * embd_);
@@ -2060,6 +2147,12 @@ bool SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
   const size_t kvStride = static_cast<size_t>(layers_) * e;
   const float invSqrtHead = 1.0f / std::sqrt(static_cast<float>(headSize));
   const size_t xSize = static_cast<size_t>(rows) * e;
+  if (buf.x.empty() && cache.cancel && cache.cancel->checkpoint) {
+    buf.x.reserve(kPrefixRows * e);
+    buf.a.reserve(kPrefixRows * e);
+    buf.out.reserve(kPrefixRows * e);
+    buf.hidden.reserve(kPrefixRows * 4 * e);
+  }
   buf.x.resize(xSize);
   buf.a.resize(xSize);
   buf.out.resize(xSize);
@@ -2125,13 +2218,14 @@ bool SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
       std::max(static_cast<size_t>(4) * e, std::min(static_cast<size_t>(4) * e * e, kAccelerateTileFloats));
   buf.widened.resize(tileFloats);
   ScratchBuffer<float>* scratch = &buf.widened;
+  const bool split = cache.cancel && cache.cancel->checkpoint;
   // Between the two feed-forward projections the widening tile is idle.
   // Small models can have a tile shorter than the batch, so use slices.
   auto& geluInner = buf.widened;
   for (int l = 0; l < layers_; l++) {
     const Layer& layer = blocks_[l];
     LayerNorm(x.data(), rows, e, layer.ln1w, layer.ln1b, a.data());
-    matMul(a.data(), rows, layer.attnW, layer.attnB, qkv.data(), scratch);
+    matMul(a.data(), rows, layer.attnW, layer.attnB, qkv.data(), scratch, split);
     for (int r = 0; r < rows; r++) {
       const size_t kvBase = static_cast<size_t>(nodes[r]->slot) * kvStride + static_cast<size_t>(l) * e;
       std::memcpy(keySlab + kvBase, &qkv[static_cast<size_t>(r) * 3 * e + e], static_cast<size_t>(e) * sizeof(float));
@@ -2165,10 +2259,10 @@ bool SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
         }
       }
     }
-    matMul(attended.data(), rows, layer.projW, layer.projB, out.data(), scratch);
+    matMul(attended.data(), rows, layer.projW, layer.projB, out.data(), scratch, split);
     for (size_t i = 0; i < xSize; i++) x[i] += out[i];
     LayerNorm(x.data(), rows, e, layer.ln2w, layer.ln2b, a.data());
-    matMul(a.data(), rows, layer.fcW, layer.fcB, hidden.data(), scratch);
+    matMul(a.data(), rows, layer.fcW, layer.fcB, hidden.data(), scratch, split);
     for (size_t offset = 0; offset < hidden.size(); offset += geluInner.size()) {
       const int hCount = static_cast<int>(std::min(geluInner.size(), hidden.size() - offset));
       float* values = hidden.data() + offset;
@@ -2179,7 +2273,7 @@ bool SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
       vvtanhf(geluInner.data(), geluInner.data(), &hCount);
       for (int i = 0; i < hCount; i++) values[i] = 0.5f * values[i] * (1.0f + geluInner[i]);
     }
-    matMul(hidden.data(), rows, layer.fcProjW, layer.fcProjB, out.data(), scratch);
+    matMul(hidden.data(), rows, layer.fcProjW, layer.fcProjB, out.data(), scratch, split);
     for (size_t i = 0; i < xSize; i++) x[i] += out[i];
 #if !PK_KEEP_COMPOSITION_PAGES
     layerPages(layer, [&](size_t from, size_t length) { pages_.release(from, length); });
@@ -2472,7 +2566,7 @@ std::vector<double> SentenceModel::log10Probabilities(const std::vector<std::vec
   // then what it has; in each, the longest unread first, then the deepest. A call so holds at most
   // kCacheSize + context + kRunRows nodes, and all but the ones it drops stay for the next call.
   auto makeRoom = [&] {
-    const size_t limit = kCacheSize + kCacheSlack;
+    const size_t limit = cache.cancel && cache.cancel->checkpoint ? kPrefixBudget : kCacheSize + kCacheSlack;
     if (cache.nodes.size() <= limit) return;
     const auto first = order.begin() + static_cast<ptrdiff_t>(scored);
     auto ahead = [&](const std::u32string& prefix) {  // if any sentence from first on starts with it, the first not before it does
@@ -2503,6 +2597,9 @@ std::vector<double> SentenceModel::log10Probabilities(const std::vector<std::vec
   };
   // A stale rerank leaves the cache as its last finished batch did.
   auto dropBatch = [&] {
+#if defined(__linux__)
+    releasePages();
+#endif
     for (auto it = cache.nodes.begin(); it != cache.nodes.end();) {
       if (std::find(batch.begin(), batch.end(), &it->second) == batch.end()) {
         ++it;
@@ -2522,6 +2619,9 @@ std::vector<double> SentenceModel::log10Probabilities(const std::vector<std::vec
       ++inferenceStats().batches;
       inferenceStats().prefixes += batch.size();
       if (!run(batch.data(), tokens.data(), static_cast<int>(batch.size()), cache)) dropBatch();
+      if (!ephemeral && cache.cancel && cache.cancel->checkpoint) {
+        cache.cancel->checkpoint(cache.cancel->owner, cache.cancel->generation);
+      }
     }
     cache.computed += batch.size();
     batch.clear();
@@ -2568,7 +2668,7 @@ std::vector<double> SentenceModel::log10Probabilities(const std::vector<std::vec
         node.parent = parent;
         batch.push_back(&node);
         tokens.push_back(prefix.back());
-        if (batch.size() == kRunRows) flush(k);
+        if (batch.size() == (cache.cancel && cache.cancel->checkpoint ? kPrefixRows : kRunRows)) flush(k);
       } else if (!ephemeral) {
         node.ephemeral = false;
       }

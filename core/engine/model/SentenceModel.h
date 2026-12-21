@@ -25,6 +25,8 @@ namespace ProjectKey {
 struct CancelToken {
   const std::atomic<uint64_t>* active = nullptr;
   uint64_t generation = 0;
+  void* owner = nullptr;
+  void (*checkpoint)(void*, uint64_t) = nullptr;
   bool isStale() const { return active && active->load(std::memory_order_acquire) != generation; }
 };
 struct Cancelled {};
@@ -155,7 +157,7 @@ class SentenceModel {
   Node& root(Cache& cache) const;
   void computeRoot();
   void matMul(const float* x, int rows, const WeightMatrix& weight, const std::vector<float>& bias, float* y,
-              ScratchBuffer<float>* scratch) const;
+              ScratchBuffer<float>* scratch, bool split) const;
   void matMulTransposedSlice(const float* x, int rows, const WeightMatrix& weight, int fromRow, int countRows, float* y,
                              ScratchBuffer<float>* scratch) const;
 

@@ -7,7 +7,7 @@
 // "pause", Enter comes once the last rerank has shown.
 // With "cancel", it measures instead how long a rerank takes to stop once dropped (RefineCoordinator::cancelAndWait),
 // at a random point of each sentence's rerank.
-// "strict" preserves the final rerank even after the join deadline. "wide" also allows eight threads.
+// "strict" preserves the final rerank even after the join deadline. "wide" also allows eight threads and waits for the first reusable batch.
 // Pass core/data for mixed input without abbreviations, and optionally a file for the settled typing rows.
 // Usage: RefineReplay <data.txt> <bigram.bin> [sync|pause|cancel|strict|wide] [core/data [candidate-trace]] < keys
 // Put chars.bin and sentence.bin beside bigram.bin.
@@ -157,7 +157,7 @@ int main(int argc, char** argv) {
   }
   Controller controller(env, client, /*personal=*/false);
   controller.setDeferredRerank(true);
-  if (mode == "strict" || mode == "wide") controller.requireSettledRefine();  // Windows commit policy
+  if (mode == "strict" || mode == "wide") controller.requireSettledRefine(mode == "wide");  // Windows commit policy
   auto runPosted = [&] {
     if (posted.exchange(false)) controller.pollRefine();
   };
@@ -169,7 +169,11 @@ int main(int argc, char** argv) {
       KeyEvent event = KeyFor(key);
       event.shift = mixed && key >= 'A' && key <= 'Z';
       if (!controller.handleKey(event) && mixed) client.sent += key;
-      if (controller.refinePending()) controller.refine();
+      if (controller.refinePending()) {
+        const bool queued = controller.refining();
+        controller.refine();
+        if (!queued && mode == "wide") env.refines->waitForPrefix(controller.prefixTicket());
+      }
       if (key == ' ' || key == '3' || key == '4' || key == '6' || key == '7') {
         tones.push_back(std::chrono::duration<double, std::milli>(Clock::now() - start).count());
       }

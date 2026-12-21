@@ -4591,6 +4591,26 @@ int main(int argc, char** argv) {
     background.refines->waitIdle();
     assert(!background.refines->current(emptyJob));
 
+    // A cached prefix is not a completed rerank. The next key may still cancel
+    // the rest, and an old notification cannot deliver a different generation.
+    std::promise<void> cached, resume;
+    bool delivered = false;
+    auto ticket = background.refines->submit([&](const CancelToken& token) {
+      assert(token.checkpoint);
+      token.checkpoint(token.owner, token.generation);
+      cached.set_value();
+      assert(resume.get_future().wait_for(std::chrono::seconds(5)) == std::future_status::ready);
+      return RefineCoordinator::Apply([] { return true; });
+    }, [&](RefineCoordinator::Apply) { delivered = true; }, true);
+    cached.get_future().wait();
+    background.refines->waitForPrefix(ticket);
+    background.refines->deliver();
+    assert(!delivered && background.refines->current(ticket));
+    background.refines->drop(ticket);
+    resume.set_value();
+    settle();
+    assert(!delivered);
+
     // Windows experiment: a worker still busy past the deadline cannot change the committed word.
     localSettings.set(Setting::kRememberChoices, 0);
     FakeClient strictClient;

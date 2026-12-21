@@ -485,7 +485,8 @@ void Controller::showRefined(const std::vector<Segment>& shown) {
 bool Controller::submitRefine() {
   IComposer::RefineJob job = composer_->refineJob();
   if (!job) return false;
-  refineGeneration_ = env_.refines->submit(std::move(job), [this](RefineCoordinator::Apply apply) { onRefineReady(std::move(apply)); });
+  refineGeneration_ = env_.refines->submit(
+      std::move(job), [this](RefineCoordinator::Apply apply) { onRefineReady(std::move(apply)); }, incrementalRefine_);
   return true;
 }
 

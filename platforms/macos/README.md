@@ -51,3 +51,7 @@ platforms/macos/install.sh   # 安裝到 ~/Library/Input Methods 並向系統註
 首次發版前，使用建置後的 `build/sparkle/bin/generate_keys --account ProjectKey` 建立專用金鑰並安全備份。用同一帳號的 `-x` 選項匯出私鑰，將檔案內容存為 GitHub Actions secret `SPARKLE_PRIVATE_KEY`，不要提交私鑰。後續版本須沿用同一把金鑰。發版流程從私鑰導出公鑰，在公證完成後簽署套件及 `appcast.xml`，一併上傳到 GitHub Releases。背景檢查只讀取最新正式版的清單。
 
 本機建置可將 `generate_keys --account ProjectKey -p` 的結果設為 `SPARKLE_PUBLIC_KEY`。未設定時無法驗證更新，仍可從 GitHub 手動下載。XPC 只使用 Sparkle 的資訊查詢，安裝由使用者在 macOS 安裝程式中確認，保留目前使用者的安裝位置。
+
+### 前綴重排實驗（預設關閉）
+
+執行 `defaults write org.projectkey.SharedSettings RefinePrefix -bool true` 後重啟輸入法。還原時改為 `false` 並重啟。此模式在按鍵後的主佇列回呼最多等 7 ms 讓背景模型保留一批前綴，可能延後下一鍵。Enter 會等完整結果，即使超過原本的 30 ms。

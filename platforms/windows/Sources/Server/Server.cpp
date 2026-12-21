@@ -554,7 +554,7 @@ void Serve(HANDLE pipe) {
   {
     std::lock_guard lock(gLock);
     controller = std::make_unique<Controller>(gEnvironment, recorder, personal);
-    if (gEnvironment.refines->background()) controller->requireSettledRefine();
+    if (gEnvironment.refines->background()) controller->requireSettledRefine(/*incremental=*/true);
     controller->setApp(Narrow(program));
     if (IsChat(program)) controller->setProfile(Composer::Profile::kChat);
   }
@@ -601,6 +601,7 @@ void Serve(HANDLE pipe) {
     if (!Protocol::ReadMessage(bytes, message)) break;
     std::string reply;
     bool showSettings = false;
+    uint64_t prefixTicket = 0;
     const auto received = trace ? Clock::now() : Clock::time_point{};
     Clock::time_point acquired{};
     {
@@ -743,6 +744,7 @@ void Serve(HANDLE pipe) {
           } else if (controller->canRefine()) {
             controller->refine(!message.pollsRefine);
             awaitingRefine = controller->refining();
+            prefixTicket = controller->prefixTicket();
           }
           break;
       }
@@ -773,6 +775,9 @@ void Serve(HANDLE pipe) {
       }
       reply = Protocol::WriteReply(recorder.reply, message.version);
     }
+    // Only the deferred request can yield to the first batch. Never hold gLock
+    // while waiting, and never retry the wait on a timer poll.
+    if (prefixTicket) gEnvironment.refines->waitForPrefix(prefixTicket);
     if (trace && (message.type == Protocol::Request::kKeyDown || message.type == Protocol::Request::kRefine)) {
       const auto end = Clock::now();
       const char* event = message.type == Protocol::Request::kRefine ? "refine" :

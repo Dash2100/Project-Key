@@ -50,11 +50,12 @@ class RefineCoordinator {
   bool background() const { return worker_.joinable(); }
 
   // Queues the job in place of any other, for ready to get its result in deliver(). Its generation, never 0.
-  uint64_t submit(IComposer::RefineJob job, std::function<void(Apply)> ready) {
+  uint64_t submit(IComposer::RefineJob job, std::function<void(Apply)> ready, bool incremental = false) {
     std::lock_guard<std::mutex> lock(mutex_);
     const uint64_t generation = active_.fetch_add(1, std::memory_order_acq_rel) + 1;
     queued_ = std::move(job);
     queuedGeneration_ = generation;
+    incremental_ = incremental;
     finished_ = nullptr;
     ready_ = std::move(ready);
     changed_.notify_all();
@@ -103,6 +104,21 @@ class RefineCoordinator {
     return std::exchange(finished_, nullptr);
   }
 
+  // A checkpoint is not a result. Leave delivery and the rest of the job to the
+  // worker. The caller must not hold a server-wide lock or wait on the key path.
+  void waitForPrefix(uint64_t generation) {
+    if (!generation) return;
+    std::unique_lock lock(mutex_);
+#ifdef __APPLE__
+    constexpr auto budget = std::chrono::milliseconds(7);
+#else
+    constexpr auto budget = std::chrono::microseconds(3500);
+#endif
+    changed_.wait_for(lock, budget, [&] {
+      return checkpoint_ == generation || !current(generation) || finished_ || (!running_ && !queued_);
+    });
+  }
+
   // From post, on the main thread: hands the newest job's result to its ready.
   void deliver() {
     Apply apply;
@@ -122,7 +138,10 @@ class RefineCoordinator {
     queued_ = nullptr;
     finished_ = nullptr;
     ready_ = nullptr;
+    changed_.notify_all();
   }
+
+  uint64_t checkpoint_ = 0;
 
   void work() {
 #ifdef __APPLE__
@@ -134,7 +153,14 @@ class RefineCoordinator {
       changed_.wait(lock, [&] { return stopping_ || queued_; });
       if (stopping_) return;
       IComposer::RefineJob job = std::exchange(queued_, nullptr);
-      const CancelToken token{&active_, queuedGeneration_};
+      CancelToken token{&active_, queuedGeneration_, this, [](void* owner, uint64_t generation) {
+        auto& self = *static_cast<RefineCoordinator*>(owner);
+        std::lock_guard lock(self.mutex_);
+        if (self.checkpoint_ == generation) return;
+        self.checkpoint_ = generation;
+        self.changed_.notify_all();
+      }};
+      if (!incremental_) token.checkpoint = nullptr;
       running_ = true;
       lock.unlock();
       Apply apply;
@@ -171,6 +197,7 @@ class RefineCoordinator {
   IComposer::RefineJob queued_;
   uint64_t queuedGeneration_ = 0;
   bool running_ = false;
+  bool incremental_ = false;
   Apply finished_;
   uint64_t finishedGeneration_ = 0;
   std::function<void(Apply)> ready_;

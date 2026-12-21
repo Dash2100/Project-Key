@@ -1410,6 +1410,7 @@ static bool BrowserClient(NSString *bundle) {
   _client = std::make_unique<ClientAdapter>(self);
   _controller = std::make_unique<ProjectKey::Controller>(SharedEnvironment(), *_client);
   _controller->setDeferredRerank(true);
+  if ([PKDefaults() boolForKey:@"RefinePrefix"]) _controller->requireSettledRefine(/*incremental=*/true);
 }
 
 - (NSUInteger)recognizedEvents:(id)sender {
@@ -1777,7 +1778,13 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
   __weak PKInputController *owner = self;
   dispatch_async(dispatch_get_main_queue(), ^{
     PKInputController *target = owner;
-    if (target && target->_client->client) target->_controller->refine();
+    if (!target || !target->_client->client) return;
+    auto &controller = *target->_controller;
+    const bool queued = controller.refining();
+    controller.refine();
+    if (!queued) {
+      SharedEnvironment().refines->waitForPrefix(controller.prefixTicket());
+    }
   });
 }
 
