@@ -50,7 +50,7 @@ static bool PreviewCorrection(PanelContent& panel, const std::vector<Segment>& s
     if (right < after.size()) NextCodePoint(after, right);
   }
   if (left) before = "…" + before.substr(left);
-  if (right < after.size()) after = after.substr(0, right) + "…";
+  if (right < after.size()) after.replace(right, std::string::npos, "…");
   panel.segments.clear();
   if (!before.empty()) panel.segments.push_back(before);
   panel.activeSegment = static_cast<int>(panel.segments.size());
