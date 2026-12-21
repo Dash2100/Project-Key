@@ -58,6 +58,7 @@ class ZhuyinComposer final : public GridComposer {
   bool hasPendingReading() const override { return !reading_.isEmpty(); }
   bool isReadingKey(char key) const override { return reading_.isValidKey(key); }
   bool isToneKey(char key) const override;
+  bool consecutiveInitials(const std::string& keys) const;
   bool isSyllableKeys(const std::string& keys) const override;
 
   KeyResult typeReadingKey(char key, bool singleSyllable = false) override;

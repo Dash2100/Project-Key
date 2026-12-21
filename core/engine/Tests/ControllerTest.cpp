@@ -3916,6 +3916,44 @@ int main(int argc, char** argv) {
     EscapeAll(input, app);
     assert(app.committed.empty());
   }
+  // #103: unknown runs of initials keep their original spelling.
+  {
+    MemorySettings prefs;
+    prefs.set(Setting::kTabSwitchesMode, 0);
+    Environment local;
+    local.settings = &prefs;
+    local.lm = env.lm;
+    local.isEnglish = [](const std::string&) { return false; };
+    FakeClient app;
+    Controller input(local, app);
+    for (const auto& keys : std::vector<std::string>{"ythn", "ythnb", "asdfgh", std::string(33, 'y')}) {
+      Type(input, keys);
+      assert(app.marked == keys);
+      assert(input.handleKey(Special(ProjectKey::Key::kReturn)));
+      assert(app.committed == keys);
+      app.committed.clear();
+    }
+    Type(input, "ythn su3");
+    assert(app.marked == "ythn 你");
+    EscapeAll(input, app);
+    Type(input, "qwer7");
+    assert(app.marked.starts_with("qwer"));
+    EscapeAll(input, app);
+    Type(input, "yth");
+    assert(app.marked == "ㄘ");
+    assert(input.handleKey(Special(ProjectKey::Key::kTab)));
+    assert(app.committed == "yth");
+
+    for (auto setting : {Setting::kMixedInput, Setting::kZhuyinToEnglish, Setting::kAbbreviated, Setting::kOmitTones}) {
+      prefs.set(setting, setting == Setting::kAbbreviated || setting == Setting::kOmitTones);
+      FakeClient other;
+      Controller guarded(local, other);
+      Type(guarded, "ythnb");
+      assert(other.marked != "ythnb");
+      prefs.remove(setting);
+    }
+  }
+
   // #40: a Zhuyin key typed in another's place corrects the syllable with inline English as without, though
   // the keys before it are a word: ㄏㄠ, ㄡ and the tone are 後, not cl and 噢; zs took ㄈㄋ before ㄟˇ.
   for (int english : {1, 0}) {
