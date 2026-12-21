@@ -229,7 +229,9 @@ $reportObjects = @(Compile 'typingreport' @("$PSScriptRoot\Settings\TypingReport
   "$PSScriptRoot\Settings\LearningReport.cpp", "$Core\model\LearningRecords.cpp", "$Core\model\UserChoices.cpp", "$Core\model\PersonalModel.cpp"))
 Invoke-Native link.exe @LinkFlags /DLL "/OUT:$Out\Settings\ProjectKeyStats.dll" "/IMPLIB:$Obj\ProjectKeyStats.lib" @reportObjects ole32.lib
 Copy-Item $Icon "$Out\Settings"
-Copy-Item "$PSScriptRoot\..\..\core\data\contributors" "$Out\Settings" -Recurse -Force
+if (Test-Path "$PSScriptRoot\..\..\core\data\contributors") {
+  Copy-Item "$PSScriptRoot\..\..\core\data\contributors" "$Out\Settings" -Recurse -Force
+}
 Copy-Item "$PSScriptRoot\..\..\core\data\changelog.json" "$Out\Settings" -Force
 
 # The settings app for Windows 10 (C++/WinRT on the system's own XAML), into Settings10\: the same
@@ -241,7 +243,9 @@ New-Item -ItemType Directory -Force "$Out\Settings10" | Out-Null
 Invoke-Native link.exe @LinkFlags /SUBSYSTEM:WINDOWS /MANIFEST:EMBED "/MANIFESTINPUT:$PSScriptRoot\Settings10\ProjectKeySettings.manifest" `
   "/OUT:$Out\Settings10\ProjectKeySettings.exe" "/PDB:$Obj\settings10\ProjectKeySettings.pdb" @settings10Objects @commonObjects "$Obj\engine.lib" "$Obj\Settings10.res" `
   windowsapp.lib uuid.lib user32.lib ole32.lib advapi32.lib shell32.lib dwmapi.lib version.lib bcrypt.lib
-Copy-Item "$PSScriptRoot\..\..\core\data\contributors" "$Out\Settings10" -Recurse -Force
+if (Test-Path "$PSScriptRoot\..\..\core\data\contributors") {
+  Copy-Item "$PSScriptRoot\..\..\core\data\contributors" "$Out\Settings10" -Recurse -Force
+}
 Copy-Item "$PSScriptRoot\..\..\core\data\changelog.json" "$Out\Settings10" -Force
 
 # The dictionary, McBopomofo's license, and from tools/bigram-trainer if it was
