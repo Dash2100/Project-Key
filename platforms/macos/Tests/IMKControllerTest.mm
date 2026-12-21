@@ -10,6 +10,7 @@
 #import "../Sources/OnScreenKeyboardPanel.h"
 #import "../Sources/SettingsWindow.h"
 
+#include "../Sources/DiagLog.h"
 #include "../Sources/IntlDataCache.h"
 #include "common/InputMenu.h"
 #include <cassert>
@@ -425,19 +426,20 @@ int main() {
     while (client.marked.length) [controller handleEvent:Key(@"\x1b", kVK_Escape) client:client];
 
     // A terminal cannot take back what it sent to the shell: no preview, and Tab stays a Tab.
-    client.bundle = @"com.googlecode.iterm2";
-    [controller handleEvent:Shift(YES) client:client];
-    [controller handleEvent:Shift(NO) client:client];
+    // An IMK client belongs to one app, so another app is another client.
+    FakeClient *iterm = [[FakeClient alloc] init];
+    iterm.bundle = @"com.googlecode.iterm2";
+    [controller handleEvent:Shift(YES) client:iterm];
+    [controller handleEvent:Shift(NO) client:iterm];
     for (NSString *key in @[ @"j", @"i", @"3" ]) {
-      assert(![controller handleEvent:Key(key) client:client]);
-      [client.committed appendString:key];
+      assert(![controller handleEvent:Key(key) client:iterm]);
+      [iterm.committed appendString:key];
     }
     assert(!PKCandidatePanel.shared.visible);
-    assert(![controller handleEvent:Key(@"\t", kVK_Tab) client:client]);
-    assert([client.committed hasSuffix:@"ji3"] && client.marked.length == 0);
-    [controller handleEvent:Shift(YES) client:client];
-    [controller handleEvent:Shift(NO) client:client];
-    client.bundle = @"org.projectkey.test";
+    assert(![controller handleEvent:Key(@"\t", kVK_Tab) client:iterm]);
+    assert([iterm.committed hasSuffix:@"ji3"] && iterm.marked.length == 0);
+    [controller handleEvent:Shift(YES) client:iterm];
+    [controller handleEvent:Shift(NO) client:iterm];
 
     // The reverse: English typed in 中 decodes inline without needing Tab (Return commits in 中),
     // while Tab still commits the English and switches to 英.
@@ -488,18 +490,18 @@ int main() {
     assert([client.marked isEqualToString:@"我"]);
     while (client.marked.length) [controller handleEvent:Key(@"\x1b", kVK_Escape) client:client];
     // Terminals cannot replace text before the caret: English hint/Tab intercept must stay off.
-    [controller handleEvent:Shift(YES) client:client];
-    [controller handleEvent:Shift(NO) client:client];
-    client.bundle = @"com.apple.Terminal";
+    FakeClient *terminal = [[FakeClient alloc] init];
+    terminal.bundle = @"com.apple.Terminal";
+    [controller handleEvent:Shift(YES) client:terminal];
+    [controller handleEvent:Shift(NO) client:terminal];
     for (NSString *key in @[ @"j", @"i", @"3" ]) {
-      assert(![controller handleEvent:Key(key) client:client]);
-      [client.committed appendString:key];
+      assert(![controller handleEvent:Key(key) client:terminal]);
+      [terminal.committed appendString:key];
     }
     assert(![controller willInterceptTabWithShift:NO]);
     assert(![controller handleInterceptedTabWithShift:NO]);
-    [controller handleEvent:Shift(YES) client:client];
-    [controller handleEvent:Shift(NO) client:client];
-    client.bundle = @"org.projectkey.test";
+    [controller handleEvent:Shift(YES) client:terminal];
+    [controller handleEvent:Shift(NO) client:terminal];
 
     // With its setting on (off by default), each Caps Lock press switches 中/英; the lock it
     // leaves on does not capitalize.
@@ -686,12 +688,112 @@ int main() {
     assert(![controller handleEvent:nil client:client]);
     assert(client.marked.length == 0);
 
-    // Check privacy on key down, without another XPC round-trip on ordinary release.
-    client.bundleLookupCount = 0;
-    assert(![controller handleEvent:Key(@"\x7f", kVK_Delete) client:client]);
-    assert(client.bundleLookupCount == 1);
-    assert(![controller handleEvent:Key(@"\x7f", kVK_Delete, 0, NSEventTypeKeyUp) client:client]);
-    assert(client.bundleLookupCount == 1);
+    // The bundle identifier is a synchronous XPC call: read once per client and on activation,
+    // not on every key, while privacy and terminal policy still follow each new client at once.
+    {
+      client.bundleLookupCount = 0;
+      for (int i = 0; i < 2; i++) {
+        assert(![controller handleEvent:Key(@"\x7f", kVK_Delete) client:client]);
+        assert(![controller handleEvent:Key(@"\x7f", kVK_Delete, 0, NSEventTypeKeyUp) client:client]);
+        [controller handleEvent:Shift(YES) client:client];
+        [controller handleEvent:Shift(NO) client:client];
+      }
+      assert(client.bundleLookupCount == 0);
+      assert([controller handleEvent:Key(@"r") client:client]);  // an even number of Shift presses: back in 中
+      while (client.marked.length) [controller handleEvent:Key(@"\x1b", kVK_Escape) client:client];
+      assert(client.bundleLookupCount == 0);
+
+      [controller activateServer:client];
+      assert(client.bundleLookupCount == 1);
+      assert(![controller handleEvent:Key(@"\x7f", kVK_Delete) client:client]);
+      assert(client.bundleLookupCount == 1);
+
+      FakeClient *vault = [[FakeClient alloc] init];
+      vault.bundle = @"com.1password.1password";
+      ProjectKey::DiagLog::Shared().clear();
+      assert(![controller handleEvent:Key(@"\x7f", kVK_Delete) client:vault]);
+      assert(vault.bundleLookupCount == 1);
+      assert(ProjectKey::DiagLog::Shared().formatReport().find("privacy_pause\tcom.1password.1password") != std::string::npos);
+      assert(![controller handleEvent:Key(@"\x7f", kVK_Delete) client:vault]);
+      assert(vault.bundleLookupCount == 1);
+
+      FakeClient *shell = [[FakeClient alloc] init];
+      shell.bundle = @"com.apple.Terminal";
+      ProjectKey::DiagLog::Shared().clear();
+      [controller handleEvent:Shift(YES) client:shell];
+      [controller handleEvent:Shift(NO) client:shell];
+      assert(shell.bundleLookupCount == 1);
+      assert(ProjectKey::DiagLog::Shared().formatReport().find("privacy_resume\tcom.apple.Terminal") != std::string::npos);
+      for (NSString *key in @[ @"j", @"i", @"3" ]) {
+        assert(![controller handleEvent:Key(key) client:shell]);
+        [shell.committed appendString:key];
+      }
+      assert(![controller willInterceptTabWithShift:NO]);
+      [controller handleEvent:Shift(YES) client:shell];
+      [controller handleEvent:Shift(NO) client:shell];
+      assert(shell.bundleLookupCount == 1);
+
+      // An unreadable identifier is not kept: each event asks again, and learning stays paused until it reads.
+      FakeClient *unknown = [[FakeClient alloc] init];
+      unknown.bundle = nil;
+      ProjectKey::DiagLog::Shared().clear();
+      assert(![controller handleEvent:Key(@"\x7f", kVK_Delete) client:unknown]);
+      assert(ProjectKey::DiagLog::Shared().formatReport().find("privacy_pause") != std::string::npos);
+      assert(![controller handleEvent:Key(@"\x7f", kVK_Delete) client:unknown]);
+      NSUInteger unreadLookups = unknown.bundleLookupCount;
+      assert(unreadLookups >= 2);
+      unknown.bundle = @"org.projectkey.test";
+      ProjectKey::DiagLog::Shared().clear();
+      assert(![controller handleEvent:Key(@"\x7f", kVK_Delete) client:unknown]);
+      assert(ProjectKey::DiagLog::Shared().formatReport().find("privacy_resume\torg.projectkey.test") != std::string::npos);
+      NSUInteger readLookups = unknown.bundleLookupCount;
+      assert(![controller handleEvent:Key(@"\x7f", kVK_Delete) client:unknown]);
+      assert(unknown.bundleLookupCount == readLookups);
+      ProjectKey::DiagLog::Shared().clear();
+    }
+
+    // The menu opens with the current mode, read-only, as the Windows language bar words it.
+    {
+      NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+      [prefs setInteger:1 forKey:@"InterfaceLanguage"];  // 繁體中文 interface
+      [prefs setBool:NO forKey:PKFullWidthToggleKey];
+      auto modeStatus = [&] {
+        NSMenu *menu = [controller menu];
+        assert(menu.itemArray.count >= 2);
+        NSMenuItem *status = menu.itemArray[0];
+        assert(!status.enabled && status.action == nil);
+        assert(menu.itemArray[1].separatorItem);
+        return status.title;
+      };
+      assert(![controller handleEvent:Key(@"\x7f", kVK_Delete) client:client]);
+      assert([modeStatus() isEqualToString:@"繁體中文"]);
+      [controller handleEvent:Shift(YES) client:client];
+      [controller handleEvent:Shift(NO) client:client];
+      assert([modeStatus() isEqualToString:@"英文"]);
+      [controller handleEvent:Shift(YES) client:client];
+      [controller handleEvent:Shift(NO) client:client];
+      [prefs setBool:YES forKey:PKSimplifiedKey];
+      [prefs setBool:NO forKey:PKTraditionalChineseKey];
+      assert([modeStatus() isEqualToString:@"簡體中文"]);
+      [prefs removeObjectForKey:PKSimplifiedKey];
+      [prefs removeObjectForKey:PKTraditionalChineseKey];
+      [prefs setBool:YES forKey:PKFullWidthToggleKey];
+      assert([modeStatus() isEqualToString:@"繁體中文 · 半形"]);
+      assert([controller handleEvent:Key(@" ", kVK_Space, NSEventModifierFlagShift) client:client]);
+      assert([modeStatus() isEqualToString:@"繁體中文 · 全形"]);
+      [prefs setInteger:2 forKey:@"InterfaceLanguage"];  // 简体中文 interface
+      assert([modeStatus() isEqualToString:@"繁体中文 · 全角"]);
+      [prefs setInteger:3 forKey:@"InterfaceLanguage"];  // English interface
+      assert([modeStatus() isEqualToString:@"Traditional Chinese · Full width"]);
+      [prefs setInteger:4 forKey:@"InterfaceLanguage"];  // Japanese interface
+      assert([modeStatus() isEqualToString:@"繁体字中国語 · 全角"]);
+      assert([controller handleEvent:Key(@" ", kVK_Space, NSEventModifierFlagShift) client:client]);
+      assert([modeStatus() isEqualToString:@"繁体字中国語 · 半角"]);
+      [prefs setInteger:3 forKey:@"InterfaceLanguage"];
+      assert([modeStatus() isEqualToString:@"Traditional Chinese · Half width"]);
+      [prefs removeObjectForKey:PKFullWidthToggleKey];
+      [prefs removeObjectForKey:@"InterfaceLanguage"];
+    }
 
     // Track the insertion point on the same line, across wraps and after cursor movement.
     [NSUserDefaults.standardUserDefaults setInteger:0 forKey:@"ProofPreview"];
