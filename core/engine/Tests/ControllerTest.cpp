@@ -1054,8 +1054,8 @@ int main(int argc, char** argv) {
   settings.remove(Setting::kRememberChoices);
 
   // Punctuation without Shift: ' and \ both give 、, [ and ] the corner brackets.
-  Type(controller, "'\\[]");
-  assert(client.marked == "、、「」");
+  Type(controller, "rup wu0 '\\[]");
+  assert(client.marked == "今天、、「」");
   assert(controller.handleKey(Special(ProjectKey::Key::kEscape)));
   assert(client.marked.empty());
 
@@ -1354,6 +1354,15 @@ int main(int argc, char** argv) {
     bool handled = controller.handleKey(Shifted(mark));
     assert(client.marked.empty() && HasSuffix(client.committed, handled ? word + mark : word));
   }
+  // #115: standalone marks commit immediately unless there is another choice.
+  settings.set(Setting::kControlPunctuation, 0);
+  assert(controller.handleKey(Shifted("(")) && controller.handleKey(Shifted(")")));
+  assert(client.marked.empty() && HasSuffix(client.committed, "（）"));
+  assert(controller.handleKey(Shifted("+")) && client.marked == "＋");  // also ＝
+  assert(controller.handleKey(Special(ProjectKey::Key::kReturn)));
+  settings.set(Setting::kHalfWidthPunctuation, 1);
+  assert(controller.handleKey(Shifted("+")) && client.marked.empty() && HasSuffix(client.committed, "+"));
+  settings.set(Setting::kControlPunctuation, 1);
   // #73 半形標點: a mark with a half-width form goes into the composition as it, for Ctrl's punctuation and
   // Shift's; one without stays as it is, and the composition goes on after them.
   settings.set(Setting::kHalfWidthPunctuation, 1);
@@ -1401,8 +1410,9 @@ int main(int argc, char** argv) {
     }
     EscapeAll(controller, client);
   };
-  // Empty composition, unfinished syllable (both abbreviated on/off), and open candidate list match Shift+<.
-  sameAsShift([] {});
+  // Unfinished syllable (both abbreviated on/off), and open candidate list match Shift+<.
+  // The standalone Ctrl comma has no alternative, unlike Shift+<.
+  assert(controller.handleKey(control(",")) && client.marked.empty() && HasSuffix(client.committed, "，"));
   for (int abbreviated : {1, 0}) {
     settings.set(Setting::kAbbreviated, abbreviated);
     sameAsShift([&] {
@@ -5140,15 +5150,15 @@ int main(int argc, char** argv) {
   assert(controller.handleKey(Press("1")) && client.marked == "～");
   EscapeAll(controller, client);
   settings.set(Setting::kEmojiList, 0);  // off, ~ types ～ and goes on typing
-  Type(controller, "~~");
-  assert(client.marked == "～～" && (!controller.panel() || controller.panel()->segments.empty() || controller.panel()->segments[0] != "Emoji"));
+  Type(controller, "ji3~~");
+  assert(client.marked == "我～～" && (!controller.panel() || controller.panel()->segments.empty() || controller.panel()->segments[0] != "Emoji"));
   KeyEvent emojiKey = Press(";");
   emojiKey.control = emojiKey.emojiList = true;  // a key of the platform's own for them, Ctrl+;: the groups alone, typing nothing
-  assert(controller.handleKey(emojiKey) && controller.panel()->segments[0] == "Emoji" && client.marked == "～～");
+  assert(controller.handleKey(emojiKey) && controller.panel()->segments[0] == "Emoji" && client.marked == "我～～");
   assert((controller.candidates() == std::vector<std::string>{"表情", "動物"}));
   assert(controller.handleKey(Press("2")) && controller.handleKey(Special(ProjectKey::Key::kEscape)));  // back to them
   assert((controller.candidates() == std::vector<std::string>{"表情", "動物"}) && controller.panel()->selection == 1);
-  assert(controller.handleKey(Press("2")) && controller.handleKey(Press("1")) && client.marked == "～～🐶");
+  assert(controller.handleKey(Press("2")) && controller.handleKey(Press("1")) && client.marked == "我～～🐶");
   EscapeAll(controller, client);
   settings.set(Setting::kEmojiList, 1);
   env.lm->loadEmoji("");

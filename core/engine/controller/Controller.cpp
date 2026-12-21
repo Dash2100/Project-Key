@@ -1106,7 +1106,11 @@ bool Controller::handleComposing(const KeyEvent& event) {
         (halfWidth.empty() ? composer_->insertPunctuation(key, event.control) : composer_->insertLiteral(halfWidth))) {
       // A romanization's punctuation sends the sentence with it, as pinyin input methods do: the
       // composition shows letters, so punctuation kept in it would open the window for itself.
-      if (romanized() || boBan()) {
+      // A standalone Chinese mark needs no selection if there is no alternative.
+      bool standalone = empty && !japanese_ && !romanized() && !boBan() &&
+                        composer_->segments().size() == 1 &&
+                        composer_->candidates(composer_->segments().front()).size() <= 1;
+      if (romanized() || boBan() || standalone) {
         commit();
       } else {
         refresh();
