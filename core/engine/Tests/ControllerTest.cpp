@@ -4239,6 +4239,11 @@ int main(int argc, char** argv) {
           input.toggleMode();
           assert(app.committed == "我" + address);
         }
+        input.reset();
+        app.committed.clear();
+        type("u06ru.4ai");
+        assert(input.handleKey(Special(ProjectKey::Key::kReturn)));
+        assert(app.committed == "研究 AI");
         prefs.remove(Setting::kCjkSpacing);
       }
 
