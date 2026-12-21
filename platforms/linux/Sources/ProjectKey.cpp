@@ -1148,6 +1148,8 @@ class Engine : public fcitx::InputMethodEngineV2 {
       for (auto* mode : {&config_.speechChinese, &config_.speechEnglish, &config_.speechJapanese}) mode->setValue(SpeechModelChoice::Qwen3ASR);
       fcitx::safeSaveAsIni(config_, kConfigPath);
     }
+    // Configure wide background batches before loading SentenceModel, whose computeRoot() initializes Pool::Shared().
+    if (PrefixRefineEnabled()) SentenceModel::SetWorkerStart(nullptr, true);
     // The installed models, or newer ones the settings windows downloaded.
     if (!UseNewestModels(environment_)) FCITX_ERROR() << "Project Key: cannot load " << PROJECTKEY_DATA_DIR << "/data.txt";
     EnableStorage();
@@ -1179,7 +1181,6 @@ class Engine : public fcitx::InputMethodEngineV2 {
     environment_.appTypesUnhandledKeys = true;  // a key the engine does not filter reaches the app
     // The sentence reranks run in the background (Controller::refine), each result shown on the main loop, for the
     // session that asked last: deliver() hands it to its controller only while that is the newest rerank of all.
-    if (PrefixRefineEnabled()) SentenceModel::SetWorkerStart(nullptr, true);
     refineDispatcher_.attach(&instance_->eventLoop());
     environment_.refines->setPost([this] {
       refineDispatcher_.schedule([this] {

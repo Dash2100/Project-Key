@@ -162,9 +162,8 @@ if ($RefineReplay) {
     Write-Host "RefineReplay $mode"
     $outFile = Join-Path $replayDir "$mode.tsv"
     $psi = [Diagnostics.ProcessStartInfo]::new("$Obj\RefineReplay.exe")
-    $psi.ArgumentList.Add("$Trained\data.txt")
-    $psi.ArgumentList.Add("$Trained\bigram.bin")
-    $psi.ArgumentList.Add($mode)
+    $psi.Arguments = (@("$Trained\data.txt", "$Trained\bigram.bin", $mode) |
+      ForEach-Object { '"' + ($_ -replace '"', '\"') + '"' }) -join ' '
     $psi.UseShellExecute = $false
     $psi.RedirectStandardInput = $true
     $psi.RedirectStandardOutput = $true

@@ -54,4 +54,4 @@ platforms/macos/install.sh   # 安裝到 ~/Library/Input Methods 並向系統註
 
 ### 前綴重排實驗（預設關閉）
 
-執行 `defaults write org.projectkey.SharedSettings RefinePrefix -bool true` 後重啟輸入法。還原時改為 `false` 並重啟。此模式在按鍵後的主佇列回呼最多等 7 ms 讓背景模型保留一批前綴，可能延後下一鍵。Enter 會等完整結果，即使超過原本的 30 ms。
+執行 `defaults write org.projectkey.SharedSettings RefinePrefix -bool true` 後重啟輸入法。還原時改為 `false` 並重啟。此模式在按鍵後的主佇列回呼最多等 11 ms 讓背景模型保留一批前綴，可能延後下一鍵。Enter 會等完整結果，即使超過原本的 30 ms。
