@@ -27,6 +27,7 @@ constexpr char kMixedPrefix[] = "_mixed_";
 constexpr char kSoftSpace = '\x1f';
 constexpr double kFuzzyPenalty = 1.5;
 constexpr size_t kMaxFuzzyReadings = 16;
+constexpr double kNegInf = -std::numeric_limits<double>::infinity();
 constexpr size_t kMaxEnglishCache = 512;
 constexpr std::pair<std::string_view, std::string_view> kFuzzyInitials[] = {{"ㄓ", "ㄗ"}, {"ㄔ", "ㄘ"}, {"ㄕ", "ㄙ"}};
 constexpr std::pair<std::string_view, std::string_view> kFuzzyFinals[] = {{"ㄣ", "ㄥ"}, {"ㄢ", "ㄤ"}};
@@ -1990,84 +1991,44 @@ void ZhuyinComposer::recordMixedChoice(const MixedSlot& slot, const std::string&
   userChoices_->observe("", "", key, chosen, slot.alternatives.front());
 }
 
-void ZhuyinComposer::reparseActiveRun(bool forceWalk, bool ending) {
-  bool wasShown = readingShown_;
-  hideReading();
-  size_t cursor = grid_.cursor();
-  if (pendingKeys_.empty() && isNumberSlot(cursor) && meta_[cursor - 1].overwritten) {
-    runnerUps_.clear();
-    if (forceWalk || wasShown) walk();
-    return;
-  }
-  size_t runStart = cursor;
-  while (runStart > 0 && !meta_[runStart - 1].locked && !meta_[runStart - 1].rawKeys.empty()) runStart--;
-  // A tone typed after an unknown initial run starts a new reading.
-  for (size_t s = cursor; s > runStart; --s) {
-    const auto& slot = meta_[s - 1];
-    const auto& next = s == cursor ? pendingKeys_ : meta_[s].rawKeys;
-    if (slot.isMixed && slot.mixed.pureEnglish && slot.rawKeys.size() >= 4 &&
-        !next.empty() && isToneKey(next.front()) && consecutiveInitials(slot.rawKeys) &&
-        !englishOf(slot.rawKeys, 0)) {
-      runStart = s;
-      break;
-    }
-  }
-  bool hasCap = (runStart == 0 && leadingCapital_ != 0);
+enum class ZhuyinComposer::EdgeKind { kZhuyin, kZhuyinPhrase, kOpenZhuyin, kNumber, kMixed, kEnglish, kEnglishSpace, kSkip };
 
-  bool allCleanToned = true;
-  for (size_t s = runStart; s < cursor; s++) {
-    if (meta_[s].isMixed || !meta_[s].toned || meta_[s].overwritten || isNumberSlot(s + 1) ||
-        meta_[s].rawKeys.find(kSoftSpace) != std::string::npos) {
-      allCleanToned = false;
-      break;
-    }
-  }
-  if (!ending && !hasCap && !pendingSoftSpace_ && !pendingOverwritten_ && pendingKeys_.size() == 1 && allCleanToned) {
-    runnerUps_.clear();
-    showReading();
-    if (forceWalk || readingShown_ != wasShown) walk();
-    return;
-  }
+struct ZhuyinComposer::Edge {
+  size_t from = 0;
+  size_t to = 0;
+  EdgeKind kind = EdgeKind::kZhuyin;
+  double score = 0.0;
+  std::vector<std::string> readings;
+  std::vector<std::string> subKeys;
+  std::vector<bool> subToned;
+  std::vector<bool> subOverwritten;
+  bool toned = false;
+  bool overwritten = false;
+  bool hasTrailingSpace = false;
+  bool spacePhrase = false;
+  bool offerOnly = false;  // a runner-up only, never in the best path
+  MixedSlot mixed;
+};
 
+// The keys reparseActiveRun reads again, and the lattice of what they can be.
+struct ZhuyinComposer::KeyRun {
   std::string rawKeys;
   std::vector<bool> isDigit;  // of each key, whether it is shown as a number's
   std::vector<bool> isKept;   // and is one the user edited the number to, which may be a lone digit
-  bool hasMixedSlotInRun = false;
-  for (size_t s = runStart; s < cursor; s++) {
-    rawKeys += meta_[s].rawKeys;
-    isDigit.resize(rawKeys.size(), isNumberSlot(s + 1));
-    isKept.resize(rawKeys.size(), isDigit.back() && meta_[s].overwritten);
-    if (meta_[s].isMixed || isDigit.back()) hasMixedSlotInRun = true;
-  }
-  rawKeys += pendingKeys_;
-  const size_t N = rawKeys.size();
-  isDigit.resize(N, false);
-  isKept.resize(N, false);
-  if (N == 0) {
-    runnerUps_.clear();
-    showReading();
-    if (forceWalk || readingShown_ != wasShown) walk();
-    return;
-  }
+  size_t runStart = 0;        // the run's first slot
+  size_t N = 0;               // how many keys
+  bool hasCap = false;
+  bool ending = false;
+  std::vector<Edge> edges;
+  std::vector<Edge> singleZhuyin;
+  std::vector<bool> hasSingleZhuyin;
+  std::vector<int> reorderedAt;
+  std::vector<size_t> reorderedFirst;  // the first key of the longest one that ends at a key
+  std::vector<bool> canStartRun;       // where an English or MixedWord run can start
+};
 
-  enum class EdgeKind { kZhuyin, kZhuyinPhrase, kOpenZhuyin, kNumber, kMixed, kEnglish, kEnglishSpace, kSkip };
-  struct Edge {
-    size_t from = 0;
-    size_t to = 0;
-    EdgeKind kind = EdgeKind::kZhuyin;
-    double score = 0.0;
-    std::vector<std::string> readings;
-    std::vector<std::string> subKeys;
-    std::vector<bool> subToned;
-    std::vector<bool> subOverwritten;
-    bool toned = false;
-    bool overwritten = false;
-    bool hasTrailingSpace = false;
-    bool spacePhrase = false;
-    bool offerOnly = false;  // a runner-up only, never in the best path
-    MixedSlot mixed;
-  };
-
+void ZhuyinComposer::addZhuyinEdges(KeyRun& run) const {
+  auto& [rawKeys, isDigit, isKept, runStart, N, hasCap, ending, edges, singleZhuyin, hasSingleZhuyin, reorderedAt, reorderedFirst, canStartRun] = run;
   const BopomofoKeyboardLayout* layout = reading_.keyboardLayout();
   auto bufStartsSyllable = [&](const BopomofoReadingBuffer& buf, char key) {
     BopomofoSyllable open = buf.syllable();
@@ -2086,11 +2047,6 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk, bool ending) {
     if (lastPlace(typed) <= lastPlace(open)) return true;
     return !dictionary_->hasUnigrams(joined.composedString() + kAnyTone);
   };
-
-  std::vector<Edge> singleZhuyin(N);
-  std::vector<bool> hasSingleZhuyin(N, false);
-  std::vector<Edge> edges;
-  edges.reserve(N * 4);
 
   for (size_t i = 0; i < N; i++) {
     if (rawKeys[i] == kSoftSpace) {
@@ -2262,7 +2218,10 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk, bool ending) {
     e.subOverwritten = {true};
     edges.push_back(std::move(e));
   }
+}
 
+void ZhuyinComposer::addPhraseEdges(KeyRun& run) const {
+  auto& [rawKeys, isDigit, isKept, runStart, N, hasCap, ending, edges, singleZhuyin, hasSingleZhuyin, reorderedAt, reorderedFirst, canStartRun] = run;
   // Multi-syllable Zhuyin phrase edges (preserve dictionary phrases & abbreviated phrases like 我們/目前).
   for (size_t i = 0; i < N; i++) {
     if (!hasSingleZhuyin[i]) continue;
@@ -2320,10 +2279,11 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk, bool ending) {
       }
     }
   }
+}
 
+void ZhuyinComposer::addReorderedEdges(KeyRun& run) const {
+  auto& [rawKeys, isDigit, isKept, runStart, N, hasCap, ending, edges, singleZhuyin, hasSingleZhuyin, reorderedAt, reorderedFirst, canStartRun] = run;
   // Symbols typed out of order before a tone (ㄠㄧㄅ then ˇ), one syllable as without English.
-  std::vector<int> reorderedAt(N, -1);
-  std::vector<size_t> reorderedFirst(N + 1, N);  // the first key of the longest one that ends at a key
   for (size_t to = 3; to <= N; to++) {
     for (size_t count = 2; count <= 3 && count < to; count++) {
       size_t from = to - 1 - count;
@@ -2346,18 +2306,11 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk, bool ending) {
       edges.push_back(std::move(e));
     }
   }
+}
 
-  // Track which boundaries can start an English or MixedWord run.
-  std::vector<bool> canStartRun(N + 1, false);
-  canStartRun[0] = true;
-  for (const Edge& e : edges) {
-    if ((e.kind == EdgeKind::kZhuyin || e.kind == EdgeKind::kZhuyinPhrase) && e.toned && !e.overwritten) {
-      canStartRun[e.to] = true;
-    } else if (e.kind == EdgeKind::kEnglishSpace) {
-      canStartRun[e.to] = true;
-    }
-  }
-
+void ZhuyinComposer::addNumberEdges(KeyRun& run) const {
+  auto& [rawKeys, isDigit, isKept, runStart, N, hasCap, ending, edges, singleZhuyin, hasSingleZhuyin, reorderedAt, reorderedFirst, canStartRun] = run;
+  const BopomofoKeyboardLayout* layout = reading_.keyboardLayout();
   // Numbers: two digits or more, with points between them (2026, 3.14, 192.168.1.1). Their keys are Zhuyin's too, so
   // words they spell with their tones stay Zhuyin (284 is 大), and with 簡拼 or 省略聲調 any syllables they spell.
   if (mixedConfig_.englishEnabled) {
@@ -2424,7 +2377,10 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk, bool ending) {
       }
     }
   }
+}
 
+void ZhuyinComposer::addMixedWordEdges(KeyRun& run) const {
+  auto& [rawKeys, isDigit, isKept, runStart, N, hasCap, ending, edges, singleZhuyin, hasSingleZhuyin, reorderedAt, reorderedFirst, canStartRun] = run;
   // MixedWord edges: prefix + 1..4 clean toned Zhuyin syllables (e.g. cp+ㄓˊ -> CP值, 3c+ㄔㄢˇ-ㄆㄧㄣˇ -> 3C產品).
   if (mixedConfig_.mixedWords) {
     for (size_t i = 0; i < N; i++) {
@@ -2474,7 +2430,10 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk, bool ending) {
       }
     }
   }
+}
 
+void ZhuyinComposer::addEnglishEdges(KeyRun& run) const {
+  auto& [rawKeys, isDigit, isKept, runStart, N, hasCap, ending, edges, singleZhuyin, hasSingleZhuyin, reorderedAt, reorderedFirst, canStartRun] = run;
   // #88: '-' is also ㄦ. Require English on both sides except at the live end of the run.
   auto hyphenated = [&](const std::string& word, bool live) {
     if (word.front() == '-' || word.find("--") != std::string::npos) return false;
@@ -2694,7 +2653,11 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk, bool ending) {
       }
     }
   }
+}
 
+std::vector<ZhuyinComposer::Edge> ZhuyinComposer::bestPath(const KeyRun& run) const {
+  const size_t N = run.N;
+  const std::vector<Edge>& edges = run.edges;
   // Index edges by start position.
   std::vector<std::vector<size_t>> byFrom(N);
   for (size_t idx = 0; idx < edges.size(); idx++) {
@@ -2702,7 +2665,6 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk, bool ending) {
   }
 
   // 2-state DP: state 0 = not ending in kEnglish, state 1 = ending in kEnglish.
-  constexpr double kNegInf = -std::numeric_limits<double>::infinity();
   std::vector<std::array<double, 2>> dp(N + 1, {kNegInf, kNegInf});
   std::vector<std::array<int, 2>> prevEdge(N + 1, {-1, -1});
   std::vector<std::array<int, 2>> prevState(N + 1, {0, 0});
@@ -2726,12 +2688,7 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk, bool ending) {
   }
 
   int bestEndState = dp[N][1] > dp[N][0] ? 1 : 0;
-  if (dp[N][bestEndState] == kNegInf) {
-    runnerUps_.clear();
-    showReading();
-    if (forceWalk || readingShown_ != wasShown) walk();
-    return;
-  }
+  if (dp[N][bestEndState] == kNegInf) return {};
 
   std::vector<Edge> bestEdges;
   for (size_t p = N, st = static_cast<size_t>(bestEndState); p > 0;) {
@@ -2754,6 +2711,221 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk, bool ending) {
       }
     }
   }
+  return bestEdges;
+}
+
+void ZhuyinComposer::insertPath(const KeyRun& run, const std::vector<Edge>& bestEdges) {
+  const std::string& rawKeys = run.rawKeys;
+  std::string carry;
+  for (size_t idx = 0; idx < bestEdges.size(); idx++) {
+    const Edge& e = bestEdges[idx];
+    bool last = (idx + 1 == bestEdges.size());
+    if (e.kind == EdgeKind::kEnglishSpace) {
+      insertSpaceSlot();
+      continue;
+    }
+    if (e.kind == EdgeKind::kSkip) {
+      std::string slice = rawKeys.substr(e.from, e.to - e.from);
+      if (last) {
+        for (char c : slice) {
+          if (reading_.isValidKey(c)) reading_.combineKey(c);
+        }
+        pendingKeys_ = carry + slice;
+        pendingOverwritten_ = true;
+        pendingSoftSpace_ = (pendingKeys_.find(kSoftSpace) != std::string::npos);
+        carry.clear();
+      } else {
+        carry += slice;
+      }
+      continue;
+    }
+    if (e.kind == EdgeKind::kOpenZhuyin) {
+      std::string slice = rawKeys.substr(e.from, e.to - e.from);
+      for (char c : slice) reading_.combineKey(c);
+      pendingKeys_ = carry + slice;
+      pendingOverwritten_ = e.overwritten;
+      pendingSoftSpace_ = (pendingKeys_.find(kSoftSpace) != std::string::npos);
+      carry.clear();
+      continue;
+    }
+    if (e.kind == EdgeKind::kZhuyin || e.kind == EdgeKind::kZhuyinPhrase) {
+      for (size_t k = 0; k < e.readings.size(); k++) {
+        std::string rk = (k == 0 ? carry : std::string()) + e.subKeys[k];
+        if (k == 0) carry.clear();
+        insertReading(e.readings[k], "", SlotMeta{rk, e.subToned[k], e.subOverwritten[k], false, false, {}});
+      }
+      continue;
+    }
+    if (e.kind == EdgeKind::kNumber) {
+      // Keep each digit editable even after the following syllable is deleted.
+      for (size_t j = e.from; j < e.to; ++j) insertNumberKey(rawKeys[j], run.isKept[j]);
+      carry.clear();
+      continue;
+    }
+    MixedSlot m = e.mixed;
+    m.rawKeys = carry + rawKeys.substr(e.from, e.to - e.from);
+    carry.clear();
+    std::string key = kMixedPrefix + std::to_string(nextMixedId_++);
+    static_cast<ZhuyinModel&>(*dictionary_).setMixedDisplay(key, m.display);
+    insertReading(key, "", SlotMeta{m.rawKeys, true, false, false, true, std::move(m)});
+  }
+}
+
+void ZhuyinComposer::offerRunnerUps(const KeyRun& run, const std::vector<Edge>& bestEdges, bool hasMixedEdge) {
+  const std::string& rawKeys = run.rawKeys;
+  const size_t N = run.N;
+  const size_t runStart = run.runStart;
+  const std::vector<Edge>& edges = run.edges;
+  std::unordered_map<size_t, size_t> slotAtKey;
+  size_t slot = runStart;
+  for (const Edge& e : bestEdges) {
+    if (e.kind == EdgeKind::kZhuyin || e.kind == EdgeKind::kZhuyinPhrase) {
+      size_t keyPos = e.from;
+      for (size_t k = 0; k < e.readings.size(); k++) {
+        slotAtKey[keyPos] = slot + k;
+        if (k < e.subKeys.size()) keyPos += e.subKeys[k].size();
+      }
+      slot += e.readings.size();
+    } else {
+      slotAtKey[e.from] = slot;
+      if (e.kind == EdgeKind::kMixed || e.kind == EdgeKind::kEnglish || e.kind == EdgeKind::kEnglishSpace) slot += 1;
+      if (e.kind == EdgeKind::kNumber) slot += e.to - e.from;  // one slot per digit
+    }
+  }
+  bool openAtEnd = (bestEdges.back().kind == EdgeKind::kOpenZhuyin) && readingShown_;
+  // A confirmed tone before the English label belongs to the Chinese prefix (ji3example.au).
+  size_t domainStart = 0;
+  for (const Edge& edge : bestEdges) {
+    if (edge.kind != EdgeKind::kZhuyin && edge.kind != EdgeKind::kZhuyinPhrase) continue;
+    if (edge.toned && isToneKey(rawKeys[edge.to - 1])) domainStart = edge.to;
+  }
+  auto offerBest = [&](bool offerOnly, bool onlyNumbers = false) {
+    double bestRuScore = kNegInf;
+    const Edge* bestRu = nullptr;
+    for (const Edge& e : edges) {
+      if ((e.kind != EdgeKind::kMixed && e.kind != EdgeKind::kEnglish && e.kind != EdgeKind::kNumber) || e.to != N) continue;
+      if (onlyNumbers && e.kind != EdgeKind::kNumber) continue;
+      if (e.offerOnly != offerOnly || !slotAtKey.count(e.from)) continue;
+      // A standalone suffix can consist entirely of one unfinished reading (.io).
+      if (offerOnly && slot <= slotAtKey[e.from] && !openAtEnd && (slot || pendingKeys_.empty())) continue;
+      // Prefer a boundary after Chinese, but keep the full label if the digit
+      // is part of the name (u3.au has no valid suffix starting after 3).
+      auto priority = [domainStart](size_t from) { return std::pair{from < domainStart, from}; };
+      if (!bestRu || (offerOnly ? priority(e.from) < priority(bestRu->from) : e.score > bestRuScore)) {
+        bestRuScore = e.score;
+        bestRu = &e;
+      }
+    }
+    if (bestRu) {
+      size_t startSlot = slotAtKey[bestRu->from];
+      size_t count = slot > startSlot ? slot - startSlot : 0;
+      // A pure Zhuyin path does not rebuild the grid. Its predicted syllable
+      // count can differ from the actual one, especially with omitted tones.
+      if (offerOnly && bestRu->from == 0) {
+        size_t end = grid_.cursor() - (readingShown_ ? 1 : 0);
+        if (end >= runStart) runnerUps_.push_back({runStart, end - runStart, readingShown_, bestRu->mixed, true});
+      } else if (count > 0 || openAtEnd) {
+        runnerUps_.push_back({startSlot, count, openAtEnd, bestRu->mixed, offerOnly});
+      }
+    }
+  };
+  bool endsZhuyin = bestEdges.back().kind == EdgeKind::kZhuyin || bestEdges.back().kind == EdgeKind::kZhuyinPhrase;
+  if (!hasMixedEdge) offerBest(false);
+  else if (endsZhuyin) offerBest(false, /*onlyNumbers=*/true);  // 2026年大, whose 大 may be 284
+  offerBest(true);
+}
+
+void ZhuyinComposer::reparseActiveRun(bool forceWalk, bool ending) {
+  bool wasShown = readingShown_;
+  hideReading();
+  size_t cursor = grid_.cursor();
+  if (pendingKeys_.empty() && isNumberSlot(cursor) && meta_[cursor - 1].overwritten) {
+    runnerUps_.clear();
+    if (forceWalk || wasShown) walk();
+    return;
+  }
+  size_t runStart = cursor;
+  while (runStart > 0 && !meta_[runStart - 1].locked && !meta_[runStart - 1].rawKeys.empty()) runStart--;
+  // A tone typed after an unknown initial run starts a new reading.
+  for (size_t s = cursor; s > runStart; --s) {
+    const auto& slot = meta_[s - 1];
+    const auto& next = s == cursor ? pendingKeys_ : meta_[s].rawKeys;
+    if (slot.isMixed && slot.mixed.pureEnglish && slot.rawKeys.size() >= 4 &&
+        !next.empty() && isToneKey(next.front()) && consecutiveInitials(slot.rawKeys) &&
+        !englishOf(slot.rawKeys, 0)) {
+      runStart = s;
+      break;
+    }
+  }
+  bool hasCap = (runStart == 0 && leadingCapital_ != 0);
+
+  bool allCleanToned = true;
+  for (size_t s = runStart; s < cursor; s++) {
+    if (meta_[s].isMixed || !meta_[s].toned || meta_[s].overwritten || isNumberSlot(s + 1) ||
+        meta_[s].rawKeys.find(kSoftSpace) != std::string::npos) {
+      allCleanToned = false;
+      break;
+    }
+  }
+  if (!ending && !hasCap && !pendingSoftSpace_ && !pendingOverwritten_ && pendingKeys_.size() == 1 && allCleanToned) {
+    runnerUps_.clear();
+    showReading();
+    if (forceWalk || readingShown_ != wasShown) walk();
+    return;
+  }
+
+  KeyRun run;
+  std::string& rawKeys = run.rawKeys;
+  bool hasMixedSlotInRun = false;
+  for (size_t s = runStart; s < cursor; s++) {
+    rawKeys += meta_[s].rawKeys;
+    run.isDigit.resize(rawKeys.size(), isNumberSlot(s + 1));
+    run.isKept.resize(rawKeys.size(), run.isDigit.back() && meta_[s].overwritten);
+    if (meta_[s].isMixed || run.isDigit.back()) hasMixedSlotInRun = true;
+  }
+  rawKeys += pendingKeys_;
+  const size_t N = rawKeys.size();
+  run.isDigit.resize(N, false);
+  run.isKept.resize(N, false);
+  if (N == 0) {
+    runnerUps_.clear();
+    showReading();
+    if (forceWalk || readingShown_ != wasShown) walk();
+    return;
+  }
+
+  run.runStart = runStart;
+  run.N = N;
+  run.hasCap = hasCap;
+  run.ending = ending;
+  run.edges.reserve(N * 4);
+  run.singleZhuyin.resize(N);
+  run.hasSingleZhuyin.assign(N, false);
+  run.reorderedAt.assign(N, -1);
+  run.reorderedFirst.assign(N + 1, N);
+  addZhuyinEdges(run);
+  addPhraseEdges(run);
+  addReorderedEdges(run);
+  run.canStartRun.assign(N + 1, false);
+  run.canStartRun[0] = true;
+  for (const Edge& e : run.edges) {
+    if ((e.kind == EdgeKind::kZhuyin || e.kind == EdgeKind::kZhuyinPhrase) && e.toned && !e.overwritten) {
+      run.canStartRun[e.to] = true;
+    } else if (e.kind == EdgeKind::kEnglishSpace) {
+      run.canStartRun[e.to] = true;
+    }
+  }
+  addNumberEdges(run);
+  addMixedWordEdges(run);
+  addEnglishEdges(run);
+
+  std::vector<Edge> bestEdges = bestPath(run);
+  if (bestEdges.empty()) {
+    runnerUps_.clear();
+    showReading();
+    if (forceWalk || readingShown_ != wasShown) walk();
+    return;
+  }
 
   bool hasMixedEdge = std::any_of(bestEdges.begin(), bestEdges.end(), [](const Edge& e) {
     return e.kind == EdgeKind::kNumber || e.kind == EdgeKind::kMixed || e.kind == EdgeKind::kEnglish;
@@ -2767,125 +2939,14 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk, bool ending) {
     pendingKeys_.clear();
     pendingOverwritten_ = false;
     pendingSoftSpace_ = false;
-
-    std::string carry;
-    for (size_t idx = 0; idx < bestEdges.size(); idx++) {
-      const Edge& e = bestEdges[idx];
-      bool last = (idx + 1 == bestEdges.size());
-      if (e.kind == EdgeKind::kEnglishSpace) {
-        insertSpaceSlot();
-        continue;
-      }
-      if (e.kind == EdgeKind::kSkip) {
-        std::string slice = rawKeys.substr(e.from, e.to - e.from);
-        if (last) {
-          for (char c : slice) {
-            if (reading_.isValidKey(c)) reading_.combineKey(c);
-          }
-          pendingKeys_ = carry + slice;
-          pendingOverwritten_ = true;
-          pendingSoftSpace_ = (pendingKeys_.find(kSoftSpace) != std::string::npos);
-          carry.clear();
-        } else {
-          carry += slice;
-        }
-        continue;
-      }
-      if (e.kind == EdgeKind::kOpenZhuyin) {
-        std::string slice = rawKeys.substr(e.from, e.to - e.from);
-        for (char c : slice) reading_.combineKey(c);
-        pendingKeys_ = carry + slice;
-        pendingOverwritten_ = e.overwritten;
-        pendingSoftSpace_ = (pendingKeys_.find(kSoftSpace) != std::string::npos);
-        carry.clear();
-        continue;
-      }
-      if (e.kind == EdgeKind::kZhuyin || e.kind == EdgeKind::kZhuyinPhrase) {
-        for (size_t k = 0; k < e.readings.size(); k++) {
-          std::string rk = (k == 0 ? carry : std::string()) + e.subKeys[k];
-          if (k == 0) carry.clear();
-          insertReading(e.readings[k], "", SlotMeta{rk, e.subToned[k], e.subOverwritten[k], false, false, {}});
-        }
-        continue;
-      }
-      if (e.kind == EdgeKind::kNumber) {
-        // Keep each digit editable even after the following syllable is deleted.
-        for (size_t j = e.from; j < e.to; ++j) insertNumberKey(rawKeys[j], isKept[j]);
-        carry.clear();
-        continue;
-      }
-      MixedSlot m = e.mixed;
-      m.rawKeys = carry + rawKeys.substr(e.from, e.to - e.from);
-      carry.clear();
-      std::string key = kMixedPrefix + std::to_string(nextMixedId_++);
-      static_cast<ZhuyinModel&>(*dictionary_).setMixedDisplay(key, m.display);
-      insertReading(key, "", SlotMeta{m.rawKeys, true, false, false, true, std::move(m)});
-    }
+    insertPath(run, bestEdges);
   }
 
   showReading();
 
   // Compute runner-up English/mixed offers when pure Zhuyin won up to N, and offer-only ones always.
   runnerUps_.clear();
-  if (!bestEdges.empty()) {
-    std::unordered_map<size_t, size_t> slotAtKey;
-    size_t slot = runStart;
-    for (const Edge& e : bestEdges) {
-      if (e.kind == EdgeKind::kZhuyin || e.kind == EdgeKind::kZhuyinPhrase) {
-        size_t keyPos = e.from;
-        for (size_t k = 0; k < e.readings.size(); k++) {
-          slotAtKey[keyPos] = slot + k;
-          if (k < e.subKeys.size()) keyPos += e.subKeys[k].size();
-        }
-        slot += e.readings.size();
-      } else {
-        slotAtKey[e.from] = slot;
-        if (e.kind == EdgeKind::kMixed || e.kind == EdgeKind::kEnglish || e.kind == EdgeKind::kEnglishSpace) slot += 1;
-        if (e.kind == EdgeKind::kNumber) slot += e.to - e.from;  // one slot per digit
-      }
-    }
-    bool openAtEnd = (bestEdges.back().kind == EdgeKind::kOpenZhuyin) && readingShown_;
-    // A confirmed tone before the English label belongs to the Chinese prefix (ji3example.au).
-    size_t domainStart = 0;
-    for (const Edge& edge : bestEdges) {
-      if (edge.kind != EdgeKind::kZhuyin && edge.kind != EdgeKind::kZhuyinPhrase) continue;
-      if (edge.toned && isToneKey(rawKeys[edge.to - 1])) domainStart = edge.to;
-    }
-    auto offerBest = [&](bool offerOnly, bool onlyNumbers = false) {
-      double bestRuScore = kNegInf;
-      const Edge* bestRu = nullptr;
-      for (const Edge& e : edges) {
-        if ((e.kind != EdgeKind::kMixed && e.kind != EdgeKind::kEnglish && e.kind != EdgeKind::kNumber) || e.to != N) continue;
-        if (onlyNumbers && e.kind != EdgeKind::kNumber) continue;
-        if (e.offerOnly != offerOnly || !slotAtKey.count(e.from)) continue;
-        // A standalone suffix can consist entirely of one unfinished reading (.io).
-        if (offerOnly && slot <= slotAtKey[e.from] && !openAtEnd && (slot || pendingKeys_.empty())) continue;
-        // Prefer a boundary after Chinese, but keep the full label if the digit
-        // is part of the name (u3.au has no valid suffix starting after 3).
-        auto priority = [domainStart](size_t from) { return std::pair{from < domainStart, from}; };
-        if (!bestRu || (offerOnly ? priority(e.from) < priority(bestRu->from) : e.score > bestRuScore)) {
-          bestRuScore = e.score;
-          bestRu = &e;
-        }
-      }
-      if (bestRu) {
-        size_t startSlot = slotAtKey[bestRu->from];
-        size_t count = slot > startSlot ? slot - startSlot : 0;
-        // A pure Zhuyin path does not rebuild the grid. Its predicted syllable
-        // count can differ from the actual one, especially with omitted tones.
-        if (offerOnly && bestRu->from == 0) {
-          size_t end = grid_.cursor() - (readingShown_ ? 1 : 0);
-          if (end >= runStart) runnerUps_.push_back({runStart, end - runStart, readingShown_, bestRu->mixed, true});
-        } else if (count > 0 || openAtEnd) {
-          runnerUps_.push_back({startSlot, count, openAtEnd, bestRu->mixed, offerOnly});
-        }
-      }
-    };
-    bool endsZhuyin = bestEdges.back().kind == EdgeKind::kZhuyin || bestEdges.back().kind == EdgeKind::kZhuyinPhrase;
-    if (!hasMixedEdge) offerBest(false);
-    else if (endsZhuyin) offerBest(false, /*onlyNumbers=*/true);  // 2026年大, whose 大 may be 284
-    offerBest(true);
-  }
+  offerRunnerUps(run, bestEdges, hasMixedEdge);
 
   if (forceWalk || gridChanged || readingShown_ != wasShown) walk();
 }
