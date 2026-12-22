@@ -877,7 +877,7 @@ void TextService::keyDown(ITfContext* context, WPARAM wParam, LPARAM lParam, BOO
   // composition is ranked after the Han characters there, as on macOS and Linux.
   bool typing = !message.key.characters.empty() && !message.key.control && !message.key.alt && !message.key.win;
   bool reconvert = wParam == VK_BACK && message.key.shift && !message.key.control && !message.key.alt && !message.key.win;
-  if ((englishMode_ && wParam == VK_TAB) || (!englishMode_ && !composition_ && (typing || reconvert))) {
+  if ((englishMode_ && (wParam == VK_TAB || message.key.characters == "@" || message.key.characters == "/")) || (!englishMode_ && !composition_ && (typing || reconvert))) {
     message.context = textBeforeCaret(context);
   }
   using Clock = std::chrono::steady_clock;

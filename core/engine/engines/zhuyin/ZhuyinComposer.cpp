@@ -693,6 +693,19 @@ void ZhuyinComposer::endReading() {
 }
 
 void ZhuyinComposer::showSymbols() {
+  // Return after a completed phrase can finish an acronym that also spells
+  // an untoned syllable. Space and tone keys still finish the syllable.
+  if (mixedConfig_.englishEnabled && mixedConfig_.mixedWords && !abbreviated_ && !omitTones_ &&
+      grid_.cursor() == grid_.length() && grid_.length() > (readingShown_ ? 1u : 0u) &&
+      pendingKeys_.size() >= 2 && !pendingOverwritten_) {
+    auto word = mixedConfig_.mixedWords->officialCase(pendingKeys_);
+    if (word && word->find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ") == std::string::npos &&
+        lm_->hasUnigrams(kLiteral + *word)) {
+      clearPendingReading();
+      insertLiteral(*word);
+      return;
+    }
+  }
   if (!readingShown_) return;
   hideReading();
   walk();

@@ -711,9 +711,51 @@ bool Controller::handleKeyEvent(const KeyEvent& original) {
   }
   bool plainTab = event.key == Key::kTab && !event.shift;
   if (env_.englishMode) {
+    // Only the first key after switching can still follow our own commit.
+    if (!env_.fullWidth && !recentText_.empty() && event.key == Key::kCharacter &&
+        SingleCharacter(event) && composedText(event.characters) != event.characters) {
+      insertText(" ");
+      if (client_.knowsTextBeforeCaret()) spacedPrefix_ = event.characters;
+    } else if (!spacedPrefix_.empty()) {
+      // The first letter cannot distinguish a word from a URL or email.
+      // Only undo our own space if the app still reports the exact prefix.
+      char c = SingleCharacter(event);
+      if (event.key != Key::kCharacter || env_.fullWidth || spacedPrefix_.size() >= 96 ||
+          !env_.settings->flag(Setting::kCjkSpacing)) {
+        spacedPrefix_.clear();
+      } else if (c == '@' || (c == '/' && spacedPrefix_.ends_with(":/"))) {
+        auto prefix = std::exchange(spacedPrefix_, "");
+        auto before = client_.textBeforeCaret();
+        if (before.ends_with(" " + prefix) &&
+            CjkSpaced(prefix, before.substr(0, before.size() - prefix.size() - 1)).starts_with(' ')) {
+          Composition replacement;
+          replacement.text = prefix + c;
+          replacement.caret = static_cast<uint32_t>(replacement.text.size());
+          replacement.replaceBefore = replacement.caret;
+          client_.setComposition(replacement);
+          client_.insertText(replacement.text);
+          forgetEnglishRun();
+          recentText_.clear();
+          return true;
+        }
+      } else if ((c > 0 && std::isalnum(static_cast<unsigned char>(c))) ||
+                 (c && std::string_view("._+-:").find(c) != std::string_view::npos) ||
+                 (c == '/' && spacedPrefix_.ends_with(':'))) {
+        spacedPrefix_ += c;
+      } else {
+        spacedPrefix_.clear();
+      }
+    }
     recentText_.clear();
     if (typeFullWidth(SingleCharacter(event))) return true;
     if (plainTab && convertEnglishRun()) return true;
+    // Without surrounding text, keep just the last printable ASCII key as
+    // the spacing boundary. Navigation and editing keys invalidate it above.
+    if (event.key == Key::kCharacter && !client_.knowsTextBeforeCaret() &&
+        env_.settings->flag(Setting::kCjkSpacing)) {
+      char c = SingleCharacter(event);
+      if (c >= '!' && c <= '~') recentText_.assign(1, c);
+    }
     trackEnglish(event);
     // Passed through, the app would capitalize it; insert the lowercase letter instead.
     if (capsLetter) insertText(event.characters);
@@ -826,8 +868,7 @@ void Controller::sendRoman(std::string word, bool learn) {
     env_.userChoicesDirty = true;
     SaveUserChoices(env_, false);
   }
-  insertText(word);
-  rememberCommitted(word);
+  sendComposed(word);
   composer_->clear();
   roman_ = {};
   choosing_ = false;
@@ -1134,7 +1175,11 @@ bool Controller::handleComposing(const KeyEvent& event) {
         (halfWidth.empty() ? composer_->insertPunctuation(key, event.control) : composer_->insertLiteral(halfWidth))) {
       // A romanization's punctuation sends the sentence with it, as pinyin input methods do: the
       // composition shows letters, so punctuation kept in it would open the window for itself.
-      if (romanized() || boBan()) {
+      // A standalone Chinese mark needs no selection if there is no alternative.
+      bool standalone = empty && !japanese_ && !romanized() && !boBan() &&
+                        composer_->segments().size() == 1 &&
+                        composer_->candidates(composer_->segments().front()).size() <= 1;
+      if (romanized() || boBan() || standalone) {
         commit();
       } else {
         refresh();

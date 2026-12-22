@@ -425,6 +425,7 @@ class Controller {
   // What English mode let through since the last other key, so Tab
   // can turn Zhuyin typed in the wrong mode back into a composition.
   std::string englishRun_;
+  std::string spacedPrefix_;  // ASCII typed after an automatic space, until an address delimiter
   bool englishHintReplaceable_ = false;
   bool englishHintJapanese_ = false;  // the hint is of 日, not 中
   // The keys behind the composition while it is only typed syllables, so

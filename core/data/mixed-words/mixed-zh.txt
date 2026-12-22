@@ -257,3 +257,4 @@ M	macos	ㄒㄧˋ-ㄊㄨㄥˇ	macOS系統
 M	youtube	ㄧㄥˇ-ㄆㄧㄢˋ	YouTube影片
 M	yt	ㄧㄥˇ-ㄆㄧㄢˋ	YT影片
 M	ng	ㄘˋ-ㄕㄨˋ	NG次數
+M	ci	ㄐㄧㄢˋ-ㄓˋ	CI建置

@@ -124,7 +124,7 @@ void Controller::switchMode(bool english) {
   backToEnglish_ = false;
   env_.englishMode = english && env_.settings->flag(Setting::kEnglishMode);
   capital_ = 0;
-  if (env_.englishMode) recentText_.clear();
+  if (env_.englishMode && !env_.settings->flag(Setting::kCjkSpacing)) recentText_.clear();
   showModeBadge();
 }
 
@@ -235,6 +235,7 @@ void Controller::toggleMode() {
 }
 
 void Controller::forgetEnglishRun() {
+  spacedPrefix_.clear();
   englishRun_.clear();
   englishHintReplaceable_ = false;
   if (panel_ && !panel_->keyHint.empty()) hidePanel();
@@ -459,7 +460,7 @@ bool Controller::convertComposition() {
   composer_->clear();
   hidePanel();
   if (offer->first == InputMode::kEnglish) {
-    insertText(offer->second.substr(capital_ ? 1 : 0));  // takes the composition's place
+    sendComposed(offer->second.substr(capital_ ? 1 : 0));  // takes the composition's place
     if (env_.settings->flag(Setting::kEnglishMode) && env_.settings->flag(Setting::kTabSwitchesMode)) {
       setMode(InputMode::kEnglish);
     } else {
