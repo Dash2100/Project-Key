@@ -152,8 +152,20 @@ void Controller::handleCapsLock(std::optional<bool> on) {
     setMode(now == InputMode::kChinese ? InputMode::kEnglish : now == InputMode::kEnglish ? InputMode::kJapanese : InputMode::kChinese);
   } else {
     // Between 英 and the other mode, 中 or 日 as last typed in, like the system's Caps Lock switch to and from ABC.
-    setMode(now != InputMode::kEnglish ? InputMode::kEnglish : env_.typedIn != InputMode::kEnglish ? env_.typedIn : env_.typedBefore);
+    setMode(now != InputMode::kEnglish ? InputMode::kEnglish : modeBeforeEnglish());
   }
+}
+
+InputMode Controller::modeBeforeEnglish() const {
+  return env_.typedIn != InputMode::kEnglish ? env_.typedIn : env_.typedBefore;
+}
+
+void Controller::setOpen(bool open) {
+  if (!env_.settings->flag(Setting::kEnglishMode) || open != EnglishModeActive(env_)) return;
+  commit();
+  forgetEnglishRun();
+  env_.shiftWalk.reset();
+  setMode(open ? modeBeforeEnglish() : InputMode::kEnglish);
 }
 
 void Controller::handleShift(bool down, ShiftKey key) {

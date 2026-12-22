@@ -689,6 +689,7 @@ void Serve(HANDLE pipe) {
         case Protocol::Request::kRanked:
           break;  // retired: leaving both unhandled tells older text services to stop asking
         case Protocol::Request::kToggleMode: controller->toggleMode(); break;
+        case Protocol::Request::kOpen: controller->setOpen(message.down); break;
         case Protocol::Request::kToggleSimplified:
           // The shortcut or 簡體中文 is off: the app's Ctrl+Shift+F.
           if (message.down && !(SwitchesScript(gSettings) && gSettings.flag(Setting::kSimplifiedToggle))) break;

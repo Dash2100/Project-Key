@@ -47,6 +47,9 @@ class Controller {
   // Caps Lock pressed: switches 中/英 when Setting::kCapsLockToggle is on, or updates the A/a case indicator when off.
   void setCapsLock(bool on) { env_.capsLock = on; }
   void handleCapsLock(std::optional<bool> on = std::nullopt);
+  // The system opened or closed the input method (Ctrl+Space on Windows, or the app): closed is 英, open is 中 or
+  // 日 as last typed in. Nothing changes when the mode is already that, or 英 is off.
+  void setOpen(bool open);
   // Another modifier (Control, Alt, Windows) pressed; it ends a lone Shift.
   void handleOtherModifier();
   // The dictation key (right Alt, or right Option on macOS) pressed or released, which the platform
@@ -223,6 +226,8 @@ class Controller {
   bool loadJapanese(bool pairs);
   // Switches to `mode`; 日 reads its lexicon the first time, and is 中 without it.
   void setMode(InputMode mode);
+  // 中 or 日, whichever was typed in last: where a switch between 英 and the other mode goes back to.
+  InputMode modeBeforeEnglish() const;
   // F6 to F10 while 日 composes: the composition shows as convertKanaForm's text until Return sends it,
   // Escape goes back to the words, or any other key acts on them again.
   bool handleKanaForm(const KeyEvent& event);
