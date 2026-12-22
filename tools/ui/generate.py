@@ -40,6 +40,12 @@ def mainland(text):
         return "输入语言"
     if text == "好":
         return "确定"
+    if text == "还原":
+        return "撤销"
+    if text == "剪下":
+        return "剪切"
+    if text == "贴上":
+        return "粘贴"
     for source, target in terms.items():
         text = text.replace(source, target)
     return text.replace("「", "“").replace("」", "”")

@@ -156,6 +156,15 @@ FOUNDATION_EXPORT void PKQueryTabPermissions(void);
 FOUNDATION_EXPORT void PKOpenAccessibilitySettings(void);
 FOUNDATION_EXPORT void PKRevealInputMethodInFinder(void);
 
+// Plain-text editor for user phrase files; falls back to handling standard Command edit shortcuts
+// when the hosting process has no main Edit menu (e.g. ProjectKey.app's IMK process).
+@interface PKPlainTextView : NSTextView
+@end
+
+FOUNDATION_EXPORT NSTextView *PKCreatePlainTextEditor(NSRect frame);
+FOUNDATION_EXPORT NSMenu *PKCreateSettingsMainMenu(void);
+FOUNDATION_EXPORT void PKUpdateSettingsMainMenuTitles(NSMenu *mainMenu, NSString * (^localize)(NSString *));
+
 @interface PKSettingsWindow : NSObject
 + (void)registerDefaults;
 @end

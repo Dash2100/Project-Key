@@ -197,6 +197,130 @@ void PKEnableStorage(void) {
   Migrate(PKSupportDirectory().fileSystemRepresentation);
 }
 
+static const NSEventModifierFlags kEditShortcutModifierMask =
+    NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagOption | NSEventModifierFlagControl;
+
+static BOOL MenuHasAction(NSMenu *menu, SEL action) {
+  for (NSMenuItem *item in menu.itemArray) {
+    if (item.action == action) return YES;
+    if (item.hasSubmenu && MenuHasAction(item.submenu, action)) return YES;
+  }
+  return NO;
+}
+
+static NSMenuItem *AddLocalizedMenuItem(NSMenu *menu, NSString *titleKey, SEL action, NSString *keyEquivalent,
+                                        NSEventModifierFlags modifiers) {
+  NSMenuItem *item = [menu addItemWithTitle:@"" action:action keyEquivalent:keyEquivalent];
+  item.keyEquivalentModifierMask = modifiers;
+  item.representedObject = titleKey;
+  return item;
+}
+
+NSMenu *PKCreateSettingsMainMenu(void) {
+  NSMenu *mainMenu = [[NSMenu alloc] init];
+
+  NSMenu *appMenu = [[NSMenu alloc] init];
+  AddLocalizedMenuItem(appMenu, @"關閉視窗", @selector(performClose:), @"w", NSEventModifierFlagCommand);
+  AddLocalizedMenuItem(appMenu, @"結束 Project Key 設定", @selector(terminate:), @"q", NSEventModifierFlagCommand);
+  NSMenuItem *appItem = [[NSMenuItem alloc] init];
+  appItem.submenu = appMenu;
+  [mainMenu addItem:appItem];
+
+  NSMenu *editMenu = [[NSMenu alloc] initWithTitle:@""];
+  AddLocalizedMenuItem(editMenu, @"還原", @selector(undo:), @"z", NSEventModifierFlagCommand);
+  AddLocalizedMenuItem(editMenu, @"重做", @selector(redo:), @"z", NSEventModifierFlagCommand | NSEventModifierFlagShift);
+  [editMenu addItem:NSMenuItem.separatorItem];
+  AddLocalizedMenuItem(editMenu, @"剪下", @selector(cut:), @"x", NSEventModifierFlagCommand);
+  AddLocalizedMenuItem(editMenu, @"拷貝", @selector(copy:), @"c", NSEventModifierFlagCommand);
+  AddLocalizedMenuItem(editMenu, @"貼上", @selector(paste:), @"v", NSEventModifierFlagCommand);
+  [editMenu addItem:NSMenuItem.separatorItem];
+  AddLocalizedMenuItem(editMenu, @"全選", @selector(selectAll:), @"a", NSEventModifierFlagCommand);
+  NSMenuItem *editItem = [[NSMenuItem alloc] init];
+  editItem.representedObject = @"編輯";
+  editItem.submenu = editMenu;
+  [mainMenu addItem:editItem];
+
+  return mainMenu;
+}
+
+void PKUpdateSettingsMainMenuTitles(NSMenu *mainMenu, NSString * (^localize)(NSString *)) {
+  if (!mainMenu || !localize) return;
+  for (NSMenuItem *item in mainMenu.itemArray) {
+    if ([item.representedObject isKindOfClass:NSString.class]) {
+      NSString *title = localize(item.representedObject);
+      item.title = title;
+      if (item.hasSubmenu) item.submenu.title = title;
+    }
+    if (item.hasSubmenu) PKUpdateSettingsMainMenuTitles(item.submenu, localize);
+  }
+}
+
+@implementation PKPlainTextView
+
+- (SEL)editActionForEvent:(NSEvent *)event {
+  NSEventModifierFlags modifiers = event.modifierFlags & kEditShortcutModifierMask;
+  // Use `characters` rather than `charactersIgnoringModifiers`: on non-Latin layouts (e.g. Zhuyin,
+  // Russian) and Dvorak-QWERTY ⌘, macOS maps Command shortcuts onto `characters` while
+  // `charactersIgnoringModifiers` retains the unmodified layout glyph (e.g. ㄒ or k).
+  NSString *key = event.characters.lowercaseString;
+  if (modifiers == NSEventModifierFlagCommand) {
+    if ([key isEqualToString:@"x"]) return @selector(cut:);
+    if ([key isEqualToString:@"c"]) return @selector(copy:);
+    if ([key isEqualToString:@"v"]) return @selector(paste:);
+    if ([key isEqualToString:@"a"]) return @selector(selectAll:);
+    if ([key isEqualToString:@"z"]) return @selector(undo:);
+  } else if (modifiers == (NSEventModifierFlagCommand | NSEventModifierFlagShift)) {
+    if ([key isEqualToString:@"z"]) return @selector(redo:);
+  }
+  return nullptr;
+}
+
+- (BOOL)performKeyEquivalent:(NSEvent *)event {
+  if ([super performKeyEquivalent:event]) return YES;
+  if (event.type != NSEventTypeKeyDown || self.window.firstResponder != self) return NO;
+  SEL action = [self editActionForEvent:event];
+  if (!action) return NO;
+  // Let AppKit's Edit menu dispatch standard shortcuts when one is installed so menu bar feedback
+  // and user-customized key equivalents stay intact.
+  if (NSApp.mainMenu && MenuHasAction(NSApp.mainMenu, action)) return NO;
+  if (action == @selector(undo:)) {
+    if (self.undoManager.canUndo) [self.undoManager undo];
+    return YES;
+  }
+  if (action == @selector(redo:)) {
+    if (self.undoManager.canRedo) [self.undoManager redo];
+    return YES;
+  }
+  if (action == @selector(cut:)) {
+    [self cut:nil];
+    return YES;
+  }
+  if (action == @selector(copy:)) {
+    [self copy:nil];
+    return YES;
+  }
+  if (action == @selector(paste:)) {
+    [self paste:nil];
+    return YES;
+  }
+  if (action == @selector(selectAll:)) {
+    [self selectAll:nil];
+    return YES;
+  }
+  return NO;
+}
+
+@end
+
+NSTextView *PKCreatePlainTextEditor(NSRect frame) {
+  PKPlainTextView *editor = [[PKPlainTextView alloc] initWithFrame:frame];
+  editor.richText = NO;
+  editor.allowsUndo = YES;
+  editor.automaticQuoteSubstitutionEnabled = NO;
+  editor.automaticDashSubstitutionEnabled = NO;
+  return editor;
+}
+
 static void EditUserFile(NSString *name, NSString *header) {
   using namespace ProjectKey::LearningFile;
   if (!NSBundle.mainBundle.bundleIdentifier || !Enabled()) return;
@@ -212,11 +336,7 @@ static void EditUserFile(NSString *name, NSString *header) {
   }
   NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 520, 330)];
   scroll.hasVerticalScroller = YES;
-  NSTextView *editor = [[NSTextView alloc] initWithFrame:scroll.bounds];
-  editor.richText = NO;
-  editor.allowsUndo = YES;
-  editor.automaticQuoteSubstitutionEnabled = NO;
-  editor.automaticDashSubstitutionEnabled = NO;
+  NSTextView *editor = PKCreatePlainTextEditor(scroll.bounds);
   editor.string = original.empty() ? header : [NSString stringWithUTF8String:original.c_str()];
   scroll.documentView = editor;
   NSAlert *alert = [NSAlert new];

@@ -101,6 +101,31 @@
 }
 @end
 
+@interface SpyPlainTextView : PKPlainTextView
+@property(nonatomic, strong) NSMutableArray<NSString *> *invokedActions;
+@end
+
+@implementation SpyPlainTextView
+- (instancetype)initWithFrame:(NSRect)frame {
+  if ((self = [super initWithFrame:frame])) {
+    _invokedActions = [NSMutableArray array];
+  }
+  return self;
+}
+- (void)cut:(id)sender {
+  [_invokedActions addObject:@"cut:"];
+}
+- (void)copy:(id)sender {
+  [_invokedActions addObject:@"copy:"];
+}
+- (void)paste:(id)sender {
+  [_invokedActions addObject:@"paste:"];
+}
+- (void)selectAll:(id)sender {
+  [_invokedActions addObject:@"selectAll:"];
+}
+@end
+
 namespace {
 
 NSEvent *Key(NSString *characters, unsigned short keyCode = 0, NSEventModifierFlags flags = 0,
@@ -1544,6 +1569,172 @@ int main() {
       PasteboardClear(testPB);
       CFRelease(testPB);
     }
+
+    // Issue #119: SettingsApp main menu includes standard Edit shortcuts, and the custom-phrase
+    // plain-text editor handles Command edit shortcuts when no Edit menu is installed.
+    {
+      NSMenu *savedMainMenu = NSApp.mainMenu;
+
+      // 1. SettingsApp main menu structure, key equivalents, and localization refresh.
+      NSMenu *settingsMenu = PKCreateSettingsMainMenu();
+      assert(settingsMenu.numberOfItems == 2);
+
+      NSMenuItem *appItem = [settingsMenu itemAtIndex:0];
+      assert(appItem.hasSubmenu);
+      NSMenu *appSubmenu = appItem.submenu;
+      assert(appSubmenu.numberOfItems == 2);
+      assert([appSubmenu itemAtIndex:0].action == @selector(performClose:));
+      assert([[appSubmenu itemAtIndex:0].keyEquivalent isEqualToString:@"w"]);
+      assert([appSubmenu itemAtIndex:1].action == @selector(terminate:));
+      assert([[appSubmenu itemAtIndex:1].keyEquivalent isEqualToString:@"q"]);
+
+      NSMenuItem *editItem = [settingsMenu itemAtIndex:1];
+      assert(editItem.hasSubmenu);
+      NSMenu *editSubmenu = editItem.submenu;
+      auto findEditItem = ^NSMenuItem *(SEL action) {
+        for (NSMenuItem *item in editSubmenu.itemArray) {
+          if (item.action == action) return item;
+        }
+        return nil;
+      };
+      NSMenuItem *undoItem = findEditItem(@selector(undo:));
+      NSMenuItem *redoItem = findEditItem(@selector(redo:));
+      NSMenuItem *cutItem = findEditItem(@selector(cut:));
+      NSMenuItem *copyItem = findEditItem(@selector(copy:));
+      NSMenuItem *pasteItem = findEditItem(@selector(paste:));
+      NSMenuItem *selectAllItem = findEditItem(@selector(selectAll:));
+      assert(undoItem && [undoItem.keyEquivalent isEqualToString:@"z"] &&
+             undoItem.keyEquivalentModifierMask == NSEventModifierFlagCommand && undoItem.target == nil);
+      assert(redoItem && [redoItem.keyEquivalent isEqualToString:@"z"] &&
+             redoItem.keyEquivalentModifierMask == (NSEventModifierFlagCommand | NSEventModifierFlagShift) &&
+             redoItem.target == nil);
+      assert(cutItem && [cutItem.keyEquivalent isEqualToString:@"x"] &&
+             cutItem.keyEquivalentModifierMask == NSEventModifierFlagCommand && cutItem.target == nil);
+      assert(copyItem && [copyItem.keyEquivalent isEqualToString:@"c"] &&
+             copyItem.keyEquivalentModifierMask == NSEventModifierFlagCommand && copyItem.target == nil);
+      assert(pasteItem && [pasteItem.keyEquivalent isEqualToString:@"v"] &&
+             pasteItem.keyEquivalentModifierMask == NSEventModifierFlagCommand && pasteItem.target == nil);
+      assert(selectAllItem && [selectAllItem.keyEquivalent isEqualToString:@"a"] &&
+             selectAllItem.keyEquivalentModifierMask == NSEventModifierFlagCommand && selectAllItem.target == nil);
+
+      PKUpdateSettingsMainMenuTitles(settingsMenu, ^(NSString *key) {
+        return [@"L:" stringByAppendingString:key];
+      });
+      assert([editItem.title isEqualToString:@"L:編輯"]);
+      assert([editSubmenu.title isEqualToString:@"L:編輯"]);
+      assert([[appSubmenu itemAtIndex:0].title isEqualToString:@"L:關閉視窗"]);
+      assert([[appSubmenu itemAtIndex:1].title isEqualToString:@"L:結束 Project Key 設定"]);
+      assert([undoItem.title isEqualToString:@"L:還原"]);
+      assert([redoItem.title isEqualToString:@"L:重做"]);
+      assert([cutItem.title isEqualToString:@"L:剪下"]);
+      assert([copyItem.title isEqualToString:@"L:拷貝"]);
+      assert([pasteItem.title isEqualToString:@"L:貼上"]);
+      assert([selectAllItem.title isEqualToString:@"L:全選"]);
+
+      // 2. PKCreatePlainTextEditor configuration and real selectAll / undo / redo fallback.
+      NSApp.mainMenu = nil;
+      NSWindow *editorWindow = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 400, 240)
+                                                           styleMask:NSWindowStyleMaskTitled
+                                                             backing:NSBackingStoreBuffered
+                                                               defer:NO];
+      NSTextView *editor = PKCreatePlainTextEditor(NSMakeRect(0, 0, 400, 240));
+      assert(!editor.richText);
+      assert(editor.allowsUndo);
+      assert(!editor.automaticQuoteSubstitutionEnabled);
+      assert(!editor.automaticDashSubstitutionEnabled);
+      editorWindow.contentView = editor;
+      assert([editorWindow makeFirstResponder:editor]);
+
+      [editor insertText:@"簽入 ㄑㄧㄢ-ㄖㄨˋ" replacementRange:NSMakeRange(0, 0)];
+      assert([editor.string isEqualToString:@"簽入 ㄑㄧㄢ-ㄖㄨˋ"]);
+      assert([editor performKeyEquivalent:Key(@"a", kVK_ANSI_A, NSEventModifierFlagCommand)]);
+      assert(NSEqualRanges(editor.selectedRange, NSMakeRange(0, editor.string.length)));
+
+      // Caps Lock active must not break Command edit shortcuts.
+      [editor setSelectedRange:NSMakeRange(0, 0)];
+      assert([editor performKeyEquivalent:Key(@"a", kVK_ANSI_A,
+                                              NSEventModifierFlagCommand | NSEventModifierFlagCapsLock)]);
+      assert(NSEqualRanges(editor.selectedRange, NSMakeRange(0, editor.string.length)));
+
+      // Undo and Redo (with both uppercase and lowercase shift+cmd+z characters).
+      assert([editor performKeyEquivalent:Key(@"z", kVK_ANSI_Z, NSEventModifierFlagCommand)]);
+      assert(editor.string.length == 0);
+      assert([editor performKeyEquivalent:Key(@"Z", kVK_ANSI_Z,
+                                              NSEventModifierFlagCommand | NSEventModifierFlagShift)]);
+      assert([editor.string isEqualToString:@"簽入 ㄑㄧㄢ-ㄖㄨˋ"]);
+
+      // Unrelated modifier combinations and unfocused editors are ignored.
+      assert(![editor performKeyEquivalent:Key(@"v", kVK_ANSI_V,
+                                               NSEventModifierFlagCommand | NSEventModifierFlagOption)]);
+      assert([editorWindow makeFirstResponder:editorWindow]);
+      assert(![editor performKeyEquivalent:Key(@"a", kVK_ANSI_A, NSEventModifierFlagCommand)]);
+
+      // 3. SpyPlainTextView verifies cut/copy/paste/selectAll dispatch without modifying
+      // the user's real pasteboard, and verifies yielding when NSApp.mainMenu provides them.
+      SpyPlainTextView *spy = [[SpyPlainTextView alloc] initWithFrame:NSMakeRect(0, 0, 400, 240)];
+      editorWindow.contentView = spy;
+      assert([editorWindow makeFirstResponder:spy]);
+
+      NSApp.mainMenu = nil;
+      assert([spy performKeyEquivalent:Key(@"x", kVK_ANSI_X, NSEventModifierFlagCommand)]);
+      assert([spy performKeyEquivalent:Key(@"c", kVK_ANSI_C, NSEventModifierFlagCommand)]);
+      assert([spy performKeyEquivalent:Key(@"v", kVK_ANSI_V, NSEventModifierFlagCommand)]);
+      assert([spy performKeyEquivalent:Key(@"v", kVK_ANSI_V,
+                                           NSEventModifierFlagCommand | NSEventModifierFlagCapsLock)]);
+      assert([spy performKeyEquivalent:Key(@"a", kVK_ANSI_A, NSEventModifierFlagCommand)]);
+      // Non-Latin / Dvorak-QWERTY ⌘ layouts: Command maps `characters` to Latin while
+      // `charactersIgnoringModifiers` retains the unmodified layout glyph.
+      NSEvent *zhuyinCmdV = [NSEvent keyEventWithType:NSEventTypeKeyDown
+                                             location:NSZeroPoint
+                                        modifierFlags:NSEventModifierFlagCommand
+                                            timestamp:0
+                                         windowNumber:0
+                                              context:nil
+                                           characters:@"v"
+                          charactersIgnoringModifiers:@"ㄒ"
+                                            isARepeat:NO
+                                              keyCode:kVK_ANSI_V];
+      assert([spy performKeyEquivalent:zhuyinCmdV]);
+      NSEvent *dvorakNonCmdV = [NSEvent keyEventWithType:NSEventTypeKeyDown
+                                                location:NSZeroPoint
+                                           modifierFlags:NSEventModifierFlagCommand
+                                               timestamp:0
+                                            windowNumber:0
+                                                 context:nil
+                                              characters:@"k"
+                             charactersIgnoringModifiers:@"v"
+                                               isARepeat:NO
+                                                 keyCode:kVK_ANSI_V];
+      assert(![spy performKeyEquivalent:dvorakNonCmdV]);
+      NSArray<NSString *> *expectedActions = @[ @"cut:", @"copy:", @"paste:", @"paste:", @"selectAll:", @"paste:" ];
+      assert([spy.invokedActions isEqualToArray:expectedActions]);
+
+      // When SettingsApp's main menu is installed, PKPlainTextView yields to the Edit menu.
+      [spy.invokedActions removeAllObjects];
+      NSApp.mainMenu = settingsMenu;
+      assert(![spy performKeyEquivalent:Key(@"x", kVK_ANSI_X, NSEventModifierFlagCommand)]);
+      assert(![spy performKeyEquivalent:Key(@"c", kVK_ANSI_C, NSEventModifierFlagCommand)]);
+      assert(![spy performKeyEquivalent:Key(@"v", kVK_ANSI_V, NSEventModifierFlagCommand)]);
+      assert(![spy performKeyEquivalent:Key(@"a", kVK_ANSI_A, NSEventModifierFlagCommand)]);
+      assert(![spy performKeyEquivalent:Key(@"z", kVK_ANSI_Z, NSEventModifierFlagCommand)]);
+      assert(![spy performKeyEquivalent:Key(@"Z", kVK_ANSI_Z,
+                                            NSEventModifierFlagCommand | NSEventModifierFlagShift)]);
+      assert(spy.invokedActions.count == 0);
+
+      // When a partial main menu lacks Edit actions, PKPlainTextView still handles them.
+      NSMenu *partialMenu = [[NSMenu alloc] init];
+      NSMenuItem *onlyAppItem = [[NSMenuItem alloc] init];
+      NSMenu *onlyAppSubmenu = [[NSMenu alloc] init];
+      [onlyAppSubmenu addItemWithTitle:@"Quit" action:@selector(terminate:) keyEquivalent:@"q"];
+      onlyAppItem.submenu = onlyAppSubmenu;
+      [partialMenu addItem:onlyAppItem];
+      NSApp.mainMenu = partialMenu;
+      assert([spy performKeyEquivalent:Key(@"v", kVK_ANSI_V, NSEventModifierFlagCommand)]);
+      assert([spy.invokedActions isEqualToArray:@[ @"paste:" ]]);
+
+      NSApp.mainMenu = savedMainMenu;
+    }
+
     std::printf("IMKControllerTest passed\n");
   }
   return 0;
