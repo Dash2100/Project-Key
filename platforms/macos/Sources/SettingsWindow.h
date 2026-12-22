@@ -53,6 +53,7 @@ FOUNDATION_EXPORT NSString *const PKMixedInputKey;       // 中英混打 (Settin
 FOUNDATION_EXPORT NSString *const PKCjkSpacingKey;       // 中英間加空格 (Setting::kCjkSpacing)
 FOUNDATION_EXPORT NSString *const PKControlPunctuationKey;
 FOUNDATION_EXPORT NSString *const PKHalfWidthPunctuationKey;  // 半形標點 (Setting::kHalfWidthPunctuation)
+FOUNDATION_EXPORT NSString *const PKBackslashKeyKey;  // \ 鍵輸入反斜線 (Setting::kBackslashKey)
 FOUNDATION_EXPORT NSString *const PKCompositionLimitKey;
 FOUNDATION_EXPORT NSString *const PKShuangpinKeysKey;
 FOUNDATION_EXPORT NSString *const PKBoBanKey;

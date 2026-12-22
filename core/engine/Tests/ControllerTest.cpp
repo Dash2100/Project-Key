@@ -1420,6 +1420,40 @@ int main(int argc, char** argv) {
   }
   settings.remove(Setting::kHalfWidthPunctuation);
 
+  // #134 \ 鍵輸入反斜線: off, \ types 、 whatever the layout; on, it types itself, on its own or after a composition,
+  // whichever key types punctuation and however wide the marks are.
+  for (int layout = 0; layout < 6; layout++) {
+    settings.set(Setting::kKeyboardLayout, layout);
+    for (int control = 0; control < 2; control++) {
+      for (int half = 0; half < 2; half++) {
+        settings.set(Setting::kControlPunctuation, control);
+        settings.set(Setting::kHalfWidthPunctuation, half);
+        size_t before = client.committed.size();
+        assert(controller.handleKey(Press("\\")) && client.marked.empty());
+        assert(client.committed.substr(before) == "、");
+        settings.set(Setting::kBackslashKey, 1);
+        before = client.committed.size();
+        assert(!controller.handleKey(Press("\\")) && client.marked.empty() && client.committed.size() == before);
+        settings.remove(Setting::kBackslashKey);
+      }
+    }
+  }
+  settings.remove(Setting::kKeyboardLayout);
+  settings.remove(Setting::kHalfWidthPunctuation);
+  settings.set(Setting::kBackslashKey, 1);
+  {
+    Type(controller, "rup ");
+    std::string word = client.marked;
+    size_t before = client.committed.size();
+    bool handled = controller.handleKey(Press("\\"));
+    assert(client.marked.empty() && client.committed.substr(before) == (handled ? word + "\\" : word));
+    controller.toggleFullWidth();
+    before = client.committed.size();
+    assert(controller.handleKey(Press("\\")) && client.committed.substr(before) == "＼");
+    controller.toggleFullWidth();
+  }
+  settings.remove(Setting::kBackslashKey);
+
   auto sameAsShift = [&](auto setup, bool keepComposing = false) {
     settings.set(Setting::kControlPunctuation, 0);
     setup();

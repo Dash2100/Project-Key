@@ -75,6 +75,7 @@ NSString *const PKMixedInputKey = @"MixedInput";
 NSString *const PKCjkSpacingKey = @"CjkSpacing";
 NSString *const PKControlPunctuationKey = @"ControlPunctuation";
 NSString *const PKHalfWidthPunctuationKey = @"HalfWidthPunctuation";
+NSString *const PKBackslashKeyKey = @"BackslashKey";
 NSString *const PKCompositionLimitKey = @"CompositionLimit";
 NSString *const PKShuangpinKeysKey = @"ShuangpinKeys";
 NSString *const PKBoBanKey = @"BoBan";

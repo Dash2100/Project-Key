@@ -167,6 +167,7 @@ Space 選字　　Enter 送出　　單按 Shift 切換語言|Space: choose    E
 全形時英數與符號打成全形|Use full-width letters, numbers and symbols.|英数字と記号を全角で入力します
 中文模式下搭配標點鍵輸入全形標點；選 Ctrl 時，Shift+標點鍵輸入半形|Hold this key for full-width punctuation. With Ctrl selected, Shift produces half-width punctuation.|このキーで全角の句読点を入力します。Ctrl 選択時は Shift で半角になります
 半形標點|Half-width punctuation|半角の句読点
+\ 鍵輸入反斜線|Type \ with the \ key|\ キーでバックスラッシュを入力
 用英文輸入 ji3，按 Tab 成「我」，開日文時 kitte 成「切手」|Type ji3 in English and press Tab for 我, or kitte for 切手 with Japanese enabled.|英語で ji3 と入力し Tab で「我」に変換。日本語が有効なら kitte で「切手」に変換します
 中文或日文（羅馬字）模式打的 hello 按 Tab 成英文，注音也列入候選|Press Tab to convert hello to English in Chinese or Romaji mode. Zhuyin is also offered.|中国語・ローマ字モードで hello を Tab で英語に変換。注音も候補に表示します
 按住語音輸入鍵說話，放開後輸入；連按兩下則持續錄音|Hold to speak and release to insert. Double-tap for continuous recording.|押しながら話し、離すと入力します。連続録音は二度押しします
