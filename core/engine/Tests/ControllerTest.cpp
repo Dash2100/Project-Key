@@ -1452,7 +1452,44 @@ int main(int argc, char** argv) {
     assert(controller.handleKey(Press("\\")) && client.committed.substr(before) == "＼");
     controller.toggleFullWidth();
   }
+  // An unfinished syllable goes with the composition before a key that types itself, as before punctuation.
+  settings.set(Setting::kAbbreviated, 0);
+  settings.set(Setting::kMixedInput, 0);
+  settings.set(Setting::kControlPunctuation, 1);
+  for (const KeyEvent& key : {Press("\\"), Shifted("<")}) {
+    Type(controller, "su");
+    size_t before = client.committed.size();
+    bool handled = controller.handleKey(key);
+    assert(client.marked.empty() && client.committed.substr(before) == (handled ? "你" + key.characters : "你"));
+  }
+  settings.remove(Setting::kMixedInput);
+  settings.set(Setting::kAbbreviated, 1);
+  // 日 keeps its own mark whatever the setting; a romanization's open syllable takes 、 with the setting off.
+  {
+    MemorySettings jpSettings;
+    jpSettings.set(Setting::kJapanese, 1);
+    Environment jpEnv = env;
+    jpEnv.settings = &jpSettings;
+    jpEnv.japanese = env.lm;
+    FakeClient jpClient;
+    Controller jp(jpEnv, jpClient);
+    assert(jp.setJapaneseMode(true));
+    auto typed = [&](int value) {
+      jpSettings.set(Setting::kBackslashKey, value);
+      jpClient.committed.clear();
+      bool handled = jp.handleKey(Press("\\"));
+      std::string text = jpClient.committed + jpClient.marked;
+      EscapeAll(jp, jpClient);
+      return std::pair(handled, text);
+    };
+    auto off = typed(0);
+    assert(off.first && typed(1) == off);
+  }
   settings.remove(Setting::kBackslashKey);
+  settings.set(Setting::kKeyboardLayout, 5);
+  Type(controller, "ni");
+  assert(controller.handleKey(Press("\\")) && client.marked.empty() && HasSuffix(client.committed, "你、"));
+  settings.remove(Setting::kKeyboardLayout);
 
   auto sameAsShift = [&](auto setup, bool keepComposing = false) {
     settings.set(Setting::kControlPunctuation, 0);

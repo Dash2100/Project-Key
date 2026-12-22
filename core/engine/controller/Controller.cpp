@@ -1207,7 +1207,10 @@ bool Controller::handleComposing(const KeyEvent& event) {
   }
   // Otherwise the key types itself, after the composition is sent; with 中英間加空格, a letter or digit
   // after the Han sent just before it is spaced from it.
-  if (!empty) commit();
+  if (!empty) {
+    composer_->endOpenSyllable();  // a syllable typed last without a tone goes with it, as before punctuation
+    commit();
+  }
   if (!env_.fullWidth && !japanese_ && env_.settings->flag(Setting::kCjkSpacing) &&
       CjkSpaced(std::string(1, key), recentText_).starts_with(' ')) {
     insertText(" ");
