@@ -223,14 +223,23 @@ void Controller::learn(const std::string& committed) {
   SavePersonal(env_, /*force=*/false);
 }
 
+bool Controller::canReviewCommit() const {
+  return personal_ && !japanese_ && !romanized() && !boBan() && !WritesSimplified(env_) && !lookup_ &&
+      !composer_->isEmpty() && CurrentMode(env_) == InputMode::kChinese;
+}
+
 bool Controller::handleReviewableCommit(const KeyEvent& event) {
-  captureReview_ = (event.key == Key::kReturn || event.key == Key::kTab) && personal_ &&
-      !japanese_ && !romanized() && !boBan() && !WritesSimplified(env_) &&
-      !choosing_ && !lookup_ && !composer_->isEmpty() &&
-      !event.control && !event.alt && !event.win && CurrentMode(env_) == InputMode::kChinese;
+  captureReview_ = (event.key == Key::kReturn || event.key == Key::kTab) && !choosing_ && !event.control &&
+      !event.alt && !event.win && canReviewCommit();
   bool handled = handleKey(event);
   captureReview_ = false;
   return handled;
+}
+
+void Controller::chooseReviewableCommit(int index) {
+  captureReview_ = canReviewCommit();
+  chooseAndCommit(index);
+  captureReview_ = false;
 }
 
 std::string Controller::reviewText() const {
@@ -254,7 +263,8 @@ bool Controller::reviewKey(const KeyEvent& event, std::string& replacement) {
   replacement.clear();
   if (!review_ || japanese_ || romanized() || boBan() || !personal_ || isComposing() || choosing_ ||
       CurrentMode(env_) != InputMode::kChinese || WritesSimplified(env_) ||
-      (event.control && !review_->showing()) || event.alt || event.win || review_->expired(CommitReview::Clock::now()))
+      (event.control && !review_->showing()) || event.alt || event.win ||
+      (!review_->showing() && review_->expired(CommitReview::Clock::now())))
     return false;
   shiftAlone_ = false;
   auto lookup = [this](const std::string& reading) { return env_.lm->getUnigrams(reading); };
@@ -1016,7 +1026,7 @@ bool Controller::handleComposing(const KeyEvent& event) {
       commitSentence();
       return true;
     }
-    case Key::kReturn:
+    case Key::kReturn: {
       if (empty) return false;
       if (selectAnchor_) return addSelectedWord();
       if (!boBan() && env_.settings->get(Setting::kReturnAction) == 1) {
@@ -1037,12 +1047,17 @@ bool Controller::handleComposing(const KeyEvent& event) {
         commitText(text);
         return true;
       }
-      // The text as shown, except that a syllable still open without a tone goes as its
-      // Zhuyin, which is a candidate of its own; Zhuyin that is no word yet goes as it is.
+      // The text as shown, a syllable still open without a tone as its Zhuyin: taken before showSymbols(), whose
+      // walk without that syllable may change the words before it.
+      std::string shown = shownText();
       composer_->showSymbols();
-      settleRefine();  // hideReading()'s walk dropped the deferred reranking the text was shown with
-      commitText(shownText());
+      if (!composer_->hasPendingReading()) {  // nothing was open, or the keys made an acronym, which goes instead
+        settleRefine();
+        shown = shownText();
+      }
+      commitText(shown);
       return true;
+    }
     case Key::kBackspace:
       if (empty) return false;
       if (undoChoice()) return true;

@@ -415,6 +415,7 @@ struct SettingsForm: View {
   @AppStorage(PKFuzzySoundsKey) private var fuzzySounds = false
   @AppStorage(PKMixedInputKey) private var mixedInput = true
   @AppStorage(PKCjkSpacingKey) private var cjkSpacing = false
+  @AppStorage("ZhuyinReconversion") private var zhuyinReconversion = false
   @AppStorage(PKEmojiListKey) private var emojiList = false
   @AppStorage(PKEmojiKeyCodeKey) private var emojiKeyCode = Int(kVK_ANSI_Grave)
   @AppStorage(PKEmojiModifiersKey) private var emojiModifiers = Int(NSEvent.ModifierFlags.shift.rawValue)
@@ -555,6 +556,7 @@ struct SettingsForm: View {
       ("FuzzySounds", fuzzySounds),
       ("MixedInput", mixedInput),
       ("CjkSpacing", cjkSpacing),
+      ("ZhuyinReconversion", zhuyinReconversion),
       ("CapsLockToggle", capsLockToggle),
       ("EnglishPhraseFirst", englishPhraseFirst),
       ("JapanesePrivate", japanesePrivate),
@@ -792,6 +794,8 @@ struct SettingsForm: View {
           Text(ui("ㄕㄉㄜ 直接成「是的」"))
         }
         .disabled(!canOmitTones)
+        Toggle(ui("送出後重選注音詞（Shift+Backspace）"), isOn: $zhuyinReconversion)
+        .disabled(!zhuyinSentence)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(6)

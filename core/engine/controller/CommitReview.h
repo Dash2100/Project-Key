@@ -16,11 +16,12 @@ class CommitReview {
  public:
   using Clock = std::chrono::steady_clock;
   using Action = ReviewCandidates::Action;
+  static constexpr int kOpenSeconds = 10;  // after the commit, that it can be opened
 
   CommitReview(std::string original, std::string sent, std::string previous, std::vector<Segment> segments,
                Clock::time_point now = Clock::now())
       : original_(std::move(original)), sent_(std::move(sent)), previous_(std::move(previous)),
-        segments_(std::move(segments)), expires_(now + std::chrono::seconds(10)) {}
+        segments_(std::move(segments)), expires_(now + std::chrono::seconds(kOpenSeconds)) {}
 
   bool expired(Clock::time_point now) const { return now >= expires_; }
   const std::string& sent() const { return sent_; }
@@ -50,6 +51,8 @@ class CommitReview {
 
   PanelContent panel() const { return choices_.panel(sent_, targets_[index_].sentStart, targets_[index_].length); }
   const std::string& replacement() const { return pending_.value(); }
+  // Where in sent() the word being reselected starts.
+  size_t start() const { return targets_[index_].sentStart; }
 
   struct Result {
     std::string learningText;

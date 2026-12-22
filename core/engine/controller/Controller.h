@@ -87,7 +87,15 @@ class Controller {
   void deactivate();
   // The host owns the document anchor. No preedit is sent during review.
   bool handleReviewableCommit(const KeyEvent& event);
+  // chooseAndCommit, its sentence kept for review.
+  void chooseReviewableCommit(int index);
   std::string reviewText() const;
+  // A sentence just sent can still be opened for review.
+  bool reviewReady() const { return review_ && !review_->showing() && !review_->expired(CommitReview::Clock::now()); }
+  // The review's candidates are open.
+  bool reviewing() const { return review_ && review_->showing(); }
+  // Where in reviewText() the word they are for starts; only while reviewing.
+  size_t reviewStart() const { return review_->start(); }
   bool reviewKey(const KeyEvent& event, std::string& replacement);
   void finishReview(bool applied);
   // Dynamically enables or pauses personal learning/ranking (e.g. Secure Input or password manager).
@@ -325,6 +333,7 @@ class Controller {
   void learn(const std::string& committed);
   void rememberCommitted(const std::string& text);
   void rememberTypedKey(const KeyEvent& event);
+  bool canReviewCommit() const;
   // True when the review owns learning, even if the host already ended it.
   bool trySendReviewable(const std::string& text, const std::vector<Segment>& segments);
   std::string composedText(const std::string& text) const;
