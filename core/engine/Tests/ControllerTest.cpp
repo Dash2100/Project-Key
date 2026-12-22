@@ -2444,6 +2444,10 @@ int main(int argc, char** argv) {
       assert(context.lookup("と-う-き-ょ-う", "東京").names & 2);
       assert(context.lookup("た-な-か", "田中").names & 1);
       assert(!context.lookup("り", "苦離").known);
+      Type(controller, "123-");  // its hyphen is one syllable to pick
+      assert(controller.handleKey(Special(ProjectKey::Key::kDown)) && controller.handleKey(Special(ProjectKey::Key::kReturn)));
+      assert(client.marked == "123-");
+      EscapeAll(controller, client);
       Type(controller, "100-0001");
       assert(controller.handleKey(complete) && client.marked == "東京都千代田区千代田");
       EscapeAll(controller, client);
@@ -3638,6 +3642,15 @@ int main(int argc, char** argv) {
     settings.remove(Setting::kKeyboardLayout);
   }
   settings.set(Setting::kAbbreviated, abbreviated);
+  // 許氏's dash is picked as the one syllable it is, though '-' joins those of a word's reading.
+  settings.set(Setting::kKeyboardLayout, 2);
+  Type(controller, "nef-");
+  const std::string dashed = client.marked;
+  assert(HasSuffix(dashed, "─"));
+  assert(controller.handleKey(Special(ProjectKey::Key::kDown)) && controller.handleKey(Special(ProjectKey::Key::kReturn)));
+  assert(client.marked == dashed);
+  EscapeAll(controller, client);
+  settings.remove(Setting::kKeyboardLayout);
 
   // 漢語拼音: letters then a tone digit, and the layout's punctuation (, for ，). In English mode
   // the tone digits keep the run, so Tab turns ni3hao3 into a composition as it does Zhuyin.
