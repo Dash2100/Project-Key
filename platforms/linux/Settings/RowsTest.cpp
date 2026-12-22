@@ -211,8 +211,9 @@ int main() {
   assert(!enabled("ZhuyinToEnglish"));
   assert(detail("ZhuyinToEnglish") == kMixedInputDisablesTabDetail);
   assert(visible("EnglishPhraseFirst") && enabled("EnglishPhraseFirst"));
+  assert(sections.at("ZhuyinReconversion") == "注音" && enabled("ZhuyinReconversion"));
   config["BoBan"] = "True";
-  assert(!enabled("MixedInput"));
+  assert(!enabled("MixedInput") && !enabled("ZhuyinReconversion"));
   assert(enabled("ZhuyinToEnglish") && detail("ZhuyinToEnglish") == rows.at("ZhuyinToEnglish")->detail);
   config.erase("BoBan");
   config.erase("MixedInput");

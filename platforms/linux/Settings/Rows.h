@@ -1191,7 +1191,7 @@ bool RowEnabled(const Row& row, Value value) {
   if (key == "DigitPicks") return hasPinyin && typingCandidates;
   if (key == "CompositionLimit" || key == "ShuangpinKeys") return hasPinyin;
   if (key == "BoBan") return hasZhuyin;
-  if (key == "SpaceAction") return zhuyinSentence;
+  if (key == "SpaceAction" || key == "ZhuyinReconversion") return zhuyinSentence;
   if (key == "OmitTones") return canOmitTones;
   if (key == "FuzzySounds" || key == "HalfWidthPunctuation" || key == "BackslashKey" || key == "CjkSpacing") return chinese;
   if (key == "Abbreviated" || key == "MixedInput") return chineseSentence;
@@ -1345,6 +1345,7 @@ inline const std::vector<Group>& Groups() {
            Row::Heading("注音", Row::Section::Zhuyin),
            {Row::kToggle, "BoBan", "ㄅ半模式", "輸入聲調後用方向鍵選字，空白鍵翻頁"},
            {Row::kToggle, "OmitTones", "省略聲調", "ㄕㄉㄜ 直接成「是的」"},
+           {Row::kToggle, "ZhuyinReconversion", "送出後重選注音詞（Shift+Backspace）"},
            Row::Heading("拼音與雙拼", Row::Section::Pinyin),
            {Row::kToggle, "DigitPicks", "數字鍵選字", "開啟後無法用數字標聲調"},
            {Row::kChoice, "CompositionLimit", "組字音節上限", "超過上限時，自動送出前面的完整詞，保留後面的音節供修改",

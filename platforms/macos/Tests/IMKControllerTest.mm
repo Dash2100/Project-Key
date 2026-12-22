@@ -1330,6 +1330,26 @@ int main() {
     assert([keypadClient.marked isEqualToString:@"ㄅ"]);
     [keypad handleEvent:Key(@"\x1b", kVK_Escape) client:keypadClient];
 
+    // 送出後重選注音詞: Shift+Delete right after a sentence is sent replaces a word of it in the document.
+    {
+      [prefs setBool:YES forKey:@"ZhuyinReconversion"];
+      FakeClient *reviewClient = [FakeClient new];
+      PKInputController *review = [[PKInputController alloc] init];
+      [reviewClient.committed setString:@"前"];
+      Type(review, reviewClient, @"t/6g4");
+      assert([review handleEvent:Key(@"\r", kVK_Return) client:reviewClient]);
+      NSString *sent = [reviewClient.committed copy];
+      assert(sent.length == 3);
+      assert([review handleEvent:Key(@"\x7f", kVK_Delete, NSEventModifierFlagShift) client:reviewClient]);
+      assert(PKCandidatePanel.shared.visible && [reviewClient.committed isEqualToString:sent]);
+      NSString *word = PKCandidatePanel.shared.content.rows[0][0];
+      assert([review handleEvent:Key(@"\r", kVK_Return) client:reviewClient]);
+      assert([reviewClient.committed isEqualToString:[@"前" stringByAppendingString:word]]);
+      assert(![reviewClient.committed isEqualToString:sent] && !reviewClient.marked.length);
+      assert(!PKCandidatePanel.shared.visible);
+      [prefs removeObjectForKey:@"ZhuyinReconversion"];
+    }
+
     // Sandboxed per-app IntlDataCache invalidation (Issue #77): removes only stale per-app pairs
     // missing Project Key NUL-terminated markers while leaving global, up-to-date, unrelated,
     // non-regular, unreadable, oversized, and symlinked files alone.

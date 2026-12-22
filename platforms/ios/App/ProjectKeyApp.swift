@@ -28,6 +28,7 @@ struct ContentView: View {
   @AppStorage("FuzzySounds", store: sharedDefaults) private var fuzzySounds = false
   @AppStorage("MixedInput", store: sharedDefaults) private var mixedInput = true
   @AppStorage("CjkSpacing", store: sharedDefaults) private var cjkSpacing = false
+  @AppStorage("ZhuyinReconversion", store: sharedDefaults) private var zhuyinReconversion = false
   @AppStorage("RememberChoices", store: sharedDefaults) private var rememberChoices = true
   @AppStorage("JapanesePrivate", store: sharedDefaults) private var japanesePrivate = false
   @AppStorage("JapaneseTraditional", store: sharedDefaults) private var japaneseTraditional = false
@@ -85,6 +86,7 @@ struct ContentView: View {
             Text("省略聲調")
             Text("開啟時拼完整音節可直接打下一個，ㄕㄉㄜ 為「是的」；關閉時按到已有注音的位置會換掉它，ㄋㄧ 再按 ㄨ 為 ㄋㄨ")
           }
+          Toggle("送出後重選注音詞", isOn: $zhuyinReconversion)
         }
         .disabled(sharedDefaults == nil)
         Section("中文共用") {
