@@ -83,6 +83,7 @@ class ZhuyinComposer final : public GridComposer {
   void setTextBefore(const std::string& text) override;
   void clear() override;
   void setSentenceModel(std::shared_ptr<const SentenceModel> sentences) override;
+  void setRerankOpen(bool rerankOpen) override { rerankOpen_ = rerankOpen; }
   void setOpenWord(bool openWord) override { openWord_ = openWord; }
   bool refinePending() const override { return decoder_.refinePending() && !refined_; }
   bool refine() override;
@@ -200,6 +201,7 @@ class ZhuyinComposer final : public GridComposer {
   std::vector<SlotMeta> meta_;
   Formosa::Mandarin::BopomofoReadingBuffer reading_;
   bool readingShown_ = false;
+  bool rerankOpen_ = false;
   std::string pendingKeys_;
   bool pendingOverwritten_ = false;
   bool pendingSoftSpace_ = false;

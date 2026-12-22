@@ -75,7 +75,7 @@ struct Lattice {
   bool markDoubtful = true;              // Zhuyin: flag doubtful segments for proof preview
   bool softSingleToneless = true;        // toneless single-syllable userModel uses bounded boost
   bool isRomanized = false;              // affects cascade gating and toneless single boost
-  bool readingShown = false;             // open syllable shown in grid (for Zhuyin cascade gate)
+  bool readingShown = false;             // open syllable in the grid that holds back the rerank (Zhuyin cascade gate)
   bool keepMemo = false;                 // reuse prefix DP memo from previous walk
   // Optional language-specific transition features. Compute the label once
   // per word, then combine two labels on each edge of the lattice.

@@ -108,6 +108,7 @@ class Composer final : public IComposer {
     impl_->setSentenceModel(std::move(sentences));
   }
   void setDeferredRerank(bool deferred) override { impl_->setDeferredRerank(deferred); }
+  void setRerankOpen(bool rerankOpen) override { impl_->setRerankOpen(rerankOpen); }
   void setOpenWord(bool openWord) override { impl_->setOpenWord(openWord); }
   bool refinePending() const override { return impl_->refinePending(); }
   bool refine() override { return impl_->refine(); }

@@ -1046,7 +1046,7 @@ Lattice ZhuyinComposer::walkLattice() const {
   lattice.markDoubtful = true;
   lattice.softSingleToneless = true;
   lattice.isRomanized = false;
-  lattice.readingShown = readingShown_;
+  lattice.readingShown = readingShown_ && !rerankOpen_;
   lattice.keepMemo = keepMemo_;
   return lattice;
 }

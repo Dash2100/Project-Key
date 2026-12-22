@@ -5060,6 +5060,38 @@ int main(int argc, char** argv) {
     assert(localCtrl.handleKey(Special(ProjectKey::Key::kSpace)));
     assert(localClient.committed == "候選自");
   }
+  // 簡拼: with a syllable still open, only a rerank in the background reads the sentence, and Enter sends it as shown.
+  {
+    std::string sentencePath = (TestRoot() / "ControllerTest-sentence-open.bin").string();
+    WriteSentenceModel(sentencePath, {"候", "選", "字", "自"}, "自");
+    auto favoring = std::make_shared<ProjectKey::SentenceModel>();
+    assert(favoring->load(sentencePath));
+    MemorySettings localSettings;
+    localSettings.set(Setting::kAbbreviated, 1);
+    for (bool inBackground : {false, true}) {
+      for (bool delivered : {false, true}) {
+        Environment local;
+        local.settings = &localSettings;
+        local.lm = env.lm;
+        local.sentences = favoring;
+        if (inBackground) local.refines->setPost([] {});
+        FakeClient localClient;
+        Controller localCtrl(local, localClient);
+        localCtrl.setDeferredRerank(true);
+        Type(localCtrl, "c.4vm03y4c");
+        assert(localClient.marked == "候選字ㄏ");
+        assert(localCtrl.refinePending() == inBackground);
+        if (delivered) {
+          localCtrl.refine();
+          local.refines->waitIdle();
+          local.refines->deliver();
+          assert(localClient.marked == (inBackground ? "候選自ㄏ" : "候選字ㄏ"));
+        }
+        assert(localCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
+        assert(localClient.committed == (inBackground ? "候選自ㄏ" : "候選字ㄏ"));
+      }
+    }
+  }
   // Background reranking (RefineCoordinator), its post a count of the calls to deliver() due. Keys typed while
   // reranks run drop them, a rerank shows only over the composition it was made from, Enter sends what reranking
   // after every key sends, and a rerank due while the candidate list is open changes neither the list nor the text.

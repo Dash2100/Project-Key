@@ -210,6 +210,7 @@ std::unique_ptr<IComposer> Controller::makeMandarin() const {
   }
   composer->setProfile(profile_);
   composer->setDeferredRerank(deferRerank_);
+  composer->setRerankOpen(deferRerank_ && env_.refines->background());
   if (learns && userChoices) composer->setUserChoices(userChoices);
   if (env_.sentences) composer->setSentenceModel(env_.sentences);
   return composer;
@@ -499,6 +500,7 @@ bool Controller::handleKey(const KeyEvent& event) {
 void Controller::setDeferredRerank(bool deferred) {
   deferRerank_ = deferred;
   composer_->setDeferredRerank(deferred);
+  composer_->setRerankOpen(deferred && env_.refines->background());
 }
 
 // Pinyin reranks synchronously, even with a background coordinator. A new word

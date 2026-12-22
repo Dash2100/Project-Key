@@ -117,6 +117,7 @@ class Controller {
   // Once the front end sets Environment::refines' post, refine() queues the rerank in the background instead,
   // and its result shows when post has RefineCoordinator::deliver() called: the keys that only type, delete
   // or move in the composition no longer wait for it, and those that send text wait kRefineJoinLimit at most.
+  // With the post set before this call, a syllable still open (Setting::kAbbreviated) is reranked too.
   void setDeferredRerank(bool deferred);
   // A polling front end must only deliver its own result, with its client recording this reply.
   bool pollRefine() {
