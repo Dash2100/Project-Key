@@ -463,6 +463,7 @@ class Controller {
   uint32_t replacing_ = 0;     // UTF-16 units before the caret the next composition replaces
   // Text recently committed by this session, used as context when the app does not expose textBeforeCaret().
   std::string recentText_;
+  bool boundaryOnly_ = false;  // recentText_ is a key typed in 中, kept for 中英間加空格 alone (rememberTypedKey)
   // Text pushed out by kCompositionLimit before the sentence finishes; learned together on explicit commit.
   std::string pendingLearn_;
   std::optional<PanelContent> panel_;
