@@ -397,6 +397,10 @@ public sealed partial class MainWindow : Window {
       CheckForUpdates.OffContent = tr("關閉");
       CheckForUpdates.OnContent = tr("開啟");
       Models.Header = tr("選字模型");
+      WelcomeCard.Header = tr("歡迎視窗");
+      OpenWelcomeBtn.Content = tr("開啟");
+      WhatsNewCard.Header = tr("更新摘要");
+      OpenWhatsNewBtn.Content = tr("開啟");
       Localized185.Header = tr("恢復原廠設定");
       AutomationProperties.SetName(InputMethod, tr("繁體中文輸入方式"));
       AutomationProperties.SetName(SimplifiedInputMethod, tr("簡體中文輸入方式"));
@@ -1898,6 +1902,9 @@ public sealed partial class MainWindow : Window {
     return list;
   }
 
+  private void OnOpenWelcome(object sender, RoutedEventArgs e) => new WelcomeWindow().Activate();
+  private void OnOpenWhatsNew(object sender, RoutedEventArgs e) => new WhatsNewWindow().Activate();
+
   private void LoadBundledChangelog() {
     try {
       string path = Path.Combine(AppContext.BaseDirectory, "changelog.json");
@@ -3036,6 +3043,53 @@ internal static class InterfaceLanguage {
     ["正在開啟安裝程式…"] = new[] { "正在开启安装程序…", "Opening Installer…", "インストーラを開いています…" },
     ["請在安裝程式中完成更新"] = new[] { "请在安装程序中完成更新", "Complete the update in Installer", "インストーラで更新を完了してください" },
     ["驗證 SHA-256"] = new[] { "验证 SHA-256", "Verifying SHA-256", "SHA-256 を検証中" },
+    ["使用方向"] = new[] { "使用方向", "Setup style", "入力スタイル" },
+    ["啟用與試打"] = new[] { "启用与试打", "Enable & try", "有効化と試し打ち" },
+    ["先選一個最接近的使用方向"] = new[] { "先选一个最接近的使用方向", "Pick a starting style", "近い入力スタイルを選択" },
+    ["之後隨時可在設定微調"] = new[] { "之后随时可在设置微调", "You can change any setting later", "あとから設定で変更できます" },
+    ["繁體注音（整句）"] = new[] { "繁体注音（整句）", "Zhuyin (Sentence)", "繁体注音（文節）" },
+    ["大千鍵盤、上下文選字"] = new[] { "大千键盘、上下文选字", "Standard layout, smart context", "大千配列・文脈変換" },
+    ["傳統注音（ㄅ半）"] = new[] { "传统注音（ㄅ半）", "Classic Zhuyin (BoBan)", "従来注音（ㄅ半）" },
+    ["打完聲調逐字選字"] = new[] { "打完声调逐字选字", "Character-by-character selection", "1文字ずつ候補選択" },
+    ["拼音／雙拼"] = new[] { "拼音／双拼", "Pinyin / Shuangpin", "ピンイン／双拼" },
+    ["漢語拼音、數字鍵選字"] = new[] { "汉语拼音、数字键选字", "Hanyu Pinyin, number-key selection", "漢語ピンイン・数字キー選択" },
+    ["中・英・日多語"] = new[] { "中・英・日多语", "Multilingual (ZH / EN / JA)", "中・英・日 マルチ" },
+    ["繁中整句加日文羅馬字"] = new[] { "繁中整句加日语罗马字", "Chinese plus Japanese Romaji", "中国語と日本語ローマ字" },
+    ["微調選項"] = new[] { "微调选项", "Quick tweaks", "クイック調整" },
+    ["輸入語言"] = new[] { "输入语言", "Input languages", "入力言語" },
+    ["中文輸入方式"] = new[] { "中文输入方式", "Chinese input method", "中国語方式" },
+    ["注音手感"] = new[] { "注音手感", "Zhuyin style", "注音動作" },
+    ["拼音手感"] = new[] { "拼音手感", "Pinyin style", "ピンイン動作" },
+    ["整句選字"] = new[] { "整句选字", "Sentence", "文節変換" },
+    ["ㄅ半逐字"] = new[] { "ㄅ半逐字", "BoBan", "ㄅ半" },
+    ["切換與候選列"] = new[] { "切换与候选栏", "Switch & candidates", "切替と候補表示" },
+    ["單按 Shift 切換"] = new[] { "轻按 Shift 切换", "Tap Shift to switch", "Shift で切替" },
+    ["Caps Lock 切換"] = new[] { "Caps Lock 切换", "Caps Lock to switch", "Caps Lock で切替" },
+    ["Shift 與 Caps Lock"] = new[] { "Shift 与 Caps Lock", "Shift and Caps Lock", "Shift と Caps Lock" },
+    ["套用並繼續"] = new[] { "应用并继续", "Apply & continue", "適用して次へ" },
+    ["調整方向"] = new[] { "调整方向", "Back", "戻る" },
+    ["稍後再試"] = new[] { "稍后再试", "Skip for now", "あとで試す" },
+    ["至少保留一種輸入語言"] = new[] { "至少保留一种输入语言", "Keep at least one language", "言語は1つ以上残してください" },
+    ["按快捷鍵或從選單列切換"] = new[] { "按快捷键或从菜单列切换", "Press shortcut or pick from menu bar", "ショートカットまたはメニューから切替" },
+    ["翻頁"] = new[] { "翻页", "Next page", "次ページ" },
+    ["確認詞彙"] = new[] { "确认词汇", "Confirm word", "文節を確定" },
+    ["轉換／選字"] = new[] { "转换／选字", "Convert / choose", "変換／選択" },
+    ["切換 中／英／日"] = new[] { "切换 中／英／日", "Switch ZH / EN / JA", "中／英／日を切替" },
+    ["更新摘要"] = new[] { "更新摘要", "What’s New", "更新内容" },
+    ["已更新至 Project Key"] = new[] { "已更新至 Project Key", "Updated to Project Key", "Project Key を更新しました" },
+    ["從 %s 升級"] = new[] { "从 %s 升级", "Updated from %s", "%s から更新" },
+    ["涵蓋 %s 個版本更新"] = new[] { "涵盖 %s 个版本更新", "Includes %s releases", "%s 件のリリースを含む" },
+    ["查看完整修正與改進"] = new[] { "查看完整修正与改进", "View full changes & fixes", "すべての変更と修正を表示" },
+    ["共通與本機"] = new[] { "共通与本机", "This platform & shared", "この環境と共通" },
+    ["全部平台"] = new[] { "全部平台", "All platforms", "すべてのプラットフォーム" },
+    ["本機 %s 項 · 共 %s 項"] = new[] { "本机 %s 项 · 共 %s 项", "%s local · %s total", "この環境 %s 件・全 %s 件" },
+    ["%s 項"] = new[] { "%s 项", "%s items", "%s 件" },
+    ["更新後自動顯示"] = new[] { "更新后自动显示", "Show after updates", "更新後に自動表示" },
+    ["偏好設定…"] = new[] { "偏好设置…", "Preferences…", "環境設定…" },
+    ["知道了"] = new[] { "知道了", "Got it", "OK" },
+    ["已開啟"] = new[] { "已开启", "On", "オン" },
+    ["未開啟"] = new[] { "未开启", "Off", "オフ" },
+    ["本次更新沒有可顯示的摘要。"] = new[] { "本次更新没有可显示的摘要。", "No release notes are available for this version.", "このバージョンの更新内容はありません。" },
 // End generated messages
   };
 }

@@ -14,6 +14,7 @@
 #include <fcntl.h>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <list>
 #include <filesystem>
 #include <fstream>
@@ -618,6 +619,389 @@ constexpr char kInputMethod[] = "projectkey";  // Fcitx5's name for it (projectk
 // 0 add it, 1 switch to it, 2 try it, 3 done.
 inline int WelcomeStep(bool added, bool inUse, bool tried) {
   return !added ? 0 : !tried && !inUse ? 1 : !tried ? 2 : 3;
+}
+
+inline const std::vector<const char*> kWelcomeZhuyinLayouts = {"大千", "倚天", "許氏", "倚天 26 鍵", "IBM"};
+inline const std::vector<const char*> kWelcomePinyinLayouts = {
+    "漢語拼音", "注音二式", "耶魯拼音", "華羅拼音", "通用拼音", "威妥瑪拼音",
+    "國語羅馬字", "拉丁化新文字", "郵政式拼音", "法式拼音", "德式拼音"};
+inline const std::vector<const char*> kWelcomeShuangpinLayouts = {
+    "微軟雙拼", "搜狗雙拼", "小鶴雙拼", "自然碼雙拼", "紫光雙拼", "智能 ABC 雙拼", "拼音加加雙拼", "國標雙拼"};
+
+inline bool IsZhuyinLayoutName(const std::string& layout) {
+  return std::find(kWelcomeZhuyinLayouts.begin(), kWelcomeZhuyinLayouts.end(), layout) != kWelcomeZhuyinLayouts.end();
+}
+
+inline int LayoutFamilyOf(const std::string& layout) {
+  if (IsZhuyinLayoutName(layout)) return 0;
+  if (std::find(kWelcomeShuangpinLayouts.begin(), kWelcomeShuangpinLayouts.end(), layout) != kWelcomeShuangpinLayouts.end()) return 2;
+  return 1;
+}
+
+inline const std::vector<const char*>& LayoutsForFamily(int family) {
+  if (family == 1) return kWelcomePinyinLayouts;
+  if (family == 2) return kWelcomeShuangpinLayouts;
+  return kWelcomeZhuyinLayouts;
+}
+
+struct WelcomeDirection {
+  bool traditional = true;
+  bool simplified = false;
+  std::string japanese = "關閉";  // 關閉, 羅馬字, 注音, かな
+  std::string layout = "大千";
+  bool boBan = false;
+  bool digitPicks = false;
+  bool mixedInput = true;
+  int switchKey = 0;  // 0 Shift, 1 Caps Lock, 2 Both
+  bool vertical = false;
+
+  bool hasChinese() const { return traditional || simplified; }
+  bool hasJapanese() const { return !japanese.empty() && japanese != "關閉"; }
+  bool isZhuyin() const { return IsZhuyinLayoutName(layout); }
+};
+
+struct WelcomePresetInfo {
+  const char* glyph;
+  const char* title;
+  const char* detail;
+};
+
+inline constexpr WelcomePresetInfo kWelcomePresets[4] = {
+    {"ㄅ", "繁體注音（整句）", "大千鍵盤、上下文選字"},
+    {"半", "傳統注音（ㄅ半）", "打完聲調逐字選字"},
+    {"拼", "拼音／雙拼", "漢語拼音、數字鍵選字"},
+    {"あ", "中・英・日多語", "繁中整句加日文羅馬字"},
+};
+
+inline void ApplyWelcomePreset(WelcomeDirection& dir, int preset) {
+  switch (preset) {
+    case 0:
+      dir.traditional = true;
+      dir.simplified = false;
+      dir.japanese = "關閉";
+      dir.layout = "大千";
+      dir.boBan = false;
+      dir.digitPicks = false;
+      dir.mixedInput = true;
+      break;
+    case 1:
+      dir.traditional = true;
+      dir.simplified = false;
+      dir.japanese = "關閉";
+      dir.layout = "大千";
+      dir.boBan = true;
+      dir.digitPicks = false;
+      dir.mixedInput = false;
+      break;
+    case 2:
+      dir.traditional = false;
+      dir.simplified = true;
+      dir.japanese = "關閉";
+      dir.layout = "漢語拼音";
+      dir.boBan = false;
+      dir.digitPicks = true;
+      dir.mixedInput = true;
+      break;
+    case 3:
+      dir.traditional = true;
+      dir.simplified = false;
+      dir.japanese = "羅馬字";
+      dir.layout = "大千";
+      dir.boBan = false;
+      dir.digitPicks = false;
+      dir.mixedInput = true;
+      break;
+    default:
+      break;
+  }
+}
+
+inline int MatchWelcomePreset(const WelcomeDirection& dir) {
+  for (int i = 0; i < 4; ++i) {
+    WelcomeDirection p = dir;
+    ApplyWelcomePreset(p, i);
+    if (dir.traditional == p.traditional && dir.simplified == p.simplified && dir.japanese == p.japanese &&
+        dir.layout == p.layout && dir.boBan == p.boBan &&
+        (dir.isZhuyin() || dir.digitPicks == p.digitPicks) &&
+        (dir.boBan || dir.mixedInput == p.mixedInput)) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+template <class Lookup>
+WelcomeDirection DirectionFromConfig(Lookup value) {
+  WelcomeDirection dir;
+  auto flag = [&](const char* key, bool fallback) {
+    std::string v = value(key);
+    if (v == "True") return true;
+    if (v == "False") return false;
+    return fallback;
+  };
+  dir.traditional = flag("TraditionalChinese", true);
+  dir.simplified = flag("Simplified", false);
+  std::string ja = value("Japanese");
+  if (ja == "羅馬字" || ja == "注音" || ja == "かな" || ja == "關閉") dir.japanese = ja;
+  if (!dir.traditional && !dir.simplified && !dir.hasJapanese()) dir.traditional = true;
+  std::string layout = value("KeyboardLayout");
+  if (!layout.empty()) dir.layout = layout;
+  dir.boBan = flag("BoBan", false);
+  dir.digitPicks = flag("DigitPicks", false);
+  dir.mixedInput = flag("MixedInput", true);
+  bool shift = flag("ShiftToggle", true);
+  bool caps = flag("CapsLockToggle", false);
+  dir.switchKey = shift && caps ? 2 : (caps && !shift ? 1 : 0);
+  dir.vertical = value("Vertical") == "直式";
+  return dir;
+}
+
+inline std::vector<std::pair<std::string, std::string>> WelcomeConfigUpdates(const WelcomeDirection& dir) {
+  std::vector<std::pair<std::string, std::string>> out = {
+      {"TraditionalChinese", dir.traditional ? "True" : "False"},
+      {"Simplified", dir.simplified ? "True" : "False"},
+      {"Japanese", dir.japanese.empty() ? "關閉" : dir.japanese},
+      {"KeyboardLayout", dir.layout.empty() ? "大千" : dir.layout},
+      {"BoBan", (dir.isZhuyin() && dir.boBan) ? "True" : "False"},
+      {"DigitPicks", (!dir.isZhuyin() && dir.digitPicks) ? "True" : "False"},
+      {"MixedInput", dir.mixedInput ? "True" : "False"},
+      {"ShiftToggle", dir.switchKey != 1 ? "True" : "False"},
+      {"CapsLockToggle", dir.switchKey != 0 ? "True" : "False"},
+      {"Vertical", dir.vertical ? "直式" : "橫式"},
+  };
+  if (dir.simplified && !dir.traditional) {
+    out.push_back({"SimplifiedKeyboardLayout", "與繁體相同"});
+  }
+  return out;
+}
+
+struct TryHint {
+  std::string key;
+  std::string label;
+};
+
+inline std::vector<TryHint> WelcomeTryHints(const WelcomeDirection& dir) {
+  const std::string switchKey = dir.switchKey == 1 ? "Caps Lock" : "Shift";
+  const std::string switchLabel = (dir.hasChinese() && dir.hasJapanese()) ? "切換 中／英／日" : "切換語言";
+  if (!dir.hasChinese() && dir.hasJapanese()) {
+    return {{"Space", "轉換／選字"}, {"Enter", "送出"}, {switchKey, switchLabel}};
+  }
+  if (dir.isZhuyin() && dir.boBan) {
+    return {{"↑↓", "選字"}, {"Space", "翻頁"}, {"Enter", "送出"}, {switchKey, switchLabel}};
+  }
+  if (!dir.isZhuyin()) {
+    if (dir.digitPicks) {
+      return {{"1–9", "選字"}, {"Space", "確認詞彙"}, {"Enter", "送出"}, {switchKey, switchLabel}};
+    }
+    return {{"↓", "選字"}, {"Space", "送出整句"}, {switchKey, switchLabel}};
+  }
+  return {{"Space", "選字"}, {"Enter", "送出"}, {switchKey, switchLabel}};
+}
+
+inline std::string WelcomeDirectionSummary(const WelcomeDirection& dir) {
+  std::vector<std::string> langs;
+  if (dir.traditional) langs.push_back("繁中");
+  if (dir.simplified) langs.push_back("簡中");
+  if (dir.hasJapanese()) {
+    if (dir.japanese == "羅馬字") langs.push_back("日文羅馬字");
+    else if (dir.japanese == "注音") langs.push_back("日文注音");
+    else langs.push_back("日文 JIS");
+  }
+  std::string joinedLang;
+  for (size_t i = 0; i < langs.size(); ++i) joinedLang += (i ? "＋" : "") + langs[i];
+  std::vector<std::string> parts = {joinedLang};
+  if (dir.hasChinese()) {
+    if (dir.isZhuyin()) {
+      parts.push_back(dir.layout + "注音");
+      parts.push_back(dir.boBan ? "ㄅ半" : "整句");
+    } else {
+      parts.push_back(dir.layout);
+      if (dir.digitPicks) parts.push_back("數字選字");
+    }
+  }
+  parts.push_back(dir.vertical ? "直式候選" : "橫式候選");
+  std::string out;
+  for (size_t i = 0; i < parts.size(); ++i) out += (i ? "・" : "") + parts[i];
+  return out;
+}
+
+// Persistent UI state for the independent Post-Update (What's New) window, stored beside phrases.txt
+// so it works even before Fcitx5 is running.
+struct WelcomeState {
+  std::string lastSeenVersion;
+  bool showWhatsNewOnUpdate = true;
+};
+
+inline std::filesystem::path WelcomeStatePath() {
+  std::filesystem::path data = UserData();
+  return data.empty() ? data : data / "welcome-state.txt";
+}
+
+inline WelcomeState ReadWelcomeState() {
+  WelcomeState state;
+  std::filesystem::path path = WelcomeStatePath();
+  if (path.empty()) return state;
+  std::ifstream in(path);
+  std::string line;
+  while (std::getline(in, line)) {
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    auto eq = line.find('=');
+    if (eq == std::string::npos) continue;
+    std::string k = line.substr(0, eq), v = line.substr(eq + 1);
+    if (k == "LastSeenVersion") state.lastSeenVersion = v;
+    else if (k == "ShowWhatsNewOnUpdate") state.showWhatsNewOnUpdate = (v != "0" && v != "false");
+  }
+  return state;
+}
+
+inline bool WriteWelcomeState(const WelcomeState& state) {
+  std::filesystem::path data = MadeUserFolder();
+  if (data.empty()) return false;
+  std::ofstream out(data / "welcome-state.txt");
+  out << "LastSeenVersion=" << state.lastSeenVersion << '\n';
+  out << "ShowWhatsNewOnUpdate=" << (state.showWhatsNewOnUpdate ? "1" : "0") << '\n';
+  return out.good();
+}
+
+inline bool ShouldShowWhatsNew(const WelcomeState& state, std::string_view currentVersion, bool alreadyInstalled) {
+  if (!state.showWhatsNewOnUpdate) return false;
+  auto curNums = VersionNumbers(std::string(currentVersion));
+  if (curNums.empty()) return false;
+  if (state.lastSeenVersion.empty()) return alreadyInstalled;
+  return curNums > VersionNumbers(state.lastSeenVersion);
+}
+
+struct WhatsNewEntry {
+  std::string title;
+  std::string detail;
+  bool local = true;
+  bool isFix = false;
+};
+
+struct WhatsNewSection {
+  std::string title;
+  std::vector<WhatsNewEntry> items;
+};
+
+struct WhatsNewDigest {
+  std::string versionBadge;
+  std::string fromVersion;
+  std::string date;
+  std::string summary;
+  std::string url;
+  int releaseCount = 0;
+  int localItemCount = 0;
+  int totalItemCount = 0;
+  std::vector<WhatsNewEntry> highlights;
+  std::vector<WhatsNewSection> sections;
+};
+
+inline bool IsIssueReferenceLine(std::string_view text) {
+  std::string t = TrimSpaces(text);
+  if (t.empty() || t.front() != '#') return false;
+  for (size_t i = 0; i < t.size(); ++i) {
+    unsigned char c = static_cast<unsigned char>(t[i]);
+    if (c == '#' || c == ' ' || c == ',' || (c >= '0' && c <= '9')) continue;
+    if (c == 0xc2 && i + 1 < t.size() && static_cast<unsigned char>(t[i + 1]) == 0xb7) { ++i; continue; }
+    return false;
+  }
+  return true;
+}
+
+inline bool IsPlatformLocalItem(const std::string& text, std::string_view platformTag) {
+  static constexpr std::string_view kTags[] = {"macOS", "Windows", "Linux", "iOS"};
+  for (std::string_view tag : kTags) {
+    std::string prefix = std::string(tag) + "｜";
+    if (text.rfind(prefix, 0) == 0) return tag == platformTag;
+  }
+  return true;
+}
+
+inline WhatsNewEntry SplitWhatsNewEntry(const std::string& raw, bool local, bool isFix) {
+  WhatsNewEntry entry;
+  entry.local = local;
+  entry.isFix = isFix;
+  for (const char* sep : {" — ", "：", ": "}) {
+    auto pos = raw.find(sep);
+    if (pos != std::string::npos && pos > 0 && pos < 90) {
+      entry.title = TrimSpaces(raw.substr(0, pos));
+      entry.detail = TrimSpaces(raw.substr(pos + std::strlen(sep)));
+      return entry;
+    }
+  }
+  entry.title = raw;
+  return entry;
+}
+
+inline WhatsNewDigest BuildWhatsNewDigest(const std::vector<ChangelogRelease>& releases,
+                                          std::string_view lastSeenVersion,
+                                          std::string_view currentVersion,
+                                          std::string_view platformTag = "Linux") {
+  WhatsNewDigest digest;
+  if (releases.empty()) return digest;
+
+  std::vector<const ChangelogRelease*> included;
+  auto seenNums = VersionNumbers(std::string(lastSeenVersion));
+  auto curNums = VersionNumbers(std::string(currentVersion));
+  for (const auto& rel : releases) {
+    auto vNums = VersionNumbers(rel.version);
+    if (vNums.empty()) continue;
+    if (!curNums.empty() && vNums > curNums) continue;
+    if (!seenNums.empty() && vNums <= seenNums) break;
+    included.push_back(&rel);
+    if (included.size() >= 5) break;
+  }
+  if (included.empty()) included.push_back(&releases.front());
+
+  const ChangelogRelease& newest = *included.front();
+  digest.releaseCount = static_cast<int>(included.size());
+  digest.date = newest.date;
+  digest.url = newest.url;
+  digest.summary = newest.summary;
+  if (!lastSeenVersion.empty() && !seenNums.empty() && VersionNumbers(newest.version) > seenNums) {
+    digest.fromVersion = "v" + std::string(lastSeenVersion);
+  }
+  digest.versionBadge = digest.releaseCount > 1 && !digest.fromVersion.empty()
+      ? (digest.fromVersion + " → v" + newest.version)
+      : ("v" + newest.version);
+
+  // Build categorized entries and pick up to 3 top highlights (prefer local features/improvements first).
+  std::vector<WhatsNewEntry> featurePool, fixPool;
+  for (const ChangelogRelease* rel : included) {
+    for (const auto& sec : rel->sections) {
+      bool isFix = sec.title.find("修正") != std::string::npos || sec.title.find("安全") != std::string::npos;
+      bool isMaint = sec.title.find("維護") != std::string::npos || sec.title.find("測試") != std::string::npos;
+      WhatsNewSection outSec;
+      outSec.title = digest.releaseCount > 1 ? ("v" + rel->version + " · " + sec.title) : sec.title;
+      for (const std::string& raw : sec.items) {
+        if (IsIssueReferenceLine(raw)) continue;
+        // Skip continuation paragraphs that don't start a headline when collecting highlights.
+        bool isHeadline = raw.find(" — ") != std::string::npos || raw.find("：") != std::string::npos ||
+                          raw.find("｜") != std::string::npos;
+        bool local = IsPlatformLocalItem(raw, platformTag);
+        WhatsNewEntry entry = SplitWhatsNewEntry(raw, local, isFix);
+        if (isHeadline || outSec.items.empty()) {
+          outSec.items.push_back(entry);
+          digest.totalItemCount++;
+          if (local) digest.localItemCount++;
+          if (local && !isMaint && !entry.title.empty()) {
+            if (!isFix) featurePool.push_back(entry);
+            else fixPool.push_back(entry);
+          }
+        }
+      }
+      if (!outSec.items.empty()) digest.sections.push_back(std::move(outSec));
+    }
+  }
+  for (const auto& e : featurePool) {
+    if (digest.highlights.size() >= 3) break;
+    digest.highlights.push_back(e);
+  }
+  for (const auto& e : fixPool) {
+    if (digest.highlights.size() >= 3) break;
+    digest.highlights.push_back(e);
+  }
+  return digest;
 }
 
 // 恢復原廠設定's question, as on macOS (SettingsForm.swift) and Windows (MainWindow.xaml.cs). 恢復設定

@@ -1198,27 +1198,173 @@ int Welcome(QApplication& app, QDBusInterface& controller) {
   window.setWindowTitle("Project Key");
   auto* layout = new QVBoxLayout(&window);
   layout->setContentsMargins(24, 20, 24, 20);
-  layout->setSpacing(16);
+  layout->setSpacing(14);
+
+  const QVariantMap initial = ReadConfig(controller);
+  WelcomeDirection dir = DirectionFromConfig([&](const char* k) {
+    return Text(initial.value(k)).toStdString();
+  });
+  bool dirty = false;
+  bool pendingWrite = false;
+  auto flushConfig = [&] {
+    if (!dirty && !pendingWrite) return;
+    bool allOk = true;
+    for (const auto& [k, v] : WelcomeConfigUpdates(dir)) {
+      if (!WriteConfig(controller, QString::fromStdString(k), QString::fromStdString(v))) allOk = false;
+    }
+    pendingWrite = !allOk;
+    if (allOk) dirty = false;
+  };
 
   auto* header = new QHBoxLayout;
   auto* icon = new QLabel;
-  icon->setPixmap(QIcon::fromTheme("fcitx-projectkey").pixmap(48, 48));  // the input method's own icon
+  icon->setPixmap(QIcon::fromTheme("fcitx-projectkey").pixmap(44, 44));
   header->addWidget(icon);
+  auto* titleCol = new QVBoxLayout;
+  titleCol->setSpacing(2);
   auto* title = new QLabel("Project Key");
   QFont titleFont = title->font();
-  titleFont.setPointSizeF(titleFont.pointSizeF() * 1.6);
+  titleFont.setPointSizeF(titleFont.pointSizeF() * 1.5);
   titleFont.setBold(true);
   title->setFont(titleFont);
-  header->addWidget(title);
+  titleCol->addWidget(title);
+  auto* stepCrumb = DimLabel("1 使用方向  ›  2 啟用與試打");
+  titleCol->addWidget(stepCrumb);
+  header->addLayout(titleCol);
   header->addStretch();
   header->addWidget(LanguageChoice(window));
   layout->addLayout(header);
+
+  auto* pages = new QStackedWidget;
+  layout->addWidget(pages);
+
+  // --- Step 1: Usage Direction ---
+  auto* page1 = new QWidget;
+  auto* p1Layout = new QVBoxLayout(page1);
+  p1Layout->setContentsMargins(0, 0, 0, 0);
+  p1Layout->setSpacing(12);
+
+  auto* dirHead = new QHBoxLayout;
+  auto* dirTitle = new QLabel("先選一個最接近的使用方向");
+  QFont boldFont = dirTitle->font();
+  boldFont.setBold(true);
+  dirTitle->setFont(boldFont);
+  dirHead->addWidget(dirTitle);
+  dirHead->addStretch();
+  dirHead->addWidget(DimLabel("之後隨時可在設定微調"));
+  p1Layout->addLayout(dirHead);
+
+  auto* presetGrid = new QGridLayout;
+  presetGrid->setSpacing(8);
+  QPushButton* presetBtns[4] = {};
+  for (int i = 0; i < 4; ++i) {
+    auto* btn = new QPushButton(QString("%1  %2\n%3")
+                                    .arg(kWelcomePresets[i].glyph,
+                                         Interface::Tr(kWelcomePresets[i].title),
+                                         Interface::Tr(kWelcomePresets[i].detail)));
+    btn->setCheckable(true);
+    btn->setStyleSheet("QPushButton { text-align: left; padding: 10px 12px; border-radius: 8px; }"
+                       "QPushButton:checked { border: 2px solid #14806f; }");
+    presetBtns[i] = btn;
+    presetGrid->addWidget(btn, i / 2, i % 2);
+  }
+  p1Layout->addLayout(presetGrid);
+
+  auto* fineBox = new QFrame;
+  fineBox->setFrameShape(QFrame::StyledPanel);
+  auto* fineForm = new QFormLayout(fineBox);
+  fineForm->setHorizontalSpacing(14);
+  fineForm->setVerticalSpacing(10);
+
+  auto* langRow = new QHBoxLayout;
+  auto* btnTrad = new QPushButton("繁體中文");
+  auto* btnSimp = new QPushButton("簡體中文");
+  auto* btnJa = new QPushButton("日文");
+  for (auto* b : {btnTrad, btnSimp, btnJa}) b->setCheckable(true);
+  auto* jaMode = new QComboBox;
+  jaMode->addItems({"羅馬字", "注音", "JIS かな"});
+  langRow->addWidget(btnTrad);
+  langRow->addWidget(btnSimp);
+  langRow->addWidget(btnJa);
+  langRow->addWidget(jaMode);
+  langRow->addStretch();
+  fineForm->addRow("輸入語言：", langRow);
+
+  auto* methodRowWidget = new QWidget;
+  auto* methodRow = new QHBoxLayout(methodRowWidget);
+  methodRow->setContentsMargins(0, 0, 0, 0);
+  auto* familyCombo = new QComboBox;
+  familyCombo->addItems({"注音", "拼音（Beta）", "雙拼"});
+  auto* layoutCombo = new QComboBox;
+  methodRow->addWidget(familyCombo);
+  methodRow->addWidget(layoutCombo);
+  methodRow->addStretch();
+  auto* methodLabel = new QLabel("中文輸入方式：");
+  fineForm->addRow(methodLabel, methodRowWidget);
+
+  auto* styleRowWidget = new QWidget;
+  auto* styleRow = new QHBoxLayout(styleRowWidget);
+  styleRow->setContentsMargins(0, 0, 0, 0);
+  auto* btnSentence = new QPushButton("整句選字");
+  auto* btnBoBan = new QPushButton("ㄅ半逐字");
+  btnSentence->setCheckable(true);
+  btnBoBan->setCheckable(true);
+  auto* zhGroup = new QButtonGroup(&window);
+  zhGroup->addButton(btnSentence, 0);
+  zhGroup->addButton(btnBoBan, 1);
+  auto* chkDigit = new QCheckBox("數字鍵選字");
+  auto* chkMixed = new QCheckBox("中英混打");
+  styleRow->addWidget(btnSentence);
+  styleRow->addWidget(btnBoBan);
+  styleRow->addWidget(chkDigit);
+  styleRow->addWidget(chkMixed);
+  styleRow->addStretch();
+  auto* styleLabel = new QLabel("注音手感：");
+  fineForm->addRow(styleLabel, styleRowWidget);
+
+  auto* switchOptRow = new QHBoxLayout;
+  auto* switchCombo = new QComboBox;
+  switchCombo->addItems({"單按 Shift 切換", "Caps Lock 切換", "Shift 與 Caps Lock"});
+  auto* btnHoriz = new QPushButton("橫式");
+  auto* btnVert = new QPushButton("直式");
+  btnHoriz->setCheckable(true);
+  btnVert->setCheckable(true);
+  auto* oriGroup = new QButtonGroup(&window);
+  oriGroup->addButton(btnHoriz, 0);
+  oriGroup->addButton(btnVert, 1);
+  switchOptRow->addWidget(switchCombo);
+  switchOptRow->addWidget(btnHoriz);
+  switchOptRow->addWidget(btnVert);
+  switchOptRow->addStretch();
+  fineForm->addRow("切換與候選列：", switchOptRow);
+  p1Layout->addWidget(fineBox);
+
+  auto* guardLabel = new QLabel;
+  guardLabel->setStyleSheet("color: #c2511a;");
+  guardLabel->setAlignment(Qt::AlignRight);
+  p1Layout->addWidget(guardLabel);
+
+  auto* footer1 = new QHBoxLayout;
+  auto* settings1 = new QPushButton("設定…");
+  settings1->setFlat(true);
+  footer1->addWidget(settings1);
+  footer1->addStretch();
+  auto* nextBtn = new QPushButton("套用並繼續");
+  nextBtn->setDefault(true);
+  footer1->addWidget(nextBtn);
+  p1Layout->addLayout(footer1);
+
+  // --- Step 2: Enable, Switch & Try Typing ---
+  auto* page2 = new QWidget;
+  auto* p2Layout = new QVBoxLayout(page2);
+  p2Layout->setContentsMargins(0, 0, 0, 0);
+  p2Layout->setSpacing(14);
 
   auto* steps = new QFrame;
   steps->setFrameShape(QFrame::StyledPanel);
   auto* grid = new QGridLayout(steps);
   grid->setHorizontalSpacing(12);
-  grid->setVerticalSpacing(14);
+  grid->setVerticalSpacing(12);
   grid->setColumnStretch(2, 1);
   QLabel* marks[3];
   const char* titles[] = {"加入輸入法", "切換到 Project Key", "試打"};
@@ -1229,31 +1375,32 @@ int Welcome(QApplication& app, QDBusInterface& controller) {
     grid->addWidget(marks[row], row, 0);
     grid->addWidget(new QLabel(titles[row]), row, 1);
   }
-  auto dim = DimLabel;
   auto* add = new QPushButton("加入");
   add->setDefault(true);
-  QLabel* added = dim("已加入");
+  QLabel* added = DimLabel("已加入");
   auto* addCell = new QHBoxLayout;
   addCell->addWidget(add);
   addCell->addWidget(added);
   grid->addLayout(addCell, 0, 3, Qt::AlignRight);
-  auto* shortcut = new QLabel("<kbd>Ctrl</kbd> + <kbd>Space</kbd>");  // Fcitx5's default trigger key
-  QLabel* inUse = dim("使用中");
+  auto* shortcut = new QLabel("<kbd>Ctrl</kbd> + <kbd>Space</kbd>");
+  QLabel* inUse = DimLabel("使用中");
   auto* switchCell = new QHBoxLayout;
   switchCell->addWidget(shortcut);
   switchCell->addWidget(inUse);
   grid->addLayout(switchCell, 1, 3, Qt::AlignRight);
-  QLabel* hints = dim("Space 選字　　Enter 送出　　單按 Shift 切換語言");
+  QLabel* hints = DimLabel("");
+  hints->setWordWrap(true);
   grid->addWidget(hints, 3, 1, 1, 3);
   auto* text = new QPlainTextEdit;
-  text->setFixedHeight(76);
+  text->setFixedHeight(78);
   QFont textFont = text->font();
   textFont.setPointSizeF(textFont.pointSizeF() * 1.15);
   text->setFont(textFont);
   grid->addWidget(text, 4, 1, 1, 3);
-  layout->addWidget(steps);
+  QLabel* summaryLabel = DimLabel("");
+  grid->addWidget(summaryLabel, 5, 1, 1, 3);
+  p2Layout->addWidget(steps);
 
-  // The newest 選字模型 is downloaded.
   QNetworkAccessManager network;
   auto* modelsFrame = new QFrame;
   modelsFrame->setFrameShape(QFrame::StyledPanel);
@@ -1261,32 +1408,153 @@ int Welcome(QApplication& app, QDBusInterface& controller) {
   auto* models = new QLabel(QString::fromStdString(Interface::Label(InstalledModelsText())));
   modelsForm->addRow("選字模型：", models);
   CheckForModels(network, models, nullptr, nullptr, true);
-  layout->addWidget(modelsFrame);
+  p2Layout->addWidget(modelsFrame);
 
-  auto* footer = new QHBoxLayout;
-  auto* settings = new QPushButton("設定…");
-  settings->setFlat(true);
-  footer->addWidget(settings);
-  footer->addStretch();
-  auto* done = new QPushButton("完成");
-  footer->addWidget(done);
-  layout->addLayout(footer);
+  auto* footer2 = new QHBoxLayout;
+  auto* backBtn = new QPushButton("調整方向");
+  backBtn->setFlat(true);
+  footer2->addWidget(backBtn);
+  auto* settings2 = new QPushButton("設定…");
+  settings2->setFlat(true);
+  footer2->addWidget(settings2);
+  footer2->addStretch();
+  auto* done = new QPushButton("稍後再試");
+  footer2->addWidget(done);
+  p2Layout->addLayout(footer2);
+
+  pages->addWidget(page1);
+  pages->addWidget(page2);
+
+  bool syncing = false;
+  auto updateHints = [&] {
+    QStringList parts;
+    for (const auto& h : WelcomeTryHints(dir)) {
+      parts << QString("<kbd>%1</kbd> %2").arg(QString::fromStdString(h.key), Interface::Tr(h.label.c_str()));
+    }
+    hints->setText(parts.join("　　"));
+    summaryLabel->setText(QString::fromStdString(WelcomeDirectionSummary(dir)));
+  };
+
+  auto syncUI = [&] {
+    syncing = true;
+    int preset = MatchWelcomePreset(dir);
+    for (int i = 0; i < 4; ++i) presetBtns[i]->setChecked(i == preset);
+    btnTrad->setChecked(dir.traditional);
+    btnSimp->setChecked(dir.simplified);
+    bool jaOn = dir.hasJapanese();
+    btnJa->setChecked(jaOn);
+    jaMode->setVisible(jaOn);
+    if (jaOn) jaMode->setCurrentIndex(dir.japanese == "注音" ? 1 : (dir.japanese == "かな" ? 2 : 0));
+
+    bool hasCh = dir.hasChinese();
+    methodLabel->setVisible(hasCh);
+    methodRowWidget->setVisible(hasCh);
+    styleLabel->setVisible(hasCh);
+    styleRowWidget->setVisible(hasCh);
+    if (hasCh) {
+      int fam = LayoutFamilyOf(dir.layout);
+      familyCombo->setCurrentIndex(fam);
+      const auto& layouts = LayoutsForFamily(fam);
+      layoutCombo->clear();
+      int sel = 0;
+      for (size_t i = 0; i < layouts.size(); ++i) {
+        layoutCombo->addItem(Interface::Tr(layouts[i]));
+        if (dir.layout == layouts[i]) sel = static_cast<int>(i);
+      }
+      layoutCombo->setCurrentIndex(sel);
+      bool isZh = dir.isZhuyin();
+      styleLabel->setText(QString::fromUtf8(Interface::Tr(isZh ? "注音手感" : "拼音手感")) + "：");
+      btnSentence->setVisible(isZh);
+      btnBoBan->setVisible(isZh);
+      chkDigit->setVisible(!isZh);
+      btnSentence->setChecked(!dir.boBan);
+      btnBoBan->setChecked(dir.boBan);
+      chkDigit->setChecked(dir.digitPicks);
+      bool mixedDisabled = isZh && dir.boBan;
+      chkMixed->setEnabled(!mixedDisabled);
+      chkMixed->setChecked(!mixedDisabled && dir.mixedInput);
+    }
+    switchCombo->setCurrentIndex(dir.switchKey);
+    btnHoriz->setChecked(!dir.vertical);
+    btnVert->setChecked(dir.vertical);
+    updateHints();
+    syncing = false;
+  };
+
+  for (int i = 0; i < 4; ++i) {
+    QObject::connect(presetBtns[i], &QPushButton::clicked, [&, i] {
+      if (syncing) return;
+      ApplyWelcomePreset(dir, i);
+      dirty = true;
+      guardLabel->clear();
+      syncUI();
+    });
+  }
+  auto onLang = [&](QPushButton* clicked) {
+    if (syncing) return;
+    if (!btnTrad->isChecked() && !btnSimp->isChecked() && !btnJa->isChecked()) {
+      syncing = true;
+      clicked->setChecked(true);
+      syncing = false;
+      guardLabel->setText(Interface::Tr("至少保留一種輸入語言"));
+      return;
+    }
+    dir.traditional = btnTrad->isChecked();
+    dir.simplified = btnSimp->isChecked();
+    if (btnJa->isChecked() && !dir.hasJapanese()) dir.japanese = "羅馬字";
+    if (!btnJa->isChecked()) dir.japanese = "關閉";
+    dirty = true;
+    guardLabel->clear();
+    syncUI();
+  };
+  QObject::connect(btnTrad, &QPushButton::clicked, [&] { onLang(btnTrad); });
+  QObject::connect(btnSimp, &QPushButton::clicked, [&] { onLang(btnSimp); });
+  QObject::connect(btnJa, &QPushButton::clicked, [&] { onLang(btnJa); });
+  QObject::connect(jaMode, QOverload<int>::of(&QComboBox::currentIndexChanged), [&](int idx) {
+    if (syncing || !dir.hasJapanese()) return;
+    static const char* vals[] = {"羅馬字", "注音", "かな"};
+    if (idx >= 0 && idx < 3) dir.japanese = vals[idx];
+    dirty = true;
+    syncUI();
+  });
+  QObject::connect(familyCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), [&](int fam) {
+    if (syncing) return;
+    dir.layout = LayoutsForFamily(fam).front();
+    if (fam != 0) dir.boBan = false;
+    dirty = true;
+    syncUI();
+  });
+  QObject::connect(layoutCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), [&](int idx) {
+    if (syncing || idx < 0) return;
+    const auto& layouts = LayoutsForFamily(familyCombo->currentIndex());
+    if (static_cast<size_t>(idx) < layouts.size()) dir.layout = layouts[idx];
+    dirty = true;
+    syncUI();
+  });
+  QObject::connect(btnSentence, &QPushButton::clicked, [&] { if (!syncing) { dir.boBan = false; dirty = true; syncUI(); } });
+  QObject::connect(btnBoBan, &QPushButton::clicked, [&] { if (!syncing) { dir.boBan = true; dirty = true; syncUI(); } });
+  QObject::connect(chkDigit, &QCheckBox::toggled, [&](bool on) { if (!syncing) { dir.digitPicks = on; dirty = true; syncUI(); } });
+  QObject::connect(chkMixed, &QCheckBox::toggled, [&](bool on) { if (!syncing) { dir.mixedInput = on; dirty = true; syncUI(); } });
+  QObject::connect(switchCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), [&](int idx) {
+    if (!syncing && idx >= 0) { dir.switchKey = idx; dirty = true; syncUI(); }
+  });
+  QObject::connect(btnHoriz, &QPushButton::clicked, [&] { if (!syncing) { dir.vertical = false; dirty = true; syncUI(); } });
+  QObject::connect(btnVert, &QPushButton::clicked, [&] { if (!syncing) { dir.vertical = true; dirty = true; syncUI(); } });
 
   int step = -1;
   bool addFailed = false;
   auto refresh = [&] {
+    if (pendingWrite) flushConfig();
     InputMethodGroup group = CurrentGroup(controller);
     bool isAdded = group.has(kInputMethod), tried = !text->toPlainText().isEmpty();
     QDBusReply<QString> current = controller.call("CurrentInputMethod");
     int now = WelcomeStep(isAdded, isAdded && current.isValid() && current.value() == kInputMethod, tried);
-    // Fcitx5 not running, or running without the addon it would add.
     added->setText(Interface::Tr(isAdded ? "已加入" : group.name.isEmpty() ? "Fcitx5 沒有執行" : "請重新啟動 Fcitx5"));
     added->setVisible(now > 0 || group.name.isEmpty() || addFailed);
     add->setVisible(now == 0 && !group.name.isEmpty() && !addFailed);
     if (now == step) return;
     step = now;
     for (int row = 0; row < 3; row++) {
-      // Done, the step to do now, or not yet.
       QColor color = step > row ? QColor(39, 174, 96) : step == row ? window.palette().color(QPalette::Highlight)
                                                                   : window.palette().color(QPalette::PlaceholderText);
       marks[row]->setText(QString("<span style=\"color:%1\">%2</span>").arg(color.name(), step > row ? "✓" : step == row ? "●" : "○"));
@@ -1294,34 +1562,218 @@ int Welcome(QApplication& app, QDBusInterface& controller) {
     shortcut->setVisible(step <= 1);
     inUse->setVisible(step > 1);
     shortcut->setEnabled(step == 1);
-    hints->setEnabled(step >= 2);
+    hints->setEnabled(step >= 1);
     text->setEnabled(step >= 1);
-    done->setDefault(step == 3);
-    if (step == 2) text->setFocus();  // the switch landed: type here next
+    done->setText(Interface::Tr(step >= 2 ? "完成" : "稍後再試"));
+    done->setDefault(step >= 2);
+    if (step == 2 && pages->currentIndex() == 1) text->setFocus();
   };
+
+  QObject::connect(nextBtn, &QPushButton::clicked, [&] {
+    flushConfig();
+    updateHints();
+    pages->setCurrentIndex(1);
+    stepCrumb->setText(QString("✓ %1  ›  2 %2").arg(Interface::Tr("使用方向"), Interface::Tr("啟用與試打")));
+    if (step == 2) text->setFocus();
+  });
+  QObject::connect(backBtn, &QPushButton::clicked, [&] {
+    pages->setCurrentIndex(0);
+    stepCrumb->setText(QString("1 %1  ›  2 %2").arg(Interface::Tr("使用方向"), Interface::Tr("啟用與試打")));
+  });
   QObject::connect(add, &QPushButton::clicked, [&] {
     InputMethodGroup group = CurrentGroup(controller);
     if (!group.name.isEmpty()) {
-      // Fcitx5 drops an input method whose addon it has not loaded.
       group.entries.append(GroupEntry{kInputMethod, ""});
       controller.call("SetInputMethodGroupInfo", group.name, group.layout, QVariant::fromValue(group.entries));
     }
     addFailed = !CurrentGroup(controller).has(kInputMethod);
+    flushConfig();
     refresh();
   });
   QObject::connect(text, &QPlainTextEdit::textChanged, refresh);
-  // The settings window is this program without --welcome.
-  QObject::connect(settings, &QPushButton::clicked, [&app] { QProcess::startDetached(app.applicationFilePath(), {}); });
+  QObject::connect(settings1, &QPushButton::clicked, [&app] { QProcess::startDetached(app.applicationFilePath(), {}); });
+  QObject::connect(settings2, &QPushButton::clicked, [&app] { QProcess::startDetached(app.applicationFilePath(), {}); });
   QObject::connect(done, &QPushButton::clicked, &window, &QWidget::close);
-  // Neither Fcitx5's input methods nor the one in use say when they change.
+
   QTimer poll;
   QObject::connect(&poll, &QTimer::timeout, refresh);
   poll.start(500);
+  syncUI();
   refresh();
-  window.setFixedWidth(520);
+  window.setFixedWidth(560);
   TranslateWindow(window);
   window.show();
-  return app.exec();
+  int code = app.exec();
+  WelcomeState st = ReadWelcomeState();
+  st.lastSeenVersion = PROJECTKEY_VERSION;
+  WriteWelcomeState(st);
+  return code;
+}
+
+int WhatsNew(QApplication& app) {
+  WelcomeState st = ReadWelcomeState();
+  WhatsNewDigest digest = BuildWhatsNewDigest(LoadQtBundledChangelog(), st.lastSeenVersion, PROJECTKEY_VERSION, "Linux");
+
+  QWidget window;
+  window.setWindowTitle("Project Key");
+  auto* layout = new QVBoxLayout(&window);
+  layout->setContentsMargins(24, 20, 24, 20);
+  layout->setSpacing(14);
+
+  auto* header = new QHBoxLayout;
+  auto* icon = new QLabel;
+  icon->setPixmap(QIcon::fromTheme("fcitx-projectkey").pixmap(44, 44));
+  header->addWidget(icon);
+  auto* titleCol = new QVBoxLayout;
+  titleCol->setSpacing(3);
+  auto* titleRow = new QHBoxLayout;
+  auto* title = new QLabel(Interface::Tr("已更新至 Project Key"));
+  QFont tf = title->font();
+  tf.setPointSizeF(tf.pointSizeF() * 1.35);
+  tf.setBold(true);
+  title->setFont(tf);
+  titleRow->addWidget(title);
+  std::string badgeStr = digest.versionBadge.empty() ? ("v" + std::string(PROJECTKEY_VERSION)) : digest.versionBadge;
+  auto* badge = new QLabel(QString::fromStdString(badgeStr));
+  badge->setStyleSheet("padding: 2px 8px; border-radius: 9px; background: rgba(20,128,111,0.16); color: #14806f; font-weight: 600;");
+  titleRow->addWidget(badge);
+  titleRow->addStretch();
+  titleCol->addLayout(titleRow);
+  std::string subStr;
+  if (digest.releaseCount > 1) subStr = Interface::Format("涵蓋 %s 個版本更新", std::to_string(digest.releaseCount));
+  else if (!digest.fromVersion.empty()) subStr = Interface::Format("從 %s 升級", digest.fromVersion);
+  if (!digest.date.empty()) subStr += (subStr.empty() ? "" : " · ") + digest.date;
+  if (!subStr.empty()) titleCol->addWidget(DimLabel(subStr.c_str()));
+  header->addLayout(titleCol);
+  layout->addLayout(header);
+
+  if (!digest.summary.empty()) {
+    auto* sum = new QLabel(QString::fromStdString(digest.summary));
+    sum->setWordWrap(true);
+    layout->addWidget(sum);
+  }
+
+  auto* hlFrame = new QFrame;
+  hlFrame->setFrameShape(QFrame::StyledPanel);
+  auto* hlBox = new QVBoxLayout(hlFrame);
+  hlBox->setSpacing(10);
+  if (digest.highlights.empty()) {
+    hlBox->addWidget(new QLabel(Interface::Tr("本次更新沒有可顯示的摘要。")));
+  } else {
+    for (const auto& h : digest.highlights) {
+      auto* itemTitle = new QLabel(QString::fromStdString(h.title));
+      QFont bf = itemTitle->font();
+      bf.setBold(true);
+      itemTitle->setFont(bf);
+      itemTitle->setWordWrap(true);
+      hlBox->addWidget(itemTitle);
+      if (!h.detail.empty()) {
+        auto* detail = DimLabel(h.detail.c_str());
+        detail->setWordWrap(true);
+        hlBox->addWidget(detail);
+      }
+    }
+  }
+  layout->addWidget(hlFrame);
+
+  if (digest.totalItemCount > 0) {
+    std::string countStr = digest.localItemCount < digest.totalItemCount
+        ? Interface::Format("本機 %s 項 · 共 %s 項", std::to_string(digest.localItemCount), std::to_string(digest.totalItemCount))
+        : Interface::Format("%s 項", std::to_string(digest.totalItemCount));
+    auto* toggle = new QToolButton;
+    toggle->setText(QString("%1（%2）").arg(Interface::Tr("查看完整修正與改進"), QString::fromStdString(countStr)));
+    toggle->setCheckable(true);
+    toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    toggle->setArrowType(Qt::RightArrow);
+    layout->addWidget(toggle);
+
+    auto* drawer = new QWidget;
+    drawer->setVisible(false);
+    auto* dLayout = new QVBoxLayout(drawer);
+    dLayout->setContentsMargins(0, 4, 0, 0);
+    auto* bar = new QHBoxLayout;
+    auto* btnLocal = new QPushButton(QString("%1 %2").arg(Interface::Tr("共通與本機")).arg(digest.localItemCount));
+    auto* btnAll = new QPushButton(QString("%1 %2").arg(Interface::Tr("全部平台")).arg(digest.totalItemCount));
+    btnLocal->setCheckable(true);
+    btnAll->setCheckable(true);
+    btnLocal->setChecked(true);
+    auto* grp = new QButtonGroup(&window);
+    grp->addButton(btnLocal, 0);
+    grp->addButton(btnAll, 1);
+    bar->addWidget(btnLocal);
+    bar->addWidget(btnAll);
+    bar->addStretch();
+    if (!digest.url.empty() && digest.url.rfind("https://", 0) == 0) {
+      auto* gh = new QLabel(QString("<a href=\"%1\">%2</a>").arg(QString::fromStdString(digest.url).toHtmlEscaped(), Interface::Tr("在 GitHub 查看完整發行說明")));
+      gh->setOpenExternalLinks(true);
+      bar->addWidget(gh);
+    }
+    dLayout->addLayout(bar);
+
+    auto* scroll = new QScrollArea;
+    scroll->setWidgetResizable(true);
+    scroll->setMaximumHeight(220);
+    auto* listHost = new QWidget;
+    auto* listBox = new QVBoxLayout(listHost);
+    listBox->setSpacing(6);
+    scroll->setWidget(listHost);
+    dLayout->addWidget(scroll);
+    layout->addWidget(drawer);
+
+    auto populate = [&](bool localOnly) {
+      ClearLayout(listBox);
+      for (const auto& sec : digest.sections) {
+        std::vector<const WhatsNewEntry*> shown;
+        for (const auto& item : sec.items) if (!localOnly || item.local) shown.push_back(&item);
+        if (shown.empty()) continue;
+        auto* sh = new QLabel(QString::fromStdString(sec.title));
+        QFont bf = sh->font();
+        bf.setBold(true);
+        sh->setFont(bf);
+        listBox->addWidget(sh);
+        for (const auto* item : shown) {
+          std::string line = "• " + item->title + (item->detail.empty() ? "" : ("：" + item->detail));
+          auto* lbl = new QLabel(QString::fromStdString(line));
+          lbl->setWordWrap(true);
+          listBox->addWidget(lbl);
+        }
+      }
+      listBox->addStretch();
+    };
+    populate(true);
+    QObject::connect(btnLocal, &QPushButton::clicked, [&] { populate(true); });
+    QObject::connect(btnAll, &QPushButton::clicked, [&] { populate(false); });
+    QObject::connect(toggle, &QToolButton::toggled, [&](bool open) {
+      toggle->setArrowType(open ? Qt::DownArrow : Qt::RightArrow);
+      drawer->setVisible(open);
+      window.adjustSize();
+    });
+  }
+
+  auto* footer = new QHBoxLayout;
+  auto* chkAuto = new QCheckBox(Interface::Tr("更新後自動顯示"));
+  chkAuto->setChecked(st.showWhatsNewOnUpdate);
+  footer->addWidget(chkAuto);
+  auto* settings = new QPushButton(Interface::Tr("偏好設定…"));
+  settings->setFlat(true);
+  footer->addWidget(settings);
+  footer->addStretch();
+  auto* ok = new QPushButton(Interface::Tr("知道了"));
+  ok->setDefault(true);
+  footer->addWidget(ok);
+  layout->addLayout(footer);
+
+  QObject::connect(settings, &QPushButton::clicked, [&app] { QProcess::startDetached(app.applicationFilePath(), {}); });
+  QObject::connect(ok, &QPushButton::clicked, &window, &QWidget::close);
+
+  window.setFixedWidth(560);
+  window.show();
+  int code = app.exec();
+  WelcomeState next = ReadWelcomeState();
+  next.lastSeenVersion = PROJECTKEY_VERSION;
+  next.showWhatsNewOnUpdate = chkAuto->isChecked();
+  WriteWelcomeState(next);
+  return code;
 }
 
 // Keep the two input forms readable on small displays and with large fonts.
@@ -1382,6 +1834,10 @@ int main(int argc, char** argv) {
   QApplication::setWindowIcon(QIcon::fromTheme("fcitx-projectkey"));
 
   QDBusInterface controller(kFcitx, "/controller", "org.fcitx.Fcitx.Controller1");
+  if (app.arguments().contains("--whats-new-auto")) {
+    return ShouldShowWhatsNew(ReadWelcomeState(), PROJECTKEY_VERSION, true) ? WhatsNew(app) : 0;
+  }
+  if (app.arguments().contains("--whats-new")) return WhatsNew(app);
   if (app.arguments().contains("--welcome")) return Welcome(app, controller);
   const QVariantMap config = ReadConfig(controller);
   const bool available = !config.isEmpty();
@@ -1838,6 +2294,12 @@ int main(int argc, char** argv) {
   version->setTextInteractionFlags(Qt::TextSelectableByMouse);
   about->addRow(bold("專案資訊"));
   about->addRow("版本：", version);
+  auto* openWelcome = new QPushButton("開啟");
+  about->addRow("歡迎視窗：", openWelcome);
+  QObject::connect(openWelcome, &QPushButton::clicked, [&app] { QProcess::startDetached(app.applicationFilePath(), {"--welcome"}); });
+  auto* openWhatsNew = new QPushButton("開啟");
+  about->addRow("更新摘要：", openWhatsNew);
+  QObject::connect(openWhatsNew, &QPushButton::clicked, [&app] { QProcess::startDetached(app.applicationFilePath(), {"--whats-new"}); });
   auto* diagnostics = new QPushButton("自我診斷");
   about->addRow(diagnostics);
   QObject::connect(diagnostics, &QPushButton::clicked, &window, [&] {

@@ -212,7 +212,13 @@ class SetupWindow : public XamlWindow {
       Find<Grid>(L"Warning").Visibility(Visibility::Visible);
       co_return;
     }
-    Page(done, update ? L"目前版本 " + VersionText(*update) : L"Project Key 已加入鍵盤清單。", {L"完成", [this] { Close(); }});
+    if (update) {
+      Page(done, L"目前版本 " + VersionText(*update), {L"完成", [this] { Close(); }},
+           Choice{L"更新摘要", [this] { OpenWhatsNew(); Close(); }});
+    } else {
+      Page(done, L"Project Key 已加入鍵盤清單。", {L"完成", [this] { Close(); }},
+           Choice{L"使用方向設定", [this] { OpenWelcome(); Close(); }});
+    }
     ShowBadge(L"\xE73E", 0x107C10);  // CheckMark
     if (!update) {
       Find<StackPanel>(L"Shortcut").Visibility(Visibility::Visible);

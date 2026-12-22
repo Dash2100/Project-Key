@@ -522,6 +522,12 @@
           <tk:SettingsCard x:Name="Translated67" Header="版本">
             <TextBlock x:Name="Version" IsTextSelectionEnabled="True" />
           </tk:SettingsCard>
+          <tk:SettingsCard x:Name="WelcomeCard" Header="歡迎視窗">
+            <Button x:Name="OpenWelcomeBtn" Click="OnOpenWelcome" Content="開啟" />
+          </tk:SettingsCard>
+          <tk:SettingsCard x:Name="WhatsNewCard" Header="更新摘要">
+            <Button x:Name="OpenWhatsNewBtn" Click="OnOpenWhatsNew" Content="開啟" />
+          </tk:SettingsCard>
           <Button x:Name="DiagnosticsButton" Click="ShowDiagnostics" />
           <tk:SettingsCard Header="GitHub">
             <HyperlinkButton Content="KoukeNeko/Project-Key" NavigateUri="https://github.com/KoukeNeko/Project-Key" />

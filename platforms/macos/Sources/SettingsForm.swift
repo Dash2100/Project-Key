@@ -1428,6 +1428,9 @@ struct SettingsForm: View {
         LabeledContent(ui("歡迎視窗")) {
           Button(ui("開啟")) { WelcomeWindow.show(models: models) }
         }
+        LabeledContent(ui("更新摘要")) {
+          Button(ui("開啟")) { WhatsNewWindow.show() }
+        }
         LabeledContent("GitHub") {
           Link("KoukeNeko/Project-Key", destination: URL(string: "https://github.com/KoukeNeko/Project-Key")!)
         }
@@ -1841,7 +1844,7 @@ private struct FixedSidebar: ViewModifier {
   }
 }
 
-private let currentVersion = PKInputMethodBundle()?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+let currentVersion = PKInputMethodBundle()?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
 
 private enum UpdateState {
   case checking, current, failed
@@ -1969,12 +1972,12 @@ private final class ColorPanelTarget: NSObject {
   @objc func colorChanged(_ panel: NSColorPanel) { changed(panel.color) }
 }
 
-private struct ChangelogSection: Decodable, Hashable {
+struct ChangelogSection: Decodable, Hashable {
   let title: String
   let items: [String]
 }
 
-private struct ChangelogRelease: Decodable, Identifiable {
+struct ChangelogRelease: Decodable, Identifiable {
   var id: String { version }
   let version: String
   let date: String
@@ -1991,7 +1994,7 @@ private struct ReleaseManifest: Decodable {
   let releases: [ChangelogRelease]?
 }
 
-private func loadBundledChangelog() -> [ChangelogRelease] {
+func loadBundledChangelog() -> [ChangelogRelease] {
   let candidates = [
     Bundle.main.url(forResource: "changelog", withExtension: "json"),
     PKInputMethodBundle()?.url(forResource: "changelog", withExtension: "json"),
@@ -3289,5 +3292,52 @@ private let interfaceMessages: [String: [String]] = [
   "正在開啟安裝程式…": ["正在开启安装程序…", "Opening Installer…", "インストーラを開いています…"],
   "請在安裝程式中完成更新": ["请在安装程序中完成更新", "Complete the update in Installer", "インストーラで更新を完了してください"],
   "驗證 SHA-256": ["验证 SHA-256", "Verifying SHA-256", "SHA-256 を検証中"],
+  "使用方向": ["使用方向", "Setup style", "入力スタイル"],
+  "啟用與試打": ["启用与试打", "Enable & try", "有効化と試し打ち"],
+  "先選一個最接近的使用方向": ["先选一个最接近的使用方向", "Pick a starting style", "近い入力スタイルを選択"],
+  "之後隨時可在設定微調": ["之后随时可在设置微调", "You can change any setting later", "あとから設定で変更できます"],
+  "繁體注音（整句）": ["繁体注音（整句）", "Zhuyin (Sentence)", "繁体注音（文節）"],
+  "大千鍵盤、上下文選字": ["大千键盘、上下文选字", "Standard layout, smart context", "大千配列・文脈変換"],
+  "傳統注音（ㄅ半）": ["传统注音（ㄅ半）", "Classic Zhuyin (BoBan)", "従来注音（ㄅ半）"],
+  "打完聲調逐字選字": ["打完声调逐字选字", "Character-by-character selection", "1文字ずつ候補選択"],
+  "拼音／雙拼": ["拼音／双拼", "Pinyin / Shuangpin", "ピンイン／双拼"],
+  "漢語拼音、數字鍵選字": ["汉语拼音、数字键选字", "Hanyu Pinyin, number-key selection", "漢語ピンイン・数字キー選択"],
+  "中・英・日多語": ["中・英・日多语", "Multilingual (ZH / EN / JA)", "中・英・日 マルチ"],
+  "繁中整句加日文羅馬字": ["繁中整句加日语罗马字", "Chinese plus Japanese Romaji", "中国語と日本語ローマ字"],
+  "微調選項": ["微调选项", "Quick tweaks", "クイック調整"],
+  "輸入語言": ["输入语言", "Input languages", "入力言語"],
+  "中文輸入方式": ["中文输入方式", "Chinese input method", "中国語方式"],
+  "注音手感": ["注音手感", "Zhuyin style", "注音動作"],
+  "拼音手感": ["拼音手感", "Pinyin style", "ピンイン動作"],
+  "整句選字": ["整句选字", "Sentence", "文節変換"],
+  "ㄅ半逐字": ["ㄅ半逐字", "BoBan", "ㄅ半"],
+  "切換與候選列": ["切换与候选栏", "Switch & candidates", "切替と候補表示"],
+  "單按 Shift 切換": ["轻按 Shift 切换", "Tap Shift to switch", "Shift で切替"],
+  "Caps Lock 切換": ["Caps Lock 切换", "Caps Lock to switch", "Caps Lock で切替"],
+  "Shift 與 Caps Lock": ["Shift 与 Caps Lock", "Shift and Caps Lock", "Shift と Caps Lock"],
+  "套用並繼續": ["应用并继续", "Apply & continue", "適用して次へ"],
+  "調整方向": ["调整方向", "Back", "戻る"],
+  "稍後再試": ["稍后再试", "Skip for now", "あとで試す"],
+  "至少保留一種輸入語言": ["至少保留一种输入语言", "Keep at least one language", "言語は1つ以上残してください"],
+  "按快捷鍵或從選單列切換": ["按快捷键或从菜单列切换", "Press shortcut or pick from menu bar", "ショートカットまたはメニューから切替"],
+  "翻頁": ["翻页", "Next page", "次ページ"],
+  "確認詞彙": ["确认词汇", "Confirm word", "文節を確定"],
+  "轉換／選字": ["转换／选字", "Convert / choose", "変換／選択"],
+  "切換 中／英／日": ["切换 中／英／日", "Switch ZH / EN / JA", "中／英／日を切替"],
+  "更新摘要": ["更新摘要", "What’s New", "更新内容"],
+  "已更新至 Project Key": ["已更新至 Project Key", "Updated to Project Key", "Project Key を更新しました"],
+  "從 %s 升級": ["从 %s 升级", "Updated from %s", "%s から更新"],
+  "涵蓋 %s 個版本更新": ["涵盖 %s 个版本更新", "Includes %s releases", "%s 件のリリースを含む"],
+  "查看完整修正與改進": ["查看完整修正与改进", "View full changes & fixes", "すべての変更と修正を表示"],
+  "共通與本機": ["共通与本机", "This platform & shared", "この環境と共通"],
+  "全部平台": ["全部平台", "All platforms", "すべてのプラットフォーム"],
+  "本機 %s 項 · 共 %s 項": ["本机 %s 项 · 共 %s 项", "%s local · %s total", "この環境 %s 件・全 %s 件"],
+  "%s 項": ["%s 项", "%s items", "%s 件"],
+  "更新後自動顯示": ["更新后自动显示", "Show after updates", "更新後に自動表示"],
+  "偏好設定…": ["偏好设置…", "Preferences…", "環境設定…"],
+  "知道了": ["知道了", "Got it", "OK"],
+  "已開啟": ["已开启", "On", "オン"],
+  "未開啟": ["未开启", "Off", "オフ"],
+  "本次更新沒有可顯示的摘要。": ["本次更新没有可显示的摘要。", "No release notes are available for this version.", "このバージョンの更新内容はありません。"],
 // End generated messages
 ]

@@ -306,4 +306,73 @@ int main() {
   assert(ScriptUpdateCommand("https://github.com/KoukeNeko/Project-Key/releases/download/v1.0.0/install.sh", "").empty());
   assert(ScriptUpdateCommand("https://evil.example/install.sh", std::string(64, 'a')).empty());
   assert(!ScriptUpdateCommand("https://github.com/KoukeNeko/Project-Key/releases/download/v1.0.0/install.sh", "sha256:" + std::string(64, 'a')).empty());
+
+  // Welcome direction presets, config round-trip, dynamic try-typing hints, and post-update digest.
+  {
+    WelcomeDirection d;
+    assert(MatchWelcomePreset(d) == 0);
+    assert(WelcomeDirectionSummary(d) == "繁中・大千注音・整句・橫式候選");
+    auto hints = WelcomeTryHints(d);
+    assert(hints.size() == 3 && hints[0].key == "Space" && hints[0].label == "選字");
+
+    ApplyWelcomePreset(d, 1);  // ㄅ半
+    assert(MatchWelcomePreset(d) == 1 && d.boBan && !d.mixedInput);
+    assert(WelcomeTryHints(d)[0].key == "↑↓" && WelcomeTryHints(d)[1].label == "翻頁");
+
+    ApplyWelcomePreset(d, 2);  // 拼音／雙拼
+    assert(MatchWelcomePreset(d) == 2 && d.simplified && !d.traditional && d.digitPicks);
+    assert(WelcomeTryHints(d)[0].key == "1–9" && WelcomeTryHints(d)[1].label == "確認詞彙");
+    auto pairs = WelcomeConfigUpdates(d);
+    std::map<std::string, std::string> written(pairs.begin(), pairs.end());
+    assert(written.at("Simplified") == "True" && written.at("TraditionalChinese") == "False");
+    assert(written.at("KeyboardLayout") == "漢語拼音" && written.at("SimplifiedKeyboardLayout") == "與繁體相同");
+    WelcomeDirection loaded = DirectionFromConfig([&](const char* k) { return written.count(k) ? written[k] : std::string(); });
+    assert(MatchWelcomePreset(loaded) == 2);
+
+    ApplyWelcomePreset(d, 3);  // 中・英・日多語
+    d.switchKey = 1;           // Caps Lock
+    d.vertical = true;
+    assert(MatchWelcomePreset(d) == 3);
+    assert(WelcomeTryHints(d).back().key == "Caps Lock" && WelcomeTryHints(d).back().label == "切換 中／英／日");
+    assert(WelcomeDirectionSummary(d).find("直式候選") != std::string::npos);
+
+    // WelcomeState persistence and ShouldShowWhatsNew rules.
+    char stateTmp[] = "/tmp/projectkey-welcome-XXXXXX";
+    assert(mkdtemp(stateTmp) && setenv("XDG_DATA_HOME", stateTmp, 1) == 0);
+    WelcomeState ws = ReadWelcomeState();
+    assert(ws.lastSeenVersion.empty() && ws.showWhatsNewOnUpdate);
+    assert(!ShouldShowWhatsNew(ws, "0.21.2", false));  // fresh install -> Welcome Window
+    assert(ShouldShowWhatsNew(ws, "0.21.2", true));    // existing user upgrading -> What's New
+    ws.lastSeenVersion = "0.21.1";
+    assert(WriteWelcomeState(ws));
+    WelcomeState ws2 = ReadWelcomeState();
+    assert(ws2.lastSeenVersion == "0.21.1" && ws2.showWhatsNewOnUpdate);
+    assert(ShouldShowWhatsNew(ws2, "0.21.2", true));
+    assert(!ShouldShowWhatsNew(ws2, "0.21.1", true));
+    ws2.showWhatsNewOnUpdate = false;
+    assert(WriteWelcomeState(ws2));
+    assert(!ShouldShowWhatsNew(ReadWelcomeState(), "0.22.0", true));
+    std::filesystem::remove_all(stateTmp);
+
+    // WhatsNewDigest: multi-version aggregation + platform filtering + issue-line skipping.
+    std::vector<ChangelogRelease> sample = {
+        {.version = "0.21.2", .date = "2026-12-22", .summary = "改善選字與修正問題", .url = "https://example.com/212",
+         .sections = {
+             {.title = "功能改善", .items = {"句尾選字 — 可直接替換最後一個字", "#93 · #95"}},
+             {.title = "問題修正", .items = {"Linux｜候選窗留白 — 修正上方空白", "macOS｜系統設定 — 修正快取"}},
+         }},
+        {.version = "0.21.1", .date = "2026-12-21", .summary = "共用詞庫", .url = "https://example.com/211",
+         .sections = {
+             {.title = "新增功能", .items = {"共用個人詞庫 — 注音與拼音共用"}},
+         }},
+    };
+    WhatsNewDigest single = BuildWhatsNewDigest(sample, "0.21.1", "0.21.2", "Linux");
+    assert(single.releaseCount == 1 && single.versionBadge == "v0.21.2" && single.fromVersion == "v0.21.1");
+    assert(single.totalItemCount == 3 && single.localItemCount == 2);
+    assert(single.highlights.size() == 2 && single.highlights[0].title == "句尾選字");
+
+    WhatsNewDigest multi = BuildWhatsNewDigest(sample, "0.20.0", "0.21.2", "Linux");
+    assert(multi.releaseCount == 2 && multi.versionBadge == "v0.20.0 → v0.21.2");
+    assert(multi.highlights.size() == 3);
+  }
 }

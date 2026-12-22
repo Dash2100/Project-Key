@@ -105,7 +105,7 @@ $shortcut.TargetPath = $SettingsExe
 $shortcut.Description = 'Settings for the Project Key Zhuyin input method'
 $shortcut.Save()
 if ($Update) {
-  Start-Process $SettingsExe
+  Start-Process $SettingsExe '--whats-new-auto'
   exit 0  # nobody sees the apps still on the old version; they switch when they restart
 }
 if (-not $Setup) { Start-Process $SettingsExe '--welcome' }

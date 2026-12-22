@@ -201,8 +201,10 @@ int main(int argc, const char *argv[]) {
       return 0;
     }
     bool welcomeOnly = false;
+    bool whatsNewOnly = false;
     for (int i = 1; i < argc; i++) {
       if (strcmp(argv[i], "--welcome") == 0) welcomeOnly = true;
+      if (strcmp(argv[i], "--whats-new") == 0) whatsNewOnly = true;
     }
     NSApplication *app = NSApplication.sharedApplication;
     PKEnableStorage();
@@ -233,7 +235,10 @@ int main(int argc, const char *argv[]) {
     [center addObserverForName:PKOpenWelcomeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *) {
       [PKWelcome showIfNeededWithModels:[[PKInstalledModels alloc] init]];
     }];
-    if (welcomeOnly) {
+    if (whatsNewOnly) {
+      [PKWhatsNew show];
+      if (app.windows.count == 0) return 0;
+    } else if (welcomeOnly) {
       [PKWelcome showIfNeededWithModels:[[PKInstalledModels alloc] init]];
       if (app.windows.count == 0) return 0;
     } else {
