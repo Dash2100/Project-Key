@@ -84,6 +84,7 @@ NSString *const PKKeyboardLayoutKey = @"KeyboardLayout";
 NSString *const PKInputMethodBundleID = @"org.projectkey.inputmethod.ProjectKey";
 NSString *const PKSettingsAppBundleID = @"org.projectkey.Settings";
 NSString *const PKClearChoicesNotification = @"org.projectkey.inputmethod.ProjectKey.ClearChoices";
+NSString *const PKStorageReadyNotification = @"org.projectkey.inputmethod.ProjectKey.StorageReady";
 NSString *const PKReloadModelsNotification = @"org.projectkey.inputmethod.ProjectKey.ReloadModels";
 NSString *const PKSyncTabInterceptNotification = @"org.projectkey.inputmethod.ProjectKey.SyncTabIntercept";
 NSString *const PKQueryTabPermissionNotification = @"org.projectkey.inputmethod.ProjectKey.QueryTabPermission";

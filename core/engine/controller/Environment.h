@@ -283,6 +283,9 @@ std::optional<FileVersion> FileStamp(const std::string& utf8Path);
 // Reads choices.txt, pinyin-choices.txt and personal.txt again when another program (the settings
 // window, LearningRecords) changed them, dropping what was learned here since the last save.
 void ReloadLearning(Environment& env);
+// Starts keeping what is learned in the files of folder, adding what was learned in memory before
+// they could be read. Does nothing once attached.
+void AttachLearning(Environment& env, const std::string& folder);
 // Loads Environment::userPhrasesPath into the lexicon when it was written since the last load,
 // or was removed, and likewise 日's (JapanesePhrasesPath) into Environment::japanese once that is read.
 void ReloadUserPhrases(Environment& env);

@@ -224,6 +224,12 @@ void UserChoices::prune(int64_t day) {
   if (removedAny) rebuildNewWordsIndex();
 }
 
+void UserChoices::merge(const std::vector<Entry>& entries, int64_t day) {
+  for (const Entry& entry : entries) upsert(entry.contextKey, entry.reading, entry.word, DecayedWeight(entry, day), day);
+  prune(day);
+  version_++;
+}
+
 void UserChoices::observe(const std::string& hanBefore, const std::string& nextSyllable, const std::string& reading,
                           const std::string& chosenWord, const std::string& displacedWord, int64_t day) {
   if (reading.empty() || chosenWord.empty() || reading[0] == '_') return;

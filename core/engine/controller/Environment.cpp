@@ -176,6 +176,27 @@ void ReloadLearning(Environment& env) {
   ReloadLearningFile(env.personal, env.personalPath, env.personalStamp, env.personalDirty, refines);
 }
 
+void AttachLearning(Environment& env, const std::string& folder) {
+  if (!env.personalPath.empty()) return;
+  env.personalPath = Utf8(Path(folder) / "personal.txt");
+  env.userChoicesPath = Utf8(Path(folder) / "choices.txt");
+  auto attach = [&](auto& model, const std::string& path, auto& stamp, bool& dirty, auto learnedIn) {
+    if (!model) return;
+    auto learned = learnedIn(*model);
+    // A missing or unreadable file leaves the model as it was.
+    if (!ReloadLearningFile(model, path, stamp, dirty, env.refines.get()) || learned.empty()) return;
+    model->merge(learned);
+    dirty = true;
+  };
+  auto entries = [](const UserChoices& choices) { return choices.entries(); };
+  attach(env.userChoices, env.userChoicesPath, env.userChoicesStamp, env.userChoicesDirty, entries);
+  attach(env.pinyinUserChoices, PinyinUserChoicesPath(env), env.pinyinUserChoicesStamp, env.pinyinUserChoicesDirty, entries);
+  attach(env.personal, env.personalPath, env.personalStamp, env.personalDirty,
+         [](const PersonalModel& personal) { return personal.counts(); });
+  SaveUserChoices(env, /*force=*/true);
+  SavePersonal(env, /*force=*/true);
+}
+
 void ReloadUserPhrases(Environment& env) {
   if (env.userPhrasesPath.empty()) return;
   using Stamp = decltype(env.userPhrasesStamp);

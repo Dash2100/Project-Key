@@ -20,6 +20,14 @@ public func prepareStorage(_ interactive: Bool, _ create: Bool) -> Bool {
   storageKey(create: create, interactive: interactive) != nil
 }
 
+// The settings app may have unlocked the keychain: let the next request look again.
+@_cdecl("PKRetryStorage")
+public func retryStorage() {
+  guard lock.try() else { return }
+  unavailable = false
+  lock.unlock()
+}
+
 private func storageKey(create: Bool, interactive: Bool) -> SymmetricKey? {
   // An explicit authorization can wait for a password. Never queue typing behind it.
   guard lock.try() else { return nil }

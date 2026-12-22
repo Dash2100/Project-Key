@@ -4,6 +4,7 @@ import Security
 
 private var interaction = true
 private var lookups = 0
+private var interactive = false
 private var response = errSecInteractionNotAllowed
 
 func SecKeychainGetUserInteractionAllowed(_ value: UnsafeMutablePointer<DarwinBoolean>) -> OSStatus {
@@ -18,7 +19,7 @@ func SecKeychainSetUserInteractionAllowed(_ allowed: Bool) -> OSStatus {
 
 func SecItemCopyMatching(_ query: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>) -> OSStatus {
   lookups += 1
-  precondition(interaction == (lookups > 1))
+  precondition(interaction == interactive)
   // Typing while a prompt is pending must not wait for the same lock.
   precondition(transform([1], true) == nil)
   if response == errSecSuccess { result.pointee = Data(repeating: 7, count: 32) as NSData }
@@ -41,6 +42,7 @@ struct StorageTest {
     precondition(!prepareStorage(false, true))
     precondition(interaction && storageUnavailable())
     response = errSecUserCanceled
+    interactive = true
     precondition(!prepareStorage(true, true))
     for _ in 0..<8 {
       precondition(!prepareStorage(false, true))
@@ -49,8 +51,12 @@ struct StorageTest {
     precondition(lookups == 2)
     response = errSecItemNotFound
     precondition(!prepareStorage(true, false))
+    // Authorized in the settings app: another look finds the key without a prompt.
     response = errSecSuccess
-    precondition(prepareStorage(true, false) && !storageUnavailable())
+    precondition(!prepareStorage(false, false))
+    interactive = false
+    retryStorage()
+    precondition(prepareStorage(false, false) && !storageUnavailable())
     let data: [UInt8] = [1, 2, 3]
     let sealed = transform(data, true)!
     precondition(transform(sealed, false) == data && lookups == 4)

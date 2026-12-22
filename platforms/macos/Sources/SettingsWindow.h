@@ -94,6 +94,7 @@ FOUNDATION_EXPORT NSString *const PKInputMethodBundleID;
 FOUNDATION_EXPORT NSString *const PKSettingsAppBundleID;
 // What the settings app and input method post to each other, as distributed notifications.
 FOUNDATION_EXPORT NSString *const PKClearChoicesNotification;  // after removing personal.txt
+FOUNDATION_EXPORT NSString *const PKStorageReadyNotification;  // the settings app can read the keychain
 FOUNDATION_EXPORT NSString *const PKReloadModelsNotification;  // after a speech model download, removal or selection change
 FOUNDATION_EXPORT NSString *const PKSyncTabInterceptNotification;      // settings toggled TabIntercept
 FOUNDATION_EXPORT NSString *const PKQueryTabPermissionNotification;    // settings app asks ProjectKey.app for permission state
@@ -115,6 +116,7 @@ FOUNDATION_EXPORT NSString *PKAccountHome(void);
 FOUNDATION_EXPORT NSURL *PKSupportDirectory(void);
 FOUNDATION_EXPORT void PKEnableStorage(void);
 FOUNDATION_EXPORT bool PKStorageUnavailable(void);
+FOUNDATION_EXPORT void PKRetryStorage(void);
 FOUNDATION_EXPORT void PKRequestStorage(BOOL interactive, void (^completion)(BOOL));
 FOUNDATION_EXPORT NSData * _Nullable PKTypingReport(NSInteger shape, NSInteger legends);
 // 學習紀錄 (core/engine/model/LearningRecords.h): its JSON report, and deletions from the files in

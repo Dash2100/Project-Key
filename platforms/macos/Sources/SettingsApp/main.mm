@@ -208,6 +208,11 @@ int main(int argc, const char *argv[]) {
     }
     NSApplication *app = NSApplication.sharedApplication;
     PKEnableStorage();
+    // The input method may have been refused the keychain when it started.
+    [NSNotificationCenter.defaultCenter addObserverForName:@"PKStorageFinished" object:nil
+        queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *) {
+          if (!PKStorageUnavailable()) Post(PKStorageReadyNotification);
+        }];
     PKRequestStorage(NO, ^(BOOL) {});
     static PKSettingsApp *delegate = [[PKSettingsApp alloc] init];
     app.delegate = delegate;

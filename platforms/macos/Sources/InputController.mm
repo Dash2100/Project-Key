@@ -686,10 +686,8 @@ void PrepareLearning(ProjectKey::Environment *env, BOOL interactive) {
   PKRequestStorage(interactive, ^(BOOL ready) {
     if (!ready) return;
     NSURL *support = PKSupportDirectory();
-    env->personalPath = [support URLByAppendingPathComponent:@"personal.txt"].fileSystemRepresentation;
-    env->userChoicesPath = [support URLByAppendingPathComponent:@"choices.txt"].fileSystemRepresentation;
+    ProjectKey::AttachLearning(*env, support.fileSystemRepresentation);
     env->userPhrasesPath = [support URLByAppendingPathComponent:@"phrases.txt"].fileSystemRepresentation;
-    ProjectKey::ReloadLearning(*env);
     ProjectKey::ReloadUserPhrases(*env);
   });
 }
@@ -714,6 +712,12 @@ ProjectKey::Environment &SharedEnvironment() {
       [center addObserverForName:PKClearChoicesNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *) {
         NSURL *personal = [PKSupportDirectory() URLByAppendingPathComponent:@"personal.txt"];
         if (![NSFileManager.defaultManager fileExistsAtPath:personal.path]) ProjectKey::ClearChoices(*env);
+      }];
+      // Any app can post this too, so it never asks for the keychain password.
+      [center addObserverForName:PKStorageReadyNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *) {
+        if (!env->personalPath.empty()) return;
+        PKRetryStorage();
+        PrepareLearning(env, NO);
       }];
       [center addObserverForName:PKReloadModelsNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *) {
         ProjectKey::DiagLog::Shared().record(ProjectKey::DiagEvent::kReloadModels);

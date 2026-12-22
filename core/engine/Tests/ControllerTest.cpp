@@ -322,6 +322,43 @@ int main(int argc, char** argv) {
     ReloadLearning(env);
     assert(env.userChoices->empty() && env.personal->empty() && LearningRecords::Choices(folder).empty());
   }
+  {
+    // What was learned while the files could not be read is added to them, once.
+    std::filesystem::path folder = TestRoot() / "attached";
+    std::filesystem::create_directories(folder);
+    auto session = [](const std::string& reading, const std::string& word) {
+      auto env = std::make_unique<Environment>();
+      env->userChoices = std::make_shared<UserChoices>();
+      env->pinyinUserChoices = std::make_shared<UserChoices>();
+      env->personal = std::make_shared<PersonalModel>();
+      for (auto* choices : {env->userChoices.get(), env->pinyinUserChoices.get()}) choices->observe("", "", reading, word);
+      env->personal->learn("你好");
+      env->personal->learn(word);
+      env->userChoicesDirty = env->pinyinUserChoicesDirty = env->personalDirty = true;
+      return env;
+    };
+    auto count = [](const Environment& env, const std::string& triple) {
+      for (const auto& [text, times] : env.personal->counts()) if (text == triple) return times;
+      return 0u;
+    };
+    AttachLearning(*session("ㄨㄟˊ-ㄐㄧ", "維基"), folder.string());  // no files yet: what is in memory makes them
+    auto later = session("ㄇㄤˊ-ㄘㄜˋ", "盲測");
+    AttachLearning(*later, folder.string());
+    AttachLearning(*later, folder.string());
+    Environment read;
+    read.userChoices = std::make_shared<UserChoices>();
+    read.pinyinUserChoices = std::make_shared<UserChoices>();
+    read.personal = std::make_shared<PersonalModel>();
+    AttachLearning(read, folder.string());
+    for (const Environment* env : {later.get(), &read}) {
+      for (const auto* choices : {env->userChoices.get(), env->pinyinUserChoices.get()}) {
+        assert(choices->size() == 2);
+        assert(choices->boost("", "", "ㄨㄟˊ-ㄐㄧ", "維基") > 0 && choices->boost("", "", "ㄇㄤˊ-ㄘㄜˋ", "盲測") > 0);
+      }
+      assert(count(*env, "^你好") == 2 && count(*env, "^維基") == 1 && count(*env, "^盲測") == 1);
+      assert(!env->personalDirty && !env->userChoicesDirty && !env->pinyinUserChoicesDirty);
+    }
+  }
 #ifdef __linux__
   // Force the buffered write to fail on close without filling a real disk.
   {

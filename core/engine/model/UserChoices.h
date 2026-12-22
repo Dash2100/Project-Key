@@ -69,6 +69,8 @@ class UserChoices {
 
   // Every stored record, in no order.
   std::vector<Entry> entries() const;
+  // Adds entries() of another memory to the weights here.
+  void merge(const std::vector<Entry>& entries, int64_t day = Today());
 
   // Removes every stored record for `(reading, word)` across all context keys. Returns true if any removed.
   bool forget(const std::string& reading, const std::string& word);
