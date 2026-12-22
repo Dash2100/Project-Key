@@ -99,6 +99,8 @@ class ZhuyinComposer final : public GridComposer {
   void setLeadingCapital(char capital);
   bool trailingPureEnglish() const;
   bool insertEnglishSpace();
+  bool continueNumber(char key);
+  void finishNumber();
 
   std::string pendingReading() const override { return readingShown_ ? "" : reading_.composedString(); }
   std::string domainOffer(size_t start) const;
@@ -183,7 +185,10 @@ class ZhuyinComposer final : public GridComposer {
   void applyMixedAlternatives(MixedSlot& slot, char cap) const;
   void recordMixedChoice(const MixedSlot& slot, const std::string& chosen) const;
   void clearMixedSlotDisplay(size_t index);
-  void reparseActiveRun(bool forceWalk = false);
+  void reparseActiveRun(bool forceWalk = false, bool ending = false);
+  bool isNumberSlot(size_t cursor) const;
+  bool numberSpells(char tone) const;
+  bool insertNumberKey(char key, bool kept = false);
 
   std::shared_ptr<const CharModel> chars_;
   std::shared_ptr<const SentenceModel> sentences_;

@@ -5838,6 +5838,107 @@ int main(int argc, char** argv) {
     assert(typeAndReturn("stop ") == "stop ");
     assert(typeAndReturn("ke7") == "個");
     assert(typeAndReturn("k27") == "的");
+    // Numbers keep every digit and point, alone and before Zhuyin.
+    for (const char* number : {"2026", "3.14", "192.168.1.104", "2026.12.22", "0912345678", "1234567890", "10", "20", "50", "11",
+                               "100", "106", "0.5", "2048", "1984", "2004", "20400", "3365"}) {
+      assert(typeAndReturn(number) == number);
+    }
+    assert(typeAndReturn("2026su06") == "2026年");
+    assert(typeAndReturn("2048su06") == "2048年");
+    assert(typeAndReturn("fm42026su06") == "去2026年");
+    assert(typeAndReturn("y940800") == "在0800");
+    assert(typeAndReturn("20ek7") == "20個");
+    assert(typeAndReturn("20452k7") == "2045的");
+    assert(typeAndReturn("28630j04") == "達30萬");
+    assert(typeAndReturn("25j04") == "25萬");
+    assert(typeAndReturn("125j04") == "125萬");  // not 12賺
+    assert(typeAndReturn("122u032k7") == "12點的");  // not 122演的
+    assert(typeAndReturn("1252u032k7") == "125點的");
+    assert(typeAndReturn("122u032l4") == "12點到");
+    assert(typeAndReturn("windows 11") == "Windows 11");
+    assert(typeAndReturn("2026 su06") == "2026 年");
+    Type(engCtrl, "20%");
+    assert(engClient.marked == "20％");
+    assert(engCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
+    // Words digits spell with their tones stay Zhuyin.
+    assert(typeAndReturn("284") == "大");
+    assert(typeAndReturn("204") == "但");
+    assert(typeAndReturn("2842026su06") == "大2026年");
+    assert(typeAndReturn("824") == "大");
+    assert(typeAndReturn("924014") == "代辦");
+    assert(typeAndReturn("82 ") == "搭");
+    assert(typeAndReturn("22k7") == "的");  // ㄉ twice, not 22哦
+    assert(typeAndReturn("g;45.2k7") == "上週的");  // 5. is no number
+    // Digits a mistyped syllable left are Zhuyin still.
+    Type(engCtrl, "106");
+    assert(engCtrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+    Type(engCtrl, "4");
+    assert(engClient.marked == "辦");
+    engCtrl.reset();
+    // Digits are edited one at a time, and stay digits.
+    Type(engCtrl, "2026");
+    for (const char* remaining : {"202", "20"}) {
+      assert(engCtrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+      assert(engClient.marked == remaining);
+    }
+    Type(engCtrl, "35");
+    assert(engClient.marked == "2035");
+    assert(engCtrl.handleKey(Special(ProjectKey::Key::kLeft)));
+    assert(engCtrl.handleKey(Special(ProjectKey::Key::kLeft)));
+    Type(engCtrl, "4");
+    assert(engClient.marked == "20435");
+    Type(engCtrl, "s");
+    assert(engCtrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+    assert(engClient.marked == "20435");  // not 但35
+    assert(engCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
+    // Tab, a keypad mark and a Return that converts end a number as Return does.
+    Type(engCtrl, "10");
+    engClient.committed.clear();
+    assert(engCtrl.handleKey(Special(ProjectKey::Key::kTab)));
+    assert(engClient.committed == "10");
+    Type(engCtrl, "20");
+    engClient.committed.clear();
+    KeyEvent slash = Press("/");
+    slash.numpad = true;
+    engCtrl.handleKey(slash);
+    assert(engClient.committed.starts_with("20"));
+    int previousReturn = settings.get(Setting::kReturnAction);
+    settings.set(Setting::kReturnAction, 1);
+    assert(typeAndReturn("10") == "10");
+    assert(typeAndReturn("su3cl3") == "你好");
+    settings.set(Setting::kReturnAction, previousReturn);
+    // 簡拼 and 省略聲調 take syllables without tones first; 中英混打 off is Zhuyin alone.
+    for (Setting toneless : {Setting::kAbbreviated, Setting::kOmitTones}) {
+      settings.set(toneless, 1);
+      for (const char* number : {"2026", "3.14", "1234"}) assert(typeAndReturn(number) == number);
+      assert(typeAndReturn("fm42026su06") == "去2026年");
+      if (toneless == Setting::kAbbreviated) {
+        assert(!Contains(typeAndReturn("1280"), "1"));
+        assert(!Contains(typeAndReturn("52ccl3"), "c"));  // two initials start no English after them
+      } else {
+        assert(typeAndReturn("102l3wu3") == "半導體");  // 102 is no number while the 2 may start 導
+      }
+      settings.set(toneless, 0);
+    }
+    int previousLayout = settings.get(Setting::kKeyboardLayout);
+    for (int layout : {1, 4}) {  // 倚天, whose 5 and 6 are no Zhuyin, and IBM, whose point is a tone
+      settings.set(Setting::kKeyboardLayout, layout);
+      for (const char* number : {"2026", "3.14", "1.5", "0.5", "12.5", "200.5", "1004"}) assert(typeAndReturn(number) == number);
+    }
+    // A digit that is no Zhuyin key leaves an open syllable as it was: ㄉㄚ, not dada.
+    for (int layout : {1, 2, 3}) {
+      settings.set(Setting::kKeyboardLayout, layout);
+      engClient.committed.clear();
+      Type(engCtrl, "da5");
+      assert(!Contains(engClient.committed + engClient.marked, "da"));
+      engCtrl.reset();
+    }
+    settings.set(Setting::kKeyboardLayout, previousLayout);
+    int previousMixed = settings.get(Setting::kMixedInput);
+    settings.set(Setting::kMixedInput, 0);
+    assert(typeAndReturn("204") == "但");
+    assert(!Contains(typeAndReturn("2026"), "2"));
+    settings.set(Setting::kMixedInput, previousMixed);
     settings.set(Setting::kAbbreviated, previousAbbreviated);
     assert(typeAndReturn("open json") == "open JSON");
     assert(typeAndReturn("fix ui bug") == "fix UI bug");
@@ -6003,8 +6104,29 @@ int main(int argc, char** argv) {
           }
         }
       }
-      for (const char* keys : {"3.14", "v1.2.3", "a..com", "-abc.com", ".com"}) {
+      for (const char* keys : {"v1.2.3", "a..com", "-abc.com", ".com"}) {
         assert(!Contains(typeAndReturn(keys), "."));
+      }
+      assert(typeAndReturn("3.14") == "3.14");  // a number, not a domain
+      if (mode == 1) {
+        // 大, whose keys are a number too, offers it after its homophones.
+        pickOffer("284", "");
+        assert(engCtrl.handleKey(Special(ProjectKey::Key::kDown)));
+        const auto& rows = engClient.panel.rows;
+        assert(rows[0][0] == "大" && std::any_of(rows.begin() + 1, rows.end(), [](const auto& row) { return Contains(Joined(row), "284"); }));
+        // Picked, it is still a number to edit.
+        for (size_t r = 1; r < rows.size(); r++) {
+          auto at = std::find(rows[r].begin(), rows[r].end(), "284");
+          if (at == rows[r].end()) continue;
+          engCtrl.clickCandidate(static_cast<int>(r), static_cast<int>(at - rows[r].begin()));
+          break;
+        }
+        assert(engClient.marked == "284");
+        Type(engCtrl, "6");
+        assert(engClient.marked == "2846");
+        assert(engCtrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+        assert(engCtrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+        assert(engClient.marked == "28");
       }
       // Without tones, keys that are Zhuyin syllables all through stay Zhuyin (g.hk is 手冊), one-key
       // syllables and one running past the domain included, and the domain is a candidate.

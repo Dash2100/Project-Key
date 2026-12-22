@@ -79,6 +79,8 @@ DomainEnding DomainOf(std::string_view text) {
   }
 }
 
+bool IsNumberKey(char c) { return (c >= '0' && c <= '9') || c == '.'; }
+
 int ComponentCount(const BopomofoSyllable& syllable) {
   return !!syllable.consonantComponent() + !!syllable.middleVowelComponent() + !!syllable.vowelComponent() +
          !!syllable.toneMarkerComponent();
@@ -391,6 +393,15 @@ IComposer::KeyResult ZhuyinComposer::typeReadingKey(char key, bool singleSyllabl
   undoableChoices_.clear();
   bool shown = readingShown_;
   bool mixed = !singleSyllable && mixedActive();
+  // A digit typed into a number, or after one Backspace shortened, goes on with it even where the digits now spell Zhuyin.
+  size_t at = grid_.cursor();
+  if (mixed && IsNumberKey(key) && pendingKeys_.empty() && isNumberSlot(at) &&
+      (meta_[at - 1].overwritten || isNumberSlot(at + 1)) && insertNumberKey(key, /*kept=*/true)) {
+    for (; isNumberSlot(at); at--) meta_[at - 1].overwritten = true;
+    runnerUps_.clear();
+    walk();
+    return KeyResult::kHandled;
+  }
   if ((readingShown_ || !abbreviated_) && !reading_.isEmpty() && startsSyllable(key)) {
     if (singleSyllable) return KeyResult::kInvalid;
     if (!readingShown_) showReading(/*ending=*/true);
@@ -415,7 +426,7 @@ IComposer::KeyResult ZhuyinComposer::typeReadingKey(char key, bool singleSyllabl
       if (mixed) reparseActiveRun(/*forceWalk=*/true);
       return KeyResult::kHandled;
     }
-    if (mixed && std::isalnum(static_cast<unsigned char>(key))) {
+    if (mixed && (std::isalnum(static_cast<unsigned char>(key)) || IsNumberKey(key))) {
       std::string sylKeys = pendingKeys_ + key;
       bool canRecover = untoned.hasToneMarkerOnly() ||
                         (mixedConfig_.mixedWords &&
@@ -446,7 +457,7 @@ IComposer::KeyResult ZhuyinComposer::typeReadingKey(char key, bool singleSyllabl
       }
       bool reordered = endsReordered(activeRunKeys() + sylKeys);
       bool corrects = !abbreviated_ && !omitTones_;  // the run may end in a syllable a key corrected
-      if (canRecover || hasMixedPrefixTail || reordered || corrects) {
+      if (canRecover || hasMixedPrefixTail || reordered || corrects || IsNumberKey(key)) {
         std::string savedPending = pendingKeys_;
         bool savedOver = pendingOverwritten_;
         bool savedSoft = pendingSoftSpace_;
@@ -455,7 +466,9 @@ IComposer::KeyResult ZhuyinComposer::typeReadingKey(char key, bool singleSyllabl
         reparseActiveRun(/*forceWalk=*/true);
         bool matchedMixed = !meta_.empty() && grid_.cursor() > 0 && meta_[grid_.cursor() - 1].isMixed;
         bool matchedPrefix = mixedConfig_.mixedWords && mixedConfig_.mixedWords->hasPrefix(pendingKeys_);
-        if (matchedMixed || matchedPrefix || hasMixedPrefixTail || reordered || endsToned()) return KeyResult::kHandled;
+        if (matchedMixed || matchedPrefix || hasMixedPrefixTail || reordered || endsToned() || isNumberSlot(grid_.cursor())) {
+          return KeyResult::kHandled;
+        }
         reading_ = untoned;
         pendingKeys_ = std::move(savedPending);
         pendingOverwritten_ = savedOver;
@@ -482,6 +495,7 @@ IComposer::KeyResult ZhuyinComposer::typeReadingKey(char key, bool singleSyllabl
 IComposer::KeyResult ZhuyinComposer::completeWithFirstTone() {
   KeepMemo keep(keepMemo_);
   if (reading_.isEmpty()) {
+    if (isNumberSlot(grid_.cursor()) && !numberSpells(' ')) return KeyResult::kInvalid;
     // A reordered syllable takes at most three symbols. Do not reinterpret just the end of a word.
     if (trailingPureEnglish() && grid_.cursor() == meta_.size() &&
         (meta_.back().mixed.rawKeys.size() > 3 || meta_.back().mixed.rawKeys.find('-') != std::string::npos))
@@ -692,7 +706,80 @@ void ZhuyinComposer::endReading() {
   pendingSoftSpace_ = false;
 }
 
+// Whether the slot before `cursor` is a digit or the point of a number still being typed.
+bool ZhuyinComposer::isNumberSlot(size_t cursor) const {
+  if (cursor == 0 || cursor > meta_.size()) return false;
+  const SlotMeta& slot = meta_[cursor - 1];
+  return !slot.locked && slot.rawKeys.size() == 1 && grid_.readings()[cursor - 1] == kLiteral + slot.rawKeys &&
+         IsNumberKey(slot.rawKeys[0]);
+}
+
+// Whether the tone makes the number before the cursor syllables, the last out of order (81 then 7: 吧; 05401 then Space: 站搬).
+bool ZhuyinComposer::numberSpells(char tone) const {
+  std::string keys(1, tone);
+  for (size_t at = grid_.cursor(); isNumberSlot(at); at--) keys.insert(0, meta_[at - 1].rawKeys);
+  std::vector<bool> reaches(keys.size() + 1);
+  reaches[0] = true;
+  for (size_t end = 2; end <= keys.size(); end++) {
+    if (keys[end - 1] != ' ' && !isToneKey(keys[end - 1])) continue;
+    for (size_t start = end >= 4 ? end - 4 : 0; start + 2 <= end && !reaches[end]; start++) {
+      reaches[end] = reaches[start] && (!reorderedReading(std::string_view(keys).substr(start, end - start - 1), keys[end - 1]).empty() ||
+                                        (end < keys.size() && isSyllableKeys(keys.substr(start, end - start))));
+    }
+  }
+  return reaches.back();
+}
+
+// `kept`, the slot's overwritten: a digit the user edited the number to.
+bool ZhuyinComposer::insertNumberKey(char key, bool kept) {
+  std::string typed(1, key);
+  return insertReading(kLiteral + typed, "", SlotMeta{typed, true, kept, false, false, {}});
+}
+
+// A digit that is no Zhuyin key (倚天's 5 and 6), where it makes the keys before it a number.
+bool ZhuyinComposer::continueNumber(char key) {
+  if (key == '.' || !IsNumberKey(key) || !mixedActive() || isEmpty() ||
+      !std::all_of(pendingKeys_.begin(), pendingKeys_.end(), IsNumberKey)) return false;
+  // Reading the run again rewrites its slots, so a key that makes no number needs them all back.
+  auto grid = grid_;
+  auto typed = typed_;
+  auto meta = meta_;
+  auto runnerUps = runnerUps_;
+  BopomofoReadingBuffer reading = reading_;
+  std::string pending = pendingKeys_;
+  bool over = pendingOverwritten_, soft = pendingSoftSpace_, shown = readingShown_;
+  pendingKeys_ += key;
+  reparseActiveRun(/*forceWalk=*/true);
+  if (pendingKeys_.empty() && isNumberSlot(grid_.cursor())) return true;
+  grid_ = std::move(grid);
+  typed_ = std::move(typed);
+  meta_ = std::move(meta);
+  for (size_t i = 0; i < meta_.size(); i++) {
+    if (meta_[i].isMixed) static_cast<ZhuyinModel&>(*dictionary_).setMixedDisplay(grid_.readings()[i], meta_[i].mixed.display);
+  }
+  runnerUps_ = std::move(runnerUps);
+  reading_ = reading;
+  pendingKeys_ = std::move(pending);
+  pendingOverwritten_ = over;
+  pendingSoftSpace_ = soft;
+  readingShown_ = shown;
+  walk();
+  return false;
+}
+
+// What ends the composition or the sentence makes digits left as a syllable without its tone a number: 20 is ㄉㄢ.
+void ZhuyinComposer::finishNumber() {
+  if (abbreviated_ || omitTones_ || !mixedActive() || pendingKeys_.empty() ||
+      !std::all_of(pendingKeys_.begin(), pendingKeys_.end(), IsNumberKey)) return;
+  // One key is no number of its own: reading ba and 0 again would only change the ba.
+  size_t at = grid_.cursor() - (readingShown_ ? 1 : 0);
+  if (pendingKeys_.size() == 1 && (at == 0 || meta_[at - 1].rawKeys.empty() ||
+                                    !std::all_of(meta_[at - 1].rawKeys.begin(), meta_[at - 1].rawKeys.end(), IsNumberKey))) return;
+  reparseActiveRun(/*forceWalk=*/true, /*ending=*/true);
+}
+
 void ZhuyinComposer::showSymbols() {
+  finishNumber();
   // Return after a completed phrase can finish an acronym that also spells
   // an untoned syllable. Space and tone keys still finish the syllable.
   if (mixedConfig_.englishEnabled && mixedConfig_.mixedWords && !abbreviated_ && !omitTones_ &&
@@ -727,6 +814,7 @@ void ZhuyinComposer::clearPendingReading() {
 }
 
 void ZhuyinComposer::endOpenSyllable() {
+  finishNumber();
   if (readingShown_ || reading_.isEmpty()) return;
   showReading(/*ending=*/true);
   if (!readingShown_) return;
@@ -757,6 +845,7 @@ bool ZhuyinComposer::insertLiteral(const std::string& text) { return insertSymbo
 
 bool ZhuyinComposer::insertSymbols(const std::string& reading, const std::string& letters) {
   if (!lm_->hasUnigrams(reading)) return false;
+  finishNumber();
   if (!readingShown_) showReading(/*ending=*/true);
   if (readingShown_ && grid_.cursor() > 0) {
     meta_[grid_.cursor() - 1] = SlotMeta{pendingKeys_, false, pendingOverwritten_, false, false, {}};
@@ -905,6 +994,14 @@ bool ZhuyinComposer::backspace() {
     }
     reparseActiveRun(/*forceWalk=*/true);
     return true;
+  }
+  // Up to three digits may be a syllable with the wrong tone (106, then 4). A longer number, one the cursor is inside,
+  // or one a word followed (12點) keeps its other digits though they may spell Zhuyin (2026, then 20).
+  size_t end = isNumberSlot(cursor) ? cursor : cursor - 1;
+  size_t start = end;
+  while (isNumberSlot(start)) start--;
+  if (end < cursor || end - start >= 4 || isNumberSlot(cursor + 1)) {
+    for (size_t i = start; i < end; i++) meta_[i].overwritten = true;
   }
   deleteReadingBeforeCursor();
   if (grid_.length() == 0) leadingCapital_ = 0;
@@ -1199,7 +1296,9 @@ std::vector<std::string> ZhuyinComposer::candidates(const Segment& segment, bool
     size_t ruEnd = ru.slotStart + ru.slotCount + (ru.includesOpen && readingShown_ ? 1 : 0);
     if (segment.start >= ru.slotStart && segment.start + segment.length == ruEnd) {
       if (seen.insert(ru.mixed.candidateDisplay).second) {
-        values.insert(values.begin() + static_cast<ptrdiff_t>(std::min<size_t>(1, values.size())),
+        // The number whose digits spell a word with its tone (284 is 大) comes after that word's homophones.
+        bool last = !ru.includesOpen && std::all_of(ru.mixed.rawKeys.begin(), ru.mixed.rawKeys.end(), IsNumberKey);
+        values.insert(last ? values.end() : values.begin() + static_cast<ptrdiff_t>(std::min<size_t>(1, values.size())),
                       ru.mixed.candidateDisplay);
       }
     }
@@ -1338,7 +1437,7 @@ bool ZhuyinComposer::forgetLearnedWord(const Segment& segment, const std::string
 }
 
 bool ZhuyinComposer::canCorrect(size_t at) const {
-  return at < meta_.size() && !meta_[at].locked && !meta_[at].isMixed && !meta_[at].rawKeys.empty() &&
+  return at < meta_.size() && !meta_[at].locked && !meta_[at].isMixed && !meta_[at].rawKeys.empty() && !isNumberSlot(at + 1) &&
          reading_.isEmpty() && pendingKeys_.empty();
 }
 
@@ -1452,6 +1551,12 @@ bool ZhuyinComposer::choose(const Segment& segment, const std::string& value, bo
     auto& model = static_cast<ZhuyinModel&>(*dictionary_);
     grid_.setCursor(at + eraseCount);
     for (size_t i = 0; i < eraseCount; i++) deleteReadingBeforeCursor();
+    if (std::all_of(mixed.rawKeys.begin(), mixed.rawKeys.end(), IsNumberKey)) {
+      for (char digit : mixed.rawKeys) insertNumberKey(digit, /*kept=*/true);
+      runnerUps_.clear();
+      walk();
+      return;
+    }
     std::string key = kMixedPrefix + std::to_string(nextMixedId_++);
     mixed.locked = true;
     std::string display = mixed.display;
@@ -1679,7 +1784,7 @@ void ZhuyinComposer::setLeadingCapital(char capital) {
 bool ZhuyinComposer::trailingPureEnglish() const {
   if (!reading_.isEmpty() || !pendingKeys_.empty() || meta_.empty()) return false;
   const auto& last = meta_.back();
-  return (last.isMixed && last.mixed.pureEnglish) || last.rawKeys == std::string(1, kSoftSpace);
+  return (last.isMixed && last.mixed.pureEnglish) || last.rawKeys == std::string(1, kSoftSpace) || isNumberSlot(meta_.size());
 }
 
 bool ZhuyinComposer::insertSpaceSlot() {
@@ -1877,10 +1982,15 @@ void ZhuyinComposer::recordMixedChoice(const MixedSlot& slot, const std::string&
   userChoices_->observe("", "", key, chosen, slot.alternatives.front());
 }
 
-void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
+void ZhuyinComposer::reparseActiveRun(bool forceWalk, bool ending) {
   bool wasShown = readingShown_;
   hideReading();
   size_t cursor = grid_.cursor();
+  if (pendingKeys_.empty() && isNumberSlot(cursor) && meta_[cursor - 1].overwritten) {
+    runnerUps_.clear();
+    if (forceWalk || wasShown) walk();
+    return;
+  }
   size_t runStart = cursor;
   while (runStart > 0 && !meta_[runStart - 1].locked && !meta_[runStart - 1].rawKeys.empty()) runStart--;
   // A tone typed after an unknown initial run starts a new reading.
@@ -1898,13 +2008,13 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
 
   bool allCleanToned = true;
   for (size_t s = runStart; s < cursor; s++) {
-    if (meta_[s].isMixed || !meta_[s].toned || meta_[s].overwritten ||
+    if (meta_[s].isMixed || !meta_[s].toned || meta_[s].overwritten || isNumberSlot(s + 1) ||
         meta_[s].rawKeys.find(kSoftSpace) != std::string::npos) {
       allCleanToned = false;
       break;
     }
   }
-  if (!hasCap && !pendingSoftSpace_ && !pendingOverwritten_ && pendingKeys_.size() == 1 && allCleanToned) {
+  if (!ending && !hasCap && !pendingSoftSpace_ && !pendingOverwritten_ && pendingKeys_.size() == 1 && allCleanToned) {
     runnerUps_.clear();
     showReading();
     if (forceWalk || readingShown_ != wasShown) walk();
@@ -1912,13 +2022,19 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
   }
 
   std::string rawKeys;
+  std::vector<bool> isDigit;  // of each key, whether it is shown as a number's
+  std::vector<bool> isKept;   // and is one the user edited the number to, which may be a lone digit
   bool hasMixedSlotInRun = false;
   for (size_t s = runStart; s < cursor; s++) {
     rawKeys += meta_[s].rawKeys;
-    if (meta_[s].isMixed) hasMixedSlotInRun = true;
+    isDigit.resize(rawKeys.size(), isNumberSlot(s + 1));
+    isKept.resize(rawKeys.size(), isDigit.back() && meta_[s].overwritten);
+    if (meta_[s].isMixed || isDigit.back()) hasMixedSlotInRun = true;
   }
   rawKeys += pendingKeys_;
   const size_t N = rawKeys.size();
+  isDigit.resize(N, false);
+  isKept.resize(N, false);
   if (N == 0) {
     runnerUps_.clear();
     showReading();
@@ -2027,6 +2143,8 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
         if (dictionary_->hasUnigrams(tone3)) {
           reading = std::move(tone3);
           valid = true;
+          // 106 is a number rather than 板 for want of a ㄅㄢˊ.
+          over = over || std::all_of(rawKeys.begin() + static_cast<std::ptrdiff_t>(i), rawKeys.begin() + static_cast<std::ptrdiff_t>(pos), IsNumberKey);
         }
       }
       if (!valid && syl.ends_with("˙") && (runStart > 0 || i > 0)) {
@@ -2050,7 +2168,9 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
       e.from = i;
       e.to = pos;
       e.kind = EdgeKind::kZhuyin;
-      e.score = over ? -6.0 : 0.04 * static_cast<double>(pos - i);
+      // 2045 then 2k7 is 2045的, not 20452 and a ㄜ˙ the dictionary lacks.
+      bool lacksTone = !resolvedToned && i > 0 && IsNumberKey(rawKeys[i - 1]);
+      e.score = over ? -6.0 : lacksTone ? (isToneKey(rawKeys[i - 1]) ? -0.5 : -12.0) : 0.04 * static_cast<double>(pos - i);
       e.toned = resolvedToned;
       e.overwritten = over;
       e.hasTrailingSpace = (rawKeys[pos - 1] == ' ');
@@ -2124,7 +2244,8 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
     e.from = i;
     e.to = pos;
     e.kind = EdgeKind::kZhuyin;
-    e.score = -0.5;
+    // Two digits are rather a number than the key they correct (1984, 10句).
+    e.score = mixedConfig_.englishEnabled && IsNumberKey(rawKeys[i]) && IsNumberKey(rawKeys[i + 1]) ? -4.0 : -0.5;
     e.toned = e.overwritten = true;
     e.hasTrailingSpace = rawKeys[pos - 1] == ' ';
     e.readings = {reading};
@@ -2229,25 +2350,69 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
     }
   }
 
-  // Preserve digits otherwise overwritten by a following complete syllable (12 + 2u03).
-  // Only consecutive numeric initials (ㄅ ㄉ ㄓ) can safely be recovered here.
-  // A vowel or tone may belong to a real reading. Never split all-digit syllables like 187.
-  if (mixedConfig_.englishEnabled && !abbreviated_ && !omitTones_ && layout == BopomofoKeyboardLayout::StandardLayout()) {
-    for (size_t i = 0; i + 2 < N; ++i) {
-      if (!canStartRun[i] || (i == 0 && hasCap) || (hasSingleZhuyin[i] && !singleZhuyin[i].overwritten)) continue;
-      for (size_t j = i; j + 1 < N && j - i < 32 && std::string_view("125").find(rawKeys[j]) != std::string_view::npos; ++j) {
-        size_t next = j + 1;
-        if (next - i < 2 || !hasSingleZhuyin[next]) continue;
-        if (!layout->syllableFromKeySequence(rawKeys.substr(next, 1)).hasConsonant()) continue;
-        const Edge& syllable = singleZhuyin[next];
-        if (!syllable.toned || syllable.overwritten ||
-            rawKeys.find_first_not_of("0123456789 ", next) >= syllable.to) continue;
+  // Numbers: two digits or more, with points between them (2026, 3.14, 192.168.1.1). Their keys are Zhuyin's too, so
+  // words they spell with their tones stay Zhuyin (284 is 大), and with 簡拼 or 省略聲調 any syllables they spell.
+  if (mixedConfig_.englishEnabled) {
+    std::vector<bool> endsNumber(N + 1, false);
+    for (size_t i = 0; i < N; i++) {
+      if (!canStartRun[i] || !IsNumberKey(rawKeys[i]) || rawKeys[i] == '.' || (i == 0 && hasCap) || (i > 0 && isKept[i - 1])) continue;
+      // 20400 is no 但 with 00 after it.
+      size_t first = i;
+      while (first > 0 && IsNumberKey(rawKeys[first - 1])) first--;
+      if (first < i && canStartRun[first] && rawKeys[i] == '0' && i + 1 < N && rawKeys[i + 1] != '.') continue;
+      size_t digits = 0;
+      for (size_t j = i + 1; j <= N && IsNumberKey(rawKeys[j - 1]); j++) {
+        bool point = rawKeys[j - 1] == '.';
+        if (point && rawKeys[j - 2] == '.') break;
+        if (!point) digits++;
+        // A point no reading takes (IBM's is a tone, 倚天 has no ㄔ˙) waits for the digit after it.
+        bool lastPoint = point && j == N;
+        if (!lastPoint && ((point && !isDigit[j - 1]) || (digits < 2 && !isKept[j - 1]))) continue;
+        // The number takes every digit there is but those of a syllable with other keys after it (12 then 2u03: 12點).
+        const Edge* next = j < N && hasSingleZhuyin[j] && singleZhuyin[j].toned && !singleZhuyin[j].overwritten ? &singleZhuyin[j] : nullptr;
+        bool openPoint = j + 1 == N && rawKeys[j] == '.';  // ㄡ until a digit follows
+        if (j < N && IsNumberKey(rawKeys[j]) && !openPoint &&
+            (!next || rawKeys.find_first_not_of("0123456789.", j) >= next->to)) continue;
+        // The last key may only have begun a syllable (102, then l3: 半島).
+        bool zhuyin = (abbreviated_ || omitTones_) && !isKept[i] &&
+                      (spellsSyllables(rawKeys.substr(i), j - i) ||
+                       (j == N && j - i > 2 && layout->syllableFromKeySequence(rawKeys.substr(j - 1)).hasConsonant() &&
+                        spellsSyllables(rawKeys.substr(i, j - i - 1), j - i - 1)));
+        // 萬 and 億 leave the number its last digit: 125萬, not 12賺; 112億, not 11地.
+        bool unit = next && (next->readings[0] == "ㄨㄢˋ" || next->readings[0] == "ㄧˋ");
+        // An hour is followed by 點, whatever words the rest makes: 12點前, not 122眼前.
+        bool hour = next && j - i == 2 && next->readings[0] == "ㄉㄧㄢˇ";
         Edge number;
         number.from = i;
-        number.to = next;
+        number.to = j;
         number.kind = EdgeKind::kNumber;
-        number.score = -0.25;
+        // Below several syllables with their tones, out of order too (924014 is 代辦), above any without.
+        number.score = zhuyin ? -13.0 : hour ? -0.7 : unit ? -1.9 : lastPoint ? -2.1 : -2.0;
+        number.mixed.rawKeys = rawKeys.substr(i, j - i);
+        number.mixed.pureEnglish = true;
+        applyMixedAlternatives(number.mixed, 0);
+        if (j < N && rawKeys[j] != ' ' && !zhuyin) canStartRun[j] = true;
+        endsNumber[j] = true;
         edges.push_back(std::move(number));
+      }
+    }
+    for (Edge& e : edges) {
+      if (e.subKeys.empty()) continue;
+      const std::string& keys = e.subKeys[0];
+      bool coversKept = false;  // a syllable all of digits the user made the number
+      auto from = isKept.begin() + static_cast<std::ptrdiff_t>(e.from);
+      for (const std::string& syllable : e.subKeys) {
+        auto to = from + static_cast<std::ptrdiff_t>(syllable.size());
+        coversKept = coversKept || std::find(from, to, false) == to;
+        from = to;
+      }
+      bool doubled = e.toned && keys[0] == keys[1];  // 22k7 is 的, its first key typed twice
+      if (coversKept || (e.overwritten && isDigit[e.from] && !doubled)) {
+        e.score = -25.0;  // digits shown as a number are not replaced by the keys after them (100 then kg)
+      } else if (e.kind == EdgeKind::kZhuyinPhrase && e.readings.size() == 2 && e.readings[1] == "ㄉㄜ˙" && endsNumber[e.from]) {
+        e.score -= 0.5;  // 的 follows anything, so 演的 is no sign of a number before it: 125點的, not 1252演的
+      } else if (ending && e.kind == EdgeKind::kOpenZhuyin && std::all_of(keys.begin(), keys.end(), IsNumberKey)) {
+        e.score = -12.0;  // the composition ends without its tone: 20 is no ㄉㄢ
       }
     }
   }
@@ -2637,9 +2802,7 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
       }
       if (e.kind == EdgeKind::kNumber) {
         // Keep each digit editable even after the following syllable is deleted.
-        for (size_t j = e.from; j < e.to; ++j) {
-          insertReading(kLiteral + rawKeys.substr(j, 1), "", SlotMeta{"", true, false, true, false, {}});
-        }
+        for (size_t j = e.from; j < e.to; ++j) insertNumberKey(rawKeys[j], isKept[j]);
         carry.clear();
         continue;
       }
@@ -2684,7 +2847,7 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk) {
       double bestRuScore = kNegInf;
       const Edge* bestRu = nullptr;
       for (const Edge& e : edges) {
-        if ((e.kind != EdgeKind::kMixed && e.kind != EdgeKind::kEnglish) || e.to != N) continue;
+        if ((e.kind != EdgeKind::kMixed && e.kind != EdgeKind::kEnglish && e.kind != EdgeKind::kNumber) || e.to != N) continue;
         if (e.offerOnly != offerOnly || !slotAtKey.count(e.from)) continue;
         // A standalone suffix can consist entirely of one unfinished reading (.io).
         if (offerOnly && slot <= slotAtKey[e.from] && !openAtEnd && (slot || pendingKeys_.empty())) continue;

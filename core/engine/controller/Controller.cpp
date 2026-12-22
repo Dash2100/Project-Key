@@ -1171,6 +1171,10 @@ bool Controller::handleComposing(const KeyEvent& event) {
       refresh();
       return true;
     }
+    if (zhuyinComposer() && !event.shift && !event.control && zhuyinComposer()->continueNumber(key)) {
+      refresh();
+      return true;
+    }
     if (roman_.preferred) sendRoman(roman_.offers.front());
     roman_ = {};
     if (!composer_->hasPendingReading() && ((key == '`' && openSymbolList("_punctuation_list")) || (key == '~' && env_.settings->flag(Setting::kEmojiList) && openSymbolList("_emoji_groups")))) {
@@ -1246,6 +1250,7 @@ void Controller::commit() {
   }
   roman_ = {};
   flushKana();
+  if (zhuyinComposer()) zhuyinComposer()->finishNumber();
   if (!choosing_) settleRefine();
   bool listOpen = choosing_ && !symbolReading_.empty();
   dropSymbolList();  // leaving the app with a list open sends nothing of it
