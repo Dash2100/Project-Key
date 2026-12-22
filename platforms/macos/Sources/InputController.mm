@@ -709,9 +709,11 @@ ProjectKey::Environment &SharedEnvironment() {
       PrepareLearning(env, NO);
       // From the settings app. Any app can post these, sandboxed ones too, so the choices are
       // cleared only once personal.txt is gone: removing it takes the user's own file access.
+      // personalPath is empty until the keychain is available, but what is in memory must go too.
       NSDistributedNotificationCenter *center = NSDistributedNotificationCenter.defaultCenter;
       [center addObserverForName:PKClearChoicesNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *) {
-        if (!env->personalPath.empty() && ![NSFileManager.defaultManager fileExistsAtPath:String(env->personalPath)]) ProjectKey::ClearChoices(*env);
+        NSURL *personal = [PKSupportDirectory() URLByAppendingPathComponent:@"personal.txt"];
+        if (![NSFileManager.defaultManager fileExistsAtPath:personal.path]) ProjectKey::ClearChoices(*env);
       }];
       [center addObserverForName:PKReloadModelsNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *) {
         ProjectKey::DiagLog::Shared().record(ProjectKey::DiagEvent::kReloadModels);
