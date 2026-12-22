@@ -1,9 +1,8 @@
 // Drives the Controller with key events against a fake client, covering what a
 // user does: type a sentence, fix a doubtful word, commit.
-// Usage: ControllerTest <path to data.txt>, with associated-phrases-v2.txt beside it
+// Usage: ControllerTest <path to data.txt>
 #undef NDEBUG
 #include "common/SharedPhrases.h"
-#include "controller/AssociatedSuggestions.h"
 #include "SentenceModelFile.h"
 #include "TestDirectory.h"
 #include <algorithm>
@@ -497,8 +496,6 @@ int main(int argc, char** argv) {
   env.lm = std::make_shared<Lexicon>();
   env.lm->loadLanguageModel(argv[1]);
   assert(env.lm->isDataModelLoaded());
-  env.lm->loadAssociatedPhrasesV2((std::filesystem::path(argv[1]).parent_path() / "associated-phrases-v2.txt").string().c_str());
-  assert(env.lm->isAssociatedPhrasesV2Loaded());
   // Without the dates and times (InputMacro.h), which would lay out 今天's candidates by the day.
   env.lm->setMacroConverter(nullptr);
   env.userModel = ProjectKey::NewUserModel();
@@ -530,7 +527,6 @@ int main(int argc, char** argv) {
       }
     } host;
     MemorySettings prefs;
-    prefs.set(Setting::kAssociatedPhrases, 0);
     prefs.set(Setting::kRememberChoices, 1);
     Environment local = env;
     local.settings = &prefs;
@@ -670,7 +666,6 @@ int main(int argc, char** argv) {
 
   for (auto key : {ProjectKey::Key::kReturn, ProjectKey::Key::kTab}) {
     MemorySettings prefs;
-    prefs.set(Setting::kAssociatedPhrases, 0);
     prefs.set(Setting::kRememberChoices, 1);
     PersonalModel expected;
     Environment local = env;
@@ -2262,8 +2257,33 @@ int main(int argc, char** argv) {
   controller.handleCapsLock();
   TapShift(controller);  // leave it in 中
   assert(!controller.englishMode());
+  // Closed is 英 and open 中 (#133), however often the system says so; what was being composed is sent.
+  controller.setOpen(true);
+  assert(!controller.englishMode());
+  Type(controller, "su3");
+  client.committed.clear();
+  controller.setOpen(false);
+  assert(controller.englishMode() && !client.committed.empty() && client.marked.empty());
+  controller.setOpen(false);
+  assert(controller.englishMode());
+  controller.setOpen(true);
+  assert(!controller.englishMode());
+  // With the Shift and Caps Lock switches off, 英 stays only where the system's switch leads back.
+  settings.set(Setting::kShiftToggle, 0);
+  settings.set(Setting::kCapsLockToggle, 0);
+  for (bool systemSwitch : {true, false}) {
+    env.systemSwitch = systemSwitch;
+    controller.setOpen(false);
+    controller.handleKey(Press("r"));
+    assert(controller.englishMode() == systemSwitch && controller.isTypingSyllable() != systemSwitch);
+    EscapeAll(controller, client);
+    controller.setOpen(true);
+  }
+  settings.remove(Setting::kShiftToggle);
+  settings.set(Setting::kCapsLockToggle, 1);
   // With 英文模式 off, neither switch nor the menu's toggle leaves 中.
   settings.set(Setting::kEnglishMode, 0);
+  controller.setOpen(false);
   TapShift(controller);
   controller.handleCapsLock();
   controller.toggleMode();
@@ -2736,6 +2756,10 @@ int main(int argc, char** argv) {
     settings.set(Setting::kTraditionalChinese, 0);
     controller.showMode();
     assert(client.indicator == "あ半" && typed("kitte") == "切手");
+    controller.setOpen(false);
+    assert(client.indicator == "ａ半");
+    controller.setOpen(true);  // back to 日, typed in last
+    assert(client.indicator == "あ半");
     TapShift(controller);
     assert(client.indicator == "ａ半");
     TapShift(controller);
@@ -3186,7 +3210,6 @@ int main(int argc, char** argv) {
     fs::path bundled = root / "bundled", downloaded = root / "downloaded";
     release(bundled, "2026-01-01", true);
     // Not in releases: the bundled one always serves.
-    fs::copy_file(fs::path(argv[1]).parent_path() / "associated-phrases-v2.txt", bundled / "associated-phrases-v2.txt");
     fs::copy_file(fs::path(__FILE__).parent_path() / "../../data/english-words.txt", bundled / "english-words.txt");
     release(downloaded / "2025-12-01", "2025-12-01", true);
     release(downloaded / "2026-03-01.partial", "2026-03-01", true);
@@ -3208,7 +3231,7 @@ int main(int argc, char** argv) {
     std::ofstream(root / "advanced" / "2026-01-01" / "advanced.gguf") << "retired";
     assert(UseNewestModels(env, bundled.string(), downloaded.string()));
     assert(!fs::exists(root / "advanced"));
-    assert(env.lm != before && env.models == loads + 1 && env.lm->isAssociatedPhrasesV2Loaded());
+    assert(env.lm != before && env.models == loads + 1);
     // The new lexicon has the dates and times, which the tests below do without, as above.
     assert(env.lm->convertMacro("MACRO@THIS_YEAR_PLAIN").ends_with("年"));
     env.lm->setMacroConverter(nullptr);
@@ -4473,7 +4496,18 @@ int main(int argc, char** argv) {
             blind.committed.clear();
             typeAs("ji3", false);
             assert(terminal.handleKey(Special(ProjectKey::Key::kReturn)) && blind.committed == "我");
-            // So does a dead key, whose mark the app puts between.
+            // An unfinished syllable that sends nothing leaves the boundary for the text after it.
+            terminal.reset();
+            blind.committed.clear();
+            prefs.set(Setting::kMixedInput, 0);  // where it would send the letter
+            typeAs("1", true);
+            typeAs("e", false);
+            terminal.toggleMode();
+            terminal.toggleMode();
+            prefs.remove(Setting::kMixedInput);
+            typeAs("ji3", false);
+            assert(terminal.handleKey(Special(ProjectKey::Key::kReturn)) && blind.committed == "1 我");
+            // A dead key takes it back too, as the app puts its mark between.
             terminal.reset();
             typeAs("1", true);
             KeyEvent dead = Press("'");
@@ -5472,80 +5506,12 @@ int main(int argc, char** argv) {
   std::filesystem::remove(emojiPath);
   settings.remove(Setting::kEmojiList);
 
-  // 聯想詞, off by default: Enter commits 輸入 and nothing follows.
+  // Enter commits 輸入 and nothing follows.
   Type(controller, "gj bj4");
   assert(client.marked == "輸入");
   assert(controller.handleKey(Special(ProjectKey::Key::kReturn)) && !client.panelVisible);
-  // Broad lookups can match unrelated words and multiple readings of the same suffix.
-  {
-    auto suffixes = ProjectKey::AssociatedSuffixes("輸入", {{"輸入", {}}, {"輸出法", {}}, {"輸入法", {}},
-        {"輸入法", {"other"}}, {"輸入中", {}}, {"輸入文字", {}}});
-    assert((suffixes == std::vector<std::string>{"法", "中", "文字"}));
-    ProjectKey::RankAssociatedSuffixes("輸入", suffixes, [](uint32_t first, uint32_t second, uint32_t next) {
-      if (next == U'字') {
-        assert(first == U'入' && second == U'文');
-        return 0.9;
-      }
-      assert(first == U'輸' && second == U'入');
-      return next == U'文' ? 0.9 : 0.1;
-    });
-    assert((suffixes == std::vector<std::string>{"文字", "法", "中"}));
-    auto suggest = [&](const std::string& reading) {
-      return ProjectKey::AssociatedSuggestions("輸入", {{"輸入", reading}}, *env.lm, nullptr, nullptr);
-    };
-    assert(suggest("_punct").empty());
-    assert(!suggest("a*").empty() && suggest("a*") == suggest("a/b"));
-    assert(ProjectKey::AssociatedSuggestions("輸入X", {{"輸入", "a*"}}, *env.lm, nullptr, nullptr).empty());
-  }
-
-  // On, a row without digit labels offers what follows the word committed; Shift with a digit commits
-  // one, as do a click and, when they pick, the keypad's digits.
-  settings.set(Setting::kAssociatedPhrases, 1);
-  before = client.committed.size();
-  Type(controller, "gj bj4");
-  assert(controller.handleKey(Special(ProjectKey::Key::kReturn)));
-  assert(client.committed.substr(before) == "輸入" && client.panelVisible && client.panel.selectedRow == -1);
-  const std::vector<std::string> following = client.panel.rows[0];
-  assert(following.size() > 2 && following[0] == "法");
-  // Shift with the digit key 1 picks the first, whatever the layout types with it (German's Shift+2 is ").
-  KeyEvent shiftedOne = Shifted("!");
-  shiftedOne.digitKey = '1';
-  assert(controller.handleKey(shiftedOne) && !client.panelVisible && client.marked.empty());
-  assert(client.committed.substr(before) == "輸入法");
-  before = client.committed.size();
-  Type(controller, "gj bj4");
-  assert(controller.handleKey(Special(ProjectKey::Key::kReturn)) && client.panelVisible);
-  controller.clickCandidate(0, 1);
-  assert(client.committed.substr(before) == "輸入" + following[1] && !client.panelVisible);
-  before = client.committed.size();
-  Type(controller, "gj bj4");
-  assert(controller.handleKey(Special(ProjectKey::Key::kTab)) && client.panelVisible);  // Tab sends it too
-  KeyEvent keypadThree = Press("3");
-  keypadThree.numpad = true;
-  settings.set(Setting::kKeypadPicks, 1);
-  assert(controller.handleKey(keypadThree));
-  settings.set(Setting::kKeypadPicks, 0);
-  assert(client.committed.substr(before) == "輸入" + following[2] && !client.panelVisible);
-  // Escape closes the row; any other key closes it and goes on: Enter to the app, Zhuyin into a new composition.
-  before = client.committed.size();
-  Type(controller, "gj bj4");
-  assert(controller.handleKey(Special(ProjectKey::Key::kReturn)) && client.panelVisible);
-  assert(controller.handleKey(Special(ProjectKey::Key::kEscape)) && !client.panelVisible);
-  Type(controller, "gj bj4");
-  assert(controller.handleKey(Special(ProjectKey::Key::kReturn)) && client.panelVisible);
-  assert(!controller.handleKey(Special(ProjectKey::Key::kReturn)) && !client.panelVisible);
-  Type(controller, "gj bj4");
-  assert(controller.handleKey(Special(ProjectKey::Key::kReturn)) && client.panelVisible);
-  Type(controller, "j");
-  assert(client.marked == "ㄨ" && client.committed.substr(before) == "輸入輸入輸入");
-  EscapeAll(controller, client);
-  // A word typed without tones (ㄨㄛㄇㄣ) has the phrases of its first character that start with it.
-  Type(controller, "jiap");
-  assert(controller.handleKey(Special(ProjectKey::Key::kTab)) && HasSuffix(client.committed, "我們"));
-  assert(client.panelVisible && client.panel.rows[0][0] == "的");
-  assert(controller.handleKey(Special(ProjectKey::Key::kEscape)) && !client.panelVisible);
   // A touch screen's pick, as on iOS (candidates for the word before the cursor), sends the
-  // sentence with the word picked, and the row follows it.
+  // sentence with the word picked.
   settings.set(Setting::kCandidatePosition, 1);
   before = client.committed.size();
   Type(controller, "gj bj4");
@@ -5554,35 +5520,8 @@ int main(int argc, char** argv) {
   assert(pickedAt != controller.candidates().end());
   controller.chooseAndCommit(static_cast<int>(pickedAt - controller.candidates().begin()));
   assert(client.committed.substr(before) == "輸入" && client.marked.empty());
-  assert(client.panelVisible && client.panel.rows[0] == following);
-  controller.clickCandidate(0, 0);
-  assert(client.committed.substr(before) == "輸入法" && !client.panelVisible);
-  // Duplicate suffixes from multiple readings of the same phrase (e.g. 電腦輔助教學) appear only once.
-  Type(controller, "2u04sl3");
-  assert(controller.handleKey(Special(ProjectKey::Key::kReturn)) && client.panelVisible);
-  {
-    std::vector<std::string> unique = client.panel.rows[0];
-    std::sort(unique.begin(), unique.end());
-    assert(std::adjacent_find(unique.begin(), unique.end()) == unique.end());
-  }
-  // Those past a row follow as the candidates' grid has them: paged, ↓ unfolds onto the next row,
-  // whose phrases Shift with a digit then picks, and ↑ from the first row folds it back.
-  assert(client.panel.pageLabel.rfind("1/", 0) == 0 && client.panel.selectedRow == -1);
-  assert(controller.handleKey(Special(ProjectKey::Key::kDown)));
-  assert(client.panel.expanded && client.panel.rows.size() > 1 && client.panel.selectedRow == 1 && client.panel.selection == -1);
-  {
-    const std::string secondRow = client.panel.rows[1][0];
-    assert(controller.handleKey(Special(ProjectKey::Key::kUp)) && client.panel.expanded && client.panel.selectedRow == 0);
-    assert(controller.handleKey(Special(ProjectKey::Key::kUp)) && !client.panel.expanded && client.panel.selectedRow == -1);
-    assert(controller.handleKey(Special(ProjectKey::Key::kDown)));
-    before = client.committed.size();
-    assert(controller.handleKey(shiftedOne) && client.committed.substr(before) == secondRow && !client.panelVisible);
-  }
-  Type(controller, "2u04sl3");
-  assert(controller.handleKey(Special(ProjectKey::Key::kReturn)) && client.panelVisible);
-  assert(controller.handleKey(Special(ProjectKey::Key::kEscape)) && !client.panelVisible);
+  assert(!client.panelVisible);
   settings.remove(Setting::kCandidatePosition);
-  settings.remove(Setting::kAssociatedPhrases);
 
   // A click from anywhere, the server's pipe on Windows included, picks nothing it should not.
   Type(controller, "rup ");

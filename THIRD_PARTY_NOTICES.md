@@ -39,7 +39,7 @@ Project Key 本體以 **MIT + NO CLAUDE License（MITNC-1.0）**（`SPDX: Licens
 - **著作權聲明**：`Copyright (c) 2011-2026 Mengjuei Hsieh et al.`
 - **授權條款**：`MIT`
 - **使用與建置變更說明**：
-  - macOS、Windows、Linux 與 iOS 各平台建置腳本均依 [`MCBOPOMOFO_COMMIT`](MCBOPOMOFO_COMMIT) 取得 McBopomofo 之核心引擎（`gramambular2`、`Mandarin`、`McBopomofoLM`）並靜態連結進執行檔，詞庫 `data.txt` 與聯想詞表 `associated-phrases-v2.txt` 隨安裝包發布，並檢附 `McBopomofo-LICENSE.txt`。
+  - macOS、Windows、Linux 與 iOS 各平台建置腳本均依 [`MCBOPOMOFO_COMMIT`](MCBOPOMOFO_COMMIT) 取得 McBopomofo 之核心引擎（`gramambular2`、`Mandarin`、`McBopomofoLM`）並靜態連結進執行檔，詞庫 `data.txt` 隨安裝包發布，並檢附 `McBopomofo-LICENSE.txt`。
   - [`tests/corpus/corpus.tsv`](tests/corpus/corpus.tsv) 之 `zhuyin` 欄位係以 McBopomofo 詞庫自動標註後，再行人工複核修正。
   - **建置期相容性修補**：Windows 建置腳本（[`platforms/windows/build.ps1`](platforms/windows/build.ps1)）會改寫 `AssociatedPhrasesV2.cpp` 與 `ParselessLM.cpp` 中 `string_view` 迭代器指標宣告（`const auto*` 改為 `auto`）以相容 MSVC；Linux 建置（[`platforms/linux/CMakeLists.txt`](platforms/linux/CMakeLists.txt)）會針對 `McBopomofoLMLib` 加上編譯參數 `-include iterator` 以相容 libc++。
 

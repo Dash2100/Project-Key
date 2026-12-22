@@ -20,7 +20,7 @@ struct ContentView: View {
   @State private var text = ""
   @State private var cleared = false
   // The names and defaults of the engine's settings (core/engine/common/Settings.cpp, Settings::Name and
-  // DefaultValue), except 簡拼 and 聯想詞, on by default here as the keyboard has them.
+  // DefaultValue), except 簡拼, on by default here as the keyboard has it.
   // Setting::kKeyboardLayout: 大千, which the Zhuyin keys are, or a romanization, 5 on in Romanization's order.
   @AppStorage("KeyboardLayout", store: sharedDefaults) private var keyboardLayout = 0
   @AppStorage("OmitTones", store: sharedDefaults) private var omitTones = false
@@ -28,7 +28,6 @@ struct ContentView: View {
   @AppStorage("FuzzySounds", store: sharedDefaults) private var fuzzySounds = false
   @AppStorage("MixedInput", store: sharedDefaults) private var mixedInput = true
   @AppStorage("CjkSpacing", store: sharedDefaults) private var cjkSpacing = false
-  @AppStorage("AssociatedPhrases", store: sharedDefaults) private var associatedPhrases = true
   @AppStorage("RememberChoices", store: sharedDefaults) private var rememberChoices = true
   @AppStorage("JapanesePrivate", store: sharedDefaults) private var japanesePrivate = false
   @AppStorage("JapaneseTraditional", store: sharedDefaults) private var japaneseTraditional = false
@@ -102,10 +101,6 @@ struct ContentView: View {
             Text("中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub")
           }
           Toggle("中英間加空格", isOn: $cjkSpacing)
-          Toggle(isOn: $associatedPhrases) {
-            Text("聯想詞")
-            Text("開啟時，送出後列出常接在後面的詞，如「輸入」之後的「法」")
-          }
         }
         .disabled(sharedDefaults == nil)
         Section("日文") {

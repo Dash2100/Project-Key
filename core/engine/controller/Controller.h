@@ -47,6 +47,9 @@ class Controller {
   // Caps Lock pressed: switches 中/英 when Setting::kCapsLockToggle is on, or updates the A/a case indicator when off.
   void setCapsLock(bool on) { env_.capsLock = on; }
   void handleCapsLock(std::optional<bool> on = std::nullopt);
+  // The system opened or closed the input method (Ctrl+Space on Windows, or the app): closed is 英, open is 中 or
+  // 日 as last typed in. Nothing changes when the mode is already that, or 英 is off.
+  void setOpen(bool open);
   // Another modifier (Control, Alt, Windows) pressed; it ends a lone Shift.
   void handleOtherModifier();
   // The dictation key (right Alt, or right Option on macOS) pressed or released, which the platform
@@ -146,8 +149,7 @@ class Controller {
   // touch screen grid that shows them all, past the rows the panel holds.
   const std::vector<std::string>& candidates() const { return candidates_; }
   void choose(int index);
-  // A touch screen's pick: the candidate at that index, then the whole composition committed, with
-  // the phrases that follow its last word offered as after Enter (Setting::kAssociatedPhrases).
+  // A touch screen's pick: the candidate at that index, then the whole composition committed.
   void chooseAndCommit(int index);
   // A click on the candidate window: the candidate at PanelContent::rows[row][index], picked
   // as the keypad's digits pick from the row shown while typing, or the chevron.
@@ -223,6 +225,8 @@ class Controller {
   bool loadJapanese(bool pairs);
   // Switches to `mode`; 日 reads its lexicon the first time, and is 中 without it.
   void setMode(InputMode mode);
+  // 中 or 日, whichever was typed in last: where a switch between 英 and the other mode goes back to.
+  InputMode modeBeforeEnglish() const;
   // F6 to F10 while 日 composes: the composition shows as convertKanaForm's text until Return sends it,
   // Escape goes back to the words, or any other key acts on them again.
   bool handleKanaForm(const KeyEvent& event);
@@ -315,16 +319,8 @@ class Controller {
   void commit();
   // 送出整句: the sentence as the proof row has it, guesses for syllables still shown as Zhuyin, as Tab sends it.
   void commitSentence();
-  // Commits `text`, the composition as Enter or Tab sends it, then offers the phrases that commonly
-  // follow its last word as a candidate list of their own (Setting::kAssociatedPhrases).
-  void commitWithAssociated(const std::string& text);
-  // While that list shows: Shift with a digit, or a keypad digit as Setting::kKeypadPicks says, commits that
-  // phrase of the labeled row; ↓↑ and the page keys go through its rows as the candidates' do, and Escape
-  // folds the grid, then closes the list; true for those. Any other key closes the list and goes on (false).
-  bool handleAssociated(const KeyEvent& event);
-  void pickAssociated(int index);  // an index into candidates_
-  void showAssociated();
-  bool associated_ = false;  // candidates_ holds those phrases, while they show
+  // Commits `text`, the composition as Enter or Tab sends it.
+  void commitText(const std::string& text);
   // Text the composition put in the document, for what the user typed (Environment::personal).
   void learn(const std::string& committed);
   void rememberCommitted(const std::string& text);
@@ -463,6 +459,7 @@ class Controller {
   uint32_t replacing_ = 0;     // UTF-16 units before the caret the next composition replaces
   // Text recently committed by this session, used as context when the app does not expose textBeforeCaret().
   std::string recentText_;
+  bool boundaryOnly_ = false;  // recentText_ is a key typed in 中, kept for 中英間加空格 alone (rememberTypedKey)
   // Text pushed out by kCompositionLimit before the sentence finishes; learned together on explicit commit.
   std::string pendingLearn_;
   std::optional<PanelContent> panel_;

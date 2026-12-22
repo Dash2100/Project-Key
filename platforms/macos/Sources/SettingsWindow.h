@@ -15,7 +15,6 @@ FOUNDATION_EXPORT NSString *const PKFuzzySoundsKey;       // 近似音: the word
 FOUNDATION_EXPORT NSString *const PKEmojiListKey;         // 表情符號表: opens the emoji with EmojiKey (default ~); off, ~ types ～
 FOUNDATION_EXPORT NSString *const PKEmojiKeyCodeKey;      // 表情符號表鍵: keyCode (default kVK_ANSI_Grave)
 FOUNDATION_EXPORT NSString *const PKEmojiModifiersKey;    // 表情符號表鍵: NSEventModifierFlags (default Shift)
-FOUNDATION_EXPORT NSString *const PKAssociatedPhrasesKey;  // 聯想詞: after a commit, the phrases that follow it are offered
 FOUNDATION_EXPORT NSString *const PKRememberChoicesKey;  // the user override model
 FOUNDATION_EXPORT NSString *const PKEnglishModeKey;      // 英文模式: 英 can be switched to, by the two keys below
 FOUNDATION_EXPORT NSString *const PKShiftToggleKey;      // a lone Shift switches 中/英

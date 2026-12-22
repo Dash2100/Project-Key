@@ -268,7 +268,7 @@ int main() {
   assert(enabled("OmitTones") && config["OmitTones"] == "True");
   config["BoBan"] = "True";
   for (auto key : {"CandidatePosition", "SpaceAction", "ReturnAction", "AddWordCursor", "OmitTones", "Abbreviated", "TypingCandidates",
-                   "KeypadPicks", "NextDoubtful", "AssociatedPhrases"}) {
+                   "KeypadPicks", "NextDoubtful"}) {
     assert(!enabled(key));
   }
   assert(!enabled("CompositionLimit") && !enabled("DigitPicks"));

@@ -3,14 +3,14 @@
 # 中/英. Edge cannot be told to use one keyboard alone, so this makes Project
 # Key the session's keyboard for the test and switches back to US English after.
 # -Review exercises the Edge textarea. -WordReview adds a new, unsaved Word
-# document. Both require a test profile with ZhuyinReconversion on and
-# AssociatedPhrases off. Neither switch changes the user's IME preferences.
+# document. Both require a test profile with ZhuyinReconversion on. Neither
+# switch changes the user's IME preferences.
 param([switch]$Review, [switch]$WordReview)
 $ErrorActionPreference = 'Stop'
 if ($Review -or $WordReview) {
   $prefs = Get-ItemProperty 'HKCU:\Software\ProjectKey'
-  if ($prefs.ZhuyinReconversion -ne 1 -or $prefs.AssociatedPhrases -eq 1) {
-    throw 'Enable ZhuyinReconversion and disable AssociatedPhrases in the test profile first.'
+  if ($prefs.ZhuyinReconversion -ne 1) {
+    throw 'Enable ZhuyinReconversion in the test profile first.'
   }
 }
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms

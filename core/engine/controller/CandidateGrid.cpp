@@ -1,5 +1,5 @@
 // Controller: the candidate window: candidates packed into grid rows, choosing and picking from them, the
-// words added to or excluded from the user's own, and the row of associated phrases.
+// words added to or excluded from the user's own.
 #include "controller/Controller.h"
 
 #include <algorithm>
@@ -827,7 +827,7 @@ void Controller::clickCandidate(int row, int index) {
   if (row < 0 || index < 0) return;
   // The row shown while typing is not candidates_, which holds the last word chosen, if any:
   // pickFromTypingRow checks the index against the row it opens.
-  if (!choosing_ && !associated_) {
+  if (!choosing_) {
     if (row == 0 && rowSegment_) pickFromTypingRow(index);
     return;
   }
@@ -837,29 +837,25 @@ void Controller::clickCandidate(int row, int index) {
   if (shown >= static_cast<int>(rowStarts_.size())) return;
   int at = rowStarts_[shown] + index;
   if (at >= rowEnd(shown)) return;
-  if (associated_) {
-    pickAssociated(at);
-  } else {
-    pick(at);
-  }
+  pick(at);
 }
 
 void Controller::toggleGrid() {
-  if (!choosing_ && !associated_ && rowSegment_) startChoosingAt(*rowSegment_);
-  if (!choosing_ && !associated_) return;
+  if (!choosing_ && rowSegment_) startChoosingAt(*rowSegment_);
+  if (!choosing_) return;
   expanded_ = !expanded_;
-  associated_ ? showAssociated() : refresh();
+  refresh();
 }
 
 bool Controller::scrollCandidates(int rows) {
   if (!env_.settings->flag(Setting::kWheelScroll)) return false;
-  if (!choosing_ && !associated_ && rowSegment_) startChoosingAt(*rowSegment_);
-  if (!choosing_ && !associated_) return false;
+  if (!choosing_ && rowSegment_) startChoosingAt(*rowSegment_);
+  if (!choosing_) return false;
   int row = rowOf(selection_);
   int to = std::clamp(row + rows, 0, static_cast<int>(rowStarts_.size()) - 1);
   if (to == row) return false;
-  selection_ = expanded_ && !associated_ ? indexInRow(to, columns_[selection_]) : rowStarts_[to];
-  associated_ ? showAssociated() : refresh();
+  selection_ = expanded_ ? indexInRow(to, columns_[selection_]) : rowStarts_[to];
+  refresh();
   return true;
 }
 
@@ -951,7 +947,7 @@ void Controller::pick(int index, bool moveOn) {
   } else {
     choosing_ = false;
     // With numbered words, choosing the last one is the end of the sentence, as in other 拼音 IMEs.
-    if (digitsPick() && choosingPrefix() && !openSegment()) commitWithAssociated(composer_->text());
+    if (digitsPick() && choosingPrefix() && !openSegment()) commitText(composer_->text());
     else refresh();
   }
 }
@@ -988,71 +984,6 @@ void Controller::startChoosingAtNext() {
   if (!choosing_) return;
   selection_ = std::min(static_cast<int>(candidates_.size()) - 1, selection_ + 1);
   refresh();
-}
-
-bool Controller::handleAssociated(const KeyEvent& event) {
-  // Shift with a digit picks, as in McBopomofo: the digits alone are Zhuyin (大千's 1 is ㄅ). The digit
-  // is the key's, whatever the layout types with Shift there (German's Shift+2 is ").
-  char c = SingleCharacter(event);
-  size_t index = std::string::npos;
-  if (event.numpad && c >= '1' && c <= '9' && env_.settings->flag(Setting::kKeypadPicks)) {
-    index = c - '1';
-  } else if (event.shift && !event.control && !event.alt && !event.win && event.digitKey) {
-    index = event.digitKey - '1';
-  }
-  int row = rowOf(selection_), rows = static_cast<int>(rowStarts_.size());
-  if (index < static_cast<size_t>(rowEnd(row) - selection_)) {
-    pickAssociated(selection_ + static_cast<int>(index));
-    return true;
-  }
-  // The rows as the candidates' grid goes through them; selection_ is the labeled row's first phrase.
-  bool modified = event.shift || event.control || event.alt || event.win;
-  if (rows > 1 && !modified) {
-    switch (event.key) {
-      case Key::kDown:
-        if (row + 1 < rows) {
-          expanded_ = true;
-          selection_ = rowStarts_[row + 1];
-        }
-        showAssociated();
-        return true;
-      case Key::kUp:
-        if (row > 0) {
-          selection_ = rowStarts_[row - 1];
-        } else if (expanded_) {
-          expanded_ = false;
-        } else {
-          break;  // past the first row, the list closes and Up goes on
-        }
-        showAssociated();
-        return true;
-      case Key::kPageDown:
-        selection_ = rowStarts_[expanded_ ? std::min(rows - 1, row + kExpandedRows) : (row + 1) % rows];
-        showAssociated();
-        return true;
-      case Key::kPageUp:
-        selection_ = rowStarts_[std::max(0, row - (expanded_ ? kExpandedRows : 1))];
-        showAssociated();
-        return true;
-      case Key::kEscape:
-        if (!expanded_) break;
-        expanded_ = false;
-        showAssociated();
-        return true;
-      default:
-        break;
-    }
-  }
-  hidePanel();
-  return event.key == Key::kEscape;
-}
-
-void Controller::pickAssociated(int index) {
-  std::string phrase = candidates_[index];
-  hidePanel();
-  insertText(phrase);
-  rememberCommitted(phrase);
-  learn(phrase);
 }
 
 }  // namespace ProjectKey

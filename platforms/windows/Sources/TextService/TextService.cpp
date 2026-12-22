@@ -173,6 +173,8 @@ STDMETHODIMP TextService::QueryInterface(REFIID riid, void** ppv) {
     *ppv = static_cast<ITfTextEditSink*>(this);
   } else if (riid == IID_ITfTextLayoutSink) {
     *ppv = static_cast<ITfTextLayoutSink*>(this);
+  } else if (riid == IID_ITfCompartmentEventSink) {
+    *ppv = static_cast<ITfCompartmentEventSink*>(this);
   } else {
     *ppv = nullptr;
     return E_NOINTERFACE;
@@ -267,6 +269,17 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr* threadMgr, TfClientId clientI
   }
   updateLangBar();
   syncCapsLock(/*leaving=*/false);
+  ITfCompartmentMgr* compartments = nullptr;
+  if (SUCCEEDED(threadMgr_->QueryInterface(IID_ITfCompartmentMgr, reinterpret_cast<void**>(&compartments)))) {
+    if (SUCCEEDED(compartments->GetCompartment(GUID_COMPARTMENT_KEYBOARD_OPENCLOSE, &openCompartment_))) {
+      syncOpen(/*leaving=*/false);
+      if (SUCCEEDED(openCompartment_->QueryInterface(IID_ITfSource, reinterpret_cast<void**>(&source)))) {
+        source->AdviseSink(IID_ITfCompartmentEventSink, static_cast<ITfCompartmentEventSink*>(this), &openCookie_);
+        source->Release();
+      }
+    }
+    compartments->Release();
+  }
   refreshDictationConfig(true);
   previousActive_ = activeService_;
   activeService_ = this;
@@ -300,6 +313,16 @@ STDMETHODIMP TextService::Deactivate() {
   hideWindows();
   syncCapsLock(/*leaving=*/true);
   capsLockEchoes_ = 0;
+  ITfSource* source = nullptr;
+  if (openCompartment_) {
+    if (SUCCEEDED(openCompartment_->QueryInterface(IID_ITfSource, reinterpret_cast<void**>(&source)))) {
+      source->UnadviseSink(openCookie_);
+      source->Release();
+    }
+    syncOpen(/*leaving=*/true);
+  }
+  openCookie_ = TF_INVALID_COOKIE;
+  SafeRelease(openCompartment_);
   // Destroyed here, on the app's thread, not when TSF lets go of this object, which may be later
   // or on another thread, where DestroyWindow fails.
   if (clickWindow_) DestroyWindow(clickWindow_);
@@ -308,7 +331,6 @@ STDMETHODIMP TextService::Deactivate() {
   // Fail while another thread's text service keeps one; else a newer DLL loaded later registers its own.
   UnregisterClassW(L"ProjectKeyClicks", gInstance);
   UnregisterClassW(L"ProjectKeyMirror", gInstance);
-  ITfSource* source = nullptr;
   if (threadMgr_ && SUCCEEDED(threadMgr_->QueryInterface(IID_ITfSource, reinterpret_cast<void**>(&source)))) {
     source->UnadviseSink(threadMgrCookie_);
     source->UnadviseSink(threadFocusCookie_);
@@ -365,6 +387,7 @@ STDMETHODIMP TextService::OnSetFocus(ITfDocumentMgr* focus, ITfDocumentMgr*) {
       KeyEvent k;
       k.capsLock = (GetKeyState(VK_CAPITAL) & 1) != 0;
       request(context, {Protocol::Request::kShowMode, k});
+      syncOpen(/*leaving=*/false);  // the mode may have changed in another app, or the state in a field without input
     }
     context->Release();
   }
@@ -1148,6 +1171,10 @@ LRESULT CALLBACK TextService::ClickProc(HWND hwnd, UINT message, WPARAM wParam, 
     }
     return 0;
   }
+  if (message == kOpenMessage && self) {
+    self->openChanged();
+    return 0;
+  }
   if (message == WM_TIMER && wParam == kDictationTimer && self) {
     self->tickDictation();
     return 0;
@@ -1223,6 +1250,7 @@ void TextService::requestForFocus(const Protocol::Message& message) {
     update_ = reply->update;
     updateLangBar();
     syncCapsLock(/*leaving=*/false);
+    syncOpen(/*leaving=*/false);
   }
   SafeRelease(context);
 }
@@ -1282,6 +1310,7 @@ void TextService::apply(ITfContext* context, const Protocol::Reply& reply, bool 
     simplifiedOffered_ = reply.simplifiedOffered;
     update_ = reply.update;
     updateLangBar();
+    syncOpen(/*leaving=*/false);
   }
   UseTheme(reply);
   capsLockSwitch_ = reply.capsLockSwitch;
@@ -1754,6 +1783,46 @@ void TextService::syncCapsLock(bool leaving) {
   keys[0].ki.wVk = keys[1].ki.wVk = VK_CAPITAL;
   keys[1].ki.dwFlags = KEYEVENTF_KEYUP;
   if (SendInput(2, keys, sizeof(INPUT)) == 2 && !leaving) capsLockEchoes_++;
+}
+
+std::optional<bool> TextService::isOpen() {
+  VARIANT value;
+  VariantInit(&value);
+  std::optional<bool> open;
+  if (openCompartment_ && openCompartment_->GetValue(&value) == S_OK && value.vt == VT_I4) open = value.lVal != 0;
+  VariantClear(&value);
+  return open;
+}
+
+// Left open for the next text service, which may take no keys while it is closed.
+void TextService::syncOpen(bool leaving) {
+  bool open = leaving || !englishMode_;
+  if (!openCompartment_ || isOpen() == open) return;
+  VARIANT value;
+  VariantInit(&value);
+  value.vt = VT_I4;
+  value.lVal = open;
+  openCompartment_->SetValue(clientId_, &value);
+}
+
+// The change is taken once this returns: the compartment cannot be set meanwhile.
+STDMETHODIMP TextService::OnChange(REFGUID guid) {
+  if (guid == GUID_COMPARTMENT_KEYBOARD_OPENCLOSE && clickWindow_) PostMessageW(clickWindow_, kOpenMessage, 0, 0);
+  return S_OK;
+}
+
+void TextService::openChanged() {
+  std::optional<bool> open = isOpen();
+  if (!open || *open == !englishMode_) return;  // syncOpen's own change among them
+  // The mode is every app's: one in the background, or a field without input (a password's), leaves it alone.
+  BOOL focused = FALSE;
+  if (!threadMgr_ || FAILED(threadMgr_->IsThreadFocus(&focused)) || !focused) return;
+  ITfContext* context = focusedContext();
+  if (context && !keyboardDisabled(context)) {
+    finishReview();
+    request(context, {Protocol::Request::kOpen, {}, *open});
+  }
+  SafeRelease(context);
 }
 
 }  // namespace ProjectKey

@@ -6,7 +6,6 @@
 
 #include "common/TypingStats.h"
 #include "common/PhraseFile.h"
-#include "controller/AssociatedSuggestions.h"
 #include "controller/PhraseIndex.h"
 #include "controller/LearningStore.h"
 #include "controller/Typing.h"
@@ -227,7 +226,7 @@ void Controller::learn(const std::string& committed) {
 bool Controller::handleReviewableCommit(const KeyEvent& event) {
   captureReview_ = (event.key == Key::kReturn || event.key == Key::kTab) && personal_ &&
       !japanese_ && !romanized() && !boBan() && !WritesSimplified(env_) &&
-      !choosing_ && !associated_ && !lookup_ && !composer_->isEmpty() &&
+      !choosing_ && !lookup_ && !composer_->isEmpty() &&
       !event.control && !event.alt && !event.win && CurrentMode(env_) == InputMode::kChinese;
   bool handled = handleKey(event);
   captureReview_ = false;
@@ -253,7 +252,7 @@ void Controller::finishReview(bool applied) {
 
 bool Controller::reviewKey(const KeyEvent& event, std::string& replacement) {
   replacement.clear();
-  if (!review_ || japanese_ || romanized() || boBan() || !personal_ || isComposing() || choosing_ || associated_ ||
+  if (!review_ || japanese_ || romanized() || boBan() || !personal_ || isComposing() || choosing_ ||
       CurrentMode(env_) != InputMode::kChinese || WritesSimplified(env_) ||
       (event.control && !review_->showing()) || event.alt || event.win || review_->expired(CommitReview::Clock::now()))
     return false;
@@ -289,7 +288,8 @@ bool Controller::trySendReviewable(const std::string& text, const std::vector<Se
   // to the review and retire the composition first. Keep the outgoing text alive
   // independently of both objects, since the callback can clear them.
   const auto sent = composedText(text);
-  review_.emplace(text, sent, recentText_, segments, captured);
+  // A key kept only as the spacing boundary is no context for the corrected text either (rememberCommitted).
+  review_.emplace(text, sent, boundaryOnly_ ? std::string{} : recentText_, segments, captured);
   composer_->clear();
   rememberCommitted(sent);  // A reset during insertion must leave the history empty.
   insertText(sent);
@@ -320,9 +320,9 @@ void Controller::rememberCommitted(const std::string& text) {
     }
   }
   constexpr size_t kMaxRecentBytes = 96;
-  // A lone key kept as the spacing boundary has done its part: left before the text, it would be context to
-  // the sentence model and change what is converted next.
-  if (recentText_.size() == 1) recentText_.clear();
+  // A key kept only as the spacing boundary has done its part once text follows: left before the text, it
+  // would be context to the sentence model and change what is converted next.
+  if (!text.empty() && std::exchange(boundaryOnly_, false) && recentText_.size() == 1) recentText_.clear();
   recentText_ += text;
   if (recentText_.size() <= kMaxRecentBytes) return;
   size_t cut = recentText_.size() - kMaxRecentBytes;
@@ -338,7 +338,9 @@ void Controller::rememberTypedKey(const KeyEvent& event) {
     return;
   }
   char c = SingleCharacter(event);
-  if (c >= '!' && c <= '~') recentText_.assign(1, c);
+  if (c < '!' || c > '~') return;
+  recentText_.assign(1, c);
+  boundaryOnly_ = !env_.englishMode;
 }
 
 void Controller::clearTransientState() {
@@ -471,7 +473,7 @@ bool Controller::handleKey(const KeyEvent& event) {
   env_.shiftWalk.reset();
   if (InputMode now = CurrentMode(env_); now != env_.typedIn) env_.typedBefore = std::exchange(env_.typedIn, now);
   // Escape takes back a composition or a row first, then dictation.
-  if (event.key == Key::kEscape && !event.control && !event.alt && !event.win && composer_->isEmpty() && !associated_ &&
+  if (event.key == Key::kEscape && !event.control && !event.alt && !event.win && composer_->isEmpty() &&
       dictation_.escape(std::chrono::steady_clock::now())) {
     return true;
   }
@@ -479,7 +481,7 @@ bool Controller::handleKey(const KeyEvent& event) {
   bool handled = handleKeyEvent(event);
   keyDeadline_.reset();
   // Sent or dropped, the composition Tab made of English gives way to 英 (Setting::kTabSwitchesMode).
-  if (backToEnglish_ && composer_->isEmpty() && !associated_) setMode(InputMode::kEnglish);
+  if (backToEnglish_ && composer_->isEmpty()) setMode(InputMode::kEnglish);
   flushDictation();
   return handled;
 }
@@ -614,7 +616,7 @@ bool Controller::handleKeyEvent(const KeyEvent& original) {
   if (!env_.lm) return false;  // no dictionary loaded, even the bundled one: the keys go to the app
   if (lookup_ || (original.control && original.shift && !original.alt && !original.win &&
                   (original.characters == ";" || original.characters == ":") && personal_ &&
-                  CurrentMode(env_) == InputMode::kChinese && composer_->isEmpty() && !associated_ &&
+                  CurrentMode(env_) == InputMode::kChinese && composer_->isEmpty() &&
                   !choosing_ && !env_.userPhrasesPath.empty())) {
     shiftAlone_ = false;
     dictation_.interrupt();
@@ -622,7 +624,7 @@ bool Controller::handleKeyEvent(const KeyEvent& original) {
   }
   // Let ordinary Zhuyin reading keys and non-ASCII literals keep typing without stalling on a deferred sentence rerank.
   auto defersRefine = [&]() {
-    if (choosing_ || env_.englishMode || japanese_ || romanized() || associated_ || composer_->isEmpty() ||
+    if (choosing_ || env_.englishMode || japanese_ || romanized() || composer_->isEmpty() ||
         !corrections_.empty() || original.control || original.alt || original.win || original.numpad || original.dead) {
       return false;
     }
@@ -656,9 +658,10 @@ bool Controller::handleKeyEvent(const KeyEvent& original) {
     roman_ = {};
     // Before the composer is made, which is 中's again if 日 is left here.
     syncEnglishMode();
-    // With both switches turned off, there is no way back to 中.
-    if (CurrentMode(env_) != InputMode::kChinese && !SwitchesMode(*env_.settings, Setting::kShiftToggle) &&
-        !SwitchesMode(*env_.settings, Setting::kCapsLockToggle)) {
+    // With both switches turned off, there is no way back to 中, but from 英 with the system's.
+    InputMode now = CurrentMode(env_);
+    if (now != InputMode::kChinese && !(now == InputMode::kEnglish && env_.systemSwitch) &&
+        !SwitchesMode(*env_.settings, Setting::kShiftToggle) && !SwitchesMode(*env_.settings, Setting::kCapsLockToggle)) {
       env_.englishMode = env_.japaneseMode = false;
     }
     uint64_t loaded = env_.userPhrasesVersion;
@@ -693,7 +696,6 @@ bool Controller::handleKeyEvent(const KeyEvent& original) {
     event.capsLock = false;
     event.characters = lowered;
   }
-  if (associated_ && handleAssociated(event)) return true;
   // The Shift a layout takes for a digit or a mark, as AZERTY's tones and German's ', is part of the character.
   if (char c = SingleCharacter(event); event.key == Key::kCharacter && c >= 0x20 && !std::isalpha(c) && !event.control &&
                                        !event.alt && !event.win) {
@@ -954,7 +956,7 @@ bool Controller::handleComposing(const KeyEvent& event) {
           if (!typeFullWidth(' ')) insertText(" ");
           break;
         case 2:  // 送出整句
-          commitWithAssociated(composer_->text());
+          commitText(composer_->text());
           break;
         case 3:  // 無動作
           break;
@@ -1018,14 +1020,14 @@ bool Controller::handleComposing(const KeyEvent& event) {
         spell(shown);
         std::string text;
         std::copy_if(shown.text.begin(), shown.text.end(), std::back_inserter(text), [](char c) { return c != ' '; });
-        commitWithAssociated(text);
+        commitText(text);
         return true;
       }
       // The text as shown, except that a syllable still open without a tone goes as its
       // Zhuyin, which is a candidate of its own; Zhuyin that is no word yet goes as it is.
       composer_->showSymbols();
       refresh();
-      commitWithAssociated(shown_);
+      commitText(shown_);
       return true;
     case Key::kBackspace:
       if (empty) return false;
@@ -1145,7 +1147,10 @@ bool Controller::handleComposing(const KeyEvent& event) {
         if (recentText_.empty()) recentText_ = before;
         composer_->setTextBefore(before);
         if (capital_ && zhuyinComposer()) zhuyinComposer()->setLeadingCapital(capital_);
-        if (capital_) recentText_ = std::string(1, capital_);  // what the app typed right before the composition
+        if (capital_) {
+          recentText_ = std::string(1, capital_);  // what the app typed right before the composition
+          boundaryOnly_ = false;
+        }
       }
       if (run) {
         roman_.keys += key;
@@ -1270,17 +1275,12 @@ void Controller::commit() {
 void Controller::commitSentence() {
   composer_->endOpenSyllable();  // 為 for ㄨㄟ typed last without a tone, where 簡拼 is off
   settleRefine();                // that walk dropped the deferred reranking the text was shown with
-  commitWithAssociated(composer_->text() + composer_->pendingReading());
+  commitText(composer_->text() + composer_->pendingReading());
 }
 
-void Controller::commitWithAssociated(const std::string& text) {
+void Controller::commitText(const std::string& text) {
   roman_ = {};
-  std::vector<std::string> phrases;
-  const std::vector<Segment>& segments = composer_->segments();
-  if (!boBan() && env_.settings->flag(Setting::kAssociatedPhrases) && !japanese_) {
-    phrases = AssociatedSuggestions(text, segments, *env_.lm, env_.chars.get(), env_.personal.get());
-  }
-  if (phrases.empty() && trySendReviewable(text, segments)) {
+  if (trySendReviewable(text, composer_->segments())) {
     // A synchronous host callback may have started the next composition or a phrase lookup.
     if (isComposing()) return;
   } else {
@@ -1289,23 +1289,6 @@ void Controller::commitWithAssociated(const std::string& text) {
     composer_->clear();
   }
   commit();
-  if (phrases.empty()) return;
-  candidates_ = std::move(phrases);
-  readingIndex_ = -1;
-  pack(candidates_, &rowStarts_, &columns_);
-  selection_ = firstRow_ = 0;
-  expanded_ = false;
-  associated_ = true;
-  showAssociated();
-}
-
-void Controller::showAssociated() {
-  PanelContent content;
-  content.columns = columns();
-  fillGrid(content);
-  if (!expanded_) content.selectedRow = -1;  // folded, as the row while typing: the digits alone still type Zhuyin
-  content.selection = -1;                    // nothing highlighted, so Enter goes on to the app
-  showPanel(content);
 }
 
 }  // namespace ProjectKey
