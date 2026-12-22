@@ -41,6 +41,8 @@
 @property(nonatomic) NSUInteger bundleLookupCount;
 @property(nonatomic) NSUInteger emptyInsertCount;
 @property(nonatomic) NSUInteger emptyMarkedClearCount;
+@property(nonatomic) NSUInteger setMarkedCount;
+@property(nonatomic) NSRange lastInsertReplacementRange;
 @property(nonatomic) NSRange lastSetMarkedReplacementRange;
 @property(nonatomic, copy) NSRect (^lineRectForIndex)(NSUInteger index);
 @end
@@ -54,11 +56,13 @@ constexpr NSUInteger kTerminalWidth = 80;
     _committed = [NSMutableString string];
     _marked = @"";
     _bundle = @"org.projectkey.test";
+    _lastInsertReplacementRange = NSMakeRange(0, 0);
     _lastSetMarkedReplacementRange = NSMakeRange(0, 0);
   }
   return self;
 }
 - (void)insertText:(id)string replacementRange:(NSRange)range {
+  _lastInsertReplacementRange = range;
   NSString *text = [string isKindOfClass:NSAttributedString.class] ? [string string] : string;
   if (!text.length) _emptyInsertCount++;
   if (_terminalView) {
@@ -85,6 +89,7 @@ constexpr NSUInteger kTerminalWidth = 80;
   return NSMakeRange(_caretAtStart ? 0 : _committed.length + (_terminalView ? 2 * kTerminalWidth : 0), 0);
 }
 - (void)setMarkedText:(id)string selectionRange:(NSRange)selection replacementRange:(NSRange)range {
+  _setMarkedCount++;
   _lastSetMarkedReplacementRange = range;
   // The marked text takes its place; like Chromium, ignore the part past the text.
   if (range.location != NSNotFound && !_terminalView) {
@@ -642,7 +647,7 @@ int main() {
     assert([controller handleEvent:Key(@"3") client:client]);
     assert([client.marked isEqualToString:@"我"]);
     assert(client.lastSetMarkedReplacementRange.location == NSNotFound &&
-           client.lastSetMarkedReplacementRange.length == NSNotFound);
+           client.lastSetMarkedReplacementRange.length == 0);
     assert([controller handleEvent:Key(@"\x1b", kVK_Escape) client:client]);
     client.throwOnSubstring = NO;
     client.throwOnLineRect = NO;
@@ -667,7 +672,7 @@ int main() {
     [controller commitComposition:client];
     assert(client.marked.length == 0 && client.emptyInsertCount == 0 && client.emptyMarkedClearCount > 0);
     assert(client.lastSetMarkedReplacementRange.location == NSNotFound &&
-           client.lastSetMarkedReplacementRange.length == NSNotFound);
+           client.lastSetMarkedReplacementRange.length == 0);
 
     // A host clearing its display alone leaves the first reading in the engine.
     Type(controller, client, @"j");
@@ -1825,6 +1830,50 @@ int main() {
       assert([spy.invokedActions isEqualToArray:@[ @"paste:" ]]);
 
       NSApp.mainMenu = savedMainMenu;
+    }
+
+    // Issue #122: committing on Return (原樣送出) must not send a redundant setMarkedText:
+    // before insertText:, and both calls must use NSTextInputClient's {NSNotFound, 0}
+    // no-replacement range.
+    {
+      NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+      NSArray<NSString *> *savedKeys = @[ PKReturnActionKey, PKProofPreviewKey, PKTypingCandidatesKey,
+                                          PKInputWindowKey, PKAbbreviatedKey, PKCjkSpacingKey,
+                                          PKKeyboardLayoutKey, PKMixedInputKey, PKOmitTonesKey, PKBoBanKey ];
+      NSMutableDictionary<NSString *, id> *saved = [NSMutableDictionary dictionary];
+      for (NSString *key in savedKeys) {
+        id value = [defaults objectForKey:key];
+        if (value) saved[key] = value;
+      }
+      [defaults setInteger:0 forKey:PKReturnActionKey];
+      [defaults setInteger:2 forKey:PKProofPreviewKey];
+      [defaults setBool:NO forKey:PKTypingCandidatesKey];
+      [defaults setBool:NO forKey:PKInputWindowKey];
+      [defaults setBool:NO forKey:PKAbbreviatedKey];
+      [defaults setBool:NO forKey:PKCjkSpacingKey];
+      [defaults setInteger:0 forKey:PKKeyboardLayoutKey];
+      [defaults setBool:NO forKey:PKMixedInputKey];
+      [defaults setBool:NO forKey:PKOmitTonesKey];
+      [defaults setBool:NO forKey:PKBoBanKey];
+
+      FakeClient *outlook = [[FakeClient alloc] init];
+      outlook.bundle = @"com.microsoft.Outlook";
+      PKInputController *outlookController = [[PKInputController alloc] init];
+      Type(outlookController, outlook, @"ji3rup wu0 ");
+      assert([outlook.marked isEqualToString:@"我今天"]);
+      NSUInteger markedBeforeReturn = outlook.setMarkedCount;
+      assert([outlookController handleEvent:Key(@"\r", kVK_Return) client:outlook]);
+      assert([outlook.committed isEqualToString:@"我今天"] && outlook.marked.length == 0);
+      assert(outlook.setMarkedCount == markedBeforeReturn);
+      assert(outlook.lastInsertReplacementRange.location == NSNotFound &&
+             outlook.lastInsertReplacementRange.length == 0);
+      assert(outlook.lastSetMarkedReplacementRange.location == NSNotFound &&
+             outlook.lastSetMarkedReplacementRange.length == 0);
+
+      for (NSString *key in savedKeys) {
+        if (saved[key]) [defaults setObject:saved[key] forKey:key];
+        else [defaults removeObjectForKey:key];
+      }
     }
 
     std::printf("IMKControllerTest passed\n");

@@ -634,14 +634,20 @@ bool Controller::handleKeyEvent(const KeyEvent& original) {
     if (c < 0x20 || c > 0x7e) return !original.emojiList;  // Non-ASCII characters (e.g. ü) insert into the composition without committing.
     return !original.shift && !digitsPick() && composer_->isReadingKey(c);
   };
+  const bool commitsDirectly = !choosing_ && !selectAnchor_ && corrections_.empty() &&
+                               !original.control && !original.alt && !original.win &&
+                               (original.key == Key::kReturn || (original.key == Key::kTab && !original.shift));
   if (!env_.refines->background()) {
-    if (!defersRefine()) refine();  // what the front end has not asked for yet: the key acts on the text as the sentence model has it
+    if (!defersRefine()) {
+      if (commitsDirectly) refineComposer();
+      else refine();  // what the front end has not asked for yet: the key acts on the text as the sentence model has it
+    }
   } else if (defersRefine() || LeavesCompositionUnsent(original)) {
     env_.refines->drop(refineGeneration_);  // its rerank is of the text before the key
   } else if (choosing_) {
     env_.refines->drop(refineGeneration_);
-  } else if (!MovesInCandidates(original) && settleRefine()) {
-    refresh();
+  } else if (!MovesInCandidates(original)) {
+    if (settleRefine() && !commitsDirectly) refresh();
   }
   KeyEvent event = original;
   shiftAlone_ = false;
@@ -938,7 +944,13 @@ bool Controller::handleComposing(const KeyEvent& event) {
         refresh();
         return true;
       }
-      if (!composer_->hasPendingReading()) composer_->clearPendingReading();
+      if (!composer_->hasPendingReading()) {
+        composer_->clearPendingReading();
+        if (composer_->isEmpty()) {
+          if (!empty) refresh();
+          return typeFullWidth(' ');
+        }
+      }
       if (empty) return typeFullWidth(' ');
       if (auto* kana = japaneseComposer()) {
         kana->beginConversion();
@@ -1026,8 +1038,8 @@ bool Controller::handleComposing(const KeyEvent& event) {
       // The text as shown, except that a syllable still open without a tone goes as its
       // Zhuyin, which is a candidate of its own; Zhuyin that is no word yet goes as it is.
       composer_->showSymbols();
-      refresh();
-      commitText(shown_);
+      settleRefine();  // hideReading()'s walk dropped the deferred reranking the text was shown with
+      commitText(shownText());
       return true;
     case Key::kBackspace:
       if (empty) return false;
@@ -1180,20 +1192,26 @@ bool Controller::handleComposing(const KeyEvent& event) {
     if (!composer_->hasPendingReading() && ((key == '`' && openSymbolList("_punctuation_list")) || (key == '~' && env_.settings->flag(Setting::kEmojiList) && openSymbolList("_emoji_groups")))) {
       return true;
     }
-    // Apple's Zhuyin keyboard prints 、 on the \ key; McBopomofo's table has it on ', where ' is no Zhuyin.
-    if (key == '\\' && !event.shift && !composer_->isReadingKey('\'')) key = '\'';
+    bool chinese = CurrentMode(env_) == InputMode::kChinese, control = event.control;
+    // With Ctrl's punctuation, Shift's marks type themselves, as Microsoft 注音's do; with \ 鍵輸入反斜線, \ does.
+    bool typesItself = chinese && !control &&
+                       (key == '\\' ? env_.settings->flag(Setting::kBackslashKey)
+                                    : env_.settings->flag(Setting::kControlPunctuation) && std::string_view("<>\"?:!").find(key) != std::string_view::npos);
+    // Apple's Zhuyin keyboard prints 、 on the \ key; McBopomofo's table has it on Ctrl+' whatever the layout, and
+    // on ' in some.
+    if (key == '\\' && !typesItself && (chinese || !composer_->isReadingKey('\''))) {
+      key = '\'';
+      control = chinese;
+    }
     if (japaneseComposer()) key = japaneseComposer()->mapPunctuationKey(key);
-    // With Ctrl's punctuation, Shift's marks type themselves, as Microsoft 注音's do.
-    bool shiftTypesItself = !event.control && CurrentMode(env_) == InputMode::kChinese &&
-                            env_.settings->flag(Setting::kControlPunctuation) && std::string_view("<>\"?:!").find(key) != std::string_view::npos;
     // 半形標點: the mark goes into the composition half-width, where it has such a form.
     std::string halfWidth;
-    if (CurrentMode(env_) == InputMode::kChinese && env_.settings->flag(Setting::kHalfWidthPunctuation)) {
-      std::string reading = composer_->punctuationReading(key, event.control);
+    if (chinese && env_.settings->flag(Setting::kHalfWidthPunctuation)) {
+      std::string reading = composer_->punctuationReading(key, control);
       if (!reading.empty()) halfWidth = HalfWidthPunctuation(env_.lm->getUnigrams(reading).front().value());
     }
-    if (!shiftTypesItself &&
-        (halfWidth.empty() ? composer_->insertPunctuation(key, event.control) : composer_->insertLiteral(halfWidth))) {
+    if (!typesItself &&
+        (halfWidth.empty() ? composer_->insertPunctuation(key, control) : composer_->insertLiteral(halfWidth))) {
       // A romanization's punctuation sends the sentence with it, as pinyin input methods do: the
       // composition shows letters, so punctuation kept in it would open the window for itself.
       // A standalone Chinese mark needs no selection if there is no alternative.
@@ -1210,7 +1228,10 @@ bool Controller::handleComposing(const KeyEvent& event) {
   }
   // Otherwise the key types itself, after the composition is sent; with 中英間加空格, a letter or digit
   // after the Han sent just before it is spaced from it.
-  if (!empty) commit();
+  if (!empty) {
+    composer_->endOpenSyllable();  // a syllable typed last without a tone goes with it, as before punctuation
+    commit();
+  }
   if (!env_.fullWidth && !japanese_ && env_.settings->flag(Setting::kCjkSpacing) &&
       CjkSpaced(std::string(1, key), recentText_).starts_with(' ')) {
     insertText(" ");
@@ -1257,9 +1278,13 @@ void Controller::commit() {
   if (!composer_->isEmpty()) {
     // A pending reading alone commits nothing but still ends the composition.
     std::string text = kanaForm_.empty() ? composer_->text() : std::exchange(kanaForm_, "");
-    sendComposed(text);
-    learn(std::exchange(pendingLearn_, "") + text);
+    std::string sent = composedText(text);
+    std::string learning = std::exchange(pendingLearn_, "") + text;
+    rememberCommitted(sent);
     composer_->clear();
+    learn(learning);
+    insertText(sent);
+    if (isComposing()) return;
   } else if (listOpen) {
     client_.setComposition(Composition{});  // the list was all there was: nothing replaces it
   }
@@ -1280,9 +1305,13 @@ void Controller::commitText(const std::string& text) {
     // A synchronous host callback may have started the next composition or a phrase lookup.
     if (isComposing()) return;
   } else {
-    sendComposed(text);
-    learn(std::exchange(pendingLearn_, "") + text);
+    std::string sent = composedText(text);
+    std::string learning = std::exchange(pendingLearn_, "") + text;
+    rememberCommitted(sent);
     composer_->clear();
+    learn(learning);
+    insertText(sent);
+    if (isComposing()) return;
   }
   commit();
 }

@@ -1415,6 +1415,77 @@ int main(int argc, char** argv) {
   }
   settings.remove(Setting::kHalfWidthPunctuation);
 
+  // #134 \ 鍵輸入反斜線: off, \ types 、 whatever the layout; on, it types itself, on its own or after a composition,
+  // whichever key types punctuation and however wide the marks are.
+  for (int layout = 0; layout < 6; layout++) {
+    settings.set(Setting::kKeyboardLayout, layout);
+    for (int control = 0; control < 2; control++) {
+      for (int half = 0; half < 2; half++) {
+        settings.set(Setting::kControlPunctuation, control);
+        settings.set(Setting::kHalfWidthPunctuation, half);
+        size_t before = client.committed.size();
+        assert(controller.handleKey(Press("\\")) && client.marked.empty());
+        assert(client.committed.substr(before) == "、");
+        settings.set(Setting::kBackslashKey, 1);
+        before = client.committed.size();
+        assert(!controller.handleKey(Press("\\")) && client.marked.empty() && client.committed.size() == before);
+        settings.remove(Setting::kBackslashKey);
+      }
+    }
+  }
+  settings.remove(Setting::kKeyboardLayout);
+  settings.remove(Setting::kHalfWidthPunctuation);
+  settings.set(Setting::kBackslashKey, 1);
+  {
+    Type(controller, "rup ");
+    std::string word = client.marked;
+    size_t before = client.committed.size();
+    bool handled = controller.handleKey(Press("\\"));
+    assert(client.marked.empty() && client.committed.substr(before) == (handled ? word + "\\" : word));
+    controller.toggleFullWidth();
+    before = client.committed.size();
+    assert(controller.handleKey(Press("\\")) && client.committed.substr(before) == "＼");
+    controller.toggleFullWidth();
+  }
+  // An unfinished syllable goes with the composition before a key that types itself, as before punctuation.
+  settings.set(Setting::kAbbreviated, 0);
+  settings.set(Setting::kMixedInput, 0);
+  settings.set(Setting::kControlPunctuation, 1);
+  for (const KeyEvent& key : {Press("\\"), Shifted("<")}) {
+    Type(controller, "su");
+    size_t before = client.committed.size();
+    bool handled = controller.handleKey(key);
+    assert(client.marked.empty() && client.committed.substr(before) == (handled ? "你" + key.characters : "你"));
+  }
+  settings.remove(Setting::kMixedInput);
+  settings.set(Setting::kAbbreviated, 1);
+  // 日 keeps its own mark whatever the setting; a romanization's open syllable takes 、 with the setting off.
+  {
+    MemorySettings jpSettings;
+    jpSettings.set(Setting::kJapanese, 1);
+    Environment jpEnv = env;
+    jpEnv.settings = &jpSettings;
+    jpEnv.japanese = env.lm;
+    FakeClient jpClient;
+    Controller jp(jpEnv, jpClient);
+    assert(jp.setJapaneseMode(true));
+    auto typed = [&](int value) {
+      jpSettings.set(Setting::kBackslashKey, value);
+      jpClient.committed.clear();
+      bool handled = jp.handleKey(Press("\\"));
+      std::string text = jpClient.committed + jpClient.marked;
+      EscapeAll(jp, jpClient);
+      return std::pair(handled, text);
+    };
+    auto off = typed(0);
+    assert(off.first && typed(1) == off);
+  }
+  settings.remove(Setting::kBackslashKey);
+  settings.set(Setting::kKeyboardLayout, 5);
+  Type(controller, "ni");
+  assert(controller.handleKey(Press("\\")) && client.marked.empty() && HasSuffix(client.committed, "你、"));
+  settings.remove(Setting::kKeyboardLayout);
+
   auto sameAsShift = [&](auto setup, bool keepComposing = false) {
     settings.set(Setting::kControlPunctuation, 0);
     setup();
@@ -2444,6 +2515,10 @@ int main(int argc, char** argv) {
       assert(context.lookup("と-う-き-ょ-う", "東京").names & 2);
       assert(context.lookup("た-な-か", "田中").names & 1);
       assert(!context.lookup("り", "苦離").known);
+      Type(controller, "123-");  // its hyphen is one syllable to pick
+      assert(controller.handleKey(Special(ProjectKey::Key::kDown)) && controller.handleKey(Special(ProjectKey::Key::kReturn)));
+      assert(client.marked == "123-");
+      EscapeAll(controller, client);
       Type(controller, "100-0001");
       assert(controller.handleKey(complete) && client.marked == "東京都千代田区千代田");
       EscapeAll(controller, client);
@@ -3638,6 +3713,15 @@ int main(int argc, char** argv) {
     settings.remove(Setting::kKeyboardLayout);
   }
   settings.set(Setting::kAbbreviated, abbreviated);
+  // 許氏's dash is picked as the one syllable it is, though '-' joins those of a word's reading.
+  settings.set(Setting::kKeyboardLayout, 2);
+  Type(controller, "nef-");
+  const std::string dashed = client.marked;
+  assert(HasSuffix(dashed, "─"));
+  assert(controller.handleKey(Special(ProjectKey::Key::kDown)) && controller.handleKey(Special(ProjectKey::Key::kReturn)));
+  assert(client.marked == dashed);
+  EscapeAll(controller, client);
+  settings.remove(Setting::kKeyboardLayout);
 
   // 漢語拼音: letters then a tone digit, and the layout's punctuation (, for ，). In English mode
   // the tone digits keep the run, so Tab turns ni3hao3 into a composition as it does Zhuyin.
@@ -6271,6 +6355,245 @@ int main(int argc, char** argv) {
     assert(client.committed == chosen);
 
     settings.set(Setting::kKeyboardLayout, savedLayout);
+  }
+
+  // Issue #122: direct commits on Return (原樣送出) and plain Tab must not emit a redundant
+  // setComposition/showPanel redraw immediately before insertText, including when a deferred
+  // rerank settles on commit. Selection + Return (addSelectedWord) still refreshes normally.
+  {
+    std::string sentencePath = (TestRoot() / "ControllerTest-issue122-sentence.bin").string();
+    std::string phrasesPath = (TestRoot() / "ControllerTest-issue122-phrases.txt").string();
+    std::filesystem::remove(phrasesPath);
+    WriteSentenceModel(sentencePath, {"候", "選", "字", "自"}, "自");
+    auto favoring = std::make_shared<ProjectKey::SentenceModel>();
+    assert(favoring->load(sentencePath));
+
+    MemorySettings localSettings;
+    localSettings.set(Setting::kReturnAction, 0);
+    localSettings.set(Setting::kProofPreview, 2);
+    localSettings.set(Setting::kTypingCandidates, 0);
+    localSettings.set(Setting::kAbbreviated, 0);
+    localSettings.set(Setting::kOmitTones, 0);
+    localSettings.set(Setting::kMixedInput, 0);
+    localSettings.set(Setting::kCjkSpacing, 0);
+    localSettings.set(Setting::kInputWindow, 0);
+
+    Environment local;
+    local.settings = &localSettings;
+    local.lm = env.lm;
+    local.sentences = favoring;
+    local.userModel = ProjectKey::NewUserModel();
+    local.columnsSpannedBy = Span;
+    local.userPhrasesPath = phrasesPath;
+
+    // 1. Direct Return commits (complete sentence, pending reading with Abbreviated off/on, mid-composition caret).
+    {
+      FakeClient localClient;
+      Controller localCtrl(local, localClient);
+      localCtrl.setDeferredRerank(true);
+
+      Type(localCtrl, "ji3rup wu0 ");
+      int beforeDraws = localClient.draws;
+      assert(localCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
+      assert(localClient.committed == "我今天" && localClient.marked.empty());
+      assert(localClient.draws == beforeDraws);
+
+      for (int abbrev : {0, 1}) {
+        localSettings.set(Setting::kAbbreviated, abbrev);
+        localClient.committed.clear();
+        Type(localCtrl, "ji3rup");
+        beforeDraws = localClient.draws;
+        assert(localCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
+        assert(localClient.committed == "我ㄐㄧㄣ" && localClient.marked.empty());
+        assert(localClient.draws == beforeDraws);
+      }
+      localSettings.set(Setting::kAbbreviated, 0);
+
+      localClient.committed.clear();
+      Type(localCtrl, "ji3");
+      assert(localCtrl.handleKey(Special(ProjectKey::Key::kLeft)));
+      Type(localCtrl, "1");
+      beforeDraws = localClient.draws;
+      assert(localCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
+      assert(localClient.committed == "ㄅ我" && localClient.marked.empty());
+      assert(localClient.draws == beforeDraws);
+    }
+
+    // 2. Deferred sentence rerank settling on Return and plain Tab (synchronous and background).
+    for (auto key : {ProjectKey::Key::kReturn, ProjectKey::Key::kTab}) {
+      FakeClient syncClient;
+      Controller syncCtrl(local, syncClient);
+      syncCtrl.setDeferredRerank(true);
+      Type(syncCtrl, "c.4vm03y4");
+      assert(syncCtrl.refinePending());
+      int beforeDraws = syncClient.draws;
+      assert(syncCtrl.handleKey(Special(key)));
+      assert(syncClient.committed == "候選自" && syncClient.marked.empty());
+      assert(syncClient.draws == beforeDraws);
+    }
+    {
+      std::atomic<int> posts{0};
+      Environment background;
+      background.settings = &localSettings;
+      background.lm = env.lm;
+      background.sentences = favoring;
+      background.userModel = ProjectKey::NewUserModel();
+      background.columnsSpannedBy = Span;
+      background.refines->setPost([&] { posts++; });
+      for (auto key : {ProjectKey::Key::kReturn, ProjectKey::Key::kTab}) {
+        FakeClient bgClient;
+        Controller bgCtrl(background, bgClient);
+        bgCtrl.setDeferredRerank(true);
+        Type(bgCtrl, "c.4vm03y4");
+        assert(bgCtrl.refinePending());
+        bgCtrl.refine();  // queued in background, not delivered yet
+        int beforeDraws = bgClient.draws;
+        assert(bgCtrl.handleKey(Special(key)));
+        assert(bgClient.committed == "候選自" && bgClient.marked.empty());
+        assert(bgClient.draws == beforeDraws);
+        background.refines->waitIdle();
+        posts = 0;
+        background.refines->deliver();
+        assert(bgClient.marked.empty());
+      }
+    }
+
+    // 3. Shift+Left selection + Return still adds a user word and refreshes normally.
+    {
+      localSettings.set(Setting::kProofPreview, 0);
+      FakeClient selectClient;
+      Controller selectCtrl(local, selectClient);
+      KeyEvent leftSel = Special(ProjectKey::Key::kLeft);
+      leftSel.shift = true;
+      Type(selectCtrl, "vul3ru04");
+      assert(selectCtrl.handleKey(leftSel) && selectCtrl.handleKey(leftSel));
+      int beforeDraws = selectClient.draws;
+      assert(selectCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
+      assert(selectClient.committed.empty());
+      assert(selectClient.draws > beforeDraws);
+      assert(ReadFileText(phrasesPath).find("ㄒㄧㄠˇ-ㄐㄧㄢˋ\n") != std::string::npos);
+      EscapeAll(selectCtrl, selectClient);
+    }
+
+    // 4. Abbreviated + ReturnAction=0 + open syllable: showSymbols()'s walk drops the rerank,
+    //    so settleRefine() must run again before committing shownText() with zero redraws.
+    {
+      MemorySettings abbrevSettings;
+      abbrevSettings.set(Setting::kReturnAction, 0);
+      abbrevSettings.set(Setting::kProofPreview, 2);
+      abbrevSettings.set(Setting::kTypingCandidates, 0);
+      abbrevSettings.set(Setting::kAbbreviated, 1);
+      abbrevSettings.set(Setting::kOmitTones, 0);
+      abbrevSettings.set(Setting::kMixedInput, 0);
+      abbrevSettings.set(Setting::kCjkSpacing, 0);
+      abbrevSettings.set(Setting::kInputWindow, 0);
+
+      Environment syncEnv;
+      syncEnv.settings = &abbrevSettings;
+      syncEnv.lm = env.lm;
+      syncEnv.sentences = favoring;
+      syncEnv.userModel = ProjectKey::NewUserModel();
+      syncEnv.columnsSpannedBy = Span;
+      FakeClient syncClient;
+      Controller syncCtrl(syncEnv, syncClient);
+      syncCtrl.setDeferredRerank(true);
+      Type(syncCtrl, "c.4vm03y4ji");
+      syncCtrl.refine();
+      assert(syncClient.marked == "候選自ㄨㄛ");
+      int beforeDraws = syncClient.draws;
+      assert(syncCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
+      assert(syncClient.committed == "候選自ㄨㄛ" && syncClient.marked.empty());
+      assert(syncClient.draws == beforeDraws);
+
+      std::atomic<int> posts{0};
+      Environment bgEnv;
+      bgEnv.settings = &abbrevSettings;
+      bgEnv.lm = env.lm;
+      bgEnv.sentences = favoring;
+      bgEnv.userModel = ProjectKey::NewUserModel();
+      bgEnv.columnsSpannedBy = Span;
+      bgEnv.refines->setPost([&] { posts++; });
+      FakeClient bgClient;
+      Controller bgCtrl(bgEnv, bgClient);
+      bgCtrl.setDeferredRerank(true);
+      Type(bgCtrl, "c.4vm03y4ji");
+      bgCtrl.refine();
+      bgEnv.refines->waitIdle();
+      posts = 0;
+      bgEnv.refines->deliver();
+      assert(bgClient.marked == "候選自ㄨㄛ");
+      beforeDraws = bgClient.draws;
+      assert(bgCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
+      assert(bgClient.committed == "候選自ㄨㄛ" && bgClient.marked.empty());
+      assert(bgClient.draws == beforeDraws);
+    }
+
+    // 5. Re-entrant non-reviewable commit via handleKey(Return/Tab) must not double-insert.
+    {
+      enum class Reentry { Reset, Deactivate, TypeAgain };
+      for (auto key : {ProjectKey::Key::kReturn, ProjectKey::Key::kTab}) {
+        for (auto action : {Reentry::Reset, Reentry::Deactivate, Reentry::TypeAgain}) {
+          struct ReentrantClient : FakeClient {
+            Controller* input = nullptr;
+            Reentry action = Reentry::Reset;
+            int inserts = 0;
+            void insertText(const std::string& text) override {
+              FakeClient::insertText(text);
+              if (++inserts != 1) return;
+              if (action == Reentry::TypeAgain) Type(*input, "ji3");
+              else if (action == Reentry::Deactivate) input->deactivate();
+              else input->reset();
+            }
+          } host;
+          MemorySettings prefs;
+          prefs.set(Setting::kRememberChoices, 1);
+          prefs.set(Setting::kReturnAction, 0);
+          prefs.set(Setting::kProofPreview, 2);
+          prefs.set(Setting::kTypingCandidates, 0);
+          Environment reEnv;
+          reEnv.settings = &prefs;
+          reEnv.lm = env.lm;
+          reEnv.sentences = favoring;
+          reEnv.userModel = ProjectKey::NewUserModel();
+          reEnv.personal = std::make_shared<PersonalModel>();
+          reEnv.columnsSpannedBy = Span;
+          Controller input(reEnv, host);
+          host.input = &input;
+          host.action = action;
+          Type(input, "t/6g4");
+          assert(input.handleKey(Special(key)));
+          assert(host.inserts == 1 && !host.committed.empty());
+          assert(input.isComposing() == (action == Reentry::TypeAgain));
+          PersonalModel expected;
+          expected.learn(host.committed);
+          assert(!expected.empty() && reEnv.personal->counts() == expected.counts());
+        }
+      }
+    }
+
+    // 6. IBM + Abbreviated + MixedInput off: '/', '6', Space must not crash after clearPendingReading().
+    {
+      MemorySettings ibmSettings;
+      ibmSettings.set(Setting::kKeyboardLayout, 4);
+      ibmSettings.set(Setting::kAbbreviated, 1);
+      ibmSettings.set(Setting::kMixedInput, 0);
+      ibmSettings.set(Setting::kSpaceAction, 0);
+      Environment ibmEnv;
+      ibmEnv.settings = &ibmSettings;
+      ibmEnv.lm = env.lm;
+      ibmEnv.userModel = ProjectKey::NewUserModel();
+      ibmEnv.columnsSpannedBy = Span;
+      FakeClient ibmClient;
+      Controller ibmCtrl(ibmEnv, ibmClient);
+      Type(ibmCtrl, "/6");
+      ibmCtrl.handleKey(Special(ProjectKey::Key::kSpace));
+      assert(!ibmCtrl.isComposing() && ibmClient.marked.empty());
+    }
+
+    local.sentences.reset();
+    favoring.reset();
+    std::filesystem::remove(sentencePath);
+    std::filesystem::remove(phrasesPath);
   }
 
   std::printf("ControllerTest passed\n");

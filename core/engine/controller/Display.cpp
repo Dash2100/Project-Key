@@ -243,6 +243,41 @@ void Controller::spell(Composition& composition) const {
   }
 }
 
+std::string Controller::shownText() const {
+  if (composer_->isEmpty()) return {};
+  std::u16string marked;
+  size_t cursor = composer_->cursor();
+  uint32_t caret = 0;
+  bool showsWord = (choosing_ && !env_.candidatesAlwaysOpen) || (spec_.openWord && !japanese_);
+  std::u16string open = showsWord ? u"" : ToUtf16(composer_->shownReading());
+  for (const Segment& segment : composer_->segments()) {
+    std::u16string text = segment.reading == "_emoji_groups_alone" ? u"" : ToUtf16(segment.text);
+    if (japanese_ && !choosing_ && open.empty() && cursor > segment.start && cursor < segment.start + segment.length &&
+        text.size() != segment.length) {
+      std::string kana = segment.reading;
+      std::erase(kana, '-');
+      if (std::u16string shown = ToUtf16(kana); shown.size() == segment.length) {
+        text = std::move(shown);
+      }
+    }
+    uint32_t length = static_cast<uint32_t>(text.size());
+    size_t at = cursor - 1 - segment.start;
+    bool spliced = !open.empty() && cursor > segment.start && at < segment.length && length == segment.length;
+    if (cursor >= segment.start + segment.length) {
+      caret += length;
+    } else if (cursor > segment.start) {
+      caret += length == segment.length ? static_cast<uint32_t>(cursor - segment.start) : length;
+    }
+    if (spliced) {
+      text.replace(at, 1, open);
+      caret += static_cast<uint32_t>(open.size()) - 1;
+    }
+    marked += text;
+  }
+  marked.insert(caret, ToUtf16(composer_->pendingReading()));
+  return ToUtf8(marked);
+}
+
 void Controller::refresh() {
   rowSegment_.reset();
   if (composer_->isEmpty()) {
@@ -325,7 +360,6 @@ void Controller::refresh() {
   caret += static_cast<uint32_t>(reading.size());
   if (hasActive && activeStart >= caret - reading.size()) activeStart += static_cast<uint32_t>(reading.size());
   std::string markedText = ToUtf8(marked);
-  shown_ = markedText;
   bool selecting = false;
   uint32_t selStart = 0, selLength = 0;
   bool canAddWord = false;

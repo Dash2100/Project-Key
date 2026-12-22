@@ -281,6 +281,9 @@ public sealed partial class MainWindow : Window {
       HalfWidthPunctuationCard.Header = tr("半形標點");
       HalfWidthPunctuation.OffContent = tr("關閉");
       HalfWidthPunctuation.OnContent = tr("開啟");
+      BackslashKeyCard.Header = tr("\\ 鍵輸入反斜線");
+      BackslashKey.OffContent = tr("關閉");
+      BackslashKey.OnContent = tr("開啟");
       Localized95.Text = tr("表情符號");
       EmojiListCard.Header = tr("表情符號表");
       EmojiList.OffContent = tr("關閉");
@@ -481,6 +484,7 @@ public sealed partial class MainWindow : Window {
     Bind(FullWidthToggle, "FullWidthToggle");
     Bind(ControlPunctuation, "ControlPunctuation", 1);
     Bind(HalfWidthPunctuation, "HalfWidthPunctuation", false);
+    Bind(BackslashKey, "BackslashKey", false);
     Bind(ModePerApp, "ModePerApp", false);
     Bind(ShowModeOnFocus, "ShowModeOnFocus", true);
     Bind(ShowWidthFill, "ShowWidthFill", true);
@@ -549,7 +553,7 @@ public sealed partial class MainWindow : Window {
       if (Japanese.Items.Count > 0 && Japanese.ContainerFromIndex(0) is ComboBoxItem off) off.IsEnabled = chinese;
       ShiftToggleCard.IsEnabled = canShift;
       ShiftSideCard.IsEnabled = canShift && ShiftToggle.IsOn;
-      HalfWidthPunctuationCard.IsEnabled = CjkSpacingCard.IsEnabled = chinese;
+      HalfWidthPunctuationCard.IsEnabled = BackslashKeyCard.IsEnabled = CjkSpacingCard.IsEnabled = chinese;
       ZhuyinReconversionCard.IsEnabled = chinese;
       JapanesePrivateCard.Visibility = JapaneseTraditionalCard.Visibility = japaneseOn ? Visibility.Visible : Visibility.Collapsed;
       CapsLockToggleCard.Visibility = englishMode ? Visibility.Visible : Visibility.Collapsed;
@@ -908,6 +912,7 @@ public sealed partial class MainWindow : Window {
       ("SimplifiedToggle", 0),
       ("FullWidthToggle", 1),
       ("HalfWidthPunctuation", 0),
+      ("BackslashKey", 0),
       ("EmojiList", 0),
       ("EnglishToZhuyin", 1),
       ("ZhuyinToEnglish", 1),
@@ -2705,6 +2710,7 @@ internal static class InterfaceLanguage {
     ["全形時英數與符號打成全形"] = new[] { "全角时英数与符号打成全角", "Use full-width letters, numbers and symbols.", "英数字と記号を全角で入力します" },
     ["中文模式下搭配標點鍵輸入全形標點；選 Ctrl 時，Shift+標點鍵輸入半形"] = new[] { "中文模式下搭配标点键输入全角标点；选 Ctrl 时，Shift+标点键输入半角", "Hold this key for full-width punctuation. With Ctrl selected, Shift produces half-width punctuation.", "このキーで全角の句読点を入力します。Ctrl 選択時は Shift で半角になります" },
     ["半形標點"] = new[] { "半角标点", "Half-width punctuation", "半角の句読点" },
+    ["\\ 鍵輸入反斜線"] = new[] { "\\ 键输入反斜杠", "Type \\ with the \\ key", "\\ キーでバックスラッシュを入力" },
     ["用英文輸入 ji3，按 Tab 成「我」，開日文時 kitte 成「切手」"] = new[] { "用英语输入 ji3，按 Tab 成“我”，开日语时 kitte 成“切手”", "Type ji3 in English and press Tab for 我, or kitte for 切手 with Japanese enabled.", "英語で ji3 と入力し Tab で「我」に変換。日本語が有効なら kitte で「切手」に変換します" },
     ["中文或日文（羅馬字）模式打的 hello 按 Tab 成英文，注音也列入候選"] = new[] { "中文或日语（罗马字）模式打的 hello 按 Tab 成英语，注音也列入候选", "Press Tab to convert hello to English in Chinese or Romaji mode. Zhuyin is also offered.", "中国語・ローマ字モードで hello を Tab で英語に変換。注音も候補に表示します" },
     ["按住語音輸入鍵說話，放開後輸入；連按兩下則持續錄音"] = new[] { "按住语音输入键说话，放开后输入；连双击则持续录音", "Hold to speak and release to insert. Double-tap for continuous recording.", "押しながら話し、離すと入力します。連続録音は二度押しします" },

@@ -1693,7 +1693,7 @@ bool ZhuyinComposer::applyChoice(size_t start, const Candidate& candidate, const
                                  const std::string& correctedKeys) {
   const auto& value = candidate.value;
   auto displaced = segment.text;
-  size_t length = std::count(candidate.reading.begin(), candidate.reading.end(), kSeparator) + 1;
+  size_t length = SyllableCount(candidate.reading);
   std::string typed = grid_.readings()[start];
   for (size_t i = start + 1; i < start + length; i++) typed += grid_.readingSeparator() + grid_.readings()[i];
   Choice undo{start, length, {}, {}, {}};

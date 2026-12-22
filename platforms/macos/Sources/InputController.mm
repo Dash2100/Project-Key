@@ -774,7 +774,7 @@ void SyncCapsLock(bool leaving) {
 
 constexpr NSUInteger kContextLookbackLength = 64;
 constexpr CGFloat kDefaultLineHeightRatio = 1.2;
-constexpr NSRange kNoReplacementRange = {NSNotFound, NSNotFound};
+constexpr NSRange kNoReplacementRange = {NSNotFound, 0};
 NSString *const kITerm2BundleIdentifier = @"com.googlecode.iterm2";
 
 // Safe IMKTextInput IPC helpers: a faulty or out-of-sync client proxy must never throw an uncaught
