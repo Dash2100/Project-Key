@@ -99,6 +99,7 @@ bool Controller::loadJapanese(bool pairs) {
 }
 
 bool Controller::setJapaneseMode(bool japanese) {
+  finishReview(false);
   commit();
   if (japanese && !loadJapanese(/*pairs=*/true)) return false;
   env_.japaneseMode = japanese;
@@ -107,6 +108,7 @@ bool Controller::setJapaneseMode(bool japanese) {
 }
 
 void Controller::setMode(InputMode mode) {
+  finishReview(false);  // its candidates are for 中's keys
   endLookup();
   if (mode == InputMode::kJapanese && env_.settings->flag(Setting::kJapanese)) {
     env_.japaneseMode = loadJapanese(/*pairs=*/true);
@@ -210,6 +212,7 @@ void Controller::toggleSimplified() {
     commit();
     forgetEnglishRun();
   }
+  finishReview(false);
   syncEnglishMode();
   if (env_.appTraditional) env_.appTraditional = WritesSimplified(env_);
   else env_.settings->set(Setting::kTraditional, WritesSimplified(*env_.settings));

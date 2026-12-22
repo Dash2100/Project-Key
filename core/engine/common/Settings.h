@@ -93,6 +93,7 @@ enum class Setting {
   kHalfWidthPunctuation,  // 半形標點: in 中, a mark with a half-width form (HalfWidthPunctuation) goes into the composition in that form
   kBackslashKey,         // \ 鍵輸入反斜線: in 中, the \ key types itself; off, it types 、, as Apple's Zhuyin keyboard prints
   kCjkSpacing,           // 中英間加空格: what a composition sends in 中 has a space between Han and ASCII letters or digits (CjkSpaced)
+  kZhuyinReconversion,   // 送出後重選注音詞: Shift+Backspace right after a Zhuyin sentence is sent reselects a word of it (InPlaceReview)
   kAutomaticSpeech,     // 依輸入模式自動選擇: dictation listens with 台灣黑熊 in 中, Qwen3-ASR in 英 and 日; off, with the
                         // model kSpeechChinese, kSpeechEnglish or kSpeechJapanese names for the mode, in kSpeechModel's
                         // numbers. Either way, with one downloaded, with that one (ResolveSpeechModel)

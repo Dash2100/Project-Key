@@ -14,6 +14,7 @@
 #include <unordered_map>
 
 #include "controller/Controller.h"
+#include "controller/InPlaceReview.h"
 #include "KeyOdds.h"
 
 using ProjectKey::Key;
@@ -159,6 +160,7 @@ class ClientAdapter : public ProjectKey::Client {
  public:
   __weak PKKeyboardViewController *owner;
   std::string marked;  // the composition as last shown
+  ProjectKey::PanelContent panel;  // as last shown, for the review's (Controller::reviewing), which Controller::panel leaves out
   // While a key is handled, the compositions it goes through are held back and only the last is shown.
   bool deferring = false;
   std::optional<ProjectKey::Composition> pending;
@@ -174,7 +176,14 @@ class ClientAdapter : public ProjectKey::Client {
   }
 
   void show(const ProjectKey::Composition &composition) {
-    for (uint32_t i = 0; i < composition.replaceBefore; i++) [proxy() deleteBackward];
+    // Each deletes a whole character, of any number of UTF-16 units.
+    NSString *before = composition.replaceBefore ? proxy().documentContextBeforeInput : nil;
+    for (NSUInteger units = composition.replaceBefore, end = before.length; units > 0;) {
+      NSUInteger length = end ? [before rangeOfComposedCharacterSequenceAtIndex:end - 1].length : 1;
+      [proxy() deleteBackward];
+      end -= std::min(end, length);
+      units -= std::min(units, length);
+    }
     marked = composition.text;
     NSString *nsText = String(composition.text);
     NSUInteger caret = std::min<NSUInteger>(composition.caret, nsText.length);
@@ -205,11 +214,15 @@ class ClientAdapter : public ProjectKey::Client {
     [owner reloadCandidates];
   }
 
-  void showPanel(const ProjectKey::PanelContent &) override { [owner reloadCandidates]; }
+  void showPanel(const ProjectKey::PanelContent &content) override {
+    panel = content;
+    [owner reloadCandidates];
+  }
   void hidePanel() override { [owner reloadCandidates]; }
   void showIndicator(const std::string &) override {}
   void beep() override {}
   std::string textBeforeCaret() override { return Std(proxy().documentContextBeforeInput); }
+  bool hasSelection() const override { return owner.textDocumentProxy.selectedText.length > 0; }
 };
 
 ProjectKey::KeyEvent Press(const std::string &characters, Key key = Key::kCharacter, bool shift = false) {
@@ -219,6 +232,21 @@ ProjectKey::KeyEvent Press(const std::string &characters, Key key = Key::kCharac
   event.shift = shift;
   return event;
 }
+
+// The buttons of the bar while a word sent is reselected (InPlaceReview), and the hardware keys they stand for.
+struct ReviewTool {
+  NSString *symbol;
+  NSString *label;
+  Key key;
+  bool control;
+};
+
+const ReviewTool kReviewTools[] = {
+    {@"xmark", @"取消", Key::kEscape, false},
+    {@"chevron.left", @"上一個詞", Key::kLeft, true},
+    {@"chevron.right", @"下一個詞", Key::kRight, true},
+    {@"ellipsis", @"下一頁", Key::kPageDown, false},
+};
 
 // One key: what it shows, the Dachen key it sends, and what a long press types.
 struct KeySpec {
@@ -666,6 +694,7 @@ static UIFont *SymbolFont(NSString *symbol) {
 @implementation PKKeyboardViewController {
   std::unique_ptr<ClientAdapter> _client;
   std::unique_ptr<ProjectKey::Controller> _controller;
+  std::unique_ptr<ProjectKey::InPlaceReview> _review;
   UIScrollView *_bar, *_grid;
   UIView *_keys;  // masked while the grid unfolds over it
   UIButton *_expandKey;
@@ -728,6 +757,7 @@ static UIFont *SymbolFont(NSString *symbol) {
   _client = std::make_unique<ClientAdapter>();
   _client->owner = self;
   _controller = std::make_unique<ProjectKey::Controller>(SharedEnvironment(), *_client);
+  _review = std::make_unique<ProjectKey::InPlaceReview>(*_controller, *_client, *SharedEnvironment().settings);
   _controller->setJapaneseMode(false);  // a new keyboard starts in 中, whatever the shared environment last had
 
   _bar = [[UIScrollView alloc] init];
@@ -1158,12 +1188,14 @@ static KeyOdds &SharedKeyOdds() {
 
 - (void)send:(const ProjectKey::KeyEvent &)event {
   [self batch:^{
+    // The review's candidates are tapped here: the keys that number them on a keyboard type Zhuyin.
+    if (event.key == Key::kCharacter) self->_controller->finishReview(false);
     // The candidates are always open, so the keys act as when composing; Space alone pages them,
     // unless a syllable is still being typed, which Space gives tone 1.
     if (event.key != Key::kSpace || self->_controller->isTypingSyllable()) {
       for (int i = 0; i < 2 && [self choosing]; i++) self->_controller->handleKey(Press("", Key::kEscape));
     }
-    if (!self->_controller->handleKey(event)) {
+    if (!self->_review->handleKey(event)) {
       self->_client->flush();
       switch (event.key) {
         case Key::kSpace: [self.textDocumentProxy insertText:@" "]; break;
@@ -1218,10 +1250,14 @@ static KeyOdds &SharedKeyOdds() {
 
 // Space takes the candidate in the gray box, as a tap on it does; it gives tone 1 while a syllable is typed.
 - (void)typeSpace {
+  if (_controller->reviewing()) {
+    [self pressReview:Press("", Key::kReturn)];
+    return;
+  }
   if ([self choosing] && !_controller->isTypingSyllable()) {
     _expanded = NO;
     int index = static_cast<int>([self selectedCandidate]);
-    [self batch:^{ self->_controller->chooseAndCommit(index); }];
+    [self batch:^{ self->_review->chooseAndCommit(index); }];
     return;
   }
   [self send:Press(" ", Key::kSpace)];
@@ -1386,7 +1422,10 @@ static KeyOdds &SharedKeyOdds() {
   _bar.contentOffset = CGPointZero;
   const auto &panel = _controller->panel();
   BOOL choosing = [self choosing], idle = NO;
-  if (choosing) {
+  if (_controller->reviewReady()) [self addReviewButton];  // before the tools below
+  if (_controller->reviewing()) {
+    [self fillReviewBar];
+  } else if (choosing) {
     // The bar starts at the first candidate, even when the word as typed is further on.
     [self extendBarTo:2 * CGRectGetWidth(_bar.bounds) count:0];
   } else if (!_client->marked.empty()) {
@@ -1407,6 +1446,38 @@ static KeyOdds &SharedKeyOdds() {
   [self updateReturnKey];
 }
 
+// Reselects a word of the sentence just sent, while that can still be opened.
+- (void)addReviewButton {
+  UIButton *button = [self tool:nil title:@"重選" label:@"重選注音詞"];
+  [button addTarget:self action:@selector(openReview) forControlEvents:UIControlEventTouchUpInside];
+  [self addToBar:button];
+  __weak PKKeyboardViewController *weakSelf = self;
+  __weak UIButton *shown = button;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, ProjectKey::CommitReview::kOpenSeconds * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+    if (shown.superview) [weakSelf reloadCandidates];
+  });
+}
+
+- (void)fillReviewBar {
+  const auto &panel = _client->panel;
+  for (NSInteger i = 0; i < static_cast<NSInteger>(std::size(kReviewTools)); i++) {
+    const ReviewTool &tool = kReviewTools[i];
+    if (tool.key == Key::kPageDown) {  // after the candidates it turns the page of
+      for (size_t c = 0; c < panel.rows[0].size(); c++) {
+        UIButton *button = [self candidate:String(panel.rows[0][c]) selected:static_cast<int>(c) == panel.selection];
+        button.tag = kCandidateTag + static_cast<NSInteger>(c);
+        [button addTarget:self action:@selector(pickFromRow:) forControlEvents:UIControlEventTouchUpInside];
+        [self addToBar:button];
+      }
+      if (panel.pageLabel.empty()) break;
+    }
+    UIButton *button = [self tool:tool.symbol title:nil label:tool.label];
+    button.tag = i;
+    [button addTarget:self action:@selector(useReviewTool:) forControlEvents:UIControlEventTouchUpInside];
+    [self addToBar:button];
+  }
+}
+
 // With nothing typed, on every page: the panel's tools, a step quieter than candidates, and
 // hiding the keyboard in ⌄'s place.
 - (void)fillIdleBar {
@@ -1419,6 +1490,13 @@ static KeyOdds &SharedKeyOdds() {
 }
 
 - (UIButton *)tool:(NSString *)symbol title:(NSString *)title label:(NSString *)label page:(PanelPage)page {
+  UIButton *button = [self tool:symbol title:title label:label];
+  button.tag = static_cast<NSInteger>(page);
+  [button addTarget:self action:@selector(openPanel:) forControlEvents:UIControlEventTouchUpInside];
+  return button;
+}
+
+- (UIButton *)tool:(NSString *)symbol title:(NSString *)title label:(NSString *)label {
   UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
   if (symbol) {
     UIImageSymbolConfiguration *size = [UIImageSymbolConfiguration configurationWithPointSize:19];
@@ -1429,8 +1507,6 @@ static KeyOdds &SharedKeyOdds() {
   }
   button.accessibilityLabel = label;
   button.tintColor = UIColor.secondaryLabelColor;
-  button.tag = static_cast<NSInteger>(page);
-  [button addTarget:self action:@selector(openPanel:) forControlEvents:UIControlEventTouchUpInside];
   return button;
 }
 
@@ -1839,7 +1915,31 @@ static CGFloat ChipWidth(UIButton *button) {
   [self click];
   _expanded = NO;
   int index = static_cast<int>(button.tag - kCandidateTag);
-  [self batch:^{ self->_controller->chooseAndCommit(index); }];
+  [self batch:^{ self->_review->chooseAndCommit(index); }];
+}
+
+// A candidate of the word reselected.
+- (void)pickFromRow:(UIButton *)button {
+  [self click];
+  int index = static_cast<int>(button.tag - kCandidateTag);
+  [self batch:^{ self->_review->clickCandidate(0, index); }];
+}
+
+- (void)openReview {
+  [self click];
+  [self batch:^{ self->_review->open(); }];
+}
+
+- (void)useReviewTool:(UIButton *)button {
+  [self click];
+  const ReviewTool &tool = kReviewTools[button.tag];
+  ProjectKey::KeyEvent event = Press("", tool.key);
+  event.control = tool.control;
+  [self pressReview:event];
+}
+
+- (void)pressReview:(const ProjectKey::KeyEvent &)event {
+  [self batch:^{ self->_review->press(event); }];
 }
 
 - (void)toggleGrid {

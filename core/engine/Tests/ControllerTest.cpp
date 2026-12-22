@@ -38,6 +38,7 @@
 #include "controller/Controller.h"
 #include "engines/japanese/JapaneseComposer.h"
 #include "Mandarin/Mandarin.h"
+#include "controller/InPlaceReview.h"
 #include "controller/LearningStore.h"
 #include "controller/Typing.h"
 #include "model/LearningRecords.h"
@@ -662,6 +663,11 @@ int main(int argc, char** argv) {
     for (int i = 9; i <= 61; ++i) choices.add(std::to_string(i), "0");
     assert(choices.full());
     assert(choices.panel("a原b", 1, 3).pageLabel == "2/10");
+    assert(choices.handle(Special(ProjectKey::Key::kPageUp)) == Action::Update && choices.selected() == "1");
+    choices.handle(Special(ProjectKey::Key::kPageUp));
+    assert(choices.panel("a原b", 1, 3).pageLabel == "10/10");
+    choices.handle(Special(ProjectKey::Key::kPageDown));
+    assert(choices.selected() == "1");
   }
 
   for (auto key : {ProjectKey::Key::kReturn, ProjectKey::Key::kTab}) {
@@ -706,6 +712,162 @@ int main(int argc, char** argv) {
     assert(input.handleReviewableCommit(Special(key)) && !input.reviewText().empty());
     input.setPersonalEnabled(false);
     assert(input.reviewText().empty() && local.personal->counts() == expected.counts());
+  }
+
+  // The front ends that replace the text before the caret themselves.
+  {
+    struct EditorClient : FakeClient {
+      bool knows = true, selection = false;
+      uint32_t replaced = 0;
+      Controller* ends = nullptr;  // as an app that ends the session while it receives text
+      bool knowsTextBeforeCaret() const override { return knows; }
+      bool hasSelection() const override { return selection; }
+      void setComposition(const Composition& composition) override {
+        FakeClient::setComposition(composition);
+        if (composition.replaceBefore) replaced = composition.replaceBefore;
+      }
+      void insertText(const std::string& text) override {
+        FakeClient::insertText(text);
+        if (ends) ends->deactivate();
+      }
+    } host;
+    MemorySettings prefs;
+    Environment local = env;
+    local.personal = std::make_shared<PersonalModel>();
+    local.settings = &prefs;
+    Controller input(local, host);
+    ProjectKey::InPlaceReview review(input, host, prefs);
+    auto shortcut = Special(ProjectKey::Key::kBackspace);
+    shortcut.shift = true;
+    const auto enter = Special(ProjectKey::Key::kReturn);
+    auto send = [&](const std::string& keys) {
+      host.committed = "😀";  // the user's own text before it stays
+      for (char key : keys) assert(review.handleKey(Press(std::string(1, key))));
+      assert(review.handleKey(enter) && !input.isComposing());
+      return host.committed;
+    };
+
+    auto sent = send("t/6g4");
+    assert(!input.reviewReady() && !review.handleKey(shortcut) && host.committed == sent);  // off by default
+    prefs.set(Setting::kZhuyinReconversion, 1);
+
+    sent = send("t/6g4");
+    assert(input.reviewReady() && review.handleKey(shortcut) && input.reviewing() && host.panelVisible);
+    assert(review.handleKey(shortcut) && input.reviewing() && host.committed == sent);  // held down
+    auto chosen = host.panel.segments.at(1);
+    assert(review.handleKey(enter));
+    assert(host.committed != sent && host.committed == "😀" + chosen && !host.panelVisible && host.marked.empty());
+    assert(!review.handleKey(enter));  // the next one is the app's
+
+    // A word in the middle, by Option as by Control, and the text after it stays.
+    sent = send("t/6g4u4t/6g4");
+    assert(review.handleKey(shortcut));
+    const auto last = host.panel.segments.at(0);
+    for (bool option : {true, false}) {
+      auto left = Special(ProjectKey::Key::kLeft), right = Special(ProjectKey::Key::kRight);
+      (option ? left.alt : left.control) = (option ? right.alt : right.control) = true;
+#ifndef __APPLE__
+      if (option) {  // the app's own there
+        assert(!review.handleKey(left) && !input.reviewing() && host.committed == sent);
+        sent = send("t/6g4u4t/6g4");
+        assert(review.handleKey(shortcut));
+        continue;
+      }
+#endif
+      assert(review.handleKey(left) && host.panel.segments.at(0).size() < last.size());
+      while (host.panel.segments.at(0) != last) assert(review.handleKey(right));
+      if (!option) while (!host.panel.segments.at(0).empty()) assert(review.handleKey(left));
+    }
+    const auto tail = host.panel.segments.at(2);
+    chosen = host.panel.rows.at(0).at(1);
+    review.clickCandidate(0, 1);
+    assert(!tail.empty() && host.committed == "😀" + chosen + tail && !input.reviewing());
+
+    // Escape keeps the text. A key the review has no use for ends it and acts as ever.
+    sent = send("t/6g4");
+    assert(review.handleKey(shortcut) && review.handleKey(Special(ProjectKey::Key::kEscape)));
+    assert(host.committed == sent && !host.panelVisible && !review.handleKey(shortcut));
+    sent = send("t/6g4");
+    assert(review.handleKey(shortcut) && !review.handleKey(Special(ProjectKey::Key::kBackspace)));
+    assert(!host.panelVisible && host.committed == sent);
+
+    // The shortcut again, its Shift let go between, does not switch modes; a tap of Shift does, and ends the review.
+    sent = send("t/6g4");
+    for (int i = 0; i < 2; i++) {
+      input.handleShift(true);
+      assert(review.handleKey(shortcut));
+      input.handleShift(false);
+      assert(input.reviewing() && host.panelVisible && !local.englishMode);
+    }
+    input.handleShift(true);
+    input.handleShift(false);
+    assert(local.englishMode && !input.reviewing() && !host.panelVisible && host.committed == sent);
+    input.toggleMode();
+    assert(!local.englishMode);
+    sent = send("t/6g4");  // as the iOS keyboard switches 中 and 日
+    assert(review.handleKey(shortcut) && input.setJapaneseMode(false));
+    assert(!input.reviewing() && !host.panelVisible && host.committed == sent);
+
+    // The word is replaced whole, also by one that starts the same.
+    sent = send("ru.4g4");
+    assert(review.handleKey(shortcut));
+    const auto before = sent.substr(std::string("😀").size());
+    for (int i = 0; i < 60 && !host.panel.segments.at(1).starts_with(before.substr(0, 3)); i++) {
+      assert(review.handleKey(Special(ProjectKey::Key::kRight)));
+    }
+    assert(host.panel.segments.at(1) != before && host.panel.segments.at(1).starts_with(before.substr(0, 3)));
+    chosen = host.panel.segments.at(1);
+    assert(review.handleKey(enter) && host.committed == "😀" + chosen && host.replaced == ProjectKey::Utf16Length(before));
+
+    // Selected text is the app's to delete or replace.
+    sent = send("t/6g4");
+    host.selection = true;
+    assert(!review.handleKey(shortcut) && host.committed == sent);
+    host.selection = false;
+    sent = send("t/6g4");
+    assert(review.handleKey(shortcut));
+    host.selection = true;
+    review.clickCandidate(0, 0);
+    assert(host.committed == sent && !input.reviewing() && !host.panelVisible);
+    host.selection = false;
+
+    // Text that is no longer what was sent, or cannot be read, is left alone.
+    send("t/6g4");
+    host.committed += "x";
+    assert(!review.handleKey(shortcut) && host.committed.ends_with("x"));
+    sent = send("t/6g4");
+    assert(review.handleKey(shortcut));
+    host.committed += "x";
+    review.clickCandidate(0, 0);
+    assert(host.committed == sent + "x" && !host.panelVisible && !input.isComposing());
+    host.knows = false;
+    sent = send("t/6g4");
+    assert(!review.handleKey(shortcut) && host.committed == sent);
+    host.knows = true;
+
+    // The correction is learned though the app ends the session as it receives it.
+    send("t/6g4");
+    assert(review.handleKey(shortcut));
+    PersonalModel expected;
+    input.finishReview(false);
+    local.personal->clear();
+    send("t/6g4");
+    review.open();
+    chosen = host.panel.segments.at(1);
+    expected.learn(chosen);
+    host.ends = &input;
+    assert(review.handleKey(enter) && host.committed == "😀" + chosen);
+    assert(!expected.empty() && local.personal->counts() == expected.counts());
+    host.ends = nullptr;
+
+    // A touch screen's pick is kept for review as well; a click where there are no candidates ends it.
+    host.committed.clear();
+    for (char key : std::string("ji3")) assert(review.handleKey(Press(std::string(1, key))));
+    assert(review.handleKey(Special(ProjectKey::Key::kDown)) && !input.candidates().empty());
+    review.chooseAndCommit(0);
+    assert(!host.committed.empty() && input.reviewReady());
+    review.clickCandidate(0, 0);
+    assert(!input.reviewReady() && input.reviewText().empty());
   }
 
   {
@@ -6142,6 +6304,18 @@ int main(int argc, char** argv) {
     assert(typeAndReturn("agy") == "agy");
     assert(typeAndReturn("k9s") == "k9s");
     assert(typeAndReturn("ytdlp") == "yt-dlp");
+    // #144: with 簡拼, keys that are no word yet leave the candidates nothing to open on.
+    settings.set(Setting::kAbbreviated, 1);
+    for (const char* keys : {"3,", "6,", "3c"}) {
+      for (ProjectKey::Key key : {ProjectKey::Key::kRight, ProjectKey::Key::kSpace}) {
+        engCtrl.reset();
+        Type(engCtrl, keys);
+        engCtrl.handleKey(Special(key));
+        assert(!engClient.panelVisible);
+      }
+    }
+    engCtrl.reset();
+    settings.set(Setting::kAbbreviated, previousAbbreviated);
     assert(typeAndReturn("04ctrl") == "案Ctrl" || HasSuffix(typeAndReturn("04ctrl"), "Ctrl"));
     // Zhuyin syllables overlapping 2-letter acronyms stay Zhuyin.
     assert(typeAndReturn("vm ul4") == "需要");
@@ -6587,8 +6761,8 @@ int main(int argc, char** argv) {
       EscapeAll(selectCtrl, selectClient);
     }
 
-    // 4. Abbreviated + ReturnAction=0 + open syllable: showSymbols()'s walk drops the rerank,
-    //    so settleRefine() must run again before committing shownText() with zero redraws.
+    // 4. Abbreviated + ReturnAction=0 + open syllable: Return commits the text as shown, with zero redraws,
+    //    though the words before that syllable would be others without it.
     {
       MemorySettings abbrevSettings;
       abbrevSettings.set(Setting::kReturnAction, 0);
@@ -6638,6 +6812,20 @@ int main(int argc, char** argv) {
       assert(bgCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
       assert(bgClient.committed == "候選自ㄨㄛ" && bgClient.marked.empty());
       assert(bgClient.draws == beforeDraws);
+
+      Environment plainEnv;
+      plainEnv.settings = &abbrevSettings;
+      plainEnv.lm = env.lm;
+      plainEnv.userModel = ProjectKey::NewUserModel();
+      plainEnv.columnsSpannedBy = Span;
+      FakeClient plainClient;
+      Controller plainCtrl(plainEnv, plainClient);
+      Type(plainCtrl, "gp6a");  // 什麼 begun; ㄕㄣˊ alone is 神
+      assert(plainClient.marked == "什ㄇ");
+      beforeDraws = plainClient.draws;
+      assert(plainCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
+      assert(plainClient.committed == "什ㄇ" && plainClient.marked.empty());
+      assert(plainClient.draws == beforeDraws);
     }
 
     // 5. Re-entrant non-reviewable commit via handleKey(Return/Tab) must not double-insert.
