@@ -178,8 +178,7 @@ class FileReads {
 #if defined(__linux__) || defined(__APPLE__)
   static constexpr int kBlockBits = 7;  // 512 KiB per thread, shared by all model files
 #else
-  // 1 MiB per thread (256 blocks) on Windows: saves 3-4 MiB over 1024 blocks without the slowdown seen at 7 bits.
-  static constexpr int kBlockBits = 8;
+  static constexpr int kBlockBits = 9;  // 2 MiB per thread on Windows (512 blocks of 4 KiB)
 #endif
   static constexpr size_t kBlocks = size_t{1} << kBlockBits, kBlockSize = 4096;
   struct Block {
