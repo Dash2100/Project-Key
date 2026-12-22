@@ -68,6 +68,7 @@
 extern char** environ;
 #endif
 #include "controller/Controller.h"
+#include "controller/InPlaceReview.h"
 #include "DictationShortcut.h"
 #include "common/CaretTracker.h"
 #include "common/InputMenu.h"
@@ -205,6 +206,8 @@ FCITX_CONFIGURATION(
     fcitx::Option<bool> fuzzySounds{this, "FuzzySounds", "近似音", DefaultFlag(Setting::kFuzzySounds)};
     fcitx::Option<bool> mixedInput{this, "MixedInput", "中英混打", DefaultFlag(Setting::kMixedInput)};
     fcitx::Option<bool> cjkSpacing{this, "CjkSpacing", "中英間加空格", DefaultFlag(Setting::kCjkSpacing)};
+    fcitx::Option<bool> zhuyinReconversion{this, "ZhuyinReconversion", "送出後重選注音詞（Shift+Backspace）",
+                                           DefaultFlag(Setting::kZhuyinReconversion)};
     fcitx::Option<bool> emojiList{this, "EmojiList", "表情符號表", DefaultFlag(Setting::kEmojiList)};
     // ~, the engine's own (Setting::kEmojiList), or any other the settings record (Settings/Rows.h's RecordedKey).
     fcitx::Option<fcitx::Key, fcitx::KeyConstrain> emojiKey{
@@ -302,6 +305,7 @@ class ConfigSettings : public Settings {
       case Setting::kFuzzySounds: return *config_.fuzzySounds;
       case Setting::kMixedInput: return *config_.mixedInput;
       case Setting::kCjkSpacing: return *config_.cjkSpacing;
+      case Setting::kZhuyinReconversion: return *config_.zhuyinReconversion;
       // The engine opens the list on ~ itself; another key is KeyEvent::emojiList.
       case Setting::kEmojiList: return *config_.emojiList && *config_.emojiKey == fcitx::Key(FcitxKey_asciitilde);
       case Setting::kSelectionKeys: return static_cast<int>(*config_.selectionKeys);
@@ -487,7 +491,8 @@ class Session : public fcitx::InputContextProperty, public Client {
   void setComposition(const Composition& composition) override {
     // Zhuyin typed in 英 becomes the composition in place of what the app shows.
     if (composition.replaceBefore && ic_.capabilityFlags().test(fcitx::CapabilityFlag::SurroundingText)) {
-      ic_.deleteSurroundingText(-static_cast<int>(composition.replaceBefore), composition.replaceBefore);
+      int characters = charactersBeforeCaret(composition.replaceBefore);
+      ic_.deleteSurroundingText(-characters, characters);
     }
     if (composition.text.empty()) {
       clearPreedit();
@@ -716,6 +721,8 @@ class Session : public fcitx::InputContextProperty, public Client {
     return text.substr(start, end - start);
   }
 
+  bool hasSelection() const override { return ic_.surroundingText().anchor() != ic_.surroundingText().cursor(); }
+
   bool knowsTextBeforeCaret() const override {
     return ic_.capabilityFlags().test(fcitx::CapabilityFlag::SurroundingText) && ic_.surroundingText().isValid();
   }
@@ -730,6 +737,19 @@ class Session : public fcitx::InputContextProperty, public Client {
   }
 
  private:
+  // Fcitx5 counts characters, of which those outside the BMP take two UTF-16 units.
+  int charactersBeforeCaret(uint32_t units) {
+    const std::string before = textBeforeCaret();
+    int characters = 0;
+    for (size_t at = before.size(); units && at > 0;) {
+      const auto byte = static_cast<unsigned char>(before[--at]);
+      if ((byte & 0xC0) == 0x80) continue;
+      units -= std::min<uint32_t>(units, byte >= 0xF0 ? 2 : 1);
+      characters++;
+    }
+    return characters + static_cast<int>(units);
+  }
+
   fcitx::Rect panelAnchor() {
     auto rect = ic_.cursorRect();
     if (!tracking_) return rect;
@@ -792,7 +812,7 @@ class Session : public fcitx::InputContextProperty, public Client {
         : fcitx::CandidateWord(fcitx::Text(text)), session_(session), row_(row), index_(index) {}
     void select(fcitx::InputContext*) const override {
       Active active(session_);
-      session_->controller.clickCandidate(row_, index_);
+      session_->review.clickCandidate(row_, index_);
     }
 
    private:
@@ -810,6 +830,7 @@ class Session : public fcitx::InputContextProperty, public Client {
 
  public:
   Controller controller;  // after the members it calls back into
+  InPlaceReview review{controller, *this, *environment_.settings};
 };
 
 // Setting::kCheckForUpdates: GitHub's latest release, fetched by curl on a thread of its own so Fcitx5
@@ -1210,21 +1231,21 @@ class Engine : public fcitx::InputMethodEngineV2 {
         return;
       }
       if (click.kind == DesktopKeyboard::Hit::kCandidate) {
-        controller.clickCandidate(click.row, click.index);
+        session->review.clickCandidate(click.row, click.index);
         return;
       }
       const OskTapResult& tap = *click.tap;
       auto flags = ic->capabilityFlags();
       controller.setPersonalEnabled(!flags.test(fcitx::CapabilityFlag::Password) &&
                                     !flags.test(fcitx::CapabilityFlag::Sensitive));
-      if (tap.hasKeyEvent && controller.handleKey(tap.keyEvent)) {
+      if (tap.hasKeyEvent && session->review.handleKey(tap.keyEvent)) {
         if (controller.refinePending()) controller.refine();
       } else if (tap.hasKeyEvent && tap.keyEvent.key == Key::kBackspace) {
         fcitx::Key back(FcitxKey_BackSpace);
         ic->forwardKey(back);
         ic->forwardKey(back, true);
       } else if (!tap.directText.empty()) {
-        if (controller.isComposing()) controller.deactivate();
+        if (controller.isComposing() || controller.reviewing()) controller.deactivate();
         ic->commitString(tap.directText);
       }
     };
@@ -1234,7 +1255,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
       if (hit.kind == Metrics::PanelHit::kChevron) {
         session->controller.toggleGrid();
       } else {
-        session->controller.clickCandidate(hit.row, hit.index);
+        session->review.clickCandidate(hit.row, hit.index);
       }
     };
     panel_.scrolled = [this](fcitx::InputContext& ic, int rows) {
@@ -1414,7 +1435,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
         if (key.code() >= 10 && key.code() <= 18) k.digitKey = static_cast<char>('1' + key.code() - 10);
         break;
     }
-    if (controller.handleKey(k)) event.filterAndAccept();
+    if (session->review.handleKey(k)) event.filterAndAccept();
     // The key's preedit has gone to the app: now the sentence model reads the composition (Controller::refine).
     if (controller.refinePending()) {
       refined_ = instance_->eventLoop().addDeferEvent([this, ic = event.inputContext()->watch()](fcitx::EventSource*) {
