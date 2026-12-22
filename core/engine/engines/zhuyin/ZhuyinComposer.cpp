@@ -2843,11 +2843,12 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk, bool ending) {
       if (edge.kind != EdgeKind::kZhuyin && edge.kind != EdgeKind::kZhuyinPhrase) continue;
       if (edge.toned && isToneKey(rawKeys[edge.to - 1])) domainStart = edge.to;
     }
-    auto offerBest = [&](bool offerOnly) {
+    auto offerBest = [&](bool offerOnly, bool onlyNumbers = false) {
       double bestRuScore = kNegInf;
       const Edge* bestRu = nullptr;
       for (const Edge& e : edges) {
         if ((e.kind != EdgeKind::kMixed && e.kind != EdgeKind::kEnglish && e.kind != EdgeKind::kNumber) || e.to != N) continue;
+        if (onlyNumbers && e.kind != EdgeKind::kNumber) continue;
         if (e.offerOnly != offerOnly || !slotAtKey.count(e.from)) continue;
         // A standalone suffix can consist entirely of one unfinished reading (.io).
         if (offerOnly && slot <= slotAtKey[e.from] && !openAtEnd && (slot || pendingKeys_.empty())) continue;
@@ -2872,7 +2873,9 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk, bool ending) {
         }
       }
     };
+    bool endsZhuyin = bestEdges.back().kind == EdgeKind::kZhuyin || bestEdges.back().kind == EdgeKind::kZhuyinPhrase;
     if (!hasMixedEdge) offerBest(false);
+    else if (endsZhuyin) offerBest(false, /*onlyNumbers=*/true);  // 2026年大, whose 大 may be 284
     offerBest(true);
   }
 

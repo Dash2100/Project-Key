@@ -6194,23 +6194,25 @@ int main(int argc, char** argv) {
       assert(typeAndReturn("3.14") == "3.14");  // a number, not a domain
       if (mode == 1) {
         // 大, whose keys are a number too, offers it after its homophones.
-        pickOffer("284", "");
-        assert(engCtrl.handleKey(Special(ProjectKey::Key::kDown)));
-        const auto& rows = engClient.panel.rows;
-        assert(rows[0][0] == "大" && std::any_of(rows.begin() + 1, rows.end(), [](const auto& row) { return Contains(Joined(row), "284"); }));
-        // Picked, it is still a number to edit.
-        for (size_t r = 1; r < rows.size(); r++) {
-          auto at = std::find(rows[r].begin(), rows[r].end(), "284");
-          if (at == rows[r].end()) continue;
-          engCtrl.clickCandidate(static_cast<int>(r), static_cast<int>(at - rows[r].begin()));
-          break;
+        for (std::string before : {"", "2026年"}) {
+          pickOffer(before.empty() ? "284" : "2026su06284", "");
+          assert(engCtrl.handleKey(Special(ProjectKey::Key::kDown)));
+          const auto& rows = engClient.panel.rows;
+          assert(rows[0][0] == "大" && std::any_of(rows.begin() + 1, rows.end(), [](const auto& row) { return Contains(Joined(row), "284"); }));
+          // Picked, it is still a number to edit.
+          for (size_t r = 1; r < rows.size(); r++) {
+            auto at = std::find(rows[r].begin(), rows[r].end(), "284");
+            if (at == rows[r].end()) continue;
+            engCtrl.clickCandidate(static_cast<int>(r), static_cast<int>(at - rows[r].begin()));
+            break;
+          }
+          assert(engClient.marked == before + "284");
+          Type(engCtrl, "6");
+          assert(engClient.marked == before + "2846");
+          assert(engCtrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+          assert(engCtrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+          assert(engClient.marked == before + "28");
         }
-        assert(engClient.marked == "284");
-        Type(engCtrl, "6");
-        assert(engClient.marked == "2846");
-        assert(engCtrl.handleKey(Special(ProjectKey::Key::kBackspace)));
-        assert(engCtrl.handleKey(Special(ProjectKey::Key::kBackspace)));
-        assert(engClient.marked == "28");
       }
       // Without tones, keys that are Zhuyin syllables all through stay Zhuyin (g.hk is 手冊), one-key
       // syllables and one running past the domain included, and the domain is a candidate.
