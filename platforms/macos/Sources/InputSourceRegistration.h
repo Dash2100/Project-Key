@@ -2,6 +2,7 @@
 #pragma once
 
 #import <AppKit/AppKit.h>
+#import <ApplicationServices/ApplicationServices.h>
 #import <Carbon/Carbon.h>
 #import <Foundation/Foundation.h>
 
@@ -9,6 +10,7 @@
 #include <signal.h>
 #include <stdio.h>
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -20,6 +22,18 @@ constexpr int kKeyboardSettingsGracePolls = 5;
 constexpr int kKeyboardSettingsSigtermPolls = 10;
 constexpr int kKeyboardSettingsForcePolls = 5;
 constexpr NSTimeInterval kKeyboardSettingsTerminatePollIntervalSec = 0.1;
+
+// HIToolbox stores the menu-bar UI order of enabled input sources in an in-memory pasteboard inside
+// /usr/libexec/pboard. During a pkg upgrade, installd's atomic shove briefly removes the old bundle
+// before moving the new one in; if imklaunchagent rebuilds IntlDataCache during that window, it
+// calls TSMDisableInputSource without com.apple.private.security.storage.inputsources, leaving disk
+// prefs intact while overwriting this pasteboard without Project Key.
+inline CFStringRef UIOrderPasteboardName() { return CFSTR("AppleInputSourcesInUIOrderPasteboard"); }
+inline CFStringRef UIOrderPasteboardFlavor() { return CFSTR("AppleInputSourcesInUIOrderFlavor"); }
+inline CFStringRef EnabledInputSourcesToolboxNotification() {
+  return CFSTR("AppleEnabledInputSourcesChangedNotification");
+}
+inline NSString *UIOrderEntryBundleIDKey() { return @"Bundle ID"; }
 
 namespace detail {
 
@@ -51,7 +65,138 @@ inline bool WaitForAppsToTerminate(NSArray<NSRunningApplication *> *apps, int ma
   return true;
 }
 
+// Checks whether the parent input method bundle is enabled in TIS preferences. Only the parent
+// input method ID reflects user enablement; its Bopomofo mode reports enabled before being added.
+inline bool IsBundleInputSourceEnabled(NSString *bundleID) {
+  if (!bundleID.length) return false;
+  NSDictionary *filter = @{(__bridge NSString *)kTISPropertyInputSourceID : bundleID};
+  CFArrayRef list = TISCreateInputSourceList((__bridge CFDictionaryRef)filter, true);
+  if (!list) return false;
+  bool enabled = false;
+  CFIndex count = CFArrayGetCount(list);
+  for (CFIndex i = 0; i < count; ++i) {
+    TISInputSourceRef source = (TISInputSourceRef)CFArrayGetValueAtIndex(list, i);
+    CFBooleanRef flag =
+        (CFBooleanRef)TISGetInputSourceProperty(source, kTISPropertyInputSourceIsEnabled);
+    if (flag && CFBooleanGetValue(flag)) {
+      enabled = true;
+      break;
+    }
+  }
+  CFRelease(list);
+  return enabled;
+}
+
 }  // namespace detail
+
+inline bool UIOrderPasteboardArrayContainsBundleID(NSArray *entries, NSString *bundleID) {
+  if (![entries isKindOfClass:NSArray.class] || !bundleID.length) return false;
+  NSString *bundleKey = UIOrderEntryBundleIDKey();
+  for (id item in entries) {
+    if (![item isKindOfClass:NSDictionary.class]) continue;
+    id entryBundleID = [(NSDictionary *)item objectForKey:bundleKey];
+    if ([entryBundleID isKindOfClass:NSString.class] &&
+        [(NSString *)entryBundleID isEqualToString:bundleID]) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Reads a HIToolbox UI-order pasteboard and checks whether its array includes bundleID. Sets
+// hasValidArray to true only when the flavor deserializes to a CFArray (i.e. not cleared/sentinel).
+inline bool UIOrderPasteboardContainsBundleID(CFStringRef pasteboardName, NSString *bundleID,
+                                              bool *hasValidArray) {
+  if (hasValidArray) *hasValidArray = false;
+  if (!pasteboardName || !bundleID.length) return false;
+
+  PasteboardRef pasteboard = nullptr;
+  if (PasteboardCreate(pasteboardName, &pasteboard) != noErr || !pasteboard) return false;
+
+  PasteboardSynchronize(pasteboard);
+  ItemCount itemCount = 0;
+  if (PasteboardGetItemCount(pasteboard, &itemCount) != noErr) {
+    CFRelease(pasteboard);
+    return false;
+  }
+
+  bool found = false;
+  CFStringRef flavor = UIOrderPasteboardFlavor();
+  for (ItemCount i = 1; i <= itemCount; ++i) {
+    PasteboardItemID itemID = nullptr;
+    if (PasteboardGetItemIdentifier(pasteboard, static_cast<CFIndex>(i), &itemID) != noErr) {
+      continue;
+    }
+    CFDataRef rawData = nullptr;
+    if (PasteboardCopyItemFlavorData(pasteboard, itemID, flavor, &rawData) != noErr || !rawData) {
+      continue;
+    }
+    id plist = [NSPropertyListSerialization propertyListWithData:(__bridge NSData *)rawData
+                                                         options:NSPropertyListImmutable
+                                                          format:nullptr
+                                                           error:nullptr];
+    CFRelease(rawData);
+    if ([plist isKindOfClass:NSArray.class]) {
+      if (hasValidArray) *hasValidArray = true;
+      found = UIOrderPasteboardArrayContainsBundleID((NSArray *)plist, bundleID);
+      break;
+    }
+  }
+
+  CFRelease(pasteboard);
+  return found;
+}
+
+// Clears a HIToolbox UI-order pasteboard so the next reader
+// (_TSMCopySelectableInputSourcesInUIOrder) receives a missing-flavor error and rebuilds the
+// pasteboard via UpdatePBInputSourcesInUIOrder from disk preferences and IntlDataCache.
+inline bool InvalidateUIOrderPasteboard(CFStringRef pasteboardName) {
+  if (!pasteboardName) return false;
+
+  PasteboardRef pasteboard = nullptr;
+  if (PasteboardCreate(pasteboardName, &pasteboard) != noErr || !pasteboard) return false;
+  OSStatus status = PasteboardClear(pasteboard);
+  CFRelease(pasteboard);
+  return status == noErr;
+}
+
+// Notifies running HIToolbox clients (TextInputMenuAgent, imklaunchagent, TextInputSwitcher, apps)
+// to drop their in-process enabled-source caches and refresh the input menu from disk preferences.
+inline void NotifyEnabledInputSourcesChanged() {
+  CFNotificationCenterRef center = CFNotificationCenterGetDistributedCenter();
+  if (!center) return;
+  CFNotificationCenterPostNotification(center, EnabledInputSourcesToolboxNotification(), nullptr,
+                                       nullptr, true);
+  CFNotificationCenterPostNotification(center, kTISNotifyEnabledKeyboardInputSourcesChanged,
+                                       nullptr, nullptr, true);
+}
+
+// Repairs a poisoned UI-order pasteboard and notifies running HIToolbox clients whenever the bundle
+// is enabled. Always notifying when enabled ensures agents holding a stale in-process UI-order
+// array drop it even if the pasteboard was already empty, invalidated, or rebuilt by another
+// process. Returns true when the pasteboard itself was invalidated.
+inline bool RepairUIOrderPasteboardIn(CFStringRef pasteboardName, NSString *bundleID,
+                                      bool isEnabled, const std::function<void()> &notify) {
+  if (!isEnabled || !pasteboardName || !bundleID.length) return false;
+
+  bool hasValidArray = false;
+  bool present = UIOrderPasteboardContainsBundleID(pasteboardName, bundleID, &hasValidArray);
+  bool invalidated = false;
+  if (hasValidArray && !present) {
+    invalidated = InvalidateUIOrderPasteboard(pasteboardName);
+    if (!invalidated) {
+      fprintf(stderr, "ProjectKeyRegister: failed to clear poisoned UI-order pasteboard.\n");
+    }
+  }
+  if (notify) notify();
+  return invalidated;
+}
+
+inline bool RepairUIOrderPasteboardIfNeeded(NSString *bundleID) {
+  return RepairUIOrderPasteboardIn(UIOrderPasteboardName(), bundleID,
+                                   detail::IsBundleInputSourceEnabled(bundleID),
+                                   NotifyEnabledInputSourcesChanged);
+}
 
 // Bundle ID, resolved bundle path, and visible input mode IDs that must appear in a sandboxed
 // app's TIS cache index.
@@ -111,10 +256,11 @@ inline bool TerminateKeyboardSettingsExtension() {
   return true;
 }
 
-// Registers the bundle with TIS and invalidates stale per-app sandboxed HIToolbox caches that
-// predate Project Key so sandboxed apps (including KeyboardSettings.appex and App Store apps)
-// rebuild their index on next launch. Must run outside App Sandbox to refresh global and peer
-// caches under DARWIN_USER_CACHE_DIR.
+// Registers the bundle with TIS, invalidates stale per-app sandboxed HIToolbox caches that predate
+// Project Key so sandboxed apps (including KeyboardSettings.appex and App Store apps) rebuild their
+// index on next launch, and repairs AppleInputSourcesInUIOrderPasteboard if imklaunchagent stripped
+// Project Key during an atomic upgrade shove (Issue #120). Must run outside App Sandbox to refresh
+// global and peer caches under DARWIN_USER_CACHE_DIR.
 inline OSStatus RegisterInputSourceAndRefreshCaches(NSBundle *fallbackBundle, NSURL *bundleURL) {
   OSStatus status = TISRegisterInputSource((__bridge CFURLRef)bundleURL);
   if (status != noErr) return status;
@@ -135,6 +281,8 @@ inline OSStatus RegisterInputSourceAndRefreshCaches(NSBundle *fallbackBundle, NS
     fprintf(stderr,
             "ProjectKeyRegister: KeyboardSettings cache remains stale and could not be cleared.\n");
   }
+
+  RepairUIOrderPasteboardIfNeeded(target.bundleIdentifier);
   return noErr;
 }
 

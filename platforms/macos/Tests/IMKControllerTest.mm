@@ -11,6 +11,7 @@
 #import "../Sources/SettingsWindow.h"
 
 #include "../Sources/DiagLog.h"
+#include "../Sources/InputSourceRegistration.h"
 #include "../Sources/IntlDataCache.h"
 #include "common/InputMenu.h"
 #include <cassert>
@@ -1461,6 +1462,87 @@ int main() {
       std::error_code ec;
       fs::remove_all(root, ec);
       fs::remove_all(extDir, ec);
+    }
+    // UI-order pasteboard detection, invalidation, and repair (Issue #120): tested against an
+    // isolated private pasteboard name so the live AppleInputSourcesInUIOrderPasteboard is never
+    // touched.
+    {
+      NSString *bundleID = @"org.projectkey.inputmethod.ProjectKey";
+      NSDictionary *abcEntry = @{
+        @"InputSourceKind" : @"Keyboard Layout",
+        @"KeyboardLayout ID" : @252,
+        @"KeyboardLayout Name" : @"ABC",
+      };
+      NSDictionary *pkEntry = @{
+        @"Bundle ID" : bundleID,
+        @"Input Mode" : @"org.projectkey.inputmethod.ProjectKey.Bopomofo",
+        @"InputSourceKind" : @"Input Mode",
+      };
+      assert(ProjectKey::UIOrderPasteboardArrayContainsBundleID(@[ abcEntry, pkEntry ], bundleID));
+      assert(!ProjectKey::UIOrderPasteboardArrayContainsBundleID(@[ abcEntry ], bundleID));
+      assert(!ProjectKey::UIOrderPasteboardArrayContainsBundleID(@[], bundleID));
+      assert(!ProjectKey::UIOrderPasteboardArrayContainsBundleID(nil, bundleID));
+      assert(!ProjectKey::UIOrderPasteboardArrayContainsBundleID(@[ pkEntry ], @""));
+
+      NSString *testPBNameStr =
+          [NSString stringWithFormat:@"org.projectkey.test.UIOrderPasteboard.%d", (int)getpid()];
+      CFStringRef testPBName = (__bridge CFStringRef)testPBNameStr;
+      PasteboardRef testPB = nullptr;
+      assert(PasteboardCreate(testPBName, &testPB) == noErr && testPB != nullptr);
+      PasteboardItemID testItemID = reinterpret_cast<PasteboardItemID>(static_cast<uintptr_t>(0x4b62644d));
+
+      auto writePlist = [&](id plistObj) {
+        assert(PasteboardClear(testPB) == noErr);
+        NSError *plistErr = nil;
+        NSData *data = [NSPropertyListSerialization dataWithPropertyList:plistObj
+                                                                  format:NSPropertyListBinaryFormat_v1_0
+                                                                 options:0
+                                                                   error:&plistErr];
+        assert(data != nil && plistErr == nil);
+        assert(PasteboardPutItemFlavor(testPB, testItemID, ProjectKey::UIOrderPasteboardFlavor(),
+                                       (__bridge CFDataRef)data, kPasteboardFlavorNoFlags) == noErr);
+      };
+
+      // 1. Fresh install (not enabled): never clears pasteboard or posts notifications.
+      writePlist(@[ abcEntry ]);
+      int notifyCount = 0;
+      auto recordNotify = [&]() { ++notifyCount; };
+      assert(!ProjectKey::RepairUIOrderPasteboardIn(testPBName, bundleID, false, recordNotify));
+      assert(notifyCount == 0);
+      bool hasValidArray = false;
+      assert(!ProjectKey::UIOrderPasteboardContainsBundleID(testPBName, bundleID, &hasValidArray));
+      assert(hasValidArray);
+
+      // 2. Poisoned pasteboard (enabled, only ABC): clears pasteboard and notifies.
+      assert(ProjectKey::RepairUIOrderPasteboardIn(testPBName, bundleID, true, recordNotify));
+      assert(notifyCount == 1);
+      hasValidArray = true;
+      assert(!ProjectKey::UIOrderPasteboardContainsBundleID(testPBName, bundleID, &hasValidArray));
+      assert(!hasValidArray);
+      PasteboardSynchronize(testPB);
+      ItemCount count = 0;
+      assert(PasteboardGetItemCount(testPB, &count) == noErr && count == 0);
+
+      // 3. Empty pasteboard + enabled: no pasteboard clear needed, still notifies stale agents.
+      assert(!ProjectKey::RepairUIOrderPasteboardIn(testPBName, bundleID, true, recordNotify));
+      assert(notifyCount == 2);
+
+      // 4. Non-array sentinel (0) + enabled: no pasteboard clear needed, still notifies stale agents.
+      writePlist(@0);
+      assert(!ProjectKey::RepairUIOrderPasteboardIn(testPBName, bundleID, true, recordNotify));
+      assert(notifyCount == 3);
+
+      // 5. Healthy pasteboard (ABC + Project Key) + enabled: keeps pasteboard intact, still notifies
+      //    so any agent with a stale in-process UI-order cache reloads.
+      writePlist(@[ abcEntry, pkEntry ]);
+      assert(!ProjectKey::RepairUIOrderPasteboardIn(testPBName, bundleID, true, recordNotify));
+      assert(notifyCount == 4);
+      hasValidArray = false;
+      assert(ProjectKey::UIOrderPasteboardContainsBundleID(testPBName, bundleID, &hasValidArray));
+      assert(hasValidArray);
+
+      PasteboardClear(testPB);
+      CFRelease(testPB);
     }
     std::printf("IMKControllerTest passed\n");
   }

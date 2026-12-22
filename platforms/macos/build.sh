@@ -138,7 +138,7 @@ cp -R "$SETTINGS" "$APP/Contents/Helpers/"
 # Signed with Hardened Runtime (when $SIGN carries it) and without App Sandbox entitlements.
 # shellcheck disable=SC2086
 c++ $CXXFLAGS -fobjc-arc -ISources Sources/RegisterHelper/main.mm \
-  -framework AppKit -framework Carbon -framework Foundation -o "$APP/Contents/Helpers/ProjectKeyRegister"
+  -framework AppKit -framework ApplicationServices -framework Carbon -framework Foundation -o "$APP/Contents/Helpers/ProjectKeyRegister"
 # shellcheck disable=SC2086
 codesign --force $SIGN "$APP/Contents/Helpers/ProjectKeyRegister"
 echo "built $APP/Contents/Helpers/ProjectKeyRegister"
