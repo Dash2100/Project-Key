@@ -6523,6 +6523,16 @@ int main(int argc, char** argv) {
         }
         Type(engCtrl, "bp6");
         assert(engClient.marked == "20億元人");  // the number stays one as typing goes on
+        // A word the user excluded is not offered here either.
+        std::string excluded = (TestRoot() / "exclude.txt").string();
+        std::ofstream(excluded) << "億 ㄧˋ\n";
+        engEnv.lm->loadUserPhrases("", excluded);
+        engCtrl.reset();
+        Type(engCtrl, "10u4");
+        assert(engCtrl.handleKey(Special(ProjectKey::Key::kDown)));
+        assert(!Contains(Joined(engCtrl.candidates()), "億"));
+        engEnv.lm->loadUserPhrases("", "");
+        std::filesystem::remove(excluded);
         // Before more text, from the list where the cursor is.
         engCtrl.reset();
         Type(engCtrl, "ej/410u4m06");
