@@ -1188,6 +1188,9 @@ class ClientAdapter : public ProjectKey::Client {
               }
             }
             if (exact) {
+              // Through IMK the rectangle sits one line too high: its bottom edge is the top of
+              // the text, as TextEdit and Script Editor show against attributesForCharacterIndex.
+              rect.origin.y -= NSHeight(rect);
               if (textSize) *textSize = NSHeight(rect) / kDefaultLineHeightRatio;
               lastLine_ = rect;
               return rect;

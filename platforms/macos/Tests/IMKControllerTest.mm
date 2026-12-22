@@ -88,7 +88,10 @@
 }
 - (NSRect)firstRectForCharacterRange:(NSRange)range actualRange:(NSRangePointer)actual {
   if (actual) *actual = range;
-  return _documentRect(range);
+  // Like native views seen through IMK, report the line one line height too high.
+  NSRect rect = _documentRect(range);
+  rect.origin.y += NSHeight(rect);
+  return rect;
 }
 - (NSDictionary *)attributesForCharacterIndex:(NSUInteger)index lineHeightRectangle:(NSRect *)rect {
   if (_throwOnLineRect) [NSException raise:NSGenericException format:@"simulated lineRect failure"];
