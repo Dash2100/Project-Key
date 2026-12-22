@@ -5,6 +5,7 @@
 // (日's kana keys, Zhuyin's inline English, 拼音's spellings) stays on that engine.
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <functional>
 #include <memory>
@@ -23,6 +24,11 @@ class IComposer {
  public:
   using Profile = DecodeProfile;
   static constexpr char kAnyTone = LatticeDecoder::kAnyTone;
+
+  // The syllables of a candidate's reading: '-' joins them, but is the key itself in a mark's (_literal_-).
+  static size_t SyllableCount(const std::string& reading) {
+    return reading.starts_with('_') ? 1 : static_cast<size_t>(std::count(reading.begin(), reading.end(), '-')) + 1;
+  }
 
   enum class KeyResult { kHandled, kInvalid };
 
