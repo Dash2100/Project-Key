@@ -848,6 +848,8 @@ class ClientAdapter : public ProjectKey::Client {
   // while a page that rewrites the field moves it to the end.
   bool caretBeforeLoneSymbol = false;
   bool replaceAfterCaret = false;
+  // Where the page left a lost composition as plain text, for the key that takes it back.
+  NSRange lostMark = kNoReplacementRange;
 
   void setClient(id nextClient) {
     if (nextClient != client) {
@@ -884,10 +886,10 @@ class ClientAdapter : public ProjectKey::Client {
       if (text.empty()) {
         // Ending a pending-reading-only composition with setMarkedText:@"" avoids leaving stale
         // marked-text state in AppKit/SwiftUI/launcher fields that mishandle empty insertText:.
-        [client setMarkedText:@"" selectionRange:NSMakeRange(0, 0) replacementRange:kNoReplacementRange];
+        [client setMarkedText:@"" selectionRange:NSMakeRange(0, 0) replacementRange:lostMark];
         return;
       }
-      [client insertText:String(text) replacementRange:kNoReplacementRange];
+      [client insertText:String(text) replacementRange:lostMark];
     } @catch (NSException *exception) {
       NSLog(@"Project Key: insertText failed: %@", exception);
     }
@@ -898,7 +900,7 @@ class ClientAdapter : public ProjectKey::Client {
     NSString *text = String(composition.text);
     // The marked text replaces a converted word or an interrupted reading. Apps
     // honor a replacement range there more widely than an empty insertText.
-    NSRange replacing = kNoReplacementRange;
+    NSRange replacing = lostMark;
     if (composition.replaceBefore) {
       NSRange selection = SafeSelectedRange(client);
       if (replaceAfterCaret && selection.location != NSNotFound) {
@@ -1384,6 +1386,13 @@ struct BrowserReading {
   bool sameLine(NSRect rect) const {
     return fabs(NSMinY(rect) - NSMinY(caret)) <= 1 && fabs(NSHeight(rect) - NSHeight(caret)) <= 1;
   }
+
+  // A page can add an icon beside the text once there is some, as Instagram's search does.
+  // shortcut: three line heights cover the symbol, an icon and its gap; another field that
+  // close on the same line would take over the reading.
+  bool nearby(NSRect rect) const {
+    return sameLine(rect) && fabs(NSMinX(rect) - NSMinX(caret)) <= 3 * NSHeight(rect);
+  }
 };
 
 static bool BrowserClient(NSString *bundle) {
@@ -1836,12 +1845,21 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
   // WebKit can move focus without ending the first mark. A new empty
   // field at a different position must not inherit the old reading.
   if (previous && !previous->interrupted && _controller->personalEnabled() && _controller->isTypingSyllable() &&
-      [_client->bundleId isEqualToString:@"com.apple.Safari"] &&
-      NSEqualRanges(SafeSelectedRange(client), NSMakeRange(0, 0))) {
+      [_client->bundleId isEqualToString:@"com.apple.Safari"]) {
+    NSRange selection = SafeSelectedRange(client);
     NSRect rect = SafeLineRect(client);
-    if (NSHeight(rect) > 0 && (!previous->sameLine(rect) || fabs(NSMinX(rect) - NSMinX(previous->caret)) > 1)) {
+    bool moved = NSHeight(rect) > 0 &&
+                 (!previous->sameLine(rect) || fabs(NSMinX(rect) - NSMinX(previous->caret)) > 1);
+    if (moved && NSEqualRanges(selection, NSMakeRange(0, 0))) {
       _client->clearMarked();
       _controller->reset();
+    } else if (moved && previous->nearby(rect) && NSEqualRanges(selection, NSMakeRange(1, 0)) &&
+               [SafeSubstringBeforeCaret(client, 1) isEqualToString:String(previous->symbol)]) {
+      // The page replaced the field and kept the symbol as text; the mark went with the old field.
+      _client->lostMark = NSMakeRange(0, 1);
+      BOOL handled = _controller->handleKey(key);
+      _client->lostMark = kNoReplacementRange;
+      return handled;
     }
   }
   if (_controller->isComposing() || key.key != Key::kCharacter || key.characters.size() != 1 ||
@@ -1862,11 +1880,11 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
       CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateCombinedSessionState, kCGEventLeftMouseDown) >
           now - previous->started) {
     CGFloat advance = NSMinX(caret) - NSMinX(previous->caret);
-    // shortcut: a page that rewrites the symbol and then puts the caret back at 0
-    // loses the character after the caret; reading the field over AX would need consent.
+    // shortcut: Chromium reports offset 0 for a replaced field too, so a page that turns the
+    // symbol into another character loses it; reading the field over AX would need consent.
     bool forward = previous->caretBefore && !selection.location;
     bool retained = forward || selection.location == 1;
-    bool matches = fabs(advance) <= 1;
+    bool matches = forward ? previous->nearby(caret) : fabs(advance) <= 1;
     if (retained && !forward) {
       NSString *prefix = SafeSubstringBeforeCaret(client, 1);
       if (prefix) {

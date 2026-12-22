@@ -662,8 +662,36 @@ int main() {
     Type(controller, search, @"i");
     assert(search.committed.length == 0 && [search.marked isEqualToString:@"ㄨㄛ"]);
     [controller handleEvent:Key(@"\x1b", kVK_Escape) client:search];
+    // Instagram swaps in a new field with an icon beside the text, which moves it sideways.
+    interruptSearch();
+    [search.committed setString:@"ㄨ"];
+    search.lineRectForIndex = ^NSRect(NSUInteger) { return NSMakeRect(246, 600, 0, 20); };
+    Type(controller, search, @"i");
+    assert(search.committed.length == 0 && [search.marked isEqualToString:@"ㄨㄛ"]);
+    [controller handleEvent:Key(@"\x1b", kVK_Escape) client:search];
+    // Another field on the same line is farther away.
+    search.lineRectForIndex = nil;
+    interruptSearch();
+    search.lineRectForIndex = ^NSRect(NSUInteger) { return NSMakeRect(355, 600, 0, 20); };
+    Type(controller, search, @"i");
+    assert([search.marked isEqualToString:@"ㄛ"]);
+    [controller handleEvent:Key(@"\x1b", kVK_Escape) client:search];
+    search.lineRectForIndex = nil;
     search.caretAtStart = NO;
     search.throwOnSubstring = NO;
+    // Safari does not report the lost mark: the symbol is plain text by the next key.
+    search.bundle = @"com.apple.Safari";
+    [controller activateServer:search];
+    [search.committed setString:@""];
+    Type(controller, search, @"j");
+    [search.committed setString:@"ㄨ"];
+    search.lineRectForIndex = ^NSRect(NSUInteger) { return NSMakeRect(246, 600, 0, 20); };
+    Type(controller, search, @"i");
+    assert(search.committed.length == 0 && [search.marked isEqualToString:@"ㄨㄛ"]);
+    [controller handleEvent:Key(@"\x1b", kVK_Escape) client:search];
+    search.lineRectForIndex = nil;
+    search.bundle = @"com.google.Chrome";
+    [controller activateServer:search];
     interruptSearch();
     [search.committed setString:@"X"];
     Type(controller, search, @"i");
