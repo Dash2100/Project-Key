@@ -301,8 +301,8 @@ int main() {
     NSUInteger before = client.committed.length;
 
     // Punctuation without Shift: ' and \ both give 、, [ and ] the corner brackets.
-    Type(controller, client, @"'\\[]");
-    assert([client.marked isEqualToString:@"、、「」"]);
+    Type(controller, client, @"rup wu0 '\\[]");
+    assert([client.marked isEqualToString:@"今天、、「」"]);
     assert([controller handleEvent:Key(@"\x1b", kVK_Escape) client:client]);
     assert(client.marked.length == 0);
 
@@ -1094,15 +1094,14 @@ int main() {
     [NSUserDefaults.standardUserDefaults removeObjectForKey:PKSimplifiedKeyCodeKey];
     [NSUserDefaults.standardUserDefaults removeObjectForKey:PKSimplifiedModifiersKey];
 
-    // Custom EmojiKey: ~ types ～ into the composition, while custom Ctrl+E sets KeyEvent::emojiList.
+    // Custom EmojiKey: ~ commits standalone ～ immediately, while custom Ctrl+E sets KeyEvent::emojiList.
     [NSUserDefaults.standardUserDefaults setBool:YES forKey:PKEmojiListKey];
     [NSUserDefaults.standardUserDefaults setInteger:kVK_ANSI_E forKey:PKEmojiKeyCodeKey];
     [NSUserDefaults.standardUserDefaults setInteger:NSEventModifierFlagControl forKey:PKEmojiModifiersKey];
     [client.committed setString:@""];
     assert([controller handleEvent:Key(@"~", kVK_ANSI_Grave, NSEventModifierFlagShift) client:client]);
-    assert([client.marked isEqualToString:@"～"]);
+    assert(client.marked.length == 0);
     assert(!PKCandidatePanel.shared.visible);
-    assert([controller handleEvent:Key(@"\r", kVK_Return) client:client]);
     assert([client.committed isEqualToString:@"～"]);
     assert(ProjectKey::MatchesShortcut(
         {static_cast<uint16_t>([NSUserDefaults.standardUserDefaults integerForKey:PKEmojiKeyCodeKey]),
