@@ -423,7 +423,7 @@ struct SettingsForm: View {
   @AppStorage(PKCustomSelectionKeysKey) private var customSelectionKeys = ""
   // 自訂選字鍵 as typed: saved once they can pick
   @State private var selectionKeysDraft = PKDefaults().string(forKey: PKCustomSelectionKeysKey) ?? ""
-  @AppStorage(PKKeypadPicksKey) private var keypadPicks = true
+  @AppStorage(PKKeypadPicksKey) private var keypadPicks = false
   @AppStorage(PKWheelScrollKey) private var wheelScroll = true
   @AppStorage(PKSpaceActionKey) private var spaceAction = 0
   @AppStorage(PKReturnActionKey) private var returnAction = 0

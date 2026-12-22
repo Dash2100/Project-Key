@@ -2966,6 +2966,7 @@ int main(int argc, char** argv) {
     return event;
   };
   KeyEvent keypad = Numpad("2");
+  assert(!MemorySettings().flag(Setting::kKeypadPicks));  // #125: off by default, for typing numbers
   settings.set(Setting::kKeypadPicks, 1);
   Type(controller, "su3");
   std::vector<std::string> firstRow = client.panel.rows[0];

@@ -25,6 +25,7 @@ int Settings::DefaultValue(Setting setting) {
     case Setting::kRowWidth:
     case Setting::kKeyboardLayout:
     case Setting::kAssociatedPhrases:
+    case Setting::kKeypadPicks:
     case Setting::kDictation:
     case Setting::kSimplified:
     case Setting::kSimplifiedToggle:

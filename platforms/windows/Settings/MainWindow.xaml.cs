@@ -474,7 +474,7 @@ public sealed partial class MainWindow : Window {
       key.SetValue("CustomSelectionKeys", keys, RegistryValueKind.String);
     };
     showDefaults.Add(() => CustomSelectionKeys.Text = "");
-    Bind(KeypadPicks, "KeypadPicks");
+    Bind(KeypadPicks, "KeypadPicks", false);
     Bind(SpaceAction, "SpaceAction", 0);
     Bind(ReturnAction, "ReturnAction", 0);
     Bind(AddWordCursor, "AddWordCursor", 0);
@@ -920,7 +920,7 @@ public sealed partial class MainWindow : Window {
       ("Dictation", 0),
       ("NextDoubtful", 1),
       ("AssociatedPhrases", 0),
-      ("KeypadPicks", 1),
+      ("KeypadPicks", 0),
       ("TypingCandidates", 1),
       ("ShowModeBadge", 1),
       ("ShowWidthFill", 1),
