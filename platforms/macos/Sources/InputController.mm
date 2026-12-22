@@ -32,6 +32,7 @@
 #include "speech/SpeechProtocol.h"
 #endif
 #include "controller/Controller.h"
+#include "controller/InPlaceReview.h"
 #include "DiagLog.h"
 #include "common/CaretTracker.h"
 #include "common/InputMenu.h"
@@ -1139,6 +1140,8 @@ class ClientAdapter : public ProjectKey::Client {
            SafeSelectedRange(client).location != NSNotFound;
   }
 
+  bool hasSelection() const override { return SafeSelectedRange(client).length > 0; }
+
   std::string textBeforeCaret() override {
     if (!replacesBeforeCaret()) return "";
     NSRange selection = SafeSelectedRange(client);
@@ -1462,6 +1465,7 @@ static bool BrowserClient(NSString *bundle) {
   std::optional<BrowserReading> _reading;
   std::unique_ptr<ClientAdapter> _client;
   std::unique_ptr<ProjectKey::Controller> _controller;
+  std::unique_ptr<ProjectKey::InPlaceReview> _review;  // the keys and clicks go through it
   BOOL _hasServer;  // super's lifecycle methods dereference _private, which only initWithServer: initializes
   std::optional<ProjectKey::HotkeyBinding> _heldDictationBinding;
 }
@@ -1487,6 +1491,7 @@ static bool BrowserClient(NSString *bundle) {
   _client = std::make_unique<ClientAdapter>(self);
   _controller = std::make_unique<ProjectKey::Controller>(SharedEnvironment(), *_client);
   _controller->setDeferredRerank(true);
+  _review = std::make_unique<ProjectKey::InPlaceReview>(*_controller, *_client, *SharedEnvironment().settings);
   if ([PKDefaults() boolForKey:@"RefinePrefix"]) _controller->requireSettledRefine(/*incremental=*/true);
 }
 
@@ -1737,7 +1742,7 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
                  if (self->_hasServer && !self->_client->client && [self client]) self->_client->setClient([self client]);
                  [self syncContextPolicy:self->_client->client];
                  if (tap.hasKeyEvent) {
-                   BOOL handled = self->_controller->handleKey(tap.keyEvent);
+                   BOOL handled = self->_review->handleKey(tap.keyEvent);
                    [self refineAfterKey];
                    if (!handled) {
                      if (tap.keyEvent.key == Key::kBackspace) {
@@ -1749,7 +1754,7 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
                    return YES;
                  }
                  if (!tap.directText.empty()) {
-                   if (self->_controller->isComposing()) self->_controller->deactivate();
+                   if (self->_controller->isComposing() || self->_controller->reviewing()) self->_controller->deactivate();
                    self->_client->insertText(tap.directText);
                  }
                  return YES;
@@ -1785,7 +1790,7 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
   if (row < 0) {
     _controller->toggleGrid();
   } else {
-    _controller->clickCandidate(static_cast<int>(row), static_cast<int>(index));
+    _review->clickCandidate(static_cast<int>(row), static_cast<int>(index));
   }
 }
 
@@ -1877,7 +1882,7 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
                         key.key = Key::kTab;
                         key.shift = shift;
                         key.characters = "\t";
-                        return self->_controller->handleKey(key);
+                        return self->_review->handleKey(key);
                       }];
 }
 
@@ -1915,7 +1920,7 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
                [SafeSubstringBeforeCaret(client, 1) isEqualToString:String(previous->symbol)]) {
       // The page replaced the field and kept the symbol as text; the mark went with the old field.
       _client->lostMark = NSMakeRange(0, 1);
-      BOOL handled = _controller->handleKey(key);
+      BOOL handled = _review->handleKey(key);
       _client->lostMark = kNoReplacementRange;
       return handled;
     }
@@ -1924,14 +1929,14 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
       key.shift || key.control || key.win || key.alt || key.numpad || key.capsLock || event.isARepeat ||
       !_controller->personalEnabled() || _controller->englishMode() || !BrowserClient(_client->bundleId) ||
       SharedEnvironment().settings->flag(ProjectKey::Setting::kInputWindow)) {
-    return _controller->handleKey(key);
+    return _review->handleKey(key);
   }
   NSRange selection = SafeSelectedRange(client);
   if (selection.length || selection.location > 1 || (selection.location && !previous)) {
-    return _controller->handleKey(key);
+    return _review->handleKey(key);
   }
   NSRect caret = SafeLineRect(client);
-  if (NSHeight(caret) <= 0 || NSEqualPoints(caret.origin, NSZeroPoint)) return _controller->handleKey(key);
+  if (NSHeight(caret) <= 0 || NSEqualPoints(caret.origin, NSZeroPoint)) return _review->handleKey(key);
   NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
   if (previous && previous->interrupted && previous->client == client && now - previous->started < 1 &&
       previous->sameLine(caret) &&
@@ -1957,14 +1962,14 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
     }
     if (matches && _controller->resumeZhuyin(previous->symbol, key.characters.front(), retained)) {
       _client->replaceAfterCaret = forward;
-      BOOL handled = _controller->handleKey(key);
+      BOOL handled = _review->handleKey(key);
       _client->replaceAfterCaret = false;
       return handled;
     }
   }
   bool caretBefore = !selection.location && [_client->bundleId hasPrefix:@"com.google.Chrome"];
   _client->caretBeforeLoneSymbol = caretBefore;
-  BOOL handled = _controller->handleKey(key);
+  BOOL handled = _review->handleKey(key);
   _client->caretBeforeLoneSymbol = false;
   if (handled && !selection.location && _controller->isTypingSyllable() && client == _client->client) {
     auto symbol = _controller->typingReading();
@@ -2040,7 +2045,7 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
                             }
                             return YES;
                           }
-                          BOOL handled = self->_controller->handleKey(KeyEventFrom(event));
+                          BOOL handled = self->_review->handleKey(KeyEventFrom(event));
                           if (NSBundle.mainBundle.bundleIdentifier) {
                             os_log(TabLog(),
                                    "tab handleEvent shift=%{public}d handled=%{public}d composing=%{public}d english=%{public}d",

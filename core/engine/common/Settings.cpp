@@ -55,6 +55,7 @@ int Settings::DefaultValue(Setting setting) {
     case Setting::kHalfWidthPunctuation:
     case Setting::kBackslashKey:
     case Setting::kCjkSpacing:
+    case Setting::kZhuyinReconversion:
       return 0;
     case Setting::kControlPunctuation:
 #ifdef __APPLE__
@@ -98,6 +99,7 @@ const char* Settings::Name(Setting setting) {
     case Setting::kHalfWidthPunctuation: return "HalfWidthPunctuation";
     case Setting::kBackslashKey: return "BackslashKey";
     case Setting::kCjkSpacing: return "CjkSpacing";
+    case Setting::kZhuyinReconversion: return "ZhuyinReconversion";
     case Setting::kFullWidthToggle: return "FullWidthToggle";
     case Setting::kCapsLockToggle: return "CapsLockToggle";
     case Setting::kEnglishToZhuyin: return "EnglishToZhuyin";

@@ -38,6 +38,12 @@ class ReviewCandidates {
       case Key::kDown:
         selection_ = (selection_ + 1) % words_.size();
         return Action::Update;
+      case Key::kPageUp:
+        selection_ = pageStart() ? pageStart() - width_ : (words_.size() - 1) / width_ * width_;
+        return Action::Update;
+      case Key::kPageDown:
+        selection_ = pageStart() + width_ < words_.size() ? pageStart() + width_ : 0;
+        return Action::Update;
       case Key::kReturn: return Action::Confirm;
       case Key::kCharacter: {
         if (event.characters.size() != 1) return Action::PassThrough;
