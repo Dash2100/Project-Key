@@ -666,7 +666,7 @@ struct WhatsNewForm: View {
   @State private var localOnly = true
   private func ui(_ source: String) -> String { interfaceText(source, interfaceLanguage) }
 
-  let digest: WhatsNewDigest
+  fileprivate let digest: WhatsNewDigest
   let showSettings: () -> Void
   let close: () -> Void
 
