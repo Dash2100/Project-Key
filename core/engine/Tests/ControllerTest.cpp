@@ -804,6 +804,9 @@ int main(int argc, char** argv) {
     assert(local.englishMode && !input.reviewing() && !host.panelVisible && host.committed == sent);
     input.toggleMode();
     assert(!local.englishMode);
+    sent = send("t/6g4");  // as the iOS keyboard switches 中 and 日
+    assert(review.handleKey(shortcut) && input.setJapaneseMode(false));
+    assert(!input.reviewing() && !host.panelVisible && host.committed == sent);
 
     // The word is replaced whole, also by one that starts the same.
     sent = send("ru.4g4");

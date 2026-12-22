@@ -99,6 +99,7 @@ bool Controller::loadJapanese(bool pairs) {
 }
 
 bool Controller::setJapaneseMode(bool japanese) {
+  finishReview(false);
   commit();
   if (japanese && !loadJapanese(/*pairs=*/true)) return false;
   env_.japaneseMode = japanese;
