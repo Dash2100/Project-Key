@@ -6194,6 +6194,11 @@ int main(int argc, char** argv) {
     engClient.committed.clear();
     assert(engCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
     assert(engClient.committed == "12026");  // a digit before a number is part of it
+    Type(engCtrl, "8100");
+    for (int i = 0; i < 2; i++) assert(engCtrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+    engCtrl.handleKey(Special(ProjectKey::Key::kSpace));
+    assert(engClient.marked.starts_with("81"));  // not 八, as the user edited it
+    engCtrl.reset();
     Type(engCtrl, "106");
     engCtrl.handleKey(Special(ProjectKey::Key::kForwardDelete));  // nothing to delete, nothing kept
     assert(engCtrl.handleKey(Special(ProjectKey::Key::kBackspace)));
