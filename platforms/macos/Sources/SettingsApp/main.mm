@@ -208,20 +208,15 @@ int main(int argc, const char *argv[]) {
     PKEnableStorage();
     static PKSettingsApp *delegate = [[PKSettingsApp alloc] init];
     app.delegate = delegate;
-    NSMenu *appMenu = [[NSMenu alloc] init];
-    NSMenuItem *closeItem = [appMenu addItemWithTitle:@"" action:@selector(performClose:) keyEquivalent:@"w"];
-    NSMenuItem *quitItem = [appMenu addItemWithTitle:@"" action:@selector(terminate:) keyEquivalent:@"q"];
+    app.mainMenu = PKCreateSettingsMainMenu();
     void (^refreshMenu)(void) = ^{
-      closeItem.title = [PKSettingsForm menuText:@"關閉視窗"];
-      quitItem.title = [PKSettingsForm menuText:@"結束 Project Key 設定"];
+      PKUpdateSettingsMainMenuTitles(app.mainMenu, ^(NSString *key) {
+        return [PKSettingsForm menuText:key];
+      });
     };
     refreshMenu();
     [NSNotificationCenter.defaultCenter addObserverForName:NSUserDefaultsDidChangeNotification object:PKDefaults()
         queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *) { refreshMenu(); }];
-    NSMenuItem *appItem = [[NSMenuItem alloc] init];
-    appItem.submenu = appMenu;
-    app.mainMenu = [[NSMenu alloc] init];
-    [app.mainMenu addItem:appItem];
     if (!PKInputMethodBundle()) {
       NSAlert *alert = [[NSAlert alloc] init];
       alert.messageText = @"找不到 Project Key";
