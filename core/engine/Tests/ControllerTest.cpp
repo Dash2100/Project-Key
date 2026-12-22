@@ -6261,6 +6261,46 @@ int main(int argc, char** argv) {
           assert(engCtrl.handleKey(Special(ProjectKey::Key::kBackspace)));
           assert(engClient.marked == before + "28");
         }
+        // So does a syllable out of order that begins with one, wherever it is: 變 (10u4) is also 10億.
+        auto pickLast = [&](const std::string& value) {
+          assert(engCtrl.handleKey(Special(ProjectKey::Key::kDown)));
+          assert(engCtrl.candidates().size() > 1 && engCtrl.candidates().back() == value);
+          engCtrl.choose(static_cast<int>(engCtrl.candidates().size()) - 1);
+        };
+        const char* const offers[][3] = {{"10u4", "10億", "10億"},           {"20u4", "20億", "20億"},   {"20j4", "20物", "20物"},
+                                         {"2026su0610u4", "10億", "2026年10億"}, {"20u4m06", "20億", "20億元"}};
+        for (const auto& [keys, value, shown] : offers) {
+          engCtrl.reset();
+          Type(engCtrl, keys);
+          assert(!Contains(engClient.marked, value));
+          pickLast(value);
+          assert(engClient.marked == shown);
+        }
+        Type(engCtrl, "bp6");
+        assert(engClient.marked == "20億元人");  // the number stays one as typing goes on
+        // Before more text, from the list where the cursor is.
+        engCtrl.reset();
+        Type(engCtrl, "ej/410u4m06");
+        assert(engClient.marked.starts_with("共變"));
+        for (int i = 0; i < 2; i++) assert(engCtrl.handleKey(Special(ProjectKey::Key::kLeft)));
+        pickLast("10億");
+        assert(engClient.marked == "共10億元");
+        // Its digits are edited one at a time, and no key after them takes them back.
+        assert(engCtrl.handleKey(Special(ProjectKey::Key::kHome)));
+        for (int i = 0; i < 3; i++) assert(engCtrl.handleKey(Special(ProjectKey::Key::kRight)));
+        Type(engCtrl, "5");
+        assert(engClient.marked == "共105億元");
+        assert(engCtrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+        assert(engClient.marked == "共10億元");
+        Type(engCtrl, "u4");
+        assert(Contains(engClient.marked, "共10") && !Contains(engClient.marked, "變"));
+        engCtrl.reset();
+        settings.set(Setting::kMixedInput, 0);
+        Type(engCtrl, "10u4");
+        assert(engCtrl.handleKey(Special(ProjectKey::Key::kDown)));
+        assert(engClient.marked == "變" && !Contains(Joined(engCtrl.candidates()), "10"));
+        settings.set(Setting::kMixedInput, previousMixed);
+        engCtrl.reset();
       }
       // Without tones, keys that are Zhuyin syllables all through stay Zhuyin (g.hk is 手冊), one-key
       // syllables and one running past the domain included, and the domain is a candidate.
