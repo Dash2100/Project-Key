@@ -680,6 +680,20 @@ static void ReleasePagesWhenIdle() {
   dispatch_source_set_timer(gIdlePages, dispatch_time(DISPATCH_TIME_NOW, kReleasePagesAfterIdle), DISPATCH_TIME_FOREVER, 5 * NSEC_PER_SEC);
 }
 
+// Keep file paths detached while the login keychain is unavailable. The
+// process-wide environment outlives the request, including a focus change.
+void PrepareLearning(ProjectKey::Environment *env, BOOL interactive) {
+  PKRequestStorage(interactive, ^(BOOL ready) {
+    if (!ready) return;
+    NSURL *support = PKSupportDirectory();
+    env->personalPath = [support URLByAppendingPathComponent:@"personal.txt"].fileSystemRepresentation;
+    env->userChoicesPath = [support URLByAppendingPathComponent:@"choices.txt"].fileSystemRepresentation;
+    env->userPhrasesPath = [support URLByAppendingPathComponent:@"phrases.txt"].fileSystemRepresentation;
+    ProjectKey::ReloadLearning(*env);
+    ProjectKey::ReloadUserPhrases(*env);
+  });
+}
+
 // The models, settings and 中/英 switch every input session shares.
 ProjectKey::Environment &SharedEnvironment() {
   static ProjectKey::Environment *environment = [] {
@@ -690,19 +704,14 @@ ProjectKey::Environment &SharedEnvironment() {
     // What the user typed, learned on this Mac only. Only the installed input method learns:
     // the tests run from a bare executable without a bundle and must not touch the user's file.
     if (NSBundle.mainBundle.bundleIdentifier) {
-      NSURL *support = PKSupportDirectory();
-      env->personalPath = [support URLByAppendingPathComponent:@"personal.txt"].fileSystemRepresentation;
-      env->userChoicesPath = [support URLByAppendingPathComponent:@"choices.txt"].fileSystemRepresentation;
-      env->userPhrasesPath = [support URLByAppendingPathComponent:@"phrases.txt"].fileSystemRepresentation;
       env->personal = std::make_shared<ProjectKey::PersonalModel>();
-      env->personal->load(env->personalPath);
       env->userChoices = std::make_shared<ProjectKey::UserChoices>();
-      env->userChoices->load(env->userChoicesPath);
+      PrepareLearning(env, NO);
       // From the settings app. Any app can post these, sandboxed ones too, so the choices are
       // cleared only once personal.txt is gone: removing it takes the user's own file access.
       NSDistributedNotificationCenter *center = NSDistributedNotificationCenter.defaultCenter;
       [center addObserverForName:PKClearChoicesNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *) {
-        if (![NSFileManager.defaultManager fileExistsAtPath:String(env->personalPath)]) ProjectKey::ClearChoices(*env);
+        if (!env->personalPath.empty() && ![NSFileManager.defaultManager fileExistsAtPath:String(env->personalPath)]) ProjectKey::ClearChoices(*env);
       }];
       [center addObserverForName:PKReloadModelsNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *) {
         ProjectKey::DiagLog::Shared().record(ProjectKey::DiagEvent::kReloadModels);
@@ -1592,7 +1601,16 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
     NSMenuItem *added = [menu addItemWithTitle:@(Interface::FormatLabel(item.title, language).c_str()) action:MenuAction(item.command) keyEquivalent:@""];
     added.state = item.checked ? NSControlStateValueOn : NSControlStateValueOff;
   }
+  if (PKStorageUnavailable()) {
+    [menu addItem:NSMenuItem.separatorItem];
+    [menu addItemWithTitle:@(Interface::Translate("授權存取鑰匙圈…", language))
+                    action:@selector(authorizeStorage:) keyEquivalent:@""];
+  }
   return menu;
+}
+
+- (void)authorizeStorage:(id)sender {
+  PrepareLearning(&SharedEnvironment(), YES);
 }
 
 - (void)toggleOnScreenKeyboard:(id)sender {

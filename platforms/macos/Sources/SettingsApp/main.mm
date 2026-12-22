@@ -206,6 +206,7 @@ int main(int argc, const char *argv[]) {
     }
     NSApplication *app = NSApplication.sharedApplication;
     PKEnableStorage();
+    PKRequestStorage(NO, ^(BOOL) {});
     static PKSettingsApp *delegate = [[PKSettingsApp alloc] init];
     app.delegate = delegate;
     NSMenu *appMenu = [[NSMenu alloc] init];

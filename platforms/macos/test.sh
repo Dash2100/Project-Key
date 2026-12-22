@@ -4,6 +4,9 @@
 set -eu
 . "$(dirname "$0")/build.sh"  # cds here and also defines the compiler flags, engine sources and libraries the tests link
 
+xcrun swiftc Sources/Storage.swift Tests/StorageTest.swift -o "$BUILD/StorageTest"
+"$BUILD/StorageTest"
+
 # ControllerTest tests 日 only with japanese.txt beside the dictionary it is given, as the app finds them.
 if [ -f "$TRAINED/japanese.txt" ]; then
   ln -sf "$PWD/../../core/data/japanese-context.bin" "$MCB/Source/Data/japanese-context.bin"

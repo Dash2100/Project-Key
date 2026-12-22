@@ -179,6 +179,7 @@ void PKEnableStorage(void) {
     return true;
   };
   notifyFailure = [](const std::string&, const char *reason) {
+    if (PKStorageUnavailable()) return;
     dispatch_async(dispatch_get_main_queue(), ^{
       static NSDate *next;
       if (next.timeIntervalSinceNow > 0) return;
@@ -194,7 +195,35 @@ void PKEnableStorage(void) {
       }];
     });
   };
-  Migrate(PKSupportDirectory().fileSystemRepresentation);
+}
+
+extern "C" bool PKPrepareStorage(bool interactive, bool create);
+
+// A missing key for existing ciphertext must be recovered, never replaced.
+static bool CanCreateStorageKey(const std::filesystem::path& folder) {
+  using namespace ProjectKey::LearningFile;
+  for (auto name : kLearningFiles) {
+    std::error_code error;
+    auto path = folder / name;
+    if (!std::filesystem::exists(path, error) && !error) continue;
+    std::ifstream file(path, std::ios::binary);
+    if (!file) return false;
+    char header[sizeof(kHeader) - 1];
+    file.read(header, sizeof(header));
+    if (file.bad() || std::string_view(header, file.gcount()).starts_with("PK-AESGCM-")) return false;
+  }
+  return true;
+}
+
+void PKRequestStorage(BOOL interactive, void (^completion)(BOOL)) {
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    BOOL ready = PKPrepareStorage(interactive, CanCreateStorageKey(PKSupportDirectory().fileSystemRepresentation));
+    dispatch_async(dispatch_get_main_queue(), ^{
+      if (ready) ProjectKey::LearningFile::Migrate(PKSupportDirectory().fileSystemRepresentation);
+      [NSNotificationCenter.defaultCenter postNotificationName:@"PKStorageFinished" object:nil];
+      completion(ready);
+    });
+  });
 }
 
 static void EditUserFile(NSString *name, NSString *header) {

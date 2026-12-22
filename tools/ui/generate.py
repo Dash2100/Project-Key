@@ -38,6 +38,8 @@ def mainland(text):
         return "更改设置、菜单和提示的显示语言，不影响输入方式。"
     if text == "语言":
         return "输入语言"
+    if text == "授权存取钥匙圈…":
+        return "授权访问钥匙串…"
     if text == "好":
         return "确定"
     for source, target in terms.items():

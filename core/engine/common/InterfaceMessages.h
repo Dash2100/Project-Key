@@ -479,6 +479,7 @@ inline constexpr const char* messages[][4] = {
     {"刪除", "删除", "Delete", "削除"},
     {"刪除符合項目…", "删除匹配项…", "Delete Matches…", "一致する項目を削除…"},
     {"刪除 %s 筆項目？", "删除 %s 项？", "Delete %s items?", "%s 件の項目を削除しますか？"},
+    {"授權存取鑰匙圈…", "授权访问钥匙串…", "Authorize Keychain Access…", "キーチェーンへのアクセスを許可…"},
     {"全部清除…", "全部清除…", "Clear All…", "すべて消去…"},
     {"清除所有學習紀錄？", "清除所有学习记录？", "Clear all learning history?", "学習履歴をすべて消去しますか？"},
     {"沒有紀錄", "没有记录", "No history", "履歴はありません"},
