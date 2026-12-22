@@ -383,6 +383,7 @@ bool Controller::handleChoosing(const KeyEvent& event) {
 // straight to the likely mistake; moved to the end by the user, the last character.
 
 size_t Controller::defaultSegment() const {
+  if (composer_->segments().empty()) return 0;
   size_t cursor = composer_->cursor();
   if (env_.settings->get(Setting::kCandidatePosition) == 1) {
     for (const Segment& segment : composer_->segments()) {

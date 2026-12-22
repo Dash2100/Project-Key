@@ -631,14 +631,20 @@ bool Controller::handleKeyEvent(const KeyEvent& original) {
     if (c < 0x20 || c > 0x7e) return !original.emojiList;  // Non-ASCII characters (e.g. ü) insert into the composition without committing.
     return !original.shift && !digitsPick() && composer_->isReadingKey(c);
   };
+  const bool commitsDirectly = !choosing_ && !selectAnchor_ && corrections_.empty() &&
+                               !original.control && !original.alt && !original.win &&
+                               (original.key == Key::kReturn || (original.key == Key::kTab && !original.shift));
   if (!env_.refines->background()) {
-    if (!defersRefine()) refine();  // what the front end has not asked for yet: the key acts on the text as the sentence model has it
+    if (!defersRefine()) {
+      if (commitsDirectly) refineComposer();
+      else refine();  // what the front end has not asked for yet: the key acts on the text as the sentence model has it
+    }
   } else if (defersRefine() || LeavesCompositionUnsent(original)) {
     env_.refines->drop(refineGeneration_);  // its rerank is of the text before the key
   } else if (choosing_) {
     env_.refines->drop(refineGeneration_);
-  } else if (!MovesInCandidates(original) && settleRefine()) {
-    refresh();
+  } else if (!MovesInCandidates(original)) {
+    if (settleRefine() && !commitsDirectly) refresh();
   }
   KeyEvent event = original;
   shiftAlone_ = false;
@@ -934,7 +940,13 @@ bool Controller::handleComposing(const KeyEvent& event) {
         refresh();
         return true;
       }
-      if (!composer_->hasPendingReading()) composer_->clearPendingReading();
+      if (!composer_->hasPendingReading()) {
+        composer_->clearPendingReading();
+        if (composer_->isEmpty()) {
+          if (!empty) refresh();
+          return typeFullWidth(' ');
+        }
+      }
       if (empty) return typeFullWidth(' ');
       if (auto* kana = japaneseComposer()) {
         kana->beginConversion();
@@ -1022,8 +1034,8 @@ bool Controller::handleComposing(const KeyEvent& event) {
       // The text as shown, except that a syllable still open without a tone goes as its
       // Zhuyin, which is a candidate of its own; Zhuyin that is no word yet goes as it is.
       composer_->showSymbols();
-      refresh();
-      commitText(shown_);
+      settleRefine();  // hideReading()'s walk dropped the deferred reranking the text was shown with
+      commitText(shownText());
       return true;
     case Key::kBackspace:
       if (empty) return false;
@@ -1245,9 +1257,13 @@ void Controller::commit() {
   if (!composer_->isEmpty()) {
     // A pending reading alone commits nothing but still ends the composition.
     std::string text = kanaForm_.empty() ? composer_->text() : std::exchange(kanaForm_, "");
-    sendComposed(text);
-    learn(std::exchange(pendingLearn_, "") + text);
+    std::string sent = composedText(text);
+    std::string learning = std::exchange(pendingLearn_, "") + text;
+    rememberCommitted(sent);
     composer_->clear();
+    learn(learning);
+    insertText(sent);
+    if (isComposing()) return;
   } else if (listOpen) {
     client_.setComposition(Composition{});  // the list was all there was: nothing replaces it
   }
@@ -1268,9 +1284,13 @@ void Controller::commitText(const std::string& text) {
     // A synchronous host callback may have started the next composition or a phrase lookup.
     if (isComposing()) return;
   } else {
-    sendComposed(text);
-    learn(std::exchange(pendingLearn_, "") + text);
+    std::string sent = composedText(text);
+    std::string learning = std::exchange(pendingLearn_, "") + text;
+    rememberCommitted(sent);
     composer_->clear();
+    learn(learning);
+    insertText(sent);
+    if (isComposing()) return;
   }
   commit();
 }

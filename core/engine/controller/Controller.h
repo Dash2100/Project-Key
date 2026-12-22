@@ -337,6 +337,8 @@ class Controller {
   uint64_t refineGeneration_ = 0;  // of the background rerank of the composition as shown, while current
   std::optional<std::chrono::steady_clock::time_point> keyDeadline_;  // of settleRefine's waits, in handleKey
   void refresh();
+  // The marked composition text as refresh() shows it, without updating the client or panel.
+  std::string shownText() const;
   // A romanization's composition: the syllables as their letters, spaced apart, but the words
   // picked from the candidates and punctuation as they are; the proof row has the sentence.
   void spell(Composition& composition) const;
@@ -395,7 +397,6 @@ class Controller {
   };
   std::optional<PinnedRow> pinnedRow_;
   bool sameComposition_ = false;  // refresh() after a rerank that left the segments as shown: the panel only, if it changed
-  std::string shown_;  // the composition as last shown, pending reading included
   struct ComposerSpec {
     bool personal = true;
     bool abbreviated = false;
