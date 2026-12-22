@@ -6040,6 +6040,7 @@ int main(int argc, char** argv) {
     engCtrl.reset();
     for (const char* number : {"5678", "54900", "8431", "87654321"}) assert(typeAndReturn(number) == number);  // not 值78
     assert(Contains(typeAndReturn("vup gjo356000m06"), "56000"));
+    assert(HasSuffix(typeAndReturn("fu/3283020"), "020"));  // 請打020
     assert(typeAndReturn("10..5").starts_with("10"));
     // Tab, a keypad mark and a Return that converts end a number as Return does.
     Type(engCtrl, "10");
