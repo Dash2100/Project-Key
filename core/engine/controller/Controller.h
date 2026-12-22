@@ -457,6 +457,8 @@ class Controller {
   bool zhuyinEdited_ = false;  // another key changed the composition apart from zhuyinKeys_
   bool backToEnglish_ = false;  // Tab made this composition of English without Setting::kTabSwitchesMode
   char capital_ = 0;  // a capital the app typed right before zhuyinKeys_ (Shift+P, then "roject")
+  // What the last key and this one typed of a number the app has: a digit, or the 「。」 right after one.
+  enum class NumberKey { kNone, kDigit, kPoint } lastKey_ = NumberKey::kNone, thisKey_ = NumberKey::kNone;
   uint32_t replacing_ = 0;     // UTF-16 units before the caret the next composition replaces
   // Text recently committed by this session, used as context when the app does not expose textBeforeCaret().
   std::string recentText_;

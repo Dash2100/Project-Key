@@ -390,6 +390,13 @@ ZhuyinComposer::ZhuyinComposer(std::shared_ptr<Lexicon> lm, std::shared_ptr<cons
 
 IComposer::KeyResult ZhuyinComposer::typeReadingKey(char key, bool singleSyllable) {
   KeepMemo keep(keepMemo_);
+  if (startsNumber(key)) {
+    undoableChoices_.clear();
+    runnerUps_.clear();
+    insertNumberKey(key);
+    walk();
+    return KeyResult::kHandled;
+  }
   if (!reading_.isValidKey(key)) return KeyResult::kInvalid;
   undoableChoices_.clear();
   bool shown = readingShown_;
@@ -742,6 +749,12 @@ bool ZhuyinComposer::insertNumberKey(char key, bool kept) {
 void ZhuyinComposer::keepNumber(size_t cursor) {
   for (size_t at = cursor; isNumberSlot(at); at--) meta_[at - 1].overwritten = true;
   for (size_t at = cursor + 1; isNumberSlot(at); at++) meta_[at - 1].overwritten = true;
+}
+
+// A digit that is no Zhuyin key where the point is one (倚天's 5 and 6, whose point is ㄔ): sent by itself, the number
+// it begins could not go on.
+bool ZhuyinComposer::startsNumber(char key) const {
+  return isEmpty() && mixedActive() && IsNumberKey(key) && !reading_.isValidKey(key) && reading_.isValidKey('.');
 }
 
 // A digit that is no Zhuyin key (倚天's 5 and 6), where it makes the keys before it a number.
@@ -2328,11 +2341,14 @@ void ZhuyinComposer::addNumberEdges(KeyRun& run) const {
         if (!point) digits++;
         // A point no reading takes (IBM's is a tone, 倚天 has no ㄔ˙) waits for the digit after it.
         bool lastPoint = point && j == N;
-        if (!lastPoint && ((point && !isDigit[j - 1]) || (digits < 2 && !isKept[j - 1]))) continue;
+        bool lone = isKept[j - 1] || (isDigit[j - 1] && !reading_.isValidKey(rawKeys[j - 1]));  // startsNumber's
+        if (!lastPoint && ((point && !isDigit[j - 1]) || (digits < 2 && !lone))) continue;
         // The number takes every digit there is but those of a syllable with other keys after it (12 then 2u03: 12點).
         const Edge* next = j < N && hasSingleZhuyin[j] && singleZhuyin[j].toned && !singleZhuyin[j].overwritten ? &singleZhuyin[j] : nullptr;
-        bool openPoint = j + 1 == N && rawKeys[j] == '.';  // ㄡ until a digit follows
-        if (j < N && IsNumberKey(rawKeys[j]) && !openPoint &&
+        bool openPoint = j < N && rawKeys[j] == '.' && (j + 1 == N || !std::isdigit(static_cast<unsigned char>(rawKeys[j + 1])));  // ㄡ until a digit follows
+        // 倚天's 5場 is typed 5.03, and a lone 5 before it is the count.
+        bool event = next && j - i == 1 && next->readings[0] == "ㄔㄤˇ" && (next->to == N || !IsNumberKey(rawKeys[next->to]));
+        if (j < N && IsNumberKey(rawKeys[j]) && !openPoint && !event &&
             (!next || rawKeys.find_first_not_of("0123456789.", j) >= next->to)) continue;
         // The last key may only have begun a syllable (102, then l3: 半島).
         bool zhuyin = (abbreviated_ || omitTones_) && !isKept[i] &&
