@@ -912,14 +912,9 @@ static CGFloat PlacementHeight(PKPanelContent *content, CGFloat actual) {
   return MAX(actual, reserve);
 }
 
-// Leave room for marked text and its underline when the host reports a tight caret.
-static CGFloat PanelGap(NSRect line) {
-  return kGapToText + ceil(NSHeight(line) / 2);
-}
-
 static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
-  CGFloat below = NSMinY(line) - PanelGap(line);
-  CGFloat upper = NSMaxY(line) + PanelGap(line);
+  CGFloat below = NSMinY(line) - kGapToText;
+  CGFloat upper = NSMaxY(line) + kGapToText;
   CGFloat room = below - NSMinY(visible);
   return room < height && NSMaxY(visible) - upper > room;
 }
@@ -936,7 +931,7 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
     [self hide];
   }
   BOOL above = rows ? _aboveText : PlaceAbove(lineRect, visible, PlacementHeight(proof, size.height));
-  CGFloat y = above ? NSMaxY(lineRect) + PanelGap(lineRect) : NSMinY(lineRect) - PanelGap(lineRect) - size.height;
+  CGFloat y = above ? NSMaxY(lineRect) + kGapToText : NSMinY(lineRect) - kGapToText - size.height;
   if (rows) y = above ? NSMaxY(_target) + kProofWindowGap : NSMinY(_target) - kProofWindowGap - size.height;
   CGFloat x = rows ? NSMinX(_target) : MAX(NSMinX(visible), MIN(NSMinX(lineRect) - kAnchorInset, NSMaxX(visible) - size.width));
   window->_aboveText = above;
@@ -969,7 +964,7 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
   NSRect visible = VisibleFrame(lineRect);
   CGFloat extra = proofSize.height > 0 ? proofSize.height + kProofWindowGap : 0;
   _aboveText = PlaceAbove(lineRect, visible, PlacementHeight(content, size.height + extra));
-  CGFloat edge = _aboveText ? NSMaxY(lineRect) + PanelGap(lineRect) : NSMinY(lineRect) - PanelGap(lineRect);
+  CGFloat edge = _aboveText ? NSMaxY(lineRect) + kGapToText : NSMinY(lineRect) - kGapToText;
   int fullPage = FullPageHeight(content.vertical, content.columns, ScaleFor(content));
   BOOL pagedColumn = content.vertical && content.pageLabel != nil;
   CGFloat top = edge - CandidateTopOffset(_aboveText, pagedColumn, fullPage, size.height);

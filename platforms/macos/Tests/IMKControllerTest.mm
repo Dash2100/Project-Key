@@ -224,7 +224,7 @@ static void CheckCandidateAnchor() {
   assert(NSMaxY(target()) == firstRowTop);
   [PKCandidatePanel.proof hide];
 
-  constexpr CGFloat expectedGap = 8 + 9;  // Base gap plus half the 18-point line for marked text.
+  constexpr CGFloat expectedGap = 8;
   for (CGFloat y : {NSMinY(screen) + 10, NSMidY(screen)}) {
     line.origin.y = y;
     PKPanelContent *row = [PKPanelContent new];
