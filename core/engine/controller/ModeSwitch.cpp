@@ -521,7 +521,7 @@ bool Controller::convertEnglishRun() {
 
 bool Controller::willHandleTab(bool shift) const {
   if (lookup_) return true;
-  if (!env_.lm || associated_) return false;
+  if (!env_.lm) return false;
   const bool inEnglish = EnglishModeActive(env_) &&
                          (!composer_->isEmpty() || SwitchesMode(*env_.settings, Setting::kShiftToggle) ||
                           SwitchesMode(*env_.settings, Setting::kCapsLockToggle));

@@ -35,7 +35,7 @@ std::string Diagnostics(bool gtk, bool available, Lookup lookup) {
       "CapsLockToggle", "EnglishPhraseFirst", "Japanese", "JapanesePrivate", "JapaneseTraditional", "ModePerApp",
       "ShowModeOnFocus", "Juche", "ShiftToggle", "ShiftSide", "SimplifiedToggle", "FullWidthToggle", "ControlPunctuation", "HalfWidthPunctuation",
       "EmojiList", "EnglishToZhuyin", "ZhuyinToEnglish", "TabSwitchesMode", "Dictation", "AutomaticSpeech", "SpeechChinese", "SpeechEnglish", "SpeechJapanese",
-      "CandidatePosition", "NextDoubtful", "AssociatedPhrases", "SelectionKeys", "KeypadPicks", "WheelScroll",
+      "CandidatePosition", "NextDoubtful", "SelectionKeys", "KeypadPicks", "WheelScroll",
       "SpaceAction", "ReturnAction", "AddWordCursor", "TypingCandidates", "Vertical", "GridColumns", "RowWidth",
       "Appearance", "ShowModeBadge", "ShowWidthFill", "ProofPreview", "ChoosingProof", "InputWindow", "RememberChoices"};
   if (available) for (const auto& group : Groups()) for (const auto& row : group.rows) {

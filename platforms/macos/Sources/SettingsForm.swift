@@ -418,7 +418,6 @@ struct SettingsForm: View {
   @AppStorage(PKEmojiListKey) private var emojiList = false
   @AppStorage(PKEmojiKeyCodeKey) private var emojiKeyCode = Int(kVK_ANSI_Grave)
   @AppStorage(PKEmojiModifiersKey) private var emojiModifiers = Int(NSEvent.ModifierFlags.shift.rawValue)
-  @AppStorage(PKAssociatedPhrasesKey) private var associatedPhrases = false
   @AppStorage(PKSelectionKeysKey) private var selectionKeys = 0
   @AppStorage(PKCustomSelectionKeysKey) private var customSelectionKeys = ""
   // 自訂選字鍵 as typed: saved once they can pick
@@ -572,7 +571,6 @@ struct SettingsForm: View {
       ("TabSwitchesMode", tabSwitchesMode),
       ("Dictation", dictation),
       ("NextDoubtful", nextDoubtful),
-      ("AssociatedPhrases", associatedPhrases),
       ("KeypadPicks", keypadPicks),
       ("TypingCandidates", typingCandidates),
       ("ShowModeBadge", showModeBadge),
@@ -690,7 +688,7 @@ struct SettingsForm: View {
   private var canZhuyinToEnglish: Bool { !mixedInputActive }
   private var doubtfulInput: Bool { zhuyinSentence || japaneseOn }
   private var sentenceInput: Bool { chineseSentence || japaneseOn }
-  private var canPickByKeypad: Bool { (sentenceInput && typingCandidates) || (chineseSentence && associatedPhrases) }
+  private var canPickByKeypad: Bool { sentenceInput && typingCandidates }
   // End generated rules
   private var newerReleaseNotes: ChangelogRelease? {
     let target: String
@@ -1158,11 +1156,6 @@ struct SettingsForm: View {
           Text(ui("選字後移到下一個可能選錯的字"))
         }
         .disabled(!doubtfulInput)
-        Toggle(isOn: $associatedPhrases) {
-          Text(ui("聯想詞")).foregroundStyle(sentenceLabel)
-          Text(ui("送出後列出常接的詞，⇧ 加數字選取"))
-        }
-        .disabled(!chineseSentence)
       }
       Section(ui("操作方式")) {
         Picker(selection: $selectionKeys) {
@@ -2889,7 +2882,6 @@ private let interfaceMessages: [String: [String]] = [
   "選字行為": ["选字行为", "Candidate selection", "候補選択"],
   "選字起點": ["选字起点", "Selection starts at", "選択開始位置"],
   "選完跳到下一個可疑處": ["选完跳到下一个可疑处", "Jump to next possible error", "次の誤り候補へ移動"],
-  "聯想詞": ["联想词", "Predictions", "予測候補"],
   "操作方式": ["操作方式", "Controls", "操作"],
   "選字鍵": ["选字键", "Selection keys", "選択キー"],
   "數字鍵盤選字": ["数字键盘选字", "Select with keypad", "テンキーで選択"],
@@ -2969,7 +2961,6 @@ private let interfaceMessages: [String: [String]] = [
   "自動選擇時，中文用台灣黑熊，英文與日文用 Qwen3-ASR。": ["自动选择时，中文用台湾黑熊，英语与日语用 Qwen3-ASR。", "Automatic uses BlackBear for Chinese and Qwen3-ASR for English and Japanese.", "自動選択では中国語に台湾黒熊、英語と日本語に Qwen3-ASR を使います。"],
   "開啟選字時，先選游標前或游標後的詞": ["开启选字时，先选光标前或光标后的词", "Select the word before or after the cursor first.", "カーソルの前後どちらの単語から選択するかを指定します"],
   "選字後移到下一個可能選錯的字": ["选字后移到下一个可能选错的字", "Jump to the next possible error after selecting a candidate.", "選択後に次の誤変換候補へ移動します"],
-  "送出後列出常接的詞，Shift 加數字選取": ["提交后显示常接的词，Shift 加数字选取", "Show likely next words after committing. Select with Shift and a number.", "確定後に予測候補を表示します。Shift と数字で選択します"],
   "選字時用這些鍵選取；設為字母時，選字中按這些字母不會接著打字": ["选字时用这些键选取；设为字母时，选字中按这些字母不会接着打字", "These keys select candidates. Letter keys will not enter text during selection.", "候補選択に使うキーです。選択中は指定した文字キーで入力できません"],
   "打字時用數字鍵盤選候選列的字": ["打字时用数字键盘选候选栏的字", "Use the numeric keypad to select candidates while typing.", "入力中はテンキーで候補を選択します"],
   "在候選視窗上捲動時逐列移動": ["在候选窗口上滚动时逐行移动", "Scroll one row at a time in the candidate window.", "候補ウィンドウで一行ずつスクロールします"],
@@ -3208,7 +3199,6 @@ private let interfaceMessages: [String: [String]] = [
   "多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 ⇥ 轉換": ["多一个“あ”模式：打罗马字、注音或かな成假名与汉字，打错中、日模式时按 ⇥ 转换", "Use Romaji, Zhuyin or kana to enter Japanese. Press ⇥ to correct the input mode.", "ローマ字、注音、かなで日本語を入力。入力モードを間違えたら ⇥ で変換します"],
   "用英文輸入 ji3，按 ⇥ 成「我」，開日文時 kitte 成「切手」": ["用英语输入 ji3，按 ⇥ 成“我”，开日语时 kitte 成“切手”", "Type ji3 in English and press ⇥ for 我, or kitte for 切手 with Japanese enabled.", "英語で ji3 と入力し ⇥ で「我」に変換。日本語が有効なら kitte で「切手」に変換します"],
   "中文或日文（羅馬字）模式打的 hello 按 ⇥ 成英文，注音也列入候選": ["中文或日语（罗马字）模式打的 hello 按 ⇥ 成英语，注音也列入候选", "Press ⇥ to convert hello to English in Chinese or Romaji mode. Zhuyin is also offered.", "中国語・ローマ字モードで hello を ⇥ で英語に変換。注音も候補に表示します"],
-  "送出後列出常接的詞，⇧ 加數字選取": ["提交后显示常接的词，⇧ 加数字选取", "Show likely next words after committing. Select with ⇧ and a number.", "確定後に予測候補を表示します。⇧ と数字で選択します"],
   "組字時用 ⇧+方向鍵加入自訂詞後的游標位置": ["组字时用 ⇧+方向键添加自定义词后的光标位置", "Cursor position after adding a word with ⇧ and arrow keys.", "⇧ と矢印で単語を追加した後のカーソル位置です"],
   "選字時按 ⌦ 也會加入": ["选字时按 ⌦ 也会添加", "Press ⌦ during selection to add a word here.", "候補選択中に ⌦ でも追加できます"],
   "已下載 ": ["已下载 ", "Downloaded: ", "ダウンロード済み："],

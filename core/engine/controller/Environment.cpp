@@ -91,7 +91,6 @@ bool UseNewestModels(Environment& env, const std::string& bundled, const std::st
       env.isEnglish = [english](const std::string& text) { return english->contains(text); };
     }
   }
-  lm->loadAssociatedPhrasesV2(Utf8(Path(bundled) / "associated-phrases-v2.txt").c_str());  // likewise
   env.japanesePath = Utf8(Path(bundled) / "japanese.txt");  // likewise, and read when 日 is first switched to
   auto bigram = std::make_shared<Bigram>();
   auto chars = std::make_shared<CharModel>();

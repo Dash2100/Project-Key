@@ -24,7 +24,6 @@ int Settings::DefaultValue(Setting setting) {
     case Setting::kGridColumns:
     case Setting::kRowWidth:
     case Setting::kKeyboardLayout:
-    case Setting::kAssociatedPhrases:
     case Setting::kKeypadPicks:
     case Setting::kDictation:
     case Setting::kSimplified:
@@ -108,7 +107,6 @@ const char* Settings::Name(Setting setting) {
     case Setting::kGridColumns: return "GridColumns";
     case Setting::kRowWidth: return "RowWidth";
     case Setting::kKeyboardLayout: return "KeyboardLayout";
-    case Setting::kAssociatedPhrases: return "AssociatedPhrases";
     case Setting::kDictation: return "Dictation";
     case Setting::kSimplified: return "Simplified";
     case Setting::kSimplifiedToggle: return "SimplifiedToggle";

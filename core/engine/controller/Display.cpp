@@ -130,7 +130,6 @@ void Controller::fillGrid(PanelContent& content) {
 }
 
 void Controller::hidePanel() {
-  associated_ = false;
   rowSegment_.reset();
   pinnedRow_.reset();
   toast_.clear();

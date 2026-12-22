@@ -209,7 +209,6 @@ FCITX_CONFIGURATION(
     // ~, the engine's own (Setting::kEmojiList), or any other the settings record (Settings/Rows.h's RecordedKey).
     fcitx::Option<fcitx::Key, fcitx::KeyConstrain> emojiKey{
         this, "EmojiKey", "表情符號表鍵", fcitx::Key(FcitxKey_asciitilde), fcitx::KeyConstrain(fcitx::KeyConstrainFlag::AllowModifierLess)};
-    fcitx::Option<bool> associatedPhrases{this, "AssociatedPhrases", "聯想詞", DefaultFlag(Setting::kAssociatedPhrases)};
     fcitx::OptionWithAnnotation<SelectionKeys, SelectionKeysI18NAnnotation> selectionKeys{
         this, "SelectionKeys", "選字鍵", static_cast<SelectionKeys>(Settings::DefaultValue(Setting::kSelectionKeys))};
     fcitx::Option<std::string> customSelectionKeys{this, kCustomSelectionKeys, "自訂選字鍵", ""};
@@ -304,7 +303,6 @@ class ConfigSettings : public Settings {
       case Setting::kCjkSpacing: return *config_.cjkSpacing;
       // The engine opens the list on ~ itself; another key is KeyEvent::emojiList.
       case Setting::kEmojiList: return *config_.emojiList && *config_.emojiKey == fcitx::Key(FcitxKey_asciitilde);
-      case Setting::kAssociatedPhrases: return *config_.associatedPhrases;
       case Setting::kSelectionKeys: return static_cast<int>(*config_.selectionKeys);
       case Setting::kKeypadPicks: return *config_.keypadPicks;
       case Setting::kSpaceAction: return static_cast<int>(*config_.spaceAction);

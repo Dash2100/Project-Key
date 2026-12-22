@@ -23,7 +23,6 @@ NSString *const PKFuzzySoundsKey = @"FuzzySounds";
 NSString *const PKEmojiListKey = @"EmojiList";
 NSString *const PKEmojiKeyCodeKey = @"EmojiKeyCode";
 NSString *const PKEmojiModifiersKey = @"EmojiModifiers";
-NSString *const PKAssociatedPhrasesKey = @"AssociatedPhrases";
 NSString *const PKRememberChoicesKey = @"RememberChoices";
 NSString *const PKEnglishModeKey = @"EnglishMode";
 NSString *const PKShiftToggleKey = @"ShiftToggle";
