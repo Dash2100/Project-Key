@@ -101,7 +101,7 @@ class ZhuyinComposer final : public GridComposer {
   bool insertEnglishSpace();
   bool startsNumber(char key) const;
   bool continueNumber(char key);
-  void finishNumber();
+  void finishNumber(std::string_view symbol = {});
 
   std::string pendingReading() const override { return readingShown_ ? "" : reading_.composedString(); }
   std::string domainOffer(size_t start) const;

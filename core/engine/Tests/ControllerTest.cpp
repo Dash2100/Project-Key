@@ -6207,7 +6207,7 @@ int main(int argc, char** argv) {
     engCtrl.reset();
     for (const char* number : {"5678", "54900", "8431", "87654321"}) assert(typeAndReturn(number) == number);  // not 值78
     assert(Contains(typeAndReturn("vup gjo356000m06"), "56000"));
-    assert(HasSuffix(typeAndReturn("fu/3283020"), "020"));  // 請打020
+    assert(typeAndReturn("fu/3283020") == "請打020");
     assert(typeAndReturn("10..5").starts_with("10"));
     // Tab, a keypad mark and a Return that converts end a number as Return does.
     Type(engCtrl, "10");
@@ -6218,6 +6218,40 @@ int main(int argc, char** argv) {
     KeyEvent slash = Press("/");
     slash.numpad = true;
     assert(engCtrl.handleKey(slash) && engClient.marked == "20/");  // which stays in the composition (#130)
+    // #145: a symbol makes a lone digit the number it follows, whether the symbol sends the composition or stays in it.
+    auto typed = [&](const std::string& keys) {
+      engClient.committed.clear();
+      engClient.marked.clear();
+      engCtrl.reset();
+      Type(engCtrl, keys);
+      return engClient.committed + engClient.marked;
+    };
+    for (std::string digit : {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9"}) {
+      assert(typed("y94" + digit + ":") == "在" + digit + "：");
+      typed(digit);
+      engCtrl.handleKey(slash);
+      assert((engClient.committed + engClient.marked).starts_with(digit));
+    }
+    typed("8");
+    assert(engCtrl.handleKey(Numpad(".")) && engCtrl.handleKey(Numpad("5")) && engClient.marked == "8.5");
+    int previousPunctuation = settings.get(Setting::kControlPunctuation);
+    settings.set(Setting::kControlPunctuation, 1);  // ':' types itself
+    for (std::string digit : {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9"}) {
+      assert(typed(digit + ":30") == digit + ":30");
+      assert(typed("y94" + digit + ":30") == "在" + digit + ":30");
+    }
+    assert(typed("y948?") == "在啊?");
+    settings.set(Setting::kControlPunctuation, previousPunctuation);
+    // A mark that ends a clause leaves the word the key reads, if it reads one.
+    assert(typed("su38?") == "你啊？");
+    assert(typed("su31?") == "你1？");
+    assert(typeAndReturn("8") == "ㄚ");
+    assert(typed("ru%").size() == std::string("及％").size());  // other keys become a word still
+    // It stays a digit to go on from.
+    typed("8%");
+    assert(engCtrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+    Type(engCtrl, "4");
+    assert(engClient.marked == "84");
     engCtrl.reset();
     int previousReturn = settings.get(Setting::kReturnAction);
     settings.set(Setting::kReturnAction, 1);
@@ -6238,6 +6272,10 @@ int main(int argc, char** argv) {
       settings.set(toneless, 1);
       for (const char* number : {"2026", "3.14", "1234"}) assert(typeAndReturn(number) == number);
       assert(typeAndReturn("fm42026su06") == "去2026年");
+      // #145: before a symbol the word a lone digit reads stays, and one that reads none is not dropped.
+      assert(typed("8:").size() == std::string("啊：").size());
+      assert(typed("3:") == "3：");
+      if (toneless == Setting::kOmitTones) assert(typed("1:") == "1：");
       if (toneless == Setting::kAbbreviated) {
         assert(!Contains(typeAndReturn("1280"), "1"));
         assert(!Contains(typeAndReturn("52ccl3"), "c"));  // two initials start no English after them
@@ -6346,6 +6384,7 @@ int main(int argc, char** argv) {
     settings.set(Setting::kMixedInput, 0);
     assert(typeAndReturn("204") == "但");
     assert(!Contains(typeAndReturn("2026"), "2"));
+    assert(!Contains(typed("8:"), "8"));
     settings.set(Setting::kKeyboardLayout, 1);
     assert(documentOf("5") == "5|");
     settings.set(Setting::kKeyboardLayout, 2);
