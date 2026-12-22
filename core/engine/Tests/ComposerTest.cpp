@@ -671,6 +671,25 @@ int main(int argc, char** argv) {
   assert(unreadComposer.text() == "候選，自");
   unreadComposer.setSentenceModel(unreadModel);
   assert(unreadComposer.text() == "候選，字");
+  // #130: digits are no [UNK] but end a sentence, so that what follows them starts one, as in training.
+  {
+    std::string startPath = tempPath("ComposerTest-sentence-start.bin");
+    WriteSentenceModel(startPath, {"候", "選", "字", "自"}, "[CLS]", 0x4800, "字");  // 字 only where a sentence starts
+    auto startModel = std::make_shared<ProjectKey::SentenceModel>();
+    assert(startModel->load(startPath));
+    unreadComposer.setSentenceModel(startModel);
+    assert(unreadComposer.text() == "候選，自");
+    for (const char* number : {"1", "12", "１２"}) {
+      unreadComposer.clear();
+      type(unreadComposer, "c.4vm03");
+      for (uint32_t digit : ProjectKey::CharModel::CodePoints(number)) assert(unreadComposer.insertLiteral(ProjectKey::EncodeUtf8(digit)));
+      type(unreadComposer, "y4");
+      assert(unreadComposer.text() == std::string("候選") + number + "字");
+    }
+    unreadComposer.setSentenceModel(nullptr);
+    startModel.reset();
+    std::remove(startPath.c_str());
+  }
   unreadComposer.setSentenceModel(nullptr);
   unreadModel.reset();
   std::remove(unreadPath.c_str());

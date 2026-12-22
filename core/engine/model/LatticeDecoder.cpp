@@ -19,6 +19,17 @@ using Formosa::Gramambular2::LanguageModel;
 
 namespace {
 
+// The token of text[i], which the sentence model does not know. Its training text ends a sentence at digits
+// (tools/lm-trainer/prepare.py), so a run of them ends one and its last digit, with text after it, starts the
+// next; still a token for each character, as positions in the text are positions in the tokens.
+uint32_t UnreadToken(std::u32string_view text, size_t i) {
+  auto digit = [&](size_t at) {
+    return at < text.size() && ((text[at] >= U'0' && text[at] <= U'9') || (text[at] >= U'０' && text[at] <= U'９'));
+  };
+  if (!digit(i)) return SentenceModel::kUnknownToken;
+  return i + 1 < text.size() && !digit(i + 1) ? SentenceModel::kStartToken : SentenceModel::kEndToken;
+}
+
 constexpr double kDoubtfulScoreGap = 0.75;
 constexpr size_t kWordsPerNode = 10;
 constexpr size_t kProposalWordsPerNode = 60;
@@ -992,10 +1003,10 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice, const CancelToken* c
     auto encode = [&](std::u32string_view text) -> std::optional<std::vector<uint32_t>> {
       std::vector<uint32_t> tokens;
       tokens.reserve(text.size());
-      for (uint32_t point : text) {
-        auto token = sentences_->tokenId(point);
-        if (!token && !unread.count(point)) return std::nullopt;
-        tokens.push_back(token ? *token : SentenceModel::kUnknownToken);
+      for (size_t i = 0; i < text.size(); i++) {
+        auto token = sentences_->tokenId(text[i]);
+        if (!token && !unread.count(text[i])) return std::nullopt;
+        tokens.push_back(token ? *token : UnreadToken(text, i));
       }
       return tokens;
     };
@@ -1554,7 +1565,7 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice, const CancelToken* c
   std::vector<uint32_t> pathTokens;
   std::vector<size_t> tokenAt;  // of each segment's first character
   if (ranksBySentence) {
-    std::vector<uint32_t> points;
+    std::u32string points;
     for (int p : path) {
       tokenAt.push_back(points.size());
       for (uint32_t point : CharModel::CodePoints(spelling(choices[p]))) points.push_back(point);
@@ -1564,9 +1575,9 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice, const CancelToken* c
     from = std::min(prefixTokens.size(), (from + kSentenceBeforeStep - 1) / kSentenceBeforeStep * kSentenceBeforeStep);
     pathTokens.assign(prefixTokens.begin() + static_cast<ptrdiff_t>(from), prefixTokens.end());
     for (size_t& at : tokenAt) at += pathTokens.size();
-    for (uint32_t point : points) {
-      auto token = sentences_->tokenId(point);
-      pathTokens.push_back(token ? *token : SentenceModel::kUnknownToken);
+    for (size_t i = 0; i < points.size(); i++) {
+      auto token = sentences_->tokenId(points[i]);
+      pathTokens.push_back(token ? *token : UnreadToken(points, i));
     }
   }
   const double sentenceWeight = profile_ == DecodeProfile::kChat ? kChatSentenceWeight : kSentenceWeight;
