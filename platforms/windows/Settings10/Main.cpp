@@ -729,6 +729,8 @@ void SettingsWindow::BuildMode() {
   AddCard(page, "標點組合鍵", "中文模式下搭配標點鍵輸入全形標點；選 Ctrl 時，Shift+標點鍵輸入半形", controlPunctuation);
   auto halfWidthPunctuation = Toggle();
   cards_[L"HalfWidthPunctuation"] = AddCard(page, "半形標點", nullptr, halfWidthPunctuation);
+  auto backslashKey = Toggle();
+  cards_[L"BackslashKey"] = AddCard(page, "\\ 鍵輸入反斜線", nullptr, backslashKey);
   Group(page, "表情符號");
   auto emojiList = Toggle();
   ToggleButton emojiKey;
@@ -748,6 +750,7 @@ void SettingsWindow::BuildMode() {
   Bind(fullWidthToggle, L"FullWidthToggle");
   Bind(controlPunctuation, L"ControlPunctuation", 1);
   Bind(halfWidthPunctuation, L"HalfWidthPunctuation", false);
+  Bind(backslashKey, L"BackslashKey", false);
   Bind(emojiList, L"EmojiList", false);
   // 表情符號表's description names the key that opens it.
   auto updateEmoji = [emojiList, emojiListCard, emojiKeyCard] {
@@ -1163,6 +1166,7 @@ void SettingsWindow::BindAvailability() {
     }
     card(L"FuzzySounds").Enable(chinese);
     card(L"HalfWidthPunctuation").Enable(chinese);
+    card(L"BackslashKey").Enable(chinese);
     card(L"CjkSpacing").Enable(chinese);
     card(L"ZhuyinReconversion").Enable(chinese);
     card(L"EnglishPhraseFirst").Show(on(L"ZhuyinToEnglish") || mixedInputActive);

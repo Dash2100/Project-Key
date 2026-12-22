@@ -91,6 +91,7 @@ enum class Setting {
   kJapaneseTraditional,  // Show kana until explicit conversion.
   kShiftSide,            // 切換語言的 Shift, with kShiftToggle on: the ShiftKey whose tap switches; the other side's taps do not
   kHalfWidthPunctuation,  // 半形標點: in 中, a mark with a half-width form (HalfWidthPunctuation) goes into the composition in that form
+  kBackslashKey,         // \ 鍵輸入反斜線: in 中, the \ key types itself; off, it types 、, as Apple's Zhuyin keyboard prints
   kCjkSpacing,           // 中英間加空格: what a composition sends in 中 has a space between Han and ASCII letters or digits (CjkSpaced)
   kAutomaticSpeech,     // 依輸入模式自動選擇: dictation listens with 台灣黑熊 in 中, Qwen3-ASR in 英 and 日; off, with the
                         // model kSpeechChinese, kSpeechEnglish or kSpeechJapanese names for the mode, in kSpeechModel's

@@ -53,6 +53,7 @@ int Settings::DefaultValue(Setting setting) {
     case Setting::kSelectionKeys:
     case Setting::kShiftSide:
     case Setting::kHalfWidthPunctuation:
+    case Setting::kBackslashKey:
     case Setting::kCjkSpacing:
       return 0;
     case Setting::kControlPunctuation:
@@ -95,6 +96,7 @@ const char* Settings::Name(Setting setting) {
     case Setting::kShiftToggle: return "ShiftToggle";
     case Setting::kShiftSide: return "ShiftSide";
     case Setting::kHalfWidthPunctuation: return "HalfWidthPunctuation";
+    case Setting::kBackslashKey: return "BackslashKey";
     case Setting::kCjkSpacing: return "CjkSpacing";
     case Setting::kFullWidthToggle: return "FullWidthToggle";
     case Setting::kCapsLockToggle: return "CapsLockToggle";

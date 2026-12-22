@@ -1193,7 +1193,7 @@ bool RowEnabled(const Row& row, Value value) {
   if (key == "BoBan") return hasZhuyin;
   if (key == "SpaceAction") return zhuyinSentence;
   if (key == "OmitTones") return canOmitTones;
-  if (key == "FuzzySounds" || key == "HalfWidthPunctuation" || key == "CjkSpacing") return chinese;
+  if (key == "FuzzySounds" || key == "HalfWidthPunctuation" || key == "BackslashKey" || key == "CjkSpacing") return chinese;
   if (key == "Abbreviated" || key == "MixedInput") return chineseSentence;
   if (key == "KeypadPicks") return canPickByKeypad;
   if (key == kCustomSelectionKeys) return value("SelectionKeys") == "自訂";
@@ -1391,6 +1391,7 @@ inline const std::vector<Group>& Groups() {
            {Row::kHeading, "", "標點符號"},
            {Row::kChoice, "ControlPunctuation", "標點組合鍵", "中文模式下搭配標點鍵輸入全形標點；選 Ctrl 時，Shift+標點鍵輸入半形", {"Shift", "Ctrl"}},
            {Row::kToggle, "HalfWidthPunctuation", "半形標點"},
+           {Row::kToggle, "BackslashKey", "\\ 鍵輸入反斜線"},
            {Row::kHeading, "", "表情符號"},
            {Row::kToggle, "EmojiList", "表情符號表"},
            {Row::kShortcut, "EmojiKey", "表情符號表鍵", nullptr, {}, {}, "EmojiList"},
