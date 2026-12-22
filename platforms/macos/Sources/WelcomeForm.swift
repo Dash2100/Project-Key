@@ -216,23 +216,25 @@ struct WelcomeForm: View {
 
   private var summaryLine: String {
     var langs: [String] = []
-    if traditional { langs.append("繁中") }
-    if simplified { langs.append("簡中") }
-    if japanese > 0 { langs.append(["", "日文羅馬字", "日文注音", "日文 JIS"][min(japanese, 3)]) }
-    var parts = [langs.joined(separator: "＋")]
+    if traditional { langs.append(ui("繁體中文")) }
+    if simplified { langs.append(ui("簡體中文")) }
+    if japanese > 0 {
+      let mode = japanese == 2 ? ui("注音") : (japanese == 3 ? "JIS かな" : ui("羅馬字"))
+      langs.append("\(ui("日文")) (\(mode))")
+    }
+    var parts = [langs.joined(separator: " + ")]
     if hasChinese {
       let fam = currentFamily
       let layoutName = fam.layouts[max(0, min(keyboardLayout - fam.first, fam.layouts.count - 1))]
+      parts.append(ui(layoutName))
       if isZhuyin {
-        parts.append(layoutName + "注音")
-        parts.append(boBan ? "ㄅ半" : "整句")
-      } else {
-        parts.append(layoutName)
-        if digitPicks { parts.append("數字選字") }
+        parts.append(ui(boBan ? "ㄅ半逐字" : "整句選字"))
+      } else if digitPicks {
+        parts.append(ui("數字鍵選字"))
       }
     }
-    parts.append(vertical ? "直式候選" : "橫式候選")
-    return parts.joined(separator: "・")
+    parts.append(ui(vertical ? "直式" : "橫式"))
+    return parts.joined(separator: " · ")
   }
 
   var body: some View {
@@ -284,7 +286,7 @@ struct WelcomeForm: View {
       }
     }
     .padding(24)
-    .frame(width: 540)
+    .frame(width: 580)
     .animation(.easeOut(duration: 0.2), value: page)
     .animation(.easeOut(duration: 0.2), value: step)
     .onChange(of: step) { newStep in
@@ -340,10 +342,9 @@ struct WelcomeForm: View {
       }
 
       VStack(spacing: 0) {
-        // Row 1: Languages
-        HStack {
+        // Row 1: Languages (two-line so long English labels never squeeze)
+        VStack(alignment: .leading, spacing: 8) {
           Text(ui("輸入語言")).font(.system(size: 13.5)).foregroundStyle(.secondary)
-          Spacer()
           HStack(spacing: 6) {
             LangChip(label: ui("繁體中文"), active: traditional) { toggleLanguage("trad") }
             LangChip(label: ui("簡體中文"), active: simplified) { toggleLanguage("simp") }
@@ -357,9 +358,10 @@ struct WelcomeForm: View {
                 }.labelsHidden().fixedSize().padding(.leading, 4)
               }
             }
+            Spacer(minLength: 0)
           }
         }
-        .padding(.horizontal, 13).frame(minHeight: 42)
+        .padding(.horizontal, 13).padding(.vertical, 10)
 
         if hasChinese {
           Divider().padding(.leading, 13)
@@ -609,11 +611,12 @@ private func splitWhatsNewEntry(_ raw: String, local: Bool, isFix: Bool) -> What
 
 private func buildMacWhatsNewDigest(releases: [ChangelogRelease], lastSeen: String, current: String) -> WhatsNewDigest {
   var included: [ChangelogRelease] = []
+  let limit = lastSeen.isEmpty ? 1 : 5
   for rel in releases {
     if !current.isEmpty && pkVersionIsNewer(rel.version, than: current) { continue }
     if !lastSeen.isEmpty && !pkVersionIsNewer(rel.version, than: lastSeen) { break }
     included.append(rel)
-    if included.count >= 5 { break }
+    if included.count >= limit { break }
   }
   if included.isEmpty, let first = releases.first { included = [first] }
   guard let newest = included.first else {
@@ -786,7 +789,7 @@ struct WhatsNewForm: View {
       }
     }
     .padding(24)
-    .frame(width: 540)
+    .frame(width: 580)
   }
 
   private var subtitleText: String {

@@ -798,31 +798,35 @@ inline std::vector<TryHint> WelcomeTryHints(const WelcomeDirection& dir) {
   return {{"Space", "選字"}, {"Enter", "送出"}, {switchKey, switchLabel}};
 }
 
-inline std::string WelcomeDirectionSummary(const WelcomeDirection& dir) {
+template <class Tr>
+inline std::string WelcomeDirectionSummary(const WelcomeDirection& dir, Tr tr) {
   std::vector<std::string> langs;
-  if (dir.traditional) langs.push_back("繁中");
-  if (dir.simplified) langs.push_back("簡中");
+  if (dir.traditional) langs.emplace_back(tr("繁體中文"));
+  if (dir.simplified) langs.emplace_back(tr("簡體中文"));
   if (dir.hasJapanese()) {
-    if (dir.japanese == "羅馬字") langs.push_back("日文羅馬字");
-    else if (dir.japanese == "注音") langs.push_back("日文注音");
-    else langs.push_back("日文 JIS");
+    std::string mode = dir.japanese == "注音" ? std::string(tr("注音"))
+                     : (dir.japanese == "かな" ? "JIS かな" : std::string(tr("羅馬字")));
+    langs.push_back(std::string(tr("日文")) + " (" + mode + ")");
   }
   std::string joinedLang;
-  for (size_t i = 0; i < langs.size(); ++i) joinedLang += (i ? "＋" : "") + langs[i];
+  for (size_t i = 0; i < langs.size(); ++i) joinedLang += (i ? " + " : "") + langs[i];
   std::vector<std::string> parts = {joinedLang};
   if (dir.hasChinese()) {
+    parts.emplace_back(tr(dir.layout.c_str()));
     if (dir.isZhuyin()) {
-      parts.push_back(dir.layout + "注音");
-      parts.push_back(dir.boBan ? "ㄅ半" : "整句");
-    } else {
-      parts.push_back(dir.layout);
-      if (dir.digitPicks) parts.push_back("數字選字");
+      parts.emplace_back(tr(dir.boBan ? "ㄅ半逐字" : "整句選字"));
+    } else if (dir.digitPicks) {
+      parts.emplace_back(tr("數字鍵選字"));
     }
   }
-  parts.push_back(dir.vertical ? "直式候選" : "橫式候選");
+  parts.emplace_back(tr(dir.vertical ? "直式" : "橫式"));
   std::string out;
-  for (size_t i = 0; i < parts.size(); ++i) out += (i ? "・" : "") + parts[i];
+  for (size_t i = 0; i < parts.size(); ++i) out += (i ? " · " : "") + parts[i];
   return out;
+}
+
+inline std::string WelcomeDirectionSummary(const WelcomeDirection& dir) {
+  return WelcomeDirectionSummary(dir, [](const char* s) { return s; });
 }
 
 // Persistent UI state for the independent Post-Update (What's New) window, stored beside phrases.txt
@@ -943,13 +947,14 @@ inline WhatsNewDigest BuildWhatsNewDigest(const std::vector<ChangelogRelease>& r
   std::vector<const ChangelogRelease*> included;
   auto seenNums = VersionNumbers(std::string(lastSeenVersion));
   auto curNums = VersionNumbers(std::string(currentVersion));
+  const size_t limit = seenNums.empty() ? 1 : 5;
   for (const auto& rel : releases) {
     auto vNums = VersionNumbers(rel.version);
     if (vNums.empty()) continue;
     if (!curNums.empty() && vNums > curNums) continue;
     if (!seenNums.empty() && vNums <= seenNums) break;
     included.push_back(&rel);
-    if (included.size() >= 5) break;
+    if (included.size() >= limit) break;
   }
   if (included.empty()) included.push_back(&releases.front());
 

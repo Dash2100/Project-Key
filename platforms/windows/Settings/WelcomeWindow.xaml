@@ -89,18 +89,22 @@
         </Grid>
 
         <StackPanel Spacing="4">
-          <tk:SettingsCard x:Name="LangCard" Header="輸入語言">
-            <StackPanel Orientation="Horizontal" Spacing="6">
-              <ToggleButton x:Name="LangTrad" Content="繁體中文" Click="OnLangClick" />
-              <ToggleButton x:Name="LangSimp" Content="簡體中文" Click="OnLangClick" />
-              <ToggleButton x:Name="LangJa" Content="日文" Click="OnLangClick" />
-              <ComboBox x:Name="JaMode" SelectionChanged="OnDirectionChanged" Visibility="Collapsed">
-                <ComboBoxItem Content="羅馬字" />
-                <ComboBoxItem Content="注音" />
-                <ComboBoxItem Content="JIS かな" />
-              </ComboBox>
+          <Border Padding="16,12" CornerRadius="{ThemeResource ControlCornerRadius}" BorderThickness="1"
+                  Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+            <StackPanel Spacing="8">
+              <TextBlock x:Name="LangHeading" Text="輸入語言" />
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <ToggleButton x:Name="LangTrad" Content="繁體中文" Click="OnLangClick" />
+                <ToggleButton x:Name="LangSimp" Content="簡體中文" Click="OnLangClick" />
+                <ToggleButton x:Name="LangJa" Content="日文" Click="OnLangClick" />
+                <ComboBox x:Name="JaMode" SelectionChanged="OnDirectionChanged" Visibility="Collapsed">
+                  <ComboBoxItem Content="羅馬字" />
+                  <ComboBoxItem Content="注音" />
+                  <ComboBoxItem Content="JIS かな" />
+                </ComboBox>
+              </StackPanel>
             </StackPanel>
-          </tk:SettingsCard>
+          </Border>
           <tk:SettingsCard x:Name="MethodCard" Header="中文輸入方式">
             <StackPanel Orientation="Horizontal" Spacing="6">
               <ComboBox x:Name="FamilyCombo" SelectionChanged="OnFamilyChanged">

@@ -1197,8 +1197,16 @@ int Welcome(QApplication& app, QDBusInterface& controller) {
   QWidget window;
   window.setWindowTitle("Project Key");
   auto* layout = new QVBoxLayout(&window);
-  layout->setContentsMargins(24, 20, 24, 20);
-  layout->setSpacing(14);
+  layout->setContentsMargins(24, 22, 24, 22);
+  layout->setSpacing(16);
+
+  auto styleCard = [](QFrame* f) {
+    f->setObjectName("pkCard");
+    f->setStyleSheet("QFrame#pkCard { border: 1px solid rgba(128,128,128,0.28); border-radius: 10px; background: rgba(128,128,128,0.06); }");
+  };
+  const char* kChipCss =
+      "QPushButton { padding: 5px 12px; border-radius: 7px; border: 1px solid rgba(128,128,128,0.32); background: rgba(128,128,128,0.05); }"
+      "QPushButton:checked { border: 1.5px solid #1aa08b; background: rgba(20,128,111,0.18); }";
 
   const QVariantMap initial = ReadConfig(controller);
   WelcomeDirection dir = DirectionFromConfig([&](const char* k) {
@@ -1221,15 +1229,29 @@ int Welcome(QApplication& app, QDBusInterface& controller) {
   icon->setPixmap(QIcon::fromTheme("fcitx-projectkey").pixmap(44, 44));
   header->addWidget(icon);
   auto* titleCol = new QVBoxLayout;
-  titleCol->setSpacing(2);
+  titleCol->setSpacing(3);
   auto* title = new QLabel("Project Key");
   QFont titleFont = title->font();
   titleFont.setPointSizeF(titleFont.pointSizeF() * 1.5);
   titleFont.setBold(true);
   title->setFont(titleFont);
   titleCol->addWidget(title);
-  auto* stepCrumb = DimLabel("1 使用方向  ›  2 啟用與試打");
-  titleCol->addWidget(stepCrumb);
+  auto* crumbRow = new QHBoxLayout;
+  crumbRow->setSpacing(5);
+  auto* crumbNum1 = new QLabel("1");
+  crumbNum1->setAlignment(Qt::AlignCenter);
+  crumbNum1->setFixedSize(18, 18);
+  crumbNum1->setStyleSheet("border-radius: 9px; background: #14806f; color: white; font-size: 11px; font-weight: bold;");
+  auto* crumbLbl1 = new QLabel("使用方向");
+  auto* crumbSep = DimLabel("›");
+  auto* crumbNum2 = new QLabel("2");
+  crumbNum2->setAlignment(Qt::AlignCenter);
+  crumbNum2->setFixedSize(18, 18);
+  crumbNum2->setStyleSheet("border-radius: 9px; background: rgba(128,128,128,0.22); font-size: 11px; font-weight: bold;");
+  auto* crumbLbl2 = DimLabel("啟用與試打");
+  for (auto* w : {crumbNum1, crumbLbl1, crumbSep, crumbNum2, crumbLbl2}) crumbRow->addWidget(w);
+  crumbRow->addStretch();
+  titleCol->addLayout(crumbRow);
   header->addLayout(titleCol);
   header->addStretch();
   header->addWidget(LanguageChoice(window));
@@ -1255,32 +1277,59 @@ int Welcome(QApplication& app, QDBusInterface& controller) {
   p1Layout->addLayout(dirHead);
 
   auto* presetGrid = new QGridLayout;
-  presetGrid->setSpacing(8);
+  presetGrid->setSpacing(10);
   QPushButton* presetBtns[4] = {};
   for (int i = 0; i < 4; ++i) {
-    auto* btn = new QPushButton(QString("%1  %2\n%3")
-                                    .arg(kWelcomePresets[i].glyph,
-                                         Interface::Tr(kWelcomePresets[i].title),
-                                         Interface::Tr(kWelcomePresets[i].detail)));
+    auto* btn = new QPushButton;
     btn->setCheckable(true);
-    btn->setStyleSheet("QPushButton { text-align: left; padding: 10px 12px; border-radius: 8px; }"
-                       "QPushButton:checked { border: 2px solid #14806f; }");
+    btn->setMinimumHeight(62);
+    btn->setStyleSheet("QPushButton { text-align: left; padding: 0px; border-radius: 10px;"
+                       "  border: 1.5px solid rgba(128,128,128,0.26); background: rgba(128,128,128,0.06); }"
+                       "QPushButton:hover { border-color: rgba(128,128,128,0.45); }"
+                       "QPushButton:checked { border: 1.5px solid #1aa08b; background: rgba(20, 128, 111, 0.18); }");
+    auto* inner = new QHBoxLayout(btn);
+    inner->setContentsMargins(12, 10, 12, 10);
+    inner->setSpacing(12);
+    auto* glyph = new QLabel(kWelcomePresets[i].glyph);
+    glyph->setFixedSize(34, 34);
+    glyph->setAlignment(Qt::AlignCenter);
+    glyph->setStyleSheet("border-radius: 8px; background: rgba(128,128,128,0.16); font-weight: bold; font-size: 14px;");
+    inner->addWidget(glyph);
+    auto* meta = new QVBoxLayout;
+    meta->setSpacing(2);
+    auto* pTitle = new QLabel(kWelcomePresets[i].title);
+    pTitle->setFont(boldFont);
+    auto* pDesc = DimLabel(kWelcomePresets[i].detail);
+    QFont descFont = pDesc->font();
+    descFont.setPointSizeF(descFont.pointSizeF() * 0.88);
+    pDesc->setFont(descFont);
+    meta->addWidget(pTitle);
+    meta->addWidget(pDesc);
+    inner->addLayout(meta, 1);
     presetBtns[i] = btn;
     presetGrid->addWidget(btn, i / 2, i % 2);
   }
   p1Layout->addLayout(presetGrid);
 
   auto* fineBox = new QFrame;
-  fineBox->setFrameShape(QFrame::StyledPanel);
-  auto* fineForm = new QFormLayout(fineBox);
-  fineForm->setHorizontalSpacing(14);
-  fineForm->setVerticalSpacing(10);
+  styleCard(fineBox);
+  auto* fineOuter = new QVBoxLayout(fineBox);
+  fineOuter->setContentsMargins(16, 14, 16, 14);
+  fineOuter->setSpacing(12);
 
+  // Two-line Input Languages block so long English labels never wrap or clip
+  auto* langBlock = new QVBoxLayout;
+  langBlock->setSpacing(8);
+  langBlock->addWidget(new QLabel("輸入語言"));
   auto* langRow = new QHBoxLayout;
+  langRow->setSpacing(6);
   auto* btnTrad = new QPushButton("繁體中文");
   auto* btnSimp = new QPushButton("簡體中文");
   auto* btnJa = new QPushButton("日文");
-  for (auto* b : {btnTrad, btnSimp, btnJa}) b->setCheckable(true);
+  for (auto* b : {btnTrad, btnSimp, btnJa}) {
+    b->setCheckable(true);
+    b->setStyleSheet(kChipCss);
+  }
   auto* jaMode = new QComboBox;
   jaMode->addItems({"羅馬字", "注音", "JIS かな"});
   langRow->addWidget(btnTrad);
@@ -1288,11 +1337,18 @@ int Welcome(QApplication& app, QDBusInterface& controller) {
   langRow->addWidget(btnJa);
   langRow->addWidget(jaMode);
   langRow->addStretch();
-  fineForm->addRow("輸入語言：", langRow);
+  langBlock->addLayout(langRow);
+  fineOuter->addLayout(langBlock);
+
+  auto* fineForm = new QFormLayout;
+  fineForm->setHorizontalSpacing(14);
+  fineForm->setVerticalSpacing(12);
+  fineOuter->addLayout(fineForm);
 
   auto* methodRowWidget = new QWidget;
   auto* methodRow = new QHBoxLayout(methodRowWidget);
   methodRow->setContentsMargins(0, 0, 0, 0);
+  methodRow->setSpacing(6);
   auto* familyCombo = new QComboBox;
   familyCombo->addItems({"注音", "拼音（Beta）", "雙拼"});
   auto* layoutCombo = new QComboBox;
@@ -1305,10 +1361,13 @@ int Welcome(QApplication& app, QDBusInterface& controller) {
   auto* styleRowWidget = new QWidget;
   auto* styleRow = new QHBoxLayout(styleRowWidget);
   styleRow->setContentsMargins(0, 0, 0, 0);
+  styleRow->setSpacing(6);
   auto* btnSentence = new QPushButton("整句選字");
   auto* btnBoBan = new QPushButton("ㄅ半逐字");
   btnSentence->setCheckable(true);
   btnBoBan->setCheckable(true);
+  btnSentence->setStyleSheet(kChipCss);
+  btnBoBan->setStyleSheet(kChipCss);
   auto* zhGroup = new QButtonGroup(&window);
   zhGroup->addButton(btnSentence, 0);
   zhGroup->addButton(btnBoBan, 1);
@@ -1317,18 +1376,22 @@ int Welcome(QApplication& app, QDBusInterface& controller) {
   styleRow->addWidget(btnSentence);
   styleRow->addWidget(btnBoBan);
   styleRow->addWidget(chkDigit);
+  styleRow->addSpacing(6);
   styleRow->addWidget(chkMixed);
   styleRow->addStretch();
   auto* styleLabel = new QLabel("注音手感：");
   fineForm->addRow(styleLabel, styleRowWidget);
 
   auto* switchOptRow = new QHBoxLayout;
+  switchOptRow->setSpacing(6);
   auto* switchCombo = new QComboBox;
   switchCombo->addItems({"單按 Shift 切換", "Caps Lock 切換", "Shift 與 Caps Lock"});
   auto* btnHoriz = new QPushButton("橫式");
   auto* btnVert = new QPushButton("直式");
   btnHoriz->setCheckable(true);
   btnVert->setCheckable(true);
+  btnHoriz->setStyleSheet(kChipCss);
+  btnVert->setStyleSheet(kChipCss);
   auto* oriGroup = new QButtonGroup(&window);
   oriGroup->addButton(btnHoriz, 0);
   oriGroup->addButton(btnVert, 1);
@@ -1342,8 +1405,10 @@ int Welcome(QApplication& app, QDBusInterface& controller) {
   auto* guardLabel = new QLabel;
   guardLabel->setStyleSheet("color: #c2511a;");
   guardLabel->setAlignment(Qt::AlignRight);
+  guardLabel->setVisible(false);
   p1Layout->addWidget(guardLabel);
 
+  p1Layout->addSpacing(4);
   auto* footer1 = new QHBoxLayout;
   auto* settings1 = new QPushButton("設定…");
   settings1->setFlat(true);
@@ -1361,8 +1426,9 @@ int Welcome(QApplication& app, QDBusInterface& controller) {
   p2Layout->setSpacing(14);
 
   auto* steps = new QFrame;
-  steps->setFrameShape(QFrame::StyledPanel);
+  styleCard(steps);
   auto* grid = new QGridLayout(steps);
+  grid->setContentsMargins(16, 14, 16, 14);
   grid->setHorizontalSpacing(12);
   grid->setVerticalSpacing(12);
   grid->setColumnStretch(2, 1);
@@ -1382,7 +1448,7 @@ int Welcome(QApplication& app, QDBusInterface& controller) {
   addCell->addWidget(add);
   addCell->addWidget(added);
   grid->addLayout(addCell, 0, 3, Qt::AlignRight);
-  auto* shortcut = new QLabel("<kbd>Ctrl</kbd> + <kbd>Space</kbd>");
+  auto* shortcut = new QLabel("<span style=\"padding:2px 6px; border:1px solid rgba(128,128,128,0.45); border-radius:4px; background:rgba(128,128,128,0.16); font-weight:600;\">Ctrl</span> + <span style=\"padding:2px 6px; border:1px solid rgba(128,128,128,0.45); border-radius:4px; background:rgba(128,128,128,0.16); font-weight:600;\">Space</span>");
   QLabel* inUse = DimLabel("使用中");
   auto* switchCell = new QHBoxLayout;
   switchCell->addWidget(shortcut);
@@ -1392,9 +1458,11 @@ int Welcome(QApplication& app, QDBusInterface& controller) {
   hints->setWordWrap(true);
   grid->addWidget(hints, 3, 1, 1, 3);
   auto* text = new QPlainTextEdit;
-  text->setFixedHeight(78);
+  text->setFixedHeight(86);
+  text->document()->setDocumentMargin(10);
+  text->setStyleSheet("QPlainTextEdit { border: 1px solid rgba(128,128,128,0.36); border-radius: 8px; }");
   QFont textFont = text->font();
-  textFont.setPointSizeF(textFont.pointSizeF() * 1.15);
+  textFont.setPointSizeF(textFont.pointSizeF() * 1.1);
   text->setFont(textFont);
   grid->addWidget(text, 4, 1, 1, 3);
   QLabel* summaryLabel = DimLabel("");
@@ -1403,13 +1471,17 @@ int Welcome(QApplication& app, QDBusInterface& controller) {
 
   QNetworkAccessManager network;
   auto* modelsFrame = new QFrame;
-  modelsFrame->setFrameShape(QFrame::StyledPanel);
-  auto* modelsForm = new QFormLayout(modelsFrame);
-  auto* models = new QLabel(QString::fromStdString(Interface::Label(InstalledModelsText())));
-  modelsForm->addRow("選字模型：", models);
+  styleCard(modelsFrame);
+  auto* modelsRow = new QHBoxLayout(modelsFrame);
+  modelsRow->setContentsMargins(16, 12, 16, 12);
+  modelsRow->addWidget(new QLabel("選字模型"));
+  modelsRow->addStretch();
+  auto* models = DimLabel(Interface::Label(InstalledModelsText()).c_str());
+  modelsRow->addWidget(models);
   CheckForModels(network, models, nullptr, nullptr, true);
   p2Layout->addWidget(modelsFrame);
 
+  p2Layout->addSpacing(4);
   auto* footer2 = new QHBoxLayout;
   auto* backBtn = new QPushButton("調整方向");
   backBtn->setFlat(true);
@@ -1429,10 +1501,11 @@ int Welcome(QApplication& app, QDBusInterface& controller) {
   auto updateHints = [&] {
     QStringList parts;
     for (const auto& h : WelcomeTryHints(dir)) {
-      parts << QString("<kbd>%1</kbd> %2").arg(QString::fromStdString(h.key), Interface::Tr(h.label.c_str()));
+      parts << QString("<span style=\"padding:2px 6px; border:1px solid rgba(128,128,128,0.45); border-radius:4px; background:rgba(128,128,128,0.16); font-weight:600;\">%1</span>&nbsp;%2")
+                   .arg(QString::fromStdString(h.key).toHtmlEscaped(), QString::fromUtf8(Interface::Tr(h.label.c_str())).toHtmlEscaped());
     }
-    hints->setText(parts.join("　　"));
-    summaryLabel->setText(QString::fromStdString(WelcomeDirectionSummary(dir)));
+    hints->setText(parts.join("&nbsp;&nbsp;&nbsp;"));
+    summaryLabel->setText(QString::fromStdString(WelcomeDirectionSummary(dir, Interface::Tr)));
   };
 
   auto syncUI = [&] {
@@ -1457,13 +1530,18 @@ int Welcome(QApplication& app, QDBusInterface& controller) {
       const auto& layouts = LayoutsForFamily(fam);
       layoutCombo->clear();
       int sel = 0;
+      constexpr int sourceRole = Qt::UserRole + 24;
       for (size_t i = 0; i < layouts.size(); ++i) {
         layoutCombo->addItem(Interface::Tr(layouts[i]));
+        layoutCombo->setItemData(static_cast<int>(i), QString::fromUtf8(layouts[i]), sourceRole);
         if (dir.layout == layouts[i]) sel = static_cast<int>(i);
       }
       layoutCombo->setCurrentIndex(sel);
       bool isZh = dir.isZhuyin();
-      styleLabel->setText(QString::fromUtf8(Interface::Tr(isZh ? "注音手感" : "拼音手感")) + "：");
+      const char* styleSrc = isZh ? "注音手感" : "拼音手感";
+      styleLabel->setProperty("sourceText", QString::fromUtf8(styleSrc) + "：");
+      styleLabel->setProperty("translated", true);
+      styleLabel->setText(QString::fromUtf8(Interface::Tr(styleSrc)) + "：");
       btnSentence->setVisible(isZh);
       btnBoBan->setVisible(isZh);
       chkDigit->setVisible(!isZh);
@@ -1487,6 +1565,7 @@ int Welcome(QApplication& app, QDBusInterface& controller) {
       ApplyWelcomePreset(dir, i);
       dirty = true;
       guardLabel->clear();
+      guardLabel->setVisible(false);
       syncUI();
     });
   }
@@ -1497,6 +1576,7 @@ int Welcome(QApplication& app, QDBusInterface& controller) {
       clicked->setChecked(true);
       syncing = false;
       guardLabel->setText(Interface::Tr("至少保留一種輸入語言"));
+      guardLabel->setVisible(true);
       return;
     }
     dir.traditional = btnTrad->isChecked();
@@ -1505,6 +1585,7 @@ int Welcome(QApplication& app, QDBusInterface& controller) {
     if (!btnJa->isChecked()) dir.japanese = "關閉";
     dirty = true;
     guardLabel->clear();
+    guardLabel->setVisible(false);
     syncUI();
   };
   QObject::connect(btnTrad, &QPushButton::clicked, [&] { onLang(btnTrad); });
@@ -1573,12 +1654,16 @@ int Welcome(QApplication& app, QDBusInterface& controller) {
     flushConfig();
     updateHints();
     pages->setCurrentIndex(1);
-    stepCrumb->setText(QString("✓ %1  ›  2 %2").arg(Interface::Tr("使用方向"), Interface::Tr("啟用與試打")));
+    crumbNum1->setText("✓");
+    crumbNum1->setStyleSheet("border-radius: 9px; background: #26a269; color: white; font-size: 11px; font-weight: bold;");
+    crumbNum2->setStyleSheet("border-radius: 9px; background: #14806f; color: white; font-size: 11px; font-weight: bold;");
     if (step == 2) text->setFocus();
   });
   QObject::connect(backBtn, &QPushButton::clicked, [&] {
     pages->setCurrentIndex(0);
-    stepCrumb->setText(QString("1 %1  ›  2 %2").arg(Interface::Tr("使用方向"), Interface::Tr("啟用與試打")));
+    crumbNum1->setText("1");
+    crumbNum1->setStyleSheet("border-radius: 9px; background: #14806f; color: white; font-size: 11px; font-weight: bold;");
+    crumbNum2->setStyleSheet("border-radius: 9px; background: rgba(128,128,128,0.22); font-size: 11px; font-weight: bold;");
   });
   QObject::connect(add, &QPushButton::clicked, [&] {
     InputMethodGroup group = CurrentGroup(controller);
@@ -1600,8 +1685,9 @@ int Welcome(QApplication& app, QDBusInterface& controller) {
   poll.start(500);
   syncUI();
   refresh();
-  window.setFixedWidth(560);
+  window.setMinimumWidth(600);
   TranslateWindow(window);
+  window.adjustSize();
   window.show();
   int code = app.exec();
   WelcomeState st = ReadWelcomeState();
@@ -1617,8 +1703,16 @@ int WhatsNew(QApplication& app) {
   QWidget window;
   window.setWindowTitle("Project Key");
   auto* layout = new QVBoxLayout(&window);
-  layout->setContentsMargins(24, 20, 24, 20);
-  layout->setSpacing(14);
+  layout->setContentsMargins(24, 22, 24, 22);
+  layout->setSpacing(16);
+
+  auto styleCard = [](QFrame* f) {
+    f->setObjectName("pkCard");
+    f->setStyleSheet("QFrame#pkCard { border: 1px solid rgba(128,128,128,0.28); border-radius: 10px; background: rgba(128,128,128,0.06); }");
+  };
+  const char* kChipCss =
+      "QPushButton { padding: 5px 12px; border-radius: 7px; border: 1px solid rgba(128,128,128,0.32); background: rgba(128,128,128,0.05); }"
+      "QPushButton:checked { border: 1.5px solid #1aa08b; background: rgba(20,128,111,0.18); }";
 
   auto* header = new QHBoxLayout;
   auto* icon = new QLabel;
@@ -1635,7 +1729,8 @@ int WhatsNew(QApplication& app) {
   titleRow->addWidget(title);
   std::string badgeStr = digest.versionBadge.empty() ? ("v" + std::string(PROJECTKEY_VERSION)) : digest.versionBadge;
   auto* badge = new QLabel(QString::fromStdString(badgeStr));
-  badge->setStyleSheet("padding: 2px 8px; border-radius: 9px; background: rgba(20,128,111,0.16); color: #14806f; font-weight: 600;");
+  badge->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+  badge->setStyleSheet("padding: 2px 9px; border-radius: 9px; background: rgba(20,128,111,0.20); color: #2bc4ab; font-weight: 600;");
   titleRow->addWidget(badge);
   titleRow->addStretch();
   titleCol->addLayout(titleRow);
@@ -1654,13 +1749,22 @@ int WhatsNew(QApplication& app) {
   }
 
   auto* hlFrame = new QFrame;
-  hlFrame->setFrameShape(QFrame::StyledPanel);
+  hlFrame->setObjectName("pkCard");
+  hlFrame->setStyleSheet("QFrame#pkCard { border: 1px solid rgba(128,128,128,0.28); border-radius: 10px; background: rgba(128,128,128,0.06); }");
   auto* hlBox = new QVBoxLayout(hlFrame);
+  hlBox->setContentsMargins(16, 14, 16, 14);
   hlBox->setSpacing(10);
   if (digest.highlights.empty()) {
     hlBox->addWidget(new QLabel(Interface::Tr("本次更新沒有可顯示的摘要。")));
   } else {
-    for (const auto& h : digest.highlights) {
+    for (size_t i = 0; i < digest.highlights.size(); ++i) {
+      if (i > 0) {
+        auto* sep = new QFrame;
+        sep->setFrameShape(QFrame::HLine);
+        sep->setStyleSheet("color: rgba(128,128,128,0.22);");
+        hlBox->addWidget(sep);
+      }
+      const auto& h = digest.highlights[i];
       auto* itemTitle = new QLabel(QString::fromStdString(h.title));
       QFont bf = itemTitle->font();
       bf.setBold(true);
@@ -1681,10 +1785,12 @@ int WhatsNew(QApplication& app) {
         ? Interface::Format("本機 %s 項 · 共 %s 項", std::to_string(digest.localItemCount), std::to_string(digest.totalItemCount))
         : Interface::Format("%s 項", std::to_string(digest.totalItemCount));
     auto* toggle = new QToolButton;
-    toggle->setText(QString("%1（%2）").arg(Interface::Tr("查看完整修正與改進"), QString::fromStdString(countStr)));
+    toggle->setText(QString(" %1  ·  %2").arg(Interface::Tr("查看完整修正與改進"), QString::fromStdString(countStr)));
     toggle->setCheckable(true);
+    toggle->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     toggle->setArrowType(Qt::RightArrow);
+    toggle->setStyleSheet("QToolButton { padding: 10px 14px; border-radius: 10px; border: 1px solid rgba(128,128,128,0.28); background: rgba(128,128,128,0.06); text-align: left; }");
     layout->addWidget(toggle);
 
     auto* drawer = new QWidget;
@@ -1750,14 +1856,15 @@ int WhatsNew(QApplication& app) {
     });
   }
 
+  layout->addSpacing(4);
   auto* footer = new QHBoxLayout;
   auto* chkAuto = new QCheckBox(Interface::Tr("更新後自動顯示"));
   chkAuto->setChecked(st.showWhatsNewOnUpdate);
   footer->addWidget(chkAuto);
+  footer->addStretch();
   auto* settings = new QPushButton(Interface::Tr("偏好設定…"));
   settings->setFlat(true);
   footer->addWidget(settings);
-  footer->addStretch();
   auto* ok = new QPushButton(Interface::Tr("知道了"));
   ok->setDefault(true);
   footer->addWidget(ok);

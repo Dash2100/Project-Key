@@ -141,6 +141,7 @@ public sealed partial class WhatsNewWindow : Window {
       if (File.Exists(path)) {
         using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(path));
         if (doc.RootElement.TryGetProperty("releases", out JsonElement rels) && rels.ValueKind == JsonValueKind.Array) {
+          int limit = string.IsNullOrEmpty(lastSeen) ? 1 : 5;
           foreach (JsonElement r in rels.EnumerateArray()) {
             string ver = r.TryGetProperty("version", out JsonElement ve) ? ve.GetString() ?? "" : "";
             if (string.IsNullOrEmpty(ver)) continue;
@@ -163,7 +164,7 @@ public sealed partial class WhatsNewWindow : Window {
               }
             }
             included.Add((ver, date, summary, url, secs));
-            if (included.Count >= 5) break;
+            if (included.Count >= limit) break;
           }
           if (included.Count == 0 && rels.GetArrayLength() > 0) {
             JsonElement first = rels[0];

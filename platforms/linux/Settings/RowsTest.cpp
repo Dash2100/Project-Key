@@ -311,7 +311,8 @@ int main() {
   {
     WelcomeDirection d;
     assert(MatchWelcomePreset(d) == 0);
-    assert(WelcomeDirectionSummary(d) == "繁中・大千注音・整句・橫式候選");
+    assert(WelcomeDirectionSummary(d) == "繁體中文 · 大千 · 整句選字 · 橫式");
+    assert(WelcomeDirectionSummary(d, [](const char* s) { return std::string("[") + s + "]"; }) == "[繁體中文] · [大千] · [整句選字] · [橫式]");
     auto hints = WelcomeTryHints(d);
     assert(hints.size() == 3 && hints[0].key == "Space" && hints[0].label == "選字");
 
@@ -334,7 +335,7 @@ int main() {
     d.vertical = true;
     assert(MatchWelcomePreset(d) == 3);
     assert(WelcomeTryHints(d).back().key == "Caps Lock" && WelcomeTryHints(d).back().label == "切換 中／英／日");
-    assert(WelcomeDirectionSummary(d).find("直式候選") != std::string::npos);
+    assert(WelcomeDirectionSummary(d).find("直式") != std::string::npos);
 
     // WelcomeState persistence and ShouldShowWhatsNew rules.
     char stateTmp[] = "/tmp/projectkey-welcome-XXXXXX";
@@ -374,5 +375,8 @@ int main() {
     WhatsNewDigest multi = BuildWhatsNewDigest(sample, "0.20.0", "0.21.2", "Linux");
     assert(multi.releaseCount == 2 && multi.versionBadge == "v0.20.0 → v0.21.2");
     assert(multi.highlights.size() == 3);
+
+    WhatsNewDigest firstSeen = BuildWhatsNewDigest(sample, "", "0.21.2", "Linux");
+    assert(firstSeen.releaseCount == 1 && firstSeen.versionBadge == "v0.21.2");
   }
 }

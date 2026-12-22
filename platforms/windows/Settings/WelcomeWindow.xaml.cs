@@ -53,7 +53,7 @@ public sealed partial class WelcomeWindow : Window {
       P2Title.Text = tr("拼音／雙拼"); P2Desc.Text = tr("漢語拼音、數字鍵選字");
       P3Title.Text = tr("中・英・日多語"); P3Desc.Text = tr("繁中整句加日文羅馬字");
       FineTuneHeading.Text = tr("微調選項");
-      LangCard.Header = tr("輸入語言");
+      LangHeading.Text = tr("輸入語言");
       LangTrad.Content = tr("繁體中文");
       LangSimp.Content = tr("簡體中文");
       LangJa.Content = tr("日文");
@@ -249,18 +249,22 @@ public sealed partial class WelcomeWindow : Window {
     }
 
     var langs = new List<string>();
-    if (traditional) langs.Add("繁中");
-    if (simplified) langs.Add("簡中");
-    if (japanese > 0) langs.Add(japanese == 2 ? "日文注音" : (japanese == 3 ? "日文 JIS" : "日文羅馬字"));
-    var parts = new List<string> { string.Join("＋", langs) };
+    if (traditional) langs.Add(InterfaceLanguage.Text("繁體中文"));
+    if (simplified) langs.Add(InterfaceLanguage.Text("簡體中文"));
+    if (japanese > 0) {
+      string mode = japanese == 2 ? InterfaceLanguage.Text("注音") : (japanese == 3 ? "JIS かな" : InterfaceLanguage.Text("羅馬字"));
+      langs.Add($"{InterfaceLanguage.Text("日文")} ({mode})");
+    }
+    var parts = new List<string> { string.Join(" + ", langs) };
     if (hasCh) {
       int fam = FamilyIndex();
       string layoutName = Families[fam].Layouts[Math.Clamp(keyboardLayout - Families[fam].First, 0, Families[fam].Layouts.Length - 1)];
-      if (isZh) { parts.Add(layoutName + "注音"); parts.Add(boBan ? "ㄅ半" : "整句"); }
-      else { parts.Add(layoutName); if (digitPicks) parts.Add("數字選字"); }
+      parts.Add(InterfaceLanguage.Text(layoutName));
+      if (isZh) parts.Add(InterfaceLanguage.Text(boBan ? "ㄅ半逐字" : "整句選字"));
+      else if (digitPicks) parts.Add(InterfaceLanguage.Text("數字鍵選字"));
     }
-    parts.Add(vertical ? "直式候選" : "橫式候選");
-    SummaryText.Text = string.Join("・", parts);
+    parts.Add(InterfaceLanguage.Text(vertical ? "直式" : "橫式"));
+    SummaryText.Text = string.Join(" · ", parts);
   }
 
   private void OnPresetClick(object sender, RoutedEventArgs e) {

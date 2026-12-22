@@ -1406,6 +1406,9 @@ void RefreshLanguage(GtkDropDown* picker) {
   auto* root = GTK_WIDGET(gtk_widget_get_root(GTK_WIDGET(picker)));
   if (!root) return;
   TranslateWidgets(root);
+  if (auto* refreshFn = reinterpret_cast<void (*)(gpointer)>(g_object_get_data(G_OBJECT(root), "welcome-refresh"))) {
+    refreshFn(g_object_get_data(G_OBJECT(root), "welcome"));
+  }
   if (auto* stack = GTK_STACK(g_object_get_data(G_OBJECT(root), "settings-stack")))
     g_object_notify(G_OBJECT(stack), "visible-child-name");
   g_object_set_data(G_OBJECT(picker), "refreshing", GINT_TO_POINTER(1));
@@ -2367,7 +2370,7 @@ bool InputMethodInUse() {
 struct Welcome {
   GtkWidget *window = nullptr;
   GtkWidget *stack = nullptr;
-  GtkWidget *stepIndicator = nullptr;
+  GtkWidget *crumbNum1 = nullptr, *crumbLbl1 = nullptr, *crumbNum2 = nullptr, *crumbLbl2 = nullptr;
   GtkWidget *presetButtons[4] = {};
   GtkWidget *langTrad = nullptr, *langSimp = nullptr, *langJa = nullptr, *jaMode = nullptr;
   GtkWidget *methodRow = nullptr, *familyDrop = nullptr, *layoutDrop = nullptr;
@@ -2400,7 +2403,7 @@ void FlushWelcomeConfig(Welcome* w) {
 
 GtkWidget* KeycapLabel(const std::string& text) {
   GtkWidget* label = gtk_label_new(text.c_str());
-  gtk_widget_add_css_class(label, "keycap");
+  gtk_widget_add_css_class(label, "pk-keycap");
   return label;
 }
 
@@ -2419,7 +2422,7 @@ void RebuildWelcomeHints(Welcome* w) {
   for (const auto& h : WelcomeTryHints(w->dir)) {
     gtk_box_append(GTK_BOX(w->hints), TextHint(h.key, h.label));
   }
-  gtk_label_set_text(GTK_LABEL(w->summaryLabel), WelcomeDirectionSummary(w->dir).c_str());
+  gtk_label_set_text(GTK_LABEL(w->summaryLabel), WelcomeDirectionSummary(w->dir, Interface::Tr).c_str());
 }
 
 void SyncWelcomeDirectionUI(Welcome* w) {
@@ -2447,7 +2450,7 @@ void SyncWelcomeDirectionUI(Welcome* w) {
     GtkStringList* model = gtk_string_list_new(nullptr);
     guint selIdx = 0;
     for (size_t i = 0; i < layouts.size(); ++i) {
-      gtk_string_list_append(model, Interface::Tr(layouts[i]));
+      gtk_string_list_append(model, layouts[i]);
       if (w->dir.layout == layouts[i]) selIdx = static_cast<guint>(i);
     }
     gtk_drop_down_set_model(GTK_DROP_DOWN(w->layoutDrop), G_LIST_MODEL(model));
@@ -2455,7 +2458,9 @@ void SyncWelcomeDirectionUI(Welcome* w) {
     gtk_drop_down_set_selected(GTK_DROP_DOWN(w->layoutDrop), selIdx);
 
     bool isZh = w->dir.isZhuyin();
-    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(w->styleRow), Interface::Tr(isZh ? "注音手感" : "拼音手感"));
+    const char* styleSrc = isZh ? "注音手感" : "拼音手感";
+    g_object_set_data_full(G_OBJECT(w->styleRow), "source-title", g_strdup(styleSrc), g_free);
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(w->styleRow), Interface::Tr(styleSrc));
     gtk_widget_set_visible(w->zhuyinSeg, isZh);
     gtk_widget_set_visible(w->digitBox, !isZh);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(w->btnSentence), !w->dir.boBan);
@@ -2532,12 +2537,29 @@ void InstallWelcomeCss() {
   loaded = true;
   GtkCssProvider* css = gtk_css_provider_new();
   gtk_css_provider_load_from_string(css,
-      ".pk-preset { padding: 10px 12px; border-radius: 10px; }"
-      ".pk-preset-glyph { min-width: 30px; min-height: 30px; border-radius: 7px; font-weight: 700; font-size: 15px;"
-      "  background: alpha(currentColor, 0.08); }"
+      ".pk-preset { padding: 12px 14px; border-radius: 10px; font-weight: normal;"
+      "  background: alpha(currentColor, 0.045); border: 1.5px solid alpha(currentColor, 0.13); box-shadow: none; }"
+      ".pk-preset:hover { background: alpha(currentColor, 0.08); border-color: alpha(currentColor, 0.24); }"
+      ".pk-preset:checked { background: alpha(#14806f, 0.16); border: 1.5px solid #1aa08b; color: inherit; box-shadow: none; }"
+      ".pk-preset-glyph { min-width: 34px; min-height: 34px; border-radius: 8px; font-weight: 700; font-size: 15px;"
+      "  background: alpha(currentColor, 0.09); }"
       ".pk-preset:checked .pk-preset-glyph { background: #14806f; color: white; }"
+      ".pk-chip { padding: 5px 12px; border-radius: 7px; font-weight: 500;"
+      "  background: alpha(currentColor, 0.05); border: 1px solid alpha(currentColor, 0.16); box-shadow: none; }"
+      ".pk-chip:checked { background: alpha(#14806f, 0.18); border-color: #1aa08b; color: inherit; box-shadow: none; }"
+      ".pk-crumb-num { min-width: 18px; min-height: 18px; border-radius: 999px; font-size: 11px; font-weight: 700;"
+      "  background: alpha(currentColor, 0.12); }"
+      ".pk-crumb-num.active { background: #14806f; color: white; }"
+      ".pk-crumb-num.done { background: #26a269; color: white; }"
       ".pk-version-pill { padding: 2px 9px; border-radius: 999px; font-weight: 600; font-size: 12px;"
-      "  background: alpha(#14806f, 0.16); color: #14806f; }");
+      "  background: alpha(#14806f, 0.16); border: 1px solid alpha(#14806f, 0.28); color: #199c87; }"
+      ".pk-keycap { padding: 2px 7px; border-radius: 5px; font-size: 11px; font-weight: 600;"
+      "  background: alpha(currentColor, 0.09); border: 1px solid alpha(currentColor, 0.18); }"
+      ".pk-try-frame { border-radius: 10px; border: 1px solid alpha(currentColor, 0.18);"
+      "  background: alpha(currentColor, 0.03); }"
+      ".pk-try-frame textview { background: transparent; }"
+      ".pk-link-btn { padding: 6px 10px; margin-left: -10px; }"
+      ".pk-whatsnew-row { padding-top: 4px; padding-bottom: 4px; }");
   gtk_style_context_add_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(css), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
   g_object_unref(css);
 }
@@ -2551,7 +2573,8 @@ void ActivateWelcome(GtkApplication* app) {
     return it == current.end() ? std::string() : it->second;
   });
 
-  GtkWidget* outer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 16);
+  GtkWidget* outer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 18);
+  gtk_widget_set_margin_top(outer, 4);
   for (auto margin : {gtk_widget_set_margin_start, gtk_widget_set_margin_end, gtk_widget_set_margin_bottom}) margin(outer, 24);
 
   // Header
@@ -2559,15 +2582,27 @@ void ActivateWelcome(GtkApplication* app) {
   GtkWidget* icon = gtk_image_new_from_icon_name("fcitx-projectkey");
   gtk_image_set_pixel_size(GTK_IMAGE(icon), 44);
   gtk_box_append(GTK_BOX(header), icon);
-  GtkWidget* titleBox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+  GtkWidget* titleBox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 3);
   GtkWidget* title = gtk_label_new("Project Key");
   gtk_widget_add_css_class(title, "title-2");
   gtk_label_set_xalign(GTK_LABEL(title), 0);
   gtk_box_append(GTK_BOX(titleBox), title);
-  welcome->stepIndicator = DimLabel("1 使用方向  ›  2 啟用與試打");
-  gtk_widget_add_css_class(welcome->stepIndicator, "caption");
-  gtk_label_set_xalign(GTK_LABEL(welcome->stepIndicator), 0);
-  gtk_box_append(GTK_BOX(titleBox), welcome->stepIndicator);
+  GtkWidget* crumbRow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5);
+  welcome->crumbNum1 = gtk_label_new("1");
+  gtk_widget_add_css_class(welcome->crumbNum1, "pk-crumb-num");
+  gtk_widget_add_css_class(welcome->crumbNum1, "active");
+  welcome->crumbLbl1 = gtk_label_new("使用方向");
+  gtk_widget_add_css_class(welcome->crumbLbl1, "caption");
+  GtkWidget* crumbSep = DimLabel("›");
+  gtk_widget_add_css_class(crumbSep, "caption");
+  welcome->crumbNum2 = gtk_label_new("2");
+  gtk_widget_add_css_class(welcome->crumbNum2, "pk-crumb-num");
+  welcome->crumbLbl2 = DimLabel("啟用與試打");
+  gtk_widget_add_css_class(welcome->crumbLbl2, "caption");
+  for (GtkWidget* w : {welcome->crumbNum1, welcome->crumbLbl1, crumbSep, welcome->crumbNum2, welcome->crumbLbl2}) {
+    gtk_box_append(GTK_BOX(crumbRow), w);
+  }
+  gtk_box_append(GTK_BOX(titleBox), crumbRow);
   gtk_widget_set_hexpand(titleBox, true);
   gtk_box_append(GTK_BOX(header), titleBox);
   gtk_box_append(GTK_BOX(header), LanguageChoice());
@@ -2592,18 +2627,18 @@ void ActivateWelcome(GtkApplication* app) {
   gtk_box_append(GTK_BOX(page1), headingRow);
 
   GtkWidget* presetGrid = gtk_grid_new();
-  gtk_grid_set_row_spacing(GTK_GRID(presetGrid), 8);
-  gtk_grid_set_column_spacing(GTK_GRID(presetGrid), 8);
+  gtk_grid_set_row_spacing(GTK_GRID(presetGrid), 10);
+  gtk_grid_set_column_spacing(GTK_GRID(presetGrid), 10);
   gtk_grid_set_column_homogeneous(GTK_GRID(presetGrid), true);
   for (int i = 0; i < 4; ++i) {
     GtkWidget* btn = gtk_toggle_button_new();
     gtk_widget_add_css_class(btn, "pk-preset");
-    GtkWidget* inner = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+    GtkWidget* inner = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
     GtkWidget* glyph = gtk_label_new(kWelcomePresets[i].glyph);
     gtk_widget_add_css_class(glyph, "pk-preset-glyph");
     gtk_widget_set_valign(glyph, GTK_ALIGN_CENTER);
     gtk_box_append(GTK_BOX(inner), glyph);
-    GtkWidget* meta = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+    GtkWidget* meta = gtk_box_new(GTK_ORIENTATION_VERTICAL, 3);
     GtkWidget* name = gtk_label_new(kWelcomePresets[i].title);
     gtk_widget_add_css_class(name, "heading");
     gtk_label_set_xalign(GTK_LABEL(name), 0);
@@ -2623,6 +2658,7 @@ void ActivateWelcome(GtkApplication* app) {
       ApplyWelcomePreset(w->dir, GPOINTER_TO_INT(g_object_get_data(G_OBJECT(b), "preset")));
       w->dirty = true;
       gtk_label_set_text(GTK_LABEL(w->guardLabel), "");
+      gtk_widget_set_visible(w->guardLabel, false);
       SyncWelcomeDirectionUI(w);
     }), welcome);
   }
@@ -2630,25 +2666,36 @@ void ActivateWelcome(GtkApplication* app) {
 
   GtkWidget* fineGroup = adw_preferences_group_new();
   adw_preferences_group_set_title(ADW_PREFERENCES_GROUP(fineGroup), "微調選項");
+  gtk_widget_set_margin_top(fineGroup, 2);
 
-  // Row 1: Input languages
-  GtkWidget* langRow = adw_action_row_new();
-  adw_preferences_row_set_title(ADW_PREFERENCES_ROW(langRow), "輸入語言");
+  // Row 1: Input languages (two-line layout aligned with AdwActionRow's 12px inset)
+  GtkWidget* langRow = adw_preferences_row_new();
+  gtk_list_box_row_set_activatable(GTK_LIST_BOX_ROW(langRow), false);
+  GtkWidget* langOuter = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+  gtk_widget_set_margin_top(langOuter, 12);
+  gtk_widget_set_margin_bottom(langOuter, 12);
+  gtk_widget_set_margin_start(langOuter, 12);
+  gtk_widget_set_margin_end(langOuter, 12);
+  GtkWidget* langTitle = gtk_label_new("輸入語言");
+  gtk_label_set_xalign(GTK_LABEL(langTitle), 0);
+  gtk_box_append(GTK_BOX(langOuter), langTitle);
   GtkWidget* langBox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-  gtk_widget_set_valign(langBox, GTK_ALIGN_CENTER);
   welcome->langTrad = gtk_toggle_button_new_with_label("繁體中文");
   welcome->langSimp = gtk_toggle_button_new_with_label("簡體中文");
   welcome->langJa = gtk_toggle_button_new_with_label("日文");
+  for (GtkWidget* b : {welcome->langTrad, welcome->langSimp, welcome->langJa}) gtk_widget_add_css_class(b, "pk-chip");
   const char* jaModes[] = {"羅馬字", "注音", "JIS かな", nullptr};
   welcome->jaMode = gtk_drop_down_new_from_strings(jaModes);
   for (GtkWidget* b : {welcome->langTrad, welcome->langSimp, welcome->langJa, welcome->jaMode}) {
     gtk_box_append(GTK_BOX(langBox), b);
   }
-  adw_action_row_add_suffix(ADW_ACTION_ROW(langRow), langBox);
+  gtk_box_append(GTK_BOX(langOuter), langBox);
+  gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(langRow), langOuter);
   adw_preferences_group_add(ADW_PREFERENCES_GROUP(fineGroup), langRow);
 
   // Row 2: Chinese input method & layout
   welcome->methodRow = adw_action_row_new();
+  adw_preferences_row_set_use_markup(ADW_PREFERENCES_ROW(welcome->methodRow), false);
   adw_preferences_row_set_title(ADW_PREFERENCES_ROW(welcome->methodRow), "中文輸入方式");
   GtkWidget* methodBox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
   gtk_widget_set_valign(methodBox, GTK_ALIGN_CENTER);
@@ -2662,6 +2709,7 @@ void ActivateWelcome(GtkApplication* app) {
 
   // Row 3: Typing style
   welcome->styleRow = adw_action_row_new();
+  adw_preferences_row_set_use_markup(ADW_PREFERENCES_ROW(welcome->styleRow), false);
   adw_preferences_row_set_title(ADW_PREFERENCES_ROW(welcome->styleRow), "注音手感");
   GtkWidget* styleBox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
   gtk_widget_set_valign(styleBox, GTK_ALIGN_CENTER);
@@ -2669,6 +2717,8 @@ void ActivateWelcome(GtkApplication* app) {
   gtk_widget_add_css_class(welcome->zhuyinSeg, "linked");
   welcome->btnSentence = gtk_toggle_button_new_with_label("整句選字");
   welcome->btnBoBan = gtk_toggle_button_new_with_label("ㄅ半逐字");
+  gtk_widget_add_css_class(welcome->btnSentence, "pk-chip");
+  gtk_widget_add_css_class(welcome->btnBoBan, "pk-chip");
   gtk_toggle_button_set_group(GTK_TOGGLE_BUTTON(welcome->btnBoBan), GTK_TOGGLE_BUTTON(welcome->btnSentence));
   gtk_box_append(GTK_BOX(welcome->zhuyinSeg), welcome->btnSentence);
   gtk_box_append(GTK_BOX(welcome->zhuyinSeg), welcome->btnBoBan);
@@ -2692,6 +2742,7 @@ void ActivateWelcome(GtkApplication* app) {
 
   // Row 4: Switch key & candidate orientation
   GtkWidget* switchOptRow = adw_action_row_new();
+  adw_preferences_row_set_use_markup(ADW_PREFERENCES_ROW(switchOptRow), false);
   adw_preferences_row_set_title(ADW_PREFERENCES_ROW(switchOptRow), "切換與候選列");
   GtkWidget* switchOptBox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
   gtk_widget_set_valign(switchOptBox, GTK_ALIGN_CENTER);
@@ -2701,6 +2752,8 @@ void ActivateWelcome(GtkApplication* app) {
   gtk_widget_add_css_class(oriSeg, "linked");
   welcome->btnHoriz = gtk_toggle_button_new_with_label("橫式");
   welcome->btnVert = gtk_toggle_button_new_with_label("直式");
+  gtk_widget_add_css_class(welcome->btnHoriz, "pk-chip");
+  gtk_widget_add_css_class(welcome->btnVert, "pk-chip");
   gtk_toggle_button_set_group(GTK_TOGGLE_BUTTON(welcome->btnVert), GTK_TOGGLE_BUTTON(welcome->btnHoriz));
   gtk_box_append(GTK_BOX(oriSeg), welcome->btnHoriz);
   gtk_box_append(GTK_BOX(oriSeg), welcome->btnVert);
@@ -2714,11 +2767,14 @@ void ActivateWelcome(GtkApplication* app) {
   gtk_widget_add_css_class(welcome->guardLabel, "warning");
   gtk_widget_add_css_class(welcome->guardLabel, "caption");
   gtk_label_set_xalign(GTK_LABEL(welcome->guardLabel), 1);
+  gtk_widget_set_visible(welcome->guardLabel, false);
   gtk_box_append(GTK_BOX(page1), welcome->guardLabel);
 
   GtkWidget* footer1 = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+  gtk_widget_set_margin_top(footer1, 4);
   GtkWidget* settings1 = gtk_button_new_with_label("設定…");
   gtk_widget_add_css_class(settings1, "flat");
+  gtk_widget_add_css_class(settings1, "pk-link-btn");
   gtk_box_append(GTK_BOX(footer1), settings1);
   GtkWidget* nextBtn = gtk_button_new_with_label("套用並繼續");
   gtk_widget_add_css_class(nextBtn, "suggested-action");
@@ -2728,7 +2784,7 @@ void ActivateWelcome(GtkApplication* app) {
   gtk_box_append(GTK_BOX(page1), footer1);
 
   // --- Step 2: Enable, Switch & Try Typing ---
-  GtkWidget* page2 = gtk_box_new(GTK_ORIENTATION_VERTICAL, 16);
+  GtkWidget* page2 = gtk_box_new(GTK_ORIENTATION_VERTICAL, 14);
   GtkWidget* steps = adw_preferences_group_new();
   for (GtkWidget*& mark : welcome->marks) mark = Mark();
   GtkWidget* addRow = ActionRow("加入輸入法", welcome->marks[0]);
@@ -2753,17 +2809,19 @@ void ActivateWelcome(GtkApplication* app) {
   adw_preferences_group_add(ADW_PREFERENCES_GROUP(steps), tryRow);
   gtk_box_append(GTK_BOX(page2), steps);
 
-  GtkWidget* tryBox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+  GtkWidget* tryBox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
   welcome->hints = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 14);
   gtk_box_append(GTK_BOX(tryBox), welcome->hints);
   welcome->text = gtk_text_view_new();
   gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(welcome->text), GTK_WRAP_WORD_CHAR);
-  for (auto margin : {gtk_text_view_set_left_margin, gtk_text_view_set_right_margin, gtk_text_view_set_top_margin, gtk_text_view_set_bottom_margin}) {
-    margin(GTK_TEXT_VIEW(welcome->text), 8);
-  }
+  gtk_text_view_set_left_margin(GTK_TEXT_VIEW(welcome->text), 12);
+  gtk_text_view_set_right_margin(GTK_TEXT_VIEW(welcome->text), 12);
+  gtk_text_view_set_top_margin(GTK_TEXT_VIEW(welcome->text), 10);
+  gtk_text_view_set_bottom_margin(GTK_TEXT_VIEW(welcome->text), 10);
   GtkWidget* frame = gtk_frame_new(nullptr);
+  gtk_widget_add_css_class(frame, "pk-try-frame");
   gtk_frame_set_child(GTK_FRAME(frame), welcome->text);
-  gtk_widget_set_size_request(frame, -1, 78);
+  gtk_widget_set_size_request(frame, -1, 86);
   gtk_box_append(GTK_BOX(tryBox), frame);
   welcome->summaryLabel = DimLabel("");
   gtk_widget_add_css_class(welcome->summaryLabel, "caption");
@@ -2780,8 +2838,10 @@ void ActivateWelcome(GtkApplication* app) {
   gtk_box_append(GTK_BOX(page2), models);
 
   GtkWidget* footer2 = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+  gtk_widget_set_margin_top(footer2, 4);
   GtkWidget* backBtn = gtk_button_new_with_label("調整方向");
   gtk_widget_add_css_class(backBtn, "flat");
+  gtk_widget_add_css_class(backBtn, "pk-link-btn");
   gtk_box_append(GTK_BOX(footer2), backBtn);
   GtkWidget* settings2 = gtk_button_new_with_label("設定…");
   gtk_widget_add_css_class(settings2, "flat");
@@ -2805,7 +2865,7 @@ void ActivateWelcome(GtkApplication* app) {
   welcome->window = window;
   gtk_window_set_title(GTK_WINDOW(window), "Project Key");
   gtk_window_set_icon_name(GTK_WINDOW(window), "fcitx-projectkey");
-  gtk_window_set_default_size(GTK_WINDOW(window), 560, -1);
+  gtk_window_set_default_size(GTK_WINDOW(window), 580, -1);
   gtk_window_set_resizable(GTK_WINDOW(window), false);
   adw_application_window_set_content(ADW_APPLICATION_WINDOW(window), view);
 
@@ -2821,6 +2881,7 @@ void ActivateWelcome(GtkApplication* app) {
       gtk_toggle_button_set_active(b, true);
       w->syncing = false;
       gtk_label_set_text(GTK_LABEL(w->guardLabel), Interface::Tr("至少保留一種輸入語言"));
+      gtk_widget_set_visible(w->guardLabel, true);
       return;
     }
     w->dir.traditional = trad;
@@ -2829,6 +2890,7 @@ void ActivateWelcome(GtkApplication* app) {
     if (!ja) w->dir.japanese = "關閉";
     w->dirty = true;
     gtk_label_set_text(GTK_LABEL(w->guardLabel), "");
+    gtk_widget_set_visible(w->guardLabel, false);
     SyncWelcomeDirectionUI(w);
   };
   g_signal_connect(welcome->langTrad, "toggled", G_CALLBACK(onLangToggled), welcome);
@@ -2912,16 +2974,24 @@ void ActivateWelcome(GtkApplication* app) {
     FlushWelcomeConfig(w);
     RebuildWelcomeHints(w);
     gtk_stack_set_visible_child_name(GTK_STACK(w->stack), "enable");
-    std::string crumb = std::string("✓ ") + Interface::Tr("使用方向") + "  ›  2 " + Interface::Tr("啟用與試打");
-    gtk_label_set_text(GTK_LABEL(w->stepIndicator), crumb.c_str());
+    gtk_label_set_text(GTK_LABEL(w->crumbNum1), "✓");
+    gtk_widget_remove_css_class(w->crumbNum1, "active");
+    gtk_widget_add_css_class(w->crumbNum1, "done");
+    gtk_widget_add_css_class(w->crumbLbl1, "dim-label");
+    gtk_widget_add_css_class(w->crumbNum2, "active");
+    gtk_widget_remove_css_class(w->crumbLbl2, "dim-label");
     if (w->step == 2) gtk_widget_grab_focus(w->text);
   }), welcome);
 
   g_signal_connect(backBtn, "clicked", G_CALLBACK(+[](GtkButton*, gpointer data) {
     auto* w = static_cast<Welcome*>(data);
     gtk_stack_set_visible_child_name(GTK_STACK(w->stack), "direction");
-    std::string crumb = std::string("1 ") + Interface::Tr("使用方向") + "  ›  2 " + Interface::Tr("啟用與試打");
-    gtk_label_set_text(GTK_LABEL(w->stepIndicator), crumb.c_str());
+    gtk_label_set_text(GTK_LABEL(w->crumbNum1), "1");
+    gtk_widget_remove_css_class(w->crumbNum1, "done");
+    gtk_widget_add_css_class(w->crumbNum1, "active");
+    gtk_widget_remove_css_class(w->crumbLbl1, "dim-label");
+    gtk_widget_remove_css_class(w->crumbNum2, "active");
+    gtk_widget_add_css_class(w->crumbLbl2, "dim-label");
   }), welcome);
 
   auto openSettings = +[](GtkButton*, gpointer) {
@@ -2950,6 +3020,13 @@ void ActivateWelcome(GtkApplication* app) {
     return G_SOURCE_CONTINUE;
   }, welcome);
   g_object_set_data_full(G_OBJECT(window), "welcome", welcome, +[](gpointer data) { delete static_cast<Welcome*>(data); });
+  g_object_set_data(G_OBJECT(window), "welcome-refresh", reinterpret_cast<gpointer>(+[](gpointer data) {
+    auto* w = static_cast<Welcome*>(data);
+    if (!w) return;
+    SyncWelcomeDirectionUI(w);
+    bool ready = w->step >= 2;
+    gtk_button_set_label(GTK_BUTTON(w->done), Interface::Tr(ready ? "完成" : "稍後再試"));
+  }));
   g_signal_connect(window, "destroy", G_CALLBACK(+[](GtkWidget*, gpointer poll) {
     g_source_remove(GPOINTER_TO_UINT(poll));
     WelcomeState st = ReadWelcomeState();
@@ -2970,6 +3047,7 @@ struct WhatsNewUI {
   GtkWidget* btnAll = nullptr;
   GtkWidget* autoShow = nullptr;
   bool localOnly = true;
+  bool autoShowEnabled = true;
 };
 
 void PopulateWhatsNewList(WhatsNewUI* ui) {
@@ -3000,9 +3078,11 @@ void ActivateWhatsNew(GtkApplication* app) {
   InstallWelcomeCss();
   WelcomeState st = ReadWelcomeState();
   auto* ui = new WhatsNewUI;
+  ui->autoShowEnabled = st.showWhatsNewOnUpdate;
   ui->digest = BuildWhatsNewDigest(LoadBundledChangelog(), st.lastSeenVersion, PROJECTKEY_VERSION, "Linux");
 
   GtkWidget* content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 16);
+  gtk_widget_set_margin_top(content, 4);
   for (auto margin : {gtk_widget_set_margin_start, gtk_widget_set_margin_end, gtk_widget_set_margin_bottom}) margin(content, 24);
 
   // Header
@@ -3054,9 +3134,11 @@ void ActivateWhatsNew(GtkApplication* app) {
   } else {
     for (const auto& h : ui->digest.highlights) {
       GtkWidget* row = adw_action_row_new();
+      gtk_widget_add_css_class(row, "pk-whatsnew-row");
+      adw_preferences_row_set_use_markup(ADW_PREFERENCES_ROW(row), false);
       adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), h.title.c_str());
       if (!h.detail.empty()) adw_action_row_set_subtitle(ADW_ACTION_ROW(row), h.detail.c_str());
-      const char* iconName = h.isFix ? "emblem-ok-symbolic" : "input-keyboard-symbolic";
+      const char* iconName = h.isFix ? "object-select-symbolic" : "input-keyboard-symbolic";
       adw_action_row_add_prefix(ADW_ACTION_ROW(row), gtk_image_new_from_icon_name(iconName));
       adw_preferences_group_add(ADW_PREFERENCES_GROUP(hlGroup), row);
     }
@@ -3067,6 +3149,7 @@ void ActivateWhatsNew(GtkApplication* app) {
   if (ui->digest.totalItemCount > 0) {
     GtkWidget* detailsGroup = adw_preferences_group_new();
     GtkWidget* expander = adw_expander_row_new();
+    adw_preferences_row_set_use_markup(ADW_PREFERENCES_ROW(expander), false);
     adw_preferences_row_set_title(ADW_PREFERENCES_ROW(expander), "查看完整修正與改進");
     std::string countStr = ui->digest.localItemCount < ui->digest.totalItemCount
         ? Interface::Format("本機 %s 項 · 共 %s 項", std::to_string(ui->digest.localItemCount), std::to_string(ui->digest.totalItemCount))
@@ -3119,16 +3202,20 @@ void ActivateWhatsNew(GtkApplication* app) {
 
   // Footer
   GtkWidget* footer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+  gtk_widget_set_margin_top(footer, 4);
   ui->autoShow = gtk_check_button_new_with_label("更新後自動顯示");
-  gtk_check_button_set_active(GTK_CHECK_BUTTON(ui->autoShow), st.showWhatsNewOnUpdate);
+  gtk_check_button_set_active(GTK_CHECK_BUTTON(ui->autoShow), ui->autoShowEnabled);
+  gtk_widget_set_hexpand(ui->autoShow, true);
+  gtk_widget_set_halign(ui->autoShow, GTK_ALIGN_START);
+  g_signal_connect(ui->autoShow, "toggled", G_CALLBACK(+[](GtkCheckButton* b, gpointer data) {
+    static_cast<WhatsNewUI*>(data)->autoShowEnabled = gtk_check_button_get_active(b);
+  }), ui);
   gtk_box_append(GTK_BOX(footer), ui->autoShow);
   GtkWidget* settingsBtn = gtk_button_new_with_label("偏好設定…");
   gtk_widget_add_css_class(settingsBtn, "flat");
   gtk_box_append(GTK_BOX(footer), settingsBtn);
   GtkWidget* okBtn = gtk_button_new_with_label("知道了");
   gtk_widget_add_css_class(okBtn, "suggested-action");
-  gtk_widget_set_hexpand(okBtn, true);
-  gtk_widget_set_halign(okBtn, GTK_ALIGN_END);
   gtk_box_append(GTK_BOX(footer), okBtn);
   gtk_box_append(GTK_BOX(content), footer);
 
@@ -3140,7 +3227,7 @@ void ActivateWhatsNew(GtkApplication* app) {
   GtkWidget* window = adw_application_window_new(app);
   gtk_window_set_title(GTK_WINDOW(window), "Project Key");
   gtk_window_set_icon_name(GTK_WINDOW(window), "fcitx-projectkey");
-  gtk_window_set_default_size(GTK_WINDOW(window), 560, -1);
+  gtk_window_set_default_size(GTK_WINDOW(window), 580, -1);
   gtk_window_set_resizable(GTK_WINDOW(window), false);
   adw_application_window_set_content(ADW_APPLICATION_WINDOW(window), view);
 
@@ -3156,7 +3243,7 @@ void ActivateWhatsNew(GtkApplication* app) {
     auto* u = static_cast<WhatsNewUI*>(g_object_get_data(G_OBJECT(win), "whatsnew"));
     WelcomeState next = ReadWelcomeState();
     next.lastSeenVersion = PROJECTKEY_VERSION;
-    if (u && u->autoShow) next.showWhatsNewOnUpdate = gtk_check_button_get_active(GTK_CHECK_BUTTON(u->autoShow));
+    if (u) next.showWhatsNewOnUpdate = u->autoShowEnabled;
     WriteWelcomeState(next);
   }), nullptr);
 

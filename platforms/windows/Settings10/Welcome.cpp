@@ -119,6 +119,15 @@ constexpr wchar_t kWelcomeMarkup[] = LR"(
       <TextBlock x:Name="FineHeading" Style="{StaticResource Caption}" FontWeight="SemiBold" />
       <TextBlock x:Name="GuardText" HorizontalAlignment="Right" Style="{StaticResource Error}" />
     </Grid>
+    <StackPanel Spacing="8">
+      <TextBlock x:Name="LangLabel" />
+      <StackPanel Orientation="Horizontal" Spacing="6">
+        <ToggleButton x:Name="LangTrad" />
+        <ToggleButton x:Name="LangSimp" />
+        <ToggleButton x:Name="LangJa" />
+        <ComboBox x:Name="JaMode" Visibility="Collapsed" />
+      </StackPanel>
+    </StackPanel>
     <Grid ColumnSpacing="12" RowSpacing="10">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="Auto" />
@@ -128,32 +137,23 @@ constexpr wchar_t kWelcomeMarkup[] = LR"(
         <RowDefinition Height="Auto" />
         <RowDefinition Height="Auto" />
         <RowDefinition Height="Auto" />
-        <RowDefinition Height="Auto" />
       </Grid.RowDefinitions>
-      <TextBlock x:Name="LangLabel" VerticalAlignment="Center" />
-      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
-        <ToggleButton x:Name="LangTrad" />
-        <ToggleButton x:Name="LangSimp" />
-        <ToggleButton x:Name="LangJa" />
-        <ComboBox x:Name="JaMode" Visibility="Collapsed" />
-      </StackPanel>
-
-      <TextBlock x:Name="MethodLabel" Grid.Row="1" VerticalAlignment="Center" />
-      <StackPanel x:Name="MethodControls" Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
+      <TextBlock x:Name="MethodLabel" Grid.Row="0" VerticalAlignment="Center" />
+      <StackPanel x:Name="MethodControls" Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
         <ComboBox x:Name="FamilyCombo" />
         <ComboBox x:Name="LayoutCombo" />
       </StackPanel>
 
-      <TextBlock x:Name="StyleLabel" Grid.Row="2" VerticalAlignment="Center" />
-      <StackPanel x:Name="StyleControls" Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+      <TextBlock x:Name="StyleLabel" Grid.Row="1" VerticalAlignment="Center" />
+      <StackPanel x:Name="StyleControls" Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
         <ToggleButton x:Name="BtnSentence" />
         <ToggleButton x:Name="BtnBoBan" />
         <CheckBox x:Name="ChkDigit" MinWidth="0" Visibility="Collapsed" />
         <CheckBox x:Name="ChkMixed" MinWidth="0" />
       </StackPanel>
 
-      <TextBlock x:Name="SwitchOptLabel" Grid.Row="3" VerticalAlignment="Center" />
-      <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
+      <TextBlock x:Name="SwitchOptLabel" Grid.Row="2" VerticalAlignment="Center" />
+      <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
         <ComboBox x:Name="SwitchKeyCombo" />
         <ToggleButton x:Name="BtnHoriz" />
         <ToggleButton x:Name="BtnVert" />
@@ -367,19 +367,27 @@ class WelcomeWindow : public XamlWindow {
     }
 
     std::wstring summary;
-    if (traditional_) summary += L"繁中";
-    if (simplified_) summary += (summary.empty() ? L"" : L"＋") + std::wstring(L"簡中");
-    if (japanese_ > 0) summary += (summary.empty() ? L"" : L"＋") + std::wstring(japanese_ == 2 ? L"日文注音" : (japanese_ == 3 ? L"日文 JIS" : L"日文羅馬字"));
+    auto addLang = [&](const std::wstring& s) {
+      if (!summary.empty()) summary += L" + ";
+      summary += s;
+    };
+    if (traditional_) addLang(Tr("繁體中文").c_str());
+    if (simplified_) addLang(Tr("簡體中文").c_str());
+    if (japanese_ > 0) {
+      std::wstring mode = japanese_ == 2 ? Tr("注音").c_str() : (japanese_ == 3 ? L"JIS かな" : Tr("羅馬字").c_str());
+      addLang(std::wstring(Tr("日文").c_str()) + L" (" + mode + L")");
+    }
     if (hasCh) {
       int fam = FamilyIndex();
       const auto& f = Families()[fam];
       int idx = std::clamp(layout_ - f.first, 0, static_cast<int>(f.layouts.size()) - 1);
-      summary += L"・";
+      summary += L" · ";
       summary += Tr(f.layouts[idx]).c_str();
-      if (isZh) summary += boBan_ ? L"注音・ㄅ半" : L"注音・整句";
-      else if (digitPicks_) summary += L"・數字選字";
+      if (isZh) { summary += L" · "; summary += Tr(boBan_ ? "ㄅ半逐字" : "整句選字").c_str(); }
+      else if (digitPicks_) { summary += L" · "; summary += Tr("數字鍵選字").c_str(); }
     }
-    summary += vertical_ ? L"・直式候選" : L"・橫式候選";
+    summary += L" · ";
+    summary += Tr(vertical_ ? "直式" : "橫式").c_str();
     Find<TextBlock>(L"SummaryText").Text(summary);
   }
 
@@ -696,6 +704,7 @@ class WhatsNewWindow : public XamlWindow {
     }
     JsonArray rels = root.GetNamedArray(L"releases");
     std::vector<JsonObject> included;
+    const size_t limit = lastSeen.empty() ? 1 : 5;
     for (uint32_t i = 0; i < rels.Size(); ++i) {
       JsonObject r = rels.GetObjectAt(i);
       std::wstring ver = r.GetNamedString(L"version", L"").c_str();
@@ -703,7 +712,7 @@ class WhatsNewWindow : public XamlWindow {
       if (!current.empty() && VersionNewer(ver, current)) continue;
       if (!lastSeen.empty() && !VersionNewer(ver, lastSeen)) break;
       included.push_back(r);
-      if (included.size() >= 5) break;
+      if (included.size() >= limit) break;
     }
     if (included.empty() && rels.Size() > 0) included.push_back(rels.GetObjectAt(0));
     if (included.empty()) return;
