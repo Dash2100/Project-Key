@@ -2341,10 +2341,12 @@ void ZhuyinComposer::addNumberEdges(KeyRun& run) const {
     for (size_t i = 0; i < N; i++) {
       if (!canStartRun[i] || !IsNumberKey(rawKeys[i]) || rawKeys[i] == '.' || (i == 0 && hasCap) || (i > 0 && isKept[i - 1])) continue;
       if (i > 0 && onlyDigits) continue;
-      // 20400 is no 但 with 00 after it.
+      // 20400 is no 但 with 00 after it, nor 薪水56000 值 with 000; 請打02 has a number after 打.
+      size_t first = i;
       bool insideNumber = false;
-      for (size_t first = i; first > 0 && IsNumberKey(rawKeys[first - 1]) && !insideNumber;) insideNumber = canStartRun[--first];
-      if (insideNumber && rawKeys[i] == '0' && i + 1 < N && rawKeys[i + 1] != '.') continue;
+      while (first > 0 && IsNumberKey(rawKeys[first - 1])) insideNumber = canStartRun[--first] || insideNumber;
+      if (rawKeys[i] == '0' && i + 1 < N && rawKeys[i + 1] != '.' &&
+          ((first < i && canStartRun[first]) || (insideNumber && rawKeys[i + 1] == '0'))) continue;
       size_t digits = 0;
       for (size_t j = i + 1; j <= N && IsNumberKey(rawKeys[j - 1]); j++) {
         bool point = rawKeys[j - 1] == '.';
