@@ -535,7 +535,7 @@ bool Controller::willHandleTab(bool shift) const {
   if (lookup_) return true;
   if (!env_.lm || associated_) return false;
   const bool inEnglish = EnglishModeActive(env_) &&
-                         (!composer_->isEmpty() || SwitchesMode(*env_.settings, Setting::kShiftToggle) ||
+                         (!composer_->isEmpty() || env_.systemSwitch || SwitchesMode(*env_.settings, Setting::kShiftToggle) ||
                           SwitchesMode(*env_.settings, Setting::kCapsLockToggle));
   if (inEnglish) {
     return !shift && englishHintReplaceable_ && env_.settings->flag(Setting::kEnglishToZhuyin) &&

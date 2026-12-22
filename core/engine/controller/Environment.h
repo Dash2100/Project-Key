@@ -142,6 +142,8 @@ struct Environment {
   // macOS lets the app type a key the input method returns; TSF does not
   // deliver a key once its test phase handed it on, so there the input method types it.
   bool appTypesUnhandledKeys = false;
+  // The system has a switch of its own to and from 英 (Controller::setOpen), whatever the settings' switches are.
+  bool systemSwitch = false;
   // While a syllable is open, the Tab hint goes to Client::showHint and the panel keeps
   // the guess in its proof row.
   bool hintWindow = false;

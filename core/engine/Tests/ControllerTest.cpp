@@ -2202,6 +2202,19 @@ int main(int argc, char** argv) {
   assert(controller.englishMode());
   controller.setOpen(true);
   assert(!controller.englishMode());
+  // With the Shift and Caps Lock switches off, 英 stays only where the system's switch leads back.
+  settings.set(Setting::kShiftToggle, 0);
+  settings.set(Setting::kCapsLockToggle, 0);
+  for (bool systemSwitch : {true, false}) {
+    env.systemSwitch = systemSwitch;
+    controller.setOpen(false);
+    controller.handleKey(Press("r"));
+    assert(controller.englishMode() == systemSwitch && controller.isTypingSyllable() != systemSwitch);
+    EscapeAll(controller, client);
+    controller.setOpen(true);
+  }
+  settings.remove(Setting::kShiftToggle);
+  settings.set(Setting::kCapsLockToggle, 1);
   // With 英文模式 off, neither switch nor the menu's toggle leaves 中.
   settings.set(Setting::kEnglishMode, 0);
   controller.setOpen(false);

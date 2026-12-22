@@ -963,6 +963,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR arguments, int) {
       Log(L"Cannot load protected typing statistics");
   }
   gEnvironment.settings = &gSettings;
+  gEnvironment.systemSwitch = true;  // Ctrl+Space (Protocol::Request::kOpen)
   // The owning pipe delivers under gLock with its Recorder active.
   if (backgroundRefine) gEnvironment.refines->setPost([] {});
   Dictation::Shared().turn(gSettings.flag(Setting::kDictation));
