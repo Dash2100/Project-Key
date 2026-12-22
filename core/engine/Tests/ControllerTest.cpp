@@ -2966,6 +2966,7 @@ int main(int argc, char** argv) {
     return event;
   };
   KeyEvent keypad = Numpad("2");
+  assert(!MemorySettings().flag(Setting::kKeypadPicks));  // #125: off by default, for typing numbers
   settings.set(Setting::kKeypadPicks, 1);
   Type(controller, "su3");
   std::vector<std::string> firstRow = client.panel.rows[0];
@@ -4367,6 +4368,52 @@ int main(int argc, char** argv) {
           Type(terminal, "ji3");
           assert(terminal.handleKey(Special(ProjectKey::Key::kReturn)));
           assert(blind.committed == "我 ssh 我");
+          // #125: digits that type themselves in Chinese are spaced on both sides too, whether the app types the
+          // first one or the engine does; Backspace takes the boundary back.
+          auto typeAs = [&](const std::string& keys, bool numpad) {
+            for (char c : keys) {
+              KeyEvent event = Press(std::string(1, c));
+              event.numpad = numpad;
+              if (!terminal.handleKey(event)) blind.committed += c;
+            }
+          };
+          prefs.set(Setting::kReturnAction, 1);  // Enter sends Pinyin converted, not its letters
+          for (bool appTypes : {false, true}) {
+            local.appTypesUnhandledKeys = appTypes;
+            for (int layout : {0, 5}) {  // 大千, 漢語拼音, whose digit row types itself as well
+              prefs.set(Setting::kKeyboardLayout, layout);
+              const std::string han = layout ? "wo3" : "ji3";
+              for (bool numpad : {true, false}) {
+                if (!numpad && !layout) continue;  // Zhuyin keys
+                terminal.reset();
+                blind.committed.clear();
+                typeAs(han, false);
+                typeAs("101", numpad);
+                typeAs(han, false);
+                assert(terminal.handleKey(Special(ProjectKey::Key::kReturn)));
+                assert(blind.committed == "我 101 我");
+              }
+            }
+            prefs.remove(Setting::kKeyboardLayout);
+            terminal.reset();
+            blind.committed.clear();
+            typeAs("1", true);
+            assert(!terminal.handleKey(Special(ProjectKey::Key::kBackspace)));
+            blind.committed.clear();
+            typeAs("ji3", false);
+            assert(terminal.handleKey(Special(ProjectKey::Key::kReturn)) && blind.committed == "我");
+            // So does a dead key, whose mark the app puts between.
+            terminal.reset();
+            typeAs("1", true);
+            KeyEvent dead = Press("'");
+            dead.dead = true;
+            assert(!terminal.handleKey(dead));
+            blind.committed.clear();
+            typeAs("ji3", false);
+            assert(terminal.handleKey(Special(ProjectKey::Key::kReturn)) && blind.committed == "我");
+          }
+          local.appTypesUnhandledKeys = false;
+          prefs.remove(Setting::kReturnAction);
         }
         for (std::string address : {"https://example.com", "hi+test@example.com"}) {
           input.reset();

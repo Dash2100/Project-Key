@@ -328,6 +328,7 @@ class Controller {
   // Text the composition put in the document, for what the user typed (Environment::personal).
   void learn(const std::string& committed);
   void rememberCommitted(const std::string& text);
+  void rememberTypedKey(const KeyEvent& event);
   // True when the review owns learning, even if the host already ended it.
   bool trySendReviewable(const std::string& text, const std::vector<Segment>& segments);
   std::string composedText(const std::string& text) const;

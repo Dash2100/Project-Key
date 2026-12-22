@@ -965,7 +965,7 @@ void SettingsWindow::BuildChoose() {
     if (!keys.empty() && error.empty()) WriteText(customKeysName.c_str(), std::wstring(customKeys.Text()));
   });
   showDefaults_.push_back([customKeys] { customKeys.Text(L""); });
-  Bind(keypadPicks, L"KeypadPicks");
+  Bind(keypadPicks, L"KeypadPicks", false);
   Bind(spaceAction, L"SpaceAction", 0);
   Bind(returnAction, L"ReturnAction", 0);
   Bind(addWordCursor, L"AddWordCursor", 0);
