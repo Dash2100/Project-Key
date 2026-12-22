@@ -320,11 +320,25 @@ void Controller::rememberCommitted(const std::string& text) {
     }
   }
   constexpr size_t kMaxRecentBytes = 96;
+  // A lone key kept as the spacing boundary has done its part: left before the text, it would be context to
+  // the sentence model and change what is converted next.
+  if (recentText_.size() == 1) recentText_.clear();
   recentText_ += text;
   if (recentText_.size() <= kMaxRecentBytes) return;
   size_t cut = recentText_.size() - kMaxRecentBytes;
   while (cut < recentText_.size() && (static_cast<unsigned char>(recentText_[cut]) & 0xC0) == 0x80) cut++;
   recentText_.erase(0, cut);
+}
+
+// Without surrounding text, keep just the last printable ASCII key that typed itself as the spacing
+// boundary. The callers clear recentText_ first, so navigation and editing keys invalidate it.
+void Controller::rememberTypedKey(const KeyEvent& event) {
+  if (event.key != Key::kCharacter || event.control || client_.knowsTextBeforeCaret() ||
+      !env_.settings->flag(Setting::kCjkSpacing)) {
+    return;
+  }
+  char c = SingleCharacter(event);
+  if (c >= '!' && c <= '~') recentText_.assign(1, c);
 }
 
 void Controller::clearTransientState() {
@@ -660,6 +674,7 @@ bool Controller::handleKeyEvent(const KeyEvent& original) {
   if (event.dead) {
     forgetEnglishRun();
     commit();
+    recentText_.clear();
     return false;
   }
   // 全拼 types ü as v, which a keyboard with an ü key types with it too, within a syllable (lü: 綠).
@@ -749,13 +764,7 @@ bool Controller::handleKeyEvent(const KeyEvent& original) {
     recentText_.clear();
     if (typeFullWidth(SingleCharacter(event))) return true;
     if (plainTab && convertEnglishRun()) return true;
-    // Without surrounding text, keep just the last printable ASCII key as
-    // the spacing boundary. Navigation and editing keys invalidate it above.
-    if (event.key == Key::kCharacter && !client_.knowsTextBeforeCaret() &&
-        env_.settings->flag(Setting::kCjkSpacing)) {
-      char c = SingleCharacter(event);
-      if (c >= '!' && c <= '~') recentText_.assign(1, c);
-    }
+    rememberTypedKey(event);
     trackEnglish(event);
     // Passed through, the app would capitalize it; insert the lowercase letter instead.
     if (capsLetter) insertText(event.characters);
@@ -775,7 +784,10 @@ bool Controller::handleKeyEvent(const KeyEvent& original) {
   if (!romanized()) trackZhuyin(event);
   if (handleKanaForm(event)) return true;
   bool handled = choosing_ ? handleChoosing(event) : handleComposing(event);
-  if (!handled) recentText_.clear();
+  if (!handled) {
+    recentText_.clear();
+    rememberTypedKey(event);
+  }
   return handled;
 }
 
@@ -1198,6 +1210,7 @@ bool Controller::handleComposing(const KeyEvent& event) {
   recentText_.clear();
   if (typeFullWidth(key)) return true;
   if (env_.appTypesUnhandledKeys) return false;
+  rememberTypedKey(event);
   insertText(event.characters);
   return true;
 }
