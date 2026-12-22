@@ -99,6 +99,8 @@ class ZhuyinComposer final : public GridComposer {
   void setLeadingCapital(char capital);
   bool trailingPureEnglish() const;
   bool insertEnglishSpace();
+  bool continueNumber(char key);
+  void finishNumber();
 
   std::string pendingReading() const override { return readingShown_ ? "" : reading_.composedString(); }
   std::string domainOffer(size_t start) const;
@@ -183,7 +185,23 @@ class ZhuyinComposer final : public GridComposer {
   void applyMixedAlternatives(MixedSlot& slot, char cap) const;
   void recordMixedChoice(const MixedSlot& slot, const std::string& chosen) const;
   void clearMixedSlotDisplay(size_t index);
-  void reparseActiveRun(bool forceWalk = false);
+  void reparseActiveRun(bool forceWalk = false, bool ending = false);
+  enum class EdgeKind;
+  struct Edge;
+  struct KeyRun;
+  void addZhuyinEdges(KeyRun& run) const;
+  void addPhraseEdges(KeyRun& run) const;
+  void addReorderedEdges(KeyRun& run) const;
+  void addNumberEdges(KeyRun& run) const;
+  void addMixedWordEdges(KeyRun& run) const;
+  void addEnglishEdges(KeyRun& run) const;
+  std::vector<Edge> bestPath(const KeyRun& run) const;
+  void insertPath(const KeyRun& run, const std::vector<Edge>& bestEdges);
+  void offerRunnerUps(const KeyRun& run, const std::vector<Edge>& bestEdges, bool hasMixedEdge);
+  bool isNumberSlot(size_t cursor) const;
+  bool numberSpells(char tone) const;
+  bool insertNumberKey(char key, bool kept = false);
+  void keepNumber(size_t cursor);
 
   std::shared_ptr<const CharModel> chars_;
   std::shared_ptr<const SentenceModel> sentences_;

@@ -1087,6 +1087,13 @@ bool Controller::handleComposing(const KeyEvent& event) {
       refresh();
       return true;
     case Key::kRight:
+      if (zhuyinComposer() && composer_->hasPendingReading()) {  // an open 20 is a number, not a word to choose for
+        zhuyinComposer()->finishNumber();
+        if (!composer_->hasPendingReading()) {
+          refresh();
+          return true;
+        }
+      }
       // At the end, where the cursor has nowhere to go, Right opens the candidates and moves on to the
       // next one, as the highlighted guess in the row shown while typing is the one it moves on from.
       if (!empty && !extending && composer_->pendingReading().empty() && composer_->cursor() == composer_->readingCount()) {
@@ -1099,6 +1106,7 @@ bool Controller::handleComposing(const KeyEvent& event) {
     case Key::kEnd:
       if (empty) return false;
       // The cursor moves between whole syllables, so finish typing one first.
+      if (zhuyinComposer()) zhuyinComposer()->finishNumber();
       if (composer_->pendingReading().empty()) {
         size_t cursor = composer_->cursor();
         if (extending && !selectAnchor_) selectAnchor_ = cursor;
@@ -1206,6 +1214,10 @@ bool Controller::handleComposing(const KeyEvent& event) {
       refresh();
       return true;
     }
+    if (zhuyinComposer() && !event.shift && !event.control && zhuyinComposer()->continueNumber(key)) {
+      refresh();
+      return true;
+    }
     if (roman_.preferred) sendRoman(roman_.offers.front());
     roman_ = {};
     if (!composer_->hasPendingReading() && ((key == '`' && openSymbolList("_punctuation_list")) || (key == '~' && env_.settings->flag(Setting::kEmojiList) && openSymbolList("_emoji_groups")))) {
@@ -1290,6 +1302,7 @@ void Controller::commit() {
   }
   roman_ = {};
   flushKana();
+  if (zhuyinComposer()) zhuyinComposer()->finishNumber();
   if (!choosing_) settleRefine();
   bool listOpen = choosing_ && !symbolReading_.empty();
   dropSymbolList();  // leaving the app with a list open sends nothing of it
