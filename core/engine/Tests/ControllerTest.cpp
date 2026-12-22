@@ -6203,7 +6203,7 @@ int main(int argc, char** argv) {
     engCtrl.handleKey(Special(ProjectKey::Key::kForwardDelete));  // nothing to delete, nothing kept
     assert(engCtrl.handleKey(Special(ProjectKey::Key::kBackspace)));
     Type(engCtrl, "4");
-    assert(Contains("辦半伴扮瓣絆", engClient.marked));
+    assert(engClient.marked.size() == 3 && Contains("辦半伴扮瓣絆", engClient.marked));
     engCtrl.reset();
     for (const char* number : {"5678", "54900", "8431", "87654321"}) assert(typeAndReturn(number) == number);  // not 值78
     assert(Contains(typeAndReturn("vup gjo356000m06"), "56000"));
@@ -6228,6 +6228,10 @@ int main(int argc, char** argv) {
     assert(engCtrl.handleKey(Special(ProjectKey::Key::kHome)));
     assert(engCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
     assert(engClient.committed == "10");
+    Type(engCtrl, "20");
+    assert(engCtrl.handleKey(Special(ProjectKey::Key::kRight)));
+    assert(engClient.marked == "20" && engCtrl.candidates().empty());
+    engCtrl.reset();
     settings.set(Setting::kReturnAction, previousReturn);
     // 簡拼 and 省略聲調 take syllables without tones first; 中英混打 off is Zhuyin alone.
     for (Setting toneless : {Setting::kAbbreviated, Setting::kOmitTones}) {

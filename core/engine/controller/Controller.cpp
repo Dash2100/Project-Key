@@ -1087,6 +1087,13 @@ bool Controller::handleComposing(const KeyEvent& event) {
       refresh();
       return true;
     case Key::kRight:
+      if (zhuyinComposer() && composer_->hasPendingReading()) {  // an open 20 is a number, not a word to choose for
+        zhuyinComposer()->finishNumber();
+        if (!composer_->hasPendingReading()) {
+          refresh();
+          return true;
+        }
+      }
       // At the end, where the cursor has nowhere to go, Right opens the candidates and moves on to the
       // next one, as the highlighted guess in the row shown while typing is the one it moves on from.
       if (!empty && !extending && composer_->pendingReading().empty() && composer_->cursor() == composer_->readingCount()) {
