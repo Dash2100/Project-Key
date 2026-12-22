@@ -1084,8 +1084,8 @@ bool Controller::handleComposing(const KeyEvent& event) {
     case Key::kEnd:
       if (empty) return false;
       // The cursor moves between whole syllables, so finish typing one first.
+      if (zhuyinComposer()) zhuyinComposer()->finishNumber();
       if (composer_->pendingReading().empty()) {
-        if (zhuyinComposer()) zhuyinComposer()->finishNumber();
         size_t cursor = composer_->cursor();
         if (extending && !selectAnchor_) selectAnchor_ = cursor;
         switch (event.key) {
