@@ -289,7 +289,8 @@ bool Controller::trySendReviewable(const std::string& text, const std::vector<Se
   // to the review and retire the composition first. Keep the outgoing text alive
   // independently of both objects, since the callback can clear them.
   const auto sent = composedText(text);
-  review_.emplace(text, sent, recentText_, segments, captured);
+  // A key kept only as the spacing boundary is no context for the corrected text either (rememberCommitted).
+  review_.emplace(text, sent, boundaryOnly_ ? std::string{} : recentText_, segments, captured);
   composer_->clear();
   rememberCommitted(sent);  // A reset during insertion must leave the history empty.
   insertText(sent);
