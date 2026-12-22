@@ -782,7 +782,7 @@ class WhatsNewWindow : public XamlWindow {
         t.TextWrapping(TextWrapping::Wrap);
         item.Children().Append(t);
         if (!e.detail.empty()) {
-          TextBlock d = Text(e.detail, StyleNamed(L"Secondary"));
+          TextBlock d = Text(hstring(e.detail), StyleNamed(L"Secondary"));
           d.TextWrapping(TextWrapping::Wrap);
           item.Children().Append(d);
         }
@@ -812,7 +812,7 @@ class WhatsNewWindow : public XamlWindow {
       h.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
       list.Children().Append(h);
       for (const auto* e : items) {
-        TextBlock line = Text(L"• " + e->title + (e->detail.empty() ? L"" : L"：" + e->detail), StyleNamed(L"Secondary"));
+        TextBlock line = Text(hstring(L"• " + e->title + (e->detail.empty() ? L"" : L"：" + e->detail)), StyleNamed(L"Secondary"));
         line.TextWrapping(TextWrapping::Wrap);
         list.Children().Append(line);
       }
