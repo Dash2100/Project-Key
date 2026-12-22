@@ -37,12 +37,16 @@
 @property(nonatomic) BOOL caretAtStart;
 @property(nonatomic) BOOL throwOnLineRect;
 @property(nonatomic) BOOL returnNonAttributedSubstring;
+@property(nonatomic) BOOL terminalView;  // iTerm2's: ignores setMarkedText's replacement range, and sends DEL on
 @property(nonatomic) NSUInteger bundleLookupCount;
 @property(nonatomic) NSUInteger emptyInsertCount;
 @property(nonatomic) NSUInteger emptyMarkedClearCount;
 @property(nonatomic) NSRange lastSetMarkedReplacementRange;
 @property(nonatomic, copy) NSRect (^lineRectForIndex)(NSUInteger index);
 @end
+
+// The fake iTerm2 screen: rows of cells, with the rows above the shell's line blank after their text.
+constexpr NSUInteger kTerminalWidth = 80;
 
 @implementation FakeClient
 - (instancetype)init {
@@ -57,6 +61,18 @@
 - (void)insertText:(id)string replacementRange:(NSRange)range {
   NSString *text = [string isKindOfClass:NSAttributedString.class] ? [string string] : string;
   if (!text.length) _emptyInsertCount++;
+  if (_terminalView) {
+    assert(range.location == NSNotFound);  // iTerm2 deletes nothing for a range in the alternate screen
+    for (NSUInteger i = 0; i < text.length; i++) {
+      if ([text characterAtIndex:i] != 0x7f) {
+        [_committed appendString:[text substringWithRange:NSMakeRange(i, 1)]];
+      } else if (_committed.length) {
+        [_committed deleteCharactersInRange:[_committed rangeOfComposedCharacterSequenceAtIndex:_committed.length - 1]];
+      }
+    }
+    _marked = @"";
+    return;
+  }
   if (range.location == NSNotFound) {
     [_committed appendString:text];
   } else {
@@ -66,12 +82,12 @@
 }
 - (NSRange)selectedRange {
   if (_throwOnSelectedRange) [NSException raise:NSRangeException format:@"simulated selectedRange failure"];
-  return NSMakeRange(_caretAtStart ? 0 : _committed.length, 0);
+  return NSMakeRange(_caretAtStart ? 0 : _committed.length + (_terminalView ? 2 * kTerminalWidth : 0), 0);
 }
 - (void)setMarkedText:(id)string selectionRange:(NSRange)selection replacementRange:(NSRange)range {
   _lastSetMarkedReplacementRange = range;
   // The marked text takes its place; like Chromium, ignore the part past the text.
-  if (range.location != NSNotFound) {
+  if (range.location != NSNotFound && !_terminalView) {
     [_committed deleteCharactersInRange:NSIntersectionRange(range, NSMakeRange(0, _committed.length))];
   }
   _markedCaret = selection.location;
@@ -80,6 +96,18 @@
 }
 - (NSAttributedString *)attributedSubstringFromRange:(NSRange)range {
   if (_throwOnSubstring) [NSException raise:NSRangeException format:@"simulated attributedSubstringFromRange failure"];
+  if (_terminalView) {
+    // As iTerm2 has it: a row's blank end is padded in full wherever the range starts in it, and what that
+    // puts over the length goes from the end.
+    NSMutableString *text = [NSMutableString string];
+    NSUInteger line = 2 * kTerminalWidth;
+    for (NSUInteger start = range.location; start < MIN(NSMaxRange(range), line); start += kTerminalWidth - start % kTerminalWidth) {
+      [text appendString:[@"" stringByPaddingToLength:kTerminalWidth withString:@" " startingAtIndex:0]];
+    }
+    NSUInteger from = MAX(range.location, line) - line;
+    if (NSMaxRange(range) > line) [text appendString:[_committed substringWithRange:NSMakeRange(from, NSMaxRange(range) - line - from)]];
+    return [[NSAttributedString alloc] initWithString:[text substringToIndex:MIN(text.length, range.length)]];
+  }
   if (_returnNonAttributedSubstring) return (id)[_committed substringWithRange:range];
   return [[NSAttributedString alloc] initWithString:[_committed substringWithRange:range]];
 }
@@ -97,6 +125,10 @@
   if (_throwOnLineRect) [NSException raise:NSGenericException format:@"simulated lineRect failure"];
   *rect = _lineRectForIndex ? _lineRectForIndex(index) : NSMakeRect(200, 600, 0, 20);
   return @{};
+}
+- (NSArray *)validAttributesForMarkedText {
+  return _terminalView ? @[ NSUnderlineStyleAttributeName ]
+                       : @[ NSUnderlineStyleAttributeName, NSMarkedClauseSegmentAttributeName ];
 }
 - (NSString *)bundleIdentifier {
   _bundleLookupCount++;
@@ -456,19 +488,48 @@ int main() {
 
     // A terminal cannot take back what it sent to the shell: no preview, and Tab stays a Tab.
     // An IMK client belongs to one app, so another app is another client.
-    FakeClient *iterm = [[FakeClient alloc] init];
-    iterm.bundle = @"com.googlecode.iterm2";
-    [controller handleEvent:Shift(YES) client:iterm];
-    [controller handleEvent:Shift(NO) client:iterm];
+    FakeClient *shell = [[FakeClient alloc] init];
+    shell.bundle = @"com.apple.Terminal";
+    [controller handleEvent:Shift(YES) client:shell];
+    [controller handleEvent:Shift(NO) client:shell];
     for (NSString *key in @[ @"j", @"i", @"3" ]) {
-      assert(![controller handleEvent:Key(key) client:iterm]);
-      [iterm.committed appendString:key];
+      assert(![controller handleEvent:Key(key) client:shell]);
+      [shell.committed appendString:key];
     }
     assert(!PKCandidatePanel.shared.visible);
-    assert(![controller handleEvent:Key(@"\t", kVK_Tab) client:iterm]);
-    assert([iterm.committed hasSuffix:@"ji3"] && iterm.marked.length == 0);
-    [controller handleEvent:Shift(YES) client:iterm];
-    [controller handleEvent:Shift(NO) client:iterm];
+    assert(![controller handleEvent:Key(@"\t", kVK_Tab) client:shell]);
+    assert([shell.committed hasSuffix:@"ji3"] && shell.marked.length == 0);
+    [controller handleEvent:Shift(YES) client:shell];
+    [controller handleEvent:Shift(NO) client:shell];
+
+    // iTerm2 can, with a DEL for each key: from IMK's Tab and from the event tap's, in its terminal view.
+    // Its text fields take the replacement range as any app's do.
+    for (NSString *prompt in @[ @"", @"$ 好 ", @"user@host ~/Documents/GitHub/project % " ]) {
+      for (BOOL terminalView : {YES, NO}) {
+        for (BOOL tapped : {NO, YES}) {
+          FakeClient *iterm = [[FakeClient alloc] init];
+          iterm.bundle = @"com.googlecode.iterm2";
+          iterm.terminalView = terminalView;
+          [iterm.committed appendString:prompt];
+          [controller handleEvent:Shift(YES) client:iterm];
+          [controller handleEvent:Shift(NO) client:iterm];
+          assert(![controller willInterceptTabWithShift:NO]);  // no preview: Tab is the shell's
+          assert(![controller handleEvent:Key(@"\t", kVK_Tab) client:iterm]);
+          for (NSString *key in @[ @"s", @"u", @"3", @"c", @"l", @"3" ]) {
+            assert(![controller handleEvent:Key(key) client:iterm]);
+            [iterm.committed appendString:key];
+          }
+          assert(PKCandidatePanel.proof.visible);
+          assert([[PKCandidatePanel.proof.content.segments componentsJoinedByString:@""] isEqualToString:@"你好"]);
+          assert([controller willInterceptTabWithShift:NO] && ![controller willInterceptTabWithShift:YES]);
+          assert(tapped ? [controller handleInterceptedTabWithShift:NO]
+                        : [controller handleEvent:Key(@"\t", kVK_Tab) client:iterm]);
+          assert([iterm.committed isEqualToString:prompt] && [iterm.marked isEqualToString:@"你好"]);
+          assert([controller handleEvent:Key(@"\r", kVK_Return) client:iterm]);
+          assert([iterm.committed isEqualToString:[prompt stringByAppendingString:@"你好"]] && iterm.marked.length == 0);
+        }
+      }
+    }
 
     // The reverse: English typed in 中 decodes inline without needing Tab (Return commits in 中),
     // while Tab still commits the English and switches to 英.
