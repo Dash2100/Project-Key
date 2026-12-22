@@ -1132,7 +1132,15 @@ bool Controller::handleComposing(const KeyEvent& event) {
     pickFromTypingRow(key - '1');
     return true;
   }
-  // Any other key on the numeric keypad types itself rather than Zhuyin or punctuation.
+  // Any other key on the numeric keypad types itself rather than Zhuyin or punctuation; while composing Zhuyin
+  // it does so in the composition, where the text before it can still be corrected (#130).
+  if (event.numpad && !empty && zhuyinComposer() && !boBan() && !roman_.preferred &&
+      std::string_view("0123456789.+-*/").find(key) != std::string_view::npos) {
+    roman_ = {};
+    composer_->insertLiteral(env_.fullWidth ? FullWidth(key) : std::string(1, key));
+    refresh();
+    return true;
+  }
   if (!event.numpad) {
     // 日 keeps a tone digit that ends Zhuyin syllables of the keys, for Tab to make them 中 (compositionOffer);
     // IBM's tone keys are letters and marks, which romaji has its own uses for.
