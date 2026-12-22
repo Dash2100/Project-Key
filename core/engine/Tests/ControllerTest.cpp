@@ -5838,6 +5838,17 @@ int main(int argc, char** argv) {
     assert(typeAndReturn("stop ") == "stop ");
     assert(typeAndReturn("ke7") == "個");
     assert(typeAndReturn("k27") == "的");
+    // #144: with 簡拼, keys that are no word yet leave the candidates nothing to open on.
+    settings.set(Setting::kAbbreviated, 1);
+    for (const char* keys : {"3,", "6,", "3c"}) {
+      for (ProjectKey::Key key : {ProjectKey::Key::kRight, ProjectKey::Key::kSpace}) {
+        engCtrl.reset();
+        Type(engCtrl, keys);
+        assert(engCtrl.handleKey(Special(key)));
+        assert(!engClient.panelVisible);
+      }
+    }
+    engCtrl.reset();
     settings.set(Setting::kAbbreviated, previousAbbreviated);
     assert(typeAndReturn("open json") == "open JSON");
     assert(typeAndReturn("fix ui bug") == "fix UI bug");
