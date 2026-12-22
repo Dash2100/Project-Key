@@ -6297,12 +6297,108 @@ int main(int argc, char** argv) {
       assert(!Contains(engClient.committed + engClient.marked, "da"));
       engCtrl.reset();
     }
+    // What the document has after the keys, as an app that types the keys not handled; # is a keypad key, ! Return, ^ Backspace.
+    auto documentOf = [&](std::string_view keys) {
+      engCtrl.reset();
+      engClient.committed.clear();
+      engClient.marked.clear();
+      bool numpad = false;
+      for (char c : keys) {
+        if (c == '#') {
+          numpad = true;
+          continue;
+        }
+        KeyEvent event = c == '!'   ? Special(ProjectKey::Key::kReturn)
+                         : c == '^' ? Special(ProjectKey::Key::kBackspace)
+                         : c == ' ' ? Special(ProjectKey::Key::kSpace)
+                                    : Press(std::string(1, c));
+        event.numpad = std::exchange(numpad, false);
+        if (engCtrl.handleKey(event)) continue;
+        if (c == '^') engClient.committed.pop_back();
+        else engClient.committed += c == '!' ? '\n' : c;
+      }
+      return engClient.committed + "|" + engClient.marked;
+    };
+    // 倚天's 5 and 6 begin a number as its other digits do, their point no ㄔ, alone and after a word.
+    settings.set(Setting::kKeyboardLayout, 1);
+    for (const char* number : {"5", "6", "5.14", "6.12", "5.2", "6.5", "5.031", "56.5", "5.12.6.7"}) {
+      assert(typeAndReturn(number) == number);
+    }
+    assert(documentOf("xo35.14!") == "我5.14|");
+    assert(typeAndReturn("5. ") == "5吃");
+    assert(typeAndReturn("5.03") == "5場");
+    assert(typeAndReturn("5.03be3si4") == "5場比賽");
+    assert(typeAndReturn("56.03be3si4") == "56場比賽");
+    assert(typeAndReturn("12.03") == "12.03");
+    assert(typeAndReturn("5.x03") == "5闖");
+    assert(typeAndReturn("15.e3").starts_with("15"));  // whatever its ㄔ becomes
+    assert(typeAndReturn("5j92") == "5人");
+    assert(documentOf("5.^^") == "|");
+    assert(documentOf("#5") == "5|");
+    engEnv.fullWidth = true;
+    assert(documentOf("5") == "５|");
+    engEnv.fullWidth = false;
+    // 許氏's and 倚天 26 鍵's 「。」 between two digits is the point.
+    for (int layout : {2, 3}) {
+      settings.set(Setting::kKeyboardLayout, layout);
+      assert(documentOf("3.14") == "3.14|");
+      assert(documentOf("192.168.1.1") == "192.168.1.1|");
+      assert(documentOf("3.#5") == "3|.5");  // a keypad digit stays in the composition (#130)
+      assert(documentOf("3.") == "3|。");
+      assert(documentOf("3.!") == "3。|");
+      assert(documentOf("3.!1") == "3。1|");
+      assert(documentOf("3.^") == "3|");
+      assert(documentOf("3.^.5") == "3.5|");
+      assert(documentOf("3..5") == "3。。5|");
+      assert(documentOf(".5") == "。5|");
+      documentOf("3.");
+      engCtrl.deactivate();
+      assert(engClient.committed == "3。" && engClient.marked.empty());
+      assert(!engCtrl.handleKey(Press("1")));
+      assert(engClient.committed == "3。");
+      documentOf("3");
+      engCtrl.reset();  // the caret went elsewhere
+      engClient.committed = "共";
+      Type(engCtrl, ".");
+      engCtrl.handleKey(Press("1"));
+      assert(engClient.committed == "共。1");
+      // An app that does not say what is before the caret.
+      struct : FakeClient {
+        std::string textBeforeCaret() override { return {}; }
+        bool knowsTextBeforeCaret() const override { return false; }
+      } silent;
+      Controller silentCtrl(engEnv, silent);
+      assert(!silentCtrl.handleKey(Press("3")));
+      Type(silentCtrl, ".");
+      silentCtrl.handleKey(Press("1"));
+      assert(silent.committed == ".1");
+      // Nor is what it gives there trusted: a terminal gives its screen.
+      struct : FakeClient {
+        std::string textBeforeCaret() override { return "5"; }
+        bool knowsTextBeforeCaret() const override { return false; }
+      } screen;
+      Controller screenCtrl(engEnv, screen);
+      Type(screenCtrl, ".");
+      screenCtrl.handleKey(Press("1"));
+      assert(screen.committed == "。1");
+      settings.set(Setting::kHalfWidthPunctuation, 1);
+      assert(documentOf("3.14") == "3.14|");
+      settings.set(Setting::kHalfWidthPunctuation, 0);
+      engEnv.fullWidth = true;
+      assert(documentOf("3.14") == "３．１４|");
+      engEnv.fullWidth = false;
+    }
     settings.set(Setting::kKeyboardLayout, previousLayout);
     int previousMixed = settings.get(Setting::kMixedInput);
     settings.set(Setting::kMixedInput, 0);
     assert(typeAndReturn("204") == "但");
     assert(!Contains(typeAndReturn("2026"), "2"));
     assert(!Contains(typed("8:"), "8"));
+    settings.set(Setting::kKeyboardLayout, 1);
+    assert(documentOf("5") == "5|");
+    settings.set(Setting::kKeyboardLayout, 2);
+    assert(documentOf("3.14") == "3。14|");
+    settings.set(Setting::kKeyboardLayout, previousLayout);
     settings.set(Setting::kMixedInput, previousMixed);
     settings.set(Setting::kAbbreviated, previousAbbreviated);
     assert(typeAndReturn("open json") == "open JSON");

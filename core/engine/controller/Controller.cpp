@@ -364,6 +364,7 @@ void Controller::clearTransientState() {
   zhuyinEdited_ = false;
   backToEnglish_ = false;
   capital_ = 0;
+  thisKey_ = NumberKey::kNone;
   replacing_ = 0;
   selectAnchor_.reset();
   kanaForm_.clear();
@@ -487,6 +488,7 @@ bool Controller::handleKey(const KeyEvent& event) {
       dictation_.escape(std::chrono::steady_clock::now())) {
     return true;
   }
+  lastKey_ = std::exchange(thisKey_, NumberKey::kNone);
   keyDeadline_ = std::chrono::steady_clock::now() + kRefineJoinLimit;
   bool handled = handleKeyEvent(event);
   keyDeadline_.reset();
@@ -1147,12 +1149,21 @@ bool Controller::handleComposing(const KeyEvent& event) {
   }
   cursorMoved_ = false;
   typed_ = true;
+  const bool digit = key >= '0' && key <= '9';
   // The keypad's digits pick from the row shown while typing, as they say, and with a romanization the
   // digit row's too when set to; typing goes on.
   bool picks = event.numpad ? env_.settings->flag(Setting::kKeypadPicks) : !event.shift && digitsPick();
   if (picks && key >= '1' && key < '1' + columns() && rowSegment_ && !composer_->isEmpty()) {
     pickFromTypingRow(key - '1');
     return true;
+  }
+  auto startsNumber = [&] {
+    return !event.numpad && !event.shift && !event.control && !env_.fullWidth && zhuyinComposer() && zhuyinComposer()->startsNumber(key);
+  };
+  // Where the point key is 「。」 (許氏, 倚天 26 鍵), the one between two digits is their number's point.
+  if (digit && !event.control && lastKey_ == NumberKey::kPoint && composer_->text() == "。") {
+    composer_->clear();
+    composer_->insertLiteral(env_.fullWidth ? FullWidth('.') : ".");
   }
   // Any other key on the numeric keypad types itself rather than Zhuyin or punctuation; while composing Zhuyin
   // it does so in the composition, where the text before it can still be corrected (#130).
@@ -1182,7 +1193,7 @@ bool Controller::handleComposing(const KeyEvent& event) {
     bool letter = (key >= 'a' && key <= 'z') || (key >= 'A' && key <= 'Z');
     bool run = romanized() && !event.control && (empty || !roman_.keys.empty()) &&
                (letter || (!roman_.literal && !empty && composer_->isReadingKey(key)));
-    if (run || (!japanese_ && !event.shift && !event.control && composer_->isReadingKey(key))) {
+    if (run || startsNumber() || (!japanese_ && !event.shift && !event.control && composer_->isReadingKey(key))) {
       if (empty) {
         std::string before = client_.textBeforeCaret();
         if (before.empty() && !client_.knowsTextBeforeCaret()) before = recentText_;
@@ -1244,6 +1255,12 @@ bool Controller::handleComposing(const KeyEvent& event) {
     }
     if (!typesItself &&
         (halfWidth.empty() ? composer_->insertPunctuation(key, control) : composer_->insertLiteral(halfWidth))) {
+      if (key == '.' && !control && spec_.mixedInput && zhuyinComposer() && composer_->text() == "。") {
+        std::string before = client_.knowsTextBeforeCaret() ? client_.textBeforeCaret() : std::string();
+        if (lastKey_ == NumberKey::kDigit || (!before.empty() && std::isdigit(static_cast<unsigned char>(before.back())))) {
+          thisKey_ = NumberKey::kPoint;
+        }
+      }
       // A romanization's punctuation sends the sentence with it, as pinyin input methods do: the
       // composition shows letters, so punctuation kept in it would open the window for itself.
       // A standalone Chinese mark needs no selection if there is no alternative.
@@ -1264,11 +1281,13 @@ bool Controller::handleComposing(const KeyEvent& event) {
     if (zhuyinComposer()) zhuyinComposer()->finishNumber(std::string(1, key));
     composer_->endOpenSyllable();  // a syllable typed last without a tone goes with it, as before punctuation
     commit();
+    if (startsNumber()) return handleComposing(event);
   }
   if (!env_.fullWidth && !japanese_ && env_.settings->flag(Setting::kCjkSpacing) &&
       CjkSpaced(std::string(1, key), recentText_).starts_with(' ')) {
     insertText(" ");
   }
+  if (digit) thisKey_ = NumberKey::kDigit;
   if (empty) return typeFullWidth(key);
   recentText_.clear();
   if (typeFullWidth(key)) return true;

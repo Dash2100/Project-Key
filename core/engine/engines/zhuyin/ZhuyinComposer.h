@@ -99,6 +99,7 @@ class ZhuyinComposer final : public GridComposer {
   void setLeadingCapital(char capital);
   bool trailingPureEnglish() const;
   bool insertEnglishSpace();
+  bool startsNumber(char key) const;
   bool continueNumber(char key);
   void finishNumber(std::string_view symbol = {});
 
