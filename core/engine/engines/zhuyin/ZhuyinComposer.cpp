@@ -504,7 +504,7 @@ IComposer::KeyResult ZhuyinComposer::typeReadingKey(char key, bool singleSyllabl
 IComposer::KeyResult ZhuyinComposer::completeWithFirstTone() {
   KeepMemo keep(keepMemo_);
   if (reading_.isEmpty()) {
-    if (isNumberSlot(grid_.cursor()) && !numberSpells(' ')) return KeyResult::kInvalid;
+    if (isNumberSlot(grid_.cursor()) && (meta_[grid_.cursor() - 1].overwritten || !numberSpells(' '))) return KeyResult::kInvalid;
     // A reordered syllable takes at most three symbols. Do not reinterpret just the end of a word.
     if (trailingPureEnglish() && grid_.cursor() == meta_.size() &&
         (meta_.back().mixed.rawKeys.size() > 3 || meta_.back().mixed.rawKeys.find('-') != std::string::npos))
