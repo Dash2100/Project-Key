@@ -6344,6 +6344,8 @@ int main(int argc, char** argv) {
       assert(!ibmCtrl.isComposing() && ibmClient.marked.empty());
     }
 
+    local.sentences.reset();
+    favoring.reset();
     std::filesystem::remove(sentencePath);
     std::filesystem::remove(phrasesPath);
   }
