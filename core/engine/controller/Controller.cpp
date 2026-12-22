@@ -658,9 +658,10 @@ bool Controller::handleKeyEvent(const KeyEvent& original) {
     roman_ = {};
     // Before the composer is made, which is 中's again if 日 is left here.
     syncEnglishMode();
-    // With both switches turned off, there is no way back to 中.
-    if (CurrentMode(env_) != InputMode::kChinese && !SwitchesMode(*env_.settings, Setting::kShiftToggle) &&
-        !SwitchesMode(*env_.settings, Setting::kCapsLockToggle)) {
+    // With both switches turned off, there is no way back to 中, but from 英 with the system's.
+    InputMode now = CurrentMode(env_);
+    if (now != InputMode::kChinese && !(now == InputMode::kEnglish && env_.systemSwitch) &&
+        !SwitchesMode(*env_.settings, Setting::kShiftToggle) && !SwitchesMode(*env_.settings, Setting::kCapsLockToggle)) {
       env_.englishMode = env_.japaneseMode = false;
     }
     uint64_t loaded = env_.userPhrasesVersion;

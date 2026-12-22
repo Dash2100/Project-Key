@@ -2186,8 +2186,33 @@ int main(int argc, char** argv) {
   controller.handleCapsLock();
   TapShift(controller);  // leave it in 中
   assert(!controller.englishMode());
+  // Closed is 英 and open 中 (#133), however often the system says so; what was being composed is sent.
+  controller.setOpen(true);
+  assert(!controller.englishMode());
+  Type(controller, "su3");
+  client.committed.clear();
+  controller.setOpen(false);
+  assert(controller.englishMode() && !client.committed.empty() && client.marked.empty());
+  controller.setOpen(false);
+  assert(controller.englishMode());
+  controller.setOpen(true);
+  assert(!controller.englishMode());
+  // With the Shift and Caps Lock switches off, 英 stays only where the system's switch leads back.
+  settings.set(Setting::kShiftToggle, 0);
+  settings.set(Setting::kCapsLockToggle, 0);
+  for (bool systemSwitch : {true, false}) {
+    env.systemSwitch = systemSwitch;
+    controller.setOpen(false);
+    controller.handleKey(Press("r"));
+    assert(controller.englishMode() == systemSwitch && controller.isTypingSyllable() != systemSwitch);
+    EscapeAll(controller, client);
+    controller.setOpen(true);
+  }
+  settings.remove(Setting::kShiftToggle);
+  settings.set(Setting::kCapsLockToggle, 1);
   // With 英文模式 off, neither switch nor the menu's toggle leaves 中.
   settings.set(Setting::kEnglishMode, 0);
+  controller.setOpen(false);
   TapShift(controller);
   controller.handleCapsLock();
   controller.toggleMode();
@@ -2660,6 +2685,10 @@ int main(int argc, char** argv) {
     settings.set(Setting::kTraditionalChinese, 0);
     controller.showMode();
     assert(client.indicator == "あ半" && typed("kitte") == "切手");
+    controller.setOpen(false);
+    assert(client.indicator == "ａ半");
+    controller.setOpen(true);  // back to 日, typed in last
+    assert(client.indicator == "あ半");
     TapShift(controller);
     assert(client.indicator == "ａ半");
     TapShift(controller);

@@ -32,7 +32,8 @@ class TextService : public ITfTextInputProcessorEx,
                     public ITfCompositionSink,
                     public ITfDisplayAttributeProvider,
                     public ITfFnConfigure,
-                    public ITfTextEditSink, public ITfTextLayoutSink {
+                    public ITfTextEditSink, public ITfTextLayoutSink,
+                    public ITfCompartmentEventSink {
  public:
   TextService();
   STDMETHODIMP OnEndEdit(ITfContext*, TfEditCookie, ITfEditRecord*) override;
@@ -83,6 +84,9 @@ class TextService : public ITfTextInputProcessorEx,
   // ITfTextLayoutSink: apps like Chromium report positions only once laid out.
   STDMETHODIMP OnLayoutChange(ITfContext* context, TfLayoutCode code, ITfContextView* view) override;
 
+  // ITfCompartmentEventSink: openCompartment_ changed.
+  STDMETHODIMP OnChange(REFGUID guid) override;
+
   // From the language bar button.
   void toggleMode();
   // The language bar's menu.
@@ -132,10 +136,18 @@ class TextService : public ITfTextInputProcessorEx,
   // On clickWindow_: asks the server to rerank (Protocol::Request::kRefine) right after a key's reply
   // (kRefineMessage), or once the keys typed ahead are handled (kRefineTimer), and polls dictation (kDictationTimer).
   static constexpr UINT kRefineMessage = WM_APP;
+  static constexpr UINT kOpenMessage = WM_APP + 1;  // openCompartment_ changed
   static constexpr UINT_PTR kRefineTimer = 1;
   static constexpr UINT_PTR kDictationTimer = 2;
   void updateLangBar();
   void syncCapsLock(bool leaving);
+  // GUID_COMPARTMENT_KEYBOARD_OPENCLOSE of this thread, which the system's Ctrl+Space and apps
+  // (ImmSetOpenStatus) change: open is 中 or 日, closed is 英. syncOpen sets it to the mode, openChanged takes its mode.
+  std::optional<bool> isOpen();
+  void syncOpen(bool leaving);
+  void openChanged();
+  ITfCompartment* openCompartment_ = nullptr;
+  DWORD openCookie_ = TF_INVALID_COOKIE;
   // A request from the language bar, for the document in focus, or for the server alone without one.
   void requestForFocus(const Protocol::Message& message);
   // Dictation (Protocol::Request::kDictationKey, kDictated): a thread-local WH_KEYBOARD hook takes the

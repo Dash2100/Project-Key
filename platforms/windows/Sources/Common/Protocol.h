@@ -71,6 +71,7 @@ enum class Request : uint8_t {
   kScrollCandidates = 24,  // the wheel over the candidates: Message::row rows on, back when negative
   kToggleKeyboard = 25,
   kReview = 26, kFinishReview = 27,
+  kOpen = 28,  // the system opened (down) or closed the input method: Controller::setOpen
 };
 
 // Where the windows go (Request::kPlace), in physical screen pixels.
@@ -295,7 +296,7 @@ inline ShiftKey ShiftSide(const KeyEvent& key) {
 struct Message {
   Request type = Request::kState;
   KeyEvent key;         // kKeyDown
-  bool down = false;    // kShift, kDictationKey, kToggleSimplified
+  bool down = false;    // kShift, kDictationKey, kToggleSimplified, kOpen
   std::string context;  // kKeyDown: text before the caret, for Tab in 英 and for a composition the key may start in 中
   int row = 0, index = 0;  // kClickCandidate; row: kScrollCandidates
   Place place;             // kPlace
