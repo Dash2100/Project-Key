@@ -760,8 +760,14 @@ std::optional<std::pair<std::string, GridComposer::Candidate>> ZhuyinComposer::n
   if (digits == std::string::npos || digits < 2) return std::nullopt;
   std::string reading = decodeSyllableReading(keys.substr(digits));
   if (reading.empty()) return std::nullopt;
-  // After a number ㄧˋ is 億, which its other words come before.
-  std::string word = reading == "ㄧˋ" ? "億" : decodeSyllableWord(keys.substr(digits));
+  std::string word = decodeSyllableWord(keys.substr(digits));
+  // After a number ㄧˋ is 億, which its other words come before, unless the user excluded it.
+  if (reading == "ㄧˋ") {
+    for (const auto& unigram : dictionary_->getUnigrams(reading)) {
+      if (unigram.value() == "億") word = "億";
+    }
+  }
+  if (word.empty()) return std::nullopt;
   return std::pair{keys.substr(0, digits), Candidate(reading, word, word)};
 }
 
