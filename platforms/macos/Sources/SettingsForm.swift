@@ -475,6 +475,8 @@ struct SettingsForm: View {
   @AppStorage(PKKeyboardLayoutKey) private var keyboardLayout = 0
   @AppStorage(PKSimplifiedKeyboardLayoutKey) private var simplifiedKeyboardLayout = -1
   @State private var managingLearning = false
+  @State private var storageUnavailable = false
+  @State private var authorizingStorage = false
   @State private var restoring = false
   @State private var removeFailed = false
   @State private var recordingTarget: String?
@@ -1231,8 +1233,21 @@ struct SettingsForm: View {
           Text(ui("記住選過的字"))
           Text(ui("選過的字之後排在前面"))
         }
+        if storageUnavailable {
+          Button(ui("授權存取鑰匙圈…")) {
+            authorizingStorage = true
+            PKRequestStorage(true) { ready in
+              storageUnavailable = !ready
+              authorizingStorage = false
+            }
+          }.disabled(authorizingStorage)
+        }
         LabeledContent(ui("學習紀錄")) {
           Button(ui("管理…")) { managingLearning = true }
+        }
+        .onAppear { storageUnavailable = PKStorageUnavailable() }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("PKStorageFinished"))) { _ in
+          storageUnavailable = PKStorageUnavailable()
         }
         .sheet(isPresented: $managingLearning) { LearningRecordsView() }
       }
@@ -3256,6 +3271,7 @@ private let interfaceMessages: [String: [String]] = [
   "刪除": ["删除", "Delete", "削除"],
   "刪除符合項目…": ["删除匹配项…", "Delete Matches…", "一致する項目を削除…"],
   "刪除 %s 筆項目？": ["删除 %s 项？", "Delete %s items?", "%s 件の項目を削除しますか？"],
+  "授權存取鑰匙圈…": ["授权访问钥匙串…", "Authorize Keychain Access…", "キーチェーンへのアクセスを許可…"],
   "全部清除…": ["全部清除…", "Clear All…", "すべて消去…"],
   "清除所有學習紀錄？": ["清除所有学习记录？", "Clear all learning history?", "学習履歴をすべて消去しますか？"],
   "沒有紀錄": ["没有记录", "No history", "履歴はありません"],
