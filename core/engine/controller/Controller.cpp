@@ -288,7 +288,8 @@ bool Controller::trySendReviewable(const std::string& text, const std::vector<Se
   // to the review and retire the composition first. Keep the outgoing text alive
   // independently of both objects, since the callback can clear them.
   const auto sent = composedText(text);
-  review_.emplace(text, sent, recentText_, segments, captured);
+  // A key kept only as the spacing boundary is no context for the corrected text either (rememberCommitted).
+  review_.emplace(text, sent, boundaryOnly_ ? std::string{} : recentText_, segments, captured);
   composer_->clear();
   rememberCommitted(sent);  // A reset during insertion must leave the history empty.
   insertText(sent);
@@ -319,9 +320,9 @@ void Controller::rememberCommitted(const std::string& text) {
     }
   }
   constexpr size_t kMaxRecentBytes = 96;
-  // A lone key kept as the spacing boundary has done its part: left before the text, it would be context to
-  // the sentence model and change what is converted next.
-  if (recentText_.size() == 1) recentText_.clear();
+  // A key kept only as the spacing boundary has done its part once text follows: left before the text, it
+  // would be context to the sentence model and change what is converted next.
+  if (!text.empty() && std::exchange(boundaryOnly_, false) && recentText_.size() == 1) recentText_.clear();
   recentText_ += text;
   if (recentText_.size() <= kMaxRecentBytes) return;
   size_t cut = recentText_.size() - kMaxRecentBytes;
@@ -337,7 +338,9 @@ void Controller::rememberTypedKey(const KeyEvent& event) {
     return;
   }
   char c = SingleCharacter(event);
-  if (c >= '!' && c <= '~') recentText_.assign(1, c);
+  if (c < '!' || c > '~') return;
+  recentText_.assign(1, c);
+  boundaryOnly_ = !env_.englishMode;
 }
 
 void Controller::clearTransientState() {
@@ -1143,7 +1146,10 @@ bool Controller::handleComposing(const KeyEvent& event) {
         if (recentText_.empty()) recentText_ = before;
         composer_->setTextBefore(before);
         if (capital_ && zhuyinComposer()) zhuyinComposer()->setLeadingCapital(capital_);
-        if (capital_) recentText_ = std::string(1, capital_);  // what the app typed right before the composition
+        if (capital_) {
+          recentText_ = std::string(1, capital_);  // what the app typed right before the composition
+          boundaryOnly_ = false;
+        }
       }
       if (run) {
         roman_.keys += key;

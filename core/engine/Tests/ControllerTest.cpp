@@ -4396,7 +4396,18 @@ int main(int argc, char** argv) {
             blind.committed.clear();
             typeAs("ji3", false);
             assert(terminal.handleKey(Special(ProjectKey::Key::kReturn)) && blind.committed == "我");
-            // So does a dead key, whose mark the app puts between.
+            // An unfinished syllable that sends nothing leaves the boundary for the text after it.
+            terminal.reset();
+            blind.committed.clear();
+            prefs.set(Setting::kMixedInput, 0);  // where it would send the letter
+            typeAs("1", true);
+            typeAs("e", false);
+            terminal.toggleMode();
+            terminal.toggleMode();
+            prefs.remove(Setting::kMixedInput);
+            typeAs("ji3", false);
+            assert(terminal.handleKey(Special(ProjectKey::Key::kReturn)) && blind.committed == "1 我");
+            // A dead key takes it back too, as the app puts its mark between.
             terminal.reset();
             typeAs("1", true);
             KeyEvent dead = Press("'");
