@@ -19,7 +19,6 @@ namespace ProjectKey {
 
 namespace {
 
-constexpr char kSeparator = '-';
 constexpr char kLiteral[] = "_literal_";
 
 double Now() {
@@ -879,7 +878,7 @@ bool JapaneseComposer::choose(const Segment& segment, const std::string& value, 
   std::string displaced = segment.text;
   for (const auto& [start, candidate] : choices(segment, fromEnd)) {
     if (candidate.value != value) continue;
-    size_t length = std::count(candidate.reading.begin(), candidate.reading.end(), kSeparator) + 1;
+    size_t length = SyllableCount(candidate.reading);
     Choice undo{start, length, {}, {}};
     for (size_t i = start; i < start + length; i++) {
       undo.readings.push_back(grid_.readings()[i]);

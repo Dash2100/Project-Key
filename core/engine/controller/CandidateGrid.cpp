@@ -383,7 +383,7 @@ bool Controller::handleChoosing(const KeyEvent& event) {
 // straight to the likely mistake; moved to the end by the user, the last character.
 
 size_t Controller::defaultSegment() const {
-  if (composer_->segments().empty()) return 0;  // keys that are no word yet: 3c, for 3C產品
+  if (composer_->segments().empty()) return 0;
   size_t cursor = composer_->cursor();
   if (env_.settings->get(Setting::kCandidatePosition) == 1) {
     for (const Segment& segment : composer_->segments()) {
@@ -925,7 +925,7 @@ void Controller::pick(int index, bool moveOn) {
     auto activeChoices = romanized() ? env_.pinyinUserChoices : env_.userChoices;
     uint64_t beforeVer = activeChoices ? activeChoices->version() : 0;
     if (std::string reading = japanese_ ? composer_->readingOf(*segment, candidates_[index]) : ""; !reading.empty()) {
-      pickedLength = std::ranges::count(reading, '-') + 1;
+      pickedLength = IComposer::SyllableCount(reading);
     }
     composer_->choose(*segment, candidates_[index], choosesFromEnd(segment->start));
     if (activeChoices && activeChoices->version() != beforeVer) {
