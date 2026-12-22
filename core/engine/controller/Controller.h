@@ -146,8 +146,7 @@ class Controller {
   // touch screen grid that shows them all, past the rows the panel holds.
   const std::vector<std::string>& candidates() const { return candidates_; }
   void choose(int index);
-  // A touch screen's pick: the candidate at that index, then the whole composition committed, with
-  // the phrases that follow its last word offered as after Enter (Setting::kAssociatedPhrases).
+  // A touch screen's pick: the candidate at that index, then the whole composition committed.
   void chooseAndCommit(int index);
   // A click on the candidate window: the candidate at PanelContent::rows[row][index], picked
   // as the keypad's digits pick from the row shown while typing, or the chevron.
@@ -315,16 +314,8 @@ class Controller {
   void commit();
   // 送出整句: the sentence as the proof row has it, guesses for syllables still shown as Zhuyin, as Tab sends it.
   void commitSentence();
-  // Commits `text`, the composition as Enter or Tab sends it, then offers the phrases that commonly
-  // follow its last word as a candidate list of their own (Setting::kAssociatedPhrases).
-  void commitWithAssociated(const std::string& text);
-  // While that list shows: Shift with a digit, or a keypad digit as Setting::kKeypadPicks says, commits that
-  // phrase of the labeled row; ↓↑ and the page keys go through its rows as the candidates' do, and Escape
-  // folds the grid, then closes the list; true for those. Any other key closes the list and goes on (false).
-  bool handleAssociated(const KeyEvent& event);
-  void pickAssociated(int index);  // an index into candidates_
-  void showAssociated();
-  bool associated_ = false;  // candidates_ holds those phrases, while they show
+  // Commits `text`, the composition as Enter or Tab sends it.
+  void commitText(const std::string& text);
   // Text the composition put in the document, for what the user typed (Environment::personal).
   void learn(const std::string& committed);
   void rememberCommitted(const std::string& text);

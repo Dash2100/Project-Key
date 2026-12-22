@@ -137,7 +137,6 @@ int main(int argc, char** argv) {
   settings.set(Setting::kAbbreviated, !mixed);
   settings.set(Setting::kMixedInput, mixed);
   settings.set(Setting::kZhuyinToEnglish, mixed);
-  settings.set(Setting::kAssociatedPhrases, 0);
   std::atomic<bool> posted{false};
   Environment env;
   if (mixed) {

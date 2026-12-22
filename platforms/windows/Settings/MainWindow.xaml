@@ -392,9 +392,6 @@
           <tk:SettingsCard x:Name="NextDoubtfulCard" Header="選完跳到下一個可疑處" Description="選字後移到下一個可能選錯的字">
             <ToggleSwitch x:Name="NextDoubtful" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
-          <tk:SettingsCard x:Name="AssociatedPhrasesCard" Header="聯想詞" Description="送出後列出常接的詞，Shift 加數字選取">
-            <ToggleSwitch x:Name="AssociatedPhrases" OffContent="關閉" OnContent="開啟" />
-          </tk:SettingsCard>
           <TextBlock x:Name="Localized148" Margin="0,26,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="操作方式" />
           <tk:SettingsCard x:Name="Localized149" Header="選字鍵" Description="選字時用這些鍵選取；設為字母時，選字中按這些字母不會接著打字">
             <ComboBox x:Name="SelectionKeys" MinWidth="160">

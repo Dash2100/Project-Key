@@ -69,9 +69,7 @@ class DefaultsSettings : public ProjectKey::Settings {
     if (setting == ProjectKey::Setting::kCandidatePosition) return 1;
     NSString *name = @(Name(setting));
     if (![SharedDefaults() objectForKey:name]) {
-      // A pick commits, so what follows it is offered, as on the system keyboard; and on a phone's
-      // small keys, fewer of them: 簡拼.
-      if (setting == ProjectKey::Setting::kAssociatedPhrases || setting == ProjectKey::Setting::kAbbreviated) return 1;
+      if (setting == ProjectKey::Setting::kAbbreviated) return 1;  // on a phone's small keys, fewer of them: 簡拼
       return std::nullopt;
     }
     return static_cast<int>([SharedDefaults() integerForKey:name]);
@@ -90,9 +88,6 @@ ProjectKey::Environment &SharedEnvironment() {
     NSString *data = [bundle pathForResource:@"data" ofType:@"txt"];
     env->lm->loadLanguageModel(data.fileSystemRepresentation);
     if (!env->lm->isDataModelLoaded()) NSLog(@"Project Key: cannot load %@", data);
-    NSString *associated = [bundle pathForResource:@"associated-phrases-v2" ofType:@"txt"];
-    env->lm->loadAssociatedPhrasesV2(associated.fileSystemRepresentation);
-    if (!env->lm->isAssociatedPhrasesV2Loaded()) NSLog(@"Project Key: cannot load %@", associated);
     if (NSString *emoji = [bundle pathForResource:@"emoji" ofType:@"txt"]) {
       env->lm->loadEmoji(emoji.fileSystemRepresentation);
     } else {
@@ -1398,13 +1393,6 @@ static KeyOdds &SharedKeyOdds() {
     UIButton *button = [self candidate:String(_client->marked) selected:NO];
     [button addTarget:self action:@selector(typeReturn) forControlEvents:UIControlEventTouchUpInside];
     [self addToBar:button];
-  } else if (panel && !panel->rows.empty()) {  // 聯想詞, after a commit
-    for (size_t i = 0; i < panel->rows[0].size(); i++) {
-      UIButton *button = [self candidate:String(panel->rows[0][i]) selected:NO];
-      button.tag = kCandidateTag + static_cast<NSInteger>(i);
-      [button addTarget:self action:@selector(pickAssociated:) forControlEvents:UIControlEventTouchUpInside];
-      [self addToBar:button];
-    }
   } else {
     [self fillIdleBar];
     idle = YES;
@@ -1634,7 +1622,7 @@ static KeyOdds &SharedKeyOdds() {
   [_hapticsControl addTarget:self action:@selector(changeHaptics) forControlEvents:UIControlEventValueChanged];
   [rows addArrangedSubview:[self settingRow:@"觸覺回饋" control:_hapticsControl]];
   NSMutableArray<UISwitch *> *switches = [NSMutableArray array];
-  for (NSString *title in @[ @"字元預覽", @"聯想詞", @"簡拼", @"近似音" ]) {
+  for (NSString *title in @[ @"字元預覽", @"簡拼", @"近似音" ]) {
     UISwitch *control = [[UISwitch alloc] init];
     control.tag = static_cast<NSInteger>(switches.count);
     [control addTarget:self action:@selector(changeSwitch:) forControlEvents:UIControlEventValueChanged];
@@ -1656,9 +1644,8 @@ static KeyOdds &SharedKeyOdds() {
   return row;
 }
 
-// The engine's settings behind 聯想詞, 簡拼 and 近似音, the switches after 字元預覽.
-static const ProjectKey::Setting kSwitchSettings[] = {ProjectKey::Setting::kAssociatedPhrases, ProjectKey::Setting::kAbbreviated,
-                                                      ProjectKey::Setting::kFuzzySounds};
+// The engine's settings behind 簡拼 and 近似音, the switches after 字元預覽.
+static const ProjectKey::Setting kSwitchSettings[] = {ProjectKey::Setting::kAbbreviated, ProjectKey::Setting::kFuzzySounds};
 
 - (void)updateSettings {
   BOOL access = self.hasFullAccess;
@@ -1853,12 +1840,6 @@ static CGFloat ChipWidth(UIButton *button) {
   _expanded = NO;
   int index = static_cast<int>(button.tag - kCandidateTag);
   [self batch:^{ self->_controller->chooseAndCommit(index); }];
-}
-
-- (void)pickAssociated:(UIButton *)button {
-  [self click];
-  int index = static_cast<int>(button.tag - kCandidateTag);
-  [self batch:^{ self->_controller->clickCandidate(0, index); }];
 }
 
 - (void)toggleGrid {

@@ -22,7 +22,7 @@ RULES = {
     "canZhuyinToEnglish": "!mixedInputActive",
     "doubtfulInput": "zhuyinSentence || japaneseOn",
     "sentenceInput": "chineseSentence || japaneseOn",
-    "canPickByKeypad": "(sentenceInput && typingCandidates) || (chineseSentence && associatedPhrases)",
+    "canPickByKeypad": "sentenceInput && typingCandidates",
 }
 TARGETS = {
     "linux/Settings/Rows.h": "const bool %s = %s;",
@@ -103,8 +103,8 @@ def check_windows_defaults():
 
 
 def check_ios_defaults():
-    # KeyboardViewController.mm intentionally overrides these two settings to ON on iOS.
-    ios_overrides = {"Abbreviated": 1, "AssociatedPhrases": 1}
+    # KeyboardViewController.mm intentionally overrides this setting to ON on iOS.
+    ios_overrides = {"Abbreviated": 1}
     source = (ROOT / "platforms/ios/App/ProjectKeyApp.swift").read_text()
     defaults = engine_defaults(win32=False)
     wrong = []
