@@ -745,6 +745,25 @@ void ZhuyinComposer::keepNumber(size_t cursor) {
   for (size_t at = cursor + 1; isNumberSlot(at); at++) meta_[at - 1].overwritten = true;
 }
 
+// The number a syllable's first keys are too and the word the others make: 10 and 億 for 變 typed 10u4, out of order.
+std::optional<std::pair<std::string, GridComposer::Candidate>> ZhuyinComposer::numberOffer(size_t at) const {
+  if (!mixedConfig_.englishEnabled || at >= meta_.size() || meta_[at].isMixed) return std::nullopt;
+  const std::string& keys = meta_[at].rawKeys;
+  size_t digits = keys.find_first_not_of("0123456789");
+  if (digits == std::string::npos || digits < 2) return std::nullopt;
+  std::string reading = decodeSyllableReading(keys.substr(digits));
+  if (reading.empty()) return std::nullopt;
+  std::string word = decodeSyllableWord(keys.substr(digits));
+  // After a number ㄧˋ is 億, which its other words come before, unless the user excluded it.
+  if (reading == "ㄧˋ") {
+    for (const auto& unigram : dictionary_->getUnigrams(reading)) {
+      if (unigram.value() == "億") word = "億";
+    }
+  }
+  if (word.empty()) return std::nullopt;
+  return std::pair{keys.substr(0, digits), Candidate(reading, word, word)};
+}
+
 // A digit that is no Zhuyin key (倚天's 5 and 6), where it makes the keys before it a number.
 bool ZhuyinComposer::continueNumber(char key) {
   if (key == '.' || !IsNumberKey(key) || !mixedActive() || isEmpty() ||
@@ -1333,6 +1352,11 @@ std::vector<std::string> ZhuyinComposer::candidates(const Segment& segment, bool
       }
     }
   }
+  for (size_t at = segment.start; at < segment.start + segment.length; at++) {
+    if (auto offer = numberOffer(at); offer && seen.insert(offer->first + offer->second.value).second) {
+      values.push_back(offer->first + offer->second.value);
+    }
+  }
   return values;
 }
 
@@ -1711,6 +1735,24 @@ bool ZhuyinComposer::choose(const Segment& segment, const std::string& value, bo
 
   // Case 2: a runner-up on a winning Zhuyin segment.
   if (chooseRunnerUp()) return true;
+  for (size_t at = segment.start; at < segment.start + segment.length; at++) {
+    auto offer = numberOffer(at);
+    if (!offer || value != offer->first + offer->second.value) continue;
+    const auto& [number, word] = *offer;
+    std::string rest = meta_[at].rawKeys.substr(number.size());
+    std::string reading;
+    for (char digit : number) reading += kLiteral + std::string(1, digit) + kSeparator;
+    replaceReadings(at, 1, reading + word.reading);
+    for (char digit : number) meta_[at++] = SlotMeta{std::string(1, digit), true, /*overwritten=*/true, false, false, {}};
+    meta_[at] = SlotMeta{rest, true, false, /*locked=*/true, false, {}};
+    grid_.overrideCandidate(at, word);
+    recentSinglePicks_.clear();
+    undoableChoices_.clear();
+    endReading();
+    runnerUps_.clear();
+    walk();
+    return true;
+  }
 
   for (const auto& [start, candidate] : choices(segment, fromEnd)) {
     if (candidate.value != value) continue;
@@ -2308,6 +2350,7 @@ void ZhuyinComposer::addReorderedEdges(KeyRun& run) const {
   for (size_t to = 3; to <= N; to++) {
     for (size_t count = 2; count <= 3 && count < to; count++) {
       size_t from = to - 1 - count;
+      if (isKept[from] && isKept[from + 1]) continue;  // 10 the user edited, then u4, is no 變
       std::string reading = reorderedReading(std::string_view(rawKeys).substr(from, count), rawKeys[to - 1]);
       if (reading.empty()) continue;
       Edge e;

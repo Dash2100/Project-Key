@@ -202,6 +202,7 @@ class ZhuyinComposer final : public GridComposer {
   bool numberSpells(char tone) const;
   bool insertNumberKey(char key, bool kept = false);
   void keepNumber(size_t cursor);
+  std::optional<std::pair<std::string, Candidate>> numberOffer(size_t at) const;
 
   std::shared_ptr<const CharModel> chars_;
   std::shared_ptr<const SentenceModel> sentences_;
