@@ -1260,17 +1260,20 @@ class Engine : public fcitx::InputMethodEngineV2 {
     // an engine sees it, and back only when Shift made the last switch, so from
     // Project Key it went to English one way. While Project Key is on, Shift is
     // always its own, for language switching or dictation or nothing.
-    shiftWatcher_ = instance_->watchEvent(
+    // Give a configured Alt dictation key the same early access as Shift.
+    modifierWatcher_ = instance_->watchEvent(
         fcitx::EventType::InputContextKeyEvent, fcitx::EventWatcherPhase::PreInputMethod, [this](fcitx::Event& e) {
           auto& event = static_cast<fcitx::KeyEvent&>(e);
           fcitx::KeySym sym = event.rawKey().sym();
-          if ((sym != FcitxKey_Shift_L && sym != FcitxKey_Shift_R) || instance_->inputMethodEngine(event.inputContext()) != this) {
+          const bool shift = sym == FcitxKey_Shift_L || sym == FcitxKey_Shift_R;
+          if ((!shift && sym != FcitxKey_Alt_L && sym != FcitxKey_Alt_R) ||
+              instance_->inputMethodEngine(event.inputContext()) != this) {
             return;
           }
 
           Session* session = event.inputContext()->propertyFor(&factory_);
           Active active(session);
-          if (handleDictationKey(session->controller, event))
+          if (handleDictationKey(session->controller, event) || !shift)
             return;
           const auto mods = event.rawKey().states();
           if (mods.test(fcitx::KeyState::Ctrl) || mods.test(fcitx::KeyState::Alt) || mods.test(fcitx::KeyState::Super))
@@ -1685,7 +1688,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
   Environment environment_;
   Session::Dictate dictate_ = [this](DictationStep step, fcitx::InputContext& ic) { return dictate(step, ic); };  // before factory_, whose sessions hold a ref to it
   fcitx::FactoryFor<Session> factory_;
-  std::unique_ptr<fcitx::HandlerTableEntry<fcitx::EventHandler>> shiftWatcher_, caretWatcher_, switchWatcher_, announcementWatcher_;
+  std::unique_ptr<fcitx::HandlerTableEntry<fcitx::EventHandler>> modifierWatcher_, caretWatcher_, switchWatcher_, announcementWatcher_;
   fcitx::TrackableObjectReference<fcitx::InputContext> announcing_;  // switched to or from Project Key, until Fcitx5 announces it
   bool leaving_ = false;                        // from it
   std::unique_ptr<fcitx::EventSource> announced_;
