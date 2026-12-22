@@ -775,6 +775,7 @@ void SyncCapsLock(bool leaving) {
 constexpr NSUInteger kContextLookbackLength = 64;
 constexpr CGFloat kDefaultLineHeightRatio = 1.2;
 constexpr NSRange kNoReplacementRange = {NSNotFound, NSNotFound};
+NSString *const kITerm2BundleIdentifier = @"com.googlecode.iterm2";
 
 // Safe IMKTextInput IPC helpers: a faulty or out-of-sync client proxy must never throw an uncaught
 // NSException out of handleEvent:client:, which causes IMKServer to abort and drop keyDown events.
@@ -799,11 +800,9 @@ NSRange SafeSelectedRange(id client) {
   }
 }
 
-NSString *SafeSubstringBeforeCaret(id client, NSUInteger location) {
-  if (!client || location == NSNotFound || location == 0) return nil;
-  NSUInteger start = location > kContextLookbackLength ? location - kContextLookbackLength : 0;
+NSString *SafeSubstring(id client, NSRange range) {
   @try {
-    id raw = [client attributedSubstringFromRange:NSMakeRange(start, location - start)];
+    id raw = [client attributedSubstringFromRange:range];
     NSString *text = [raw isKindOfClass:NSAttributedString.class] ? [(NSAttributedString *)raw string]
                      : [raw isKindOfClass:NSString.class]         ? (NSString *)raw
                                                                   : nil;
@@ -814,6 +813,32 @@ NSString *SafeSubstringBeforeCaret(id client, NSUInteger location) {
     NSLog(@"Project Key: attributedSubstringFromRange failed: %@", exception);
     return nil;
   }
+}
+
+NSString *SafeSubstringBeforeCaret(id client, NSUInteger location) {
+  if (!client || location == NSNotFound || location == 0) return nil;
+  NSUInteger start = location > kContextLookbackLength ? location - kContextLookbackLength : 0;
+  return SafeSubstring(client, NSMakeRange(start, location - start));
+}
+
+// iTerm2's offsets are the screen's cells. A range from the blank end of one row into the next comes back
+// with too many spaces and as much cut from its end, so read further back only while the end stays the same.
+NSString *SafeTerminalTextBeforeCaret(id client, NSUInteger location) {
+  if (!client || location == NSNotFound) return nil;
+  NSString *text = nil;
+  NSUInteger cells = 0, step = 1;
+  auto extend = [&] {
+    NSUInteger length = cells + step;
+    if (length > std::min(location, kContextLookbackLength)) return false;
+    NSString *longer = SafeSubstring(client, NSMakeRange(location - length, length));
+    if (!longer || (text.length && ![longer hasSuffix:text])) return false;
+    text = longer;
+    cells = length;
+    return true;
+  };
+  while (extend()) step *= 2;
+  while (step /= 2) extend();
+  return text;
 }
 
 NSRect SafeLineRect(id client, NSUInteger index = 0, CGFloat *textSize = nullptr, BOOL *failed = nullptr) {
@@ -916,6 +941,13 @@ class ClientAdapter : public ProjectKey::Client {
       }
     }
     @try {
+      if (composition.replaceBefore && inITerm2Terminal()) {
+        // iTerm2 ignores setMarkedText's replacement range, and insertText's in the alternate screen, but
+        // sends inserted text to the terminal as it is. Only typed ASCII is replaced there: one DEL a unit.
+        [client insertText:[@"" stringByPaddingToLength:composition.replaceBefore withString:@"\x7f" startingAtIndex:0]
+            replacementRange:kNoReplacementRange];
+        replacing = kNoReplacementRange;
+      }
       if (!text.length) {
         clearMarked();
         [client setMarkedText:@"" selectionRange:NSMakeRange(0, 0) replacementRange:replacing];
@@ -1088,30 +1120,47 @@ class ClientAdapter : public ProjectKey::Client {
   void beep() override { NSBeep(); }
 
   // Terminals show the shell's line but cannot take back what they already sent
-  // to it, so English there cannot give way to a composition.
+  // to it, so English there cannot give way to a composition. iTerm2 can (setComposition).
   // shortcut: a fixed list of terminals; add others as they turn up.
   bool replacesBeforeCaret() const {
     if (!client) return false;
     static NSSet<NSString *> *terminals = [NSSet setWithArray:@[
-      @"com.apple.Terminal", @"com.googlecode.iterm2", @"com.mitchellh.ghostty", @"net.kovidgoyal.kitty",
+      @"com.apple.Terminal", @"com.mitchellh.ghostty", @"net.kovidgoyal.kitty",
       @"org.alacritty", @"com.github.wez.wezterm", @"dev.warp.Warp-Stable"
     ]];
-    NSString *identifier = hasBundleId ? bundleId : SafeBundleIdentifier(client);
+    NSString *identifier = clientBundleId();
     return !identifier || ![terminals containsObject:identifier];
   }
 
+  // iTerm2 reports the screen, where a full-screen program can leave the caret away from its text: enough
+  // to check typed keys against for Tab, not to space 中英 by or to reconvert 日.
   bool knowsTextBeforeCaret() const override {
-    return replacesBeforeCaret() && SafeSelectedRange(client).location != NSNotFound;
+    return replacesBeforeCaret() && ![clientBundleId() isEqualToString:kITerm2BundleIdentifier] &&
+           SafeSelectedRange(client).location != NSNotFound;
   }
 
   std::string textBeforeCaret() override {
     if (!replacesBeforeCaret()) return "";
     NSRange selection = SafeSelectedRange(client);
-    NSString *text = SafeSubstringBeforeCaret(client, selection.location);
+    NSString *text = inITerm2Terminal() ? SafeTerminalTextBeforeCaret(client, selection.location)
+                                        : SafeSubstringBeforeCaret(client, selection.location);
     return text.UTF8String ?: "";
   }
 
  private:
+  NSString *clientBundleId() const { return hasBundleId ? bundleId : SafeBundleIdentifier(client); }
+
+  // iTerm2's text fields and composer are AppKit's or WebKit's, which mark clauses; its terminal view does not.
+  bool inITerm2Terminal() const {
+    if (![clientBundleId() isEqualToString:kITerm2BundleIdentifier]) return false;
+    @try {
+      return ![[client validAttributesForMarkedText] containsObject:NSMarkedClauseSegmentAttributeName];
+    } @catch (NSException *exception) {
+      NSLog(@"Project Key: validAttributesForMarkedText failed: %@", exception);
+      return true;
+    }
+  }
+
   static bool UsableLineRect(NSRect r) {
     return NSHeight(r) > 0 && !NSEqualPoints(r.origin, NSZeroPoint);
   }
