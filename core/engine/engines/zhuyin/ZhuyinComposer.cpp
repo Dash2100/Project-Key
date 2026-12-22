@@ -395,9 +395,10 @@ IComposer::KeyResult ZhuyinComposer::typeReadingKey(char key, bool singleSyllabl
   bool mixed = !singleSyllable && mixedActive();
   // A digit typed into a number, or after one Backspace shortened, goes on with it even where the digits now spell Zhuyin.
   size_t at = grid_.cursor();
-  if (mixed && IsNumberKey(key) && pendingKeys_.empty() && isNumberSlot(at) &&
-      (meta_[at - 1].overwritten || isNumberSlot(at + 1)) && insertNumberKey(key, /*kept=*/true)) {
-    for (; isNumberSlot(at); at--) meta_[at - 1].overwritten = true;
+  bool insideNumber = mixed && pendingKeys_.empty() && isNumberSlot(at);
+  // Anything typed between two digits leaves both as they are: 1|8 with 你 is 1你8.
+  if (insideNumber && isNumberSlot(at + 1)) keepNumber(at);
+  if (insideNumber && IsNumberKey(key) && meta_[at - 1].overwritten && insertNumberKey(key, /*kept=*/true)) {
     runnerUps_.clear();
     walk();
     return KeyResult::kHandled;
@@ -736,6 +737,12 @@ bool ZhuyinComposer::insertNumberKey(char key, bool kept) {
   return insertReading(kLiteral + typed, "", SlotMeta{typed, true, kept, false, false, {}});
 }
 
+// Keeps the digits on both sides of the cursor as the number the user edited, though they may spell Zhuyin.
+void ZhuyinComposer::keepNumber(size_t cursor) {
+  for (size_t at = cursor; isNumberSlot(at); at--) meta_[at - 1].overwritten = true;
+  for (size_t at = cursor + 1; isNumberSlot(at); at++) meta_[at - 1].overwritten = true;
+}
+
 // A digit that is no Zhuyin key (倚天's 5 and 6), where it makes the keys before it a number.
 bool ZhuyinComposer::continueNumber(char key) {
   if (key == '.' || !IsNumberKey(key) || !mixedActive() || isEmpty() ||
@@ -1001,7 +1008,7 @@ bool ZhuyinComposer::backspace() {
   size_t start = end;
   while (isNumberSlot(start)) start--;
   if (end < cursor || end - start >= 4 || isNumberSlot(cursor + 1)) {
-    for (size_t i = start; i < end; i++) meta_[i].overwritten = true;
+    keepNumber(end);
   }
   deleteReadingBeforeCursor();
   if (grid_.length() == 0) leadingCapital_ = 0;
@@ -1012,6 +1019,7 @@ bool ZhuyinComposer::backspace() {
 }
 
 bool ZhuyinComposer::deleteForward() {
+  keepNumber(grid_.cursor());
   if (!deleteReadingAfterCursor()) return false;
   if (grid_.length() == 0) leadingCapital_ = 0;
   runnerUps_.clear();

@@ -5975,6 +5975,25 @@ int main(int argc, char** argv) {
     assert(engCtrl.handleKey(Special(ProjectKey::Key::kBackspace)));
     assert(engClient.marked == "20435");  // not 但35
     assert(engCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
+    engCtrl.reset();
+    Type(engCtrl, "2046");
+    assert(engCtrl.handleKey(Special(ProjectKey::Key::kLeft)));
+    assert(engCtrl.handleKey(Special(ProjectKey::Key::kForwardDelete)));
+    Type(engCtrl, "su3");
+    assert(engClient.marked == "204你");  // not 但你
+    engCtrl.reset();
+    Type(engCtrl, "2084");
+    for (int i = 0; i < 2; i++) assert(engCtrl.handleKey(Special(ProjectKey::Key::kLeft)));
+    assert(engCtrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+    assert(engCtrl.handleKey(Special(ProjectKey::Key::kEnd)));
+    Type(engCtrl, "su3");
+    assert(engClient.marked == "284你");  // the digits after the cursor are kept too, not 大你
+    engCtrl.reset();
+    Type(engCtrl, "2846");
+    for (int i = 0; i < 3; i++) assert(engCtrl.handleKey(Special(ProjectKey::Key::kLeft)));
+    Type(engCtrl, "su3");
+    assert(engClient.marked == "2你846");  // a lone digit before the cursor is not taken back
+    engCtrl.reset();
     // Tab, a keypad mark and a Return that converts end a number as Return does.
     Type(engCtrl, "10");
     engClient.committed.clear();
@@ -5990,6 +6009,11 @@ int main(int argc, char** argv) {
     settings.set(Setting::kReturnAction, 1);
     assert(typeAndReturn("10") == "10");
     assert(typeAndReturn("su3cl3") == "你好");
+    Type(engCtrl, "10");
+    engClient.committed.clear();
+    assert(engCtrl.handleKey(Special(ProjectKey::Key::kHome)));
+    assert(engCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
+    assert(engClient.committed == "10");
     settings.set(Setting::kReturnAction, previousReturn);
     // 簡拼 and 省略聲調 take syllables without tones first; 中英混打 off is Zhuyin alone.
     for (Setting toneless : {Setting::kAbbreviated, Setting::kOmitTones}) {

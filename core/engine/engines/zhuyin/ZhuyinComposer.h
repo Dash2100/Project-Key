@@ -189,6 +189,7 @@ class ZhuyinComposer final : public GridComposer {
   bool isNumberSlot(size_t cursor) const;
   bool numberSpells(char tone) const;
   bool insertNumberKey(char key, bool kept = false);
+  void keepNumber(size_t cursor);
 
   std::shared_ptr<const CharModel> chars_;
   std::shared_ptr<const SentenceModel> sentences_;
