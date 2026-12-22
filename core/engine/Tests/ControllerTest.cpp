@@ -6118,6 +6118,18 @@ int main(int argc, char** argv) {
     assert(typeAndReturn("agy") == "agy");
     assert(typeAndReturn("k9s") == "k9s");
     assert(typeAndReturn("ytdlp") == "yt-dlp");
+    // #144: with 簡拼, keys that are no word yet leave the candidates nothing to open on.
+    settings.set(Setting::kAbbreviated, 1);
+    for (const char* keys : {"3,", "6,", "3c"}) {
+      for (ProjectKey::Key key : {ProjectKey::Key::kRight, ProjectKey::Key::kSpace}) {
+        engCtrl.reset();
+        Type(engCtrl, keys);
+        engCtrl.handleKey(Special(key));
+        assert(!engClient.panelVisible);
+      }
+    }
+    engCtrl.reset();
+    settings.set(Setting::kAbbreviated, previousAbbreviated);
     assert(typeAndReturn("04ctrl") == "案Ctrl" || HasSuffix(typeAndReturn("04ctrl"), "Ctrl"));
     // Zhuyin syllables overlapping 2-letter acronyms stay Zhuyin.
     assert(typeAndReturn("vm ul4") == "需要");
