@@ -6372,6 +6372,15 @@ int main(int argc, char** argv) {
       Type(silentCtrl, ".");
       silentCtrl.handleKey(Press("1"));
       assert(silent.committed == ".1");
+      // Nor is what it gives there trusted: a terminal gives its screen.
+      struct : FakeClient {
+        std::string textBeforeCaret() override { return "5"; }
+        bool knowsTextBeforeCaret() const override { return false; }
+      } screen;
+      Controller screenCtrl(engEnv, screen);
+      Type(screenCtrl, ".");
+      screenCtrl.handleKey(Press("1"));
+      assert(screen.committed == "。1");
       settings.set(Setting::kHalfWidthPunctuation, 1);
       assert(documentOf("3.14") == "3.14|");
       settings.set(Setting::kHalfWidthPunctuation, 0);

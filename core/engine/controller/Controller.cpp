@@ -1256,7 +1256,7 @@ bool Controller::handleComposing(const KeyEvent& event) {
     if (!typesItself &&
         (halfWidth.empty() ? composer_->insertPunctuation(key, control) : composer_->insertLiteral(halfWidth))) {
       if (key == '.' && !control && spec_.mixedInput && zhuyinComposer() && composer_->text() == "。") {
-        std::string before = client_.textBeforeCaret();
+        std::string before = client_.knowsTextBeforeCaret() ? client_.textBeforeCaret() : std::string();
         if (lastKey_ == NumberKey::kDigit || (!before.empty() && std::isdigit(static_cast<unsigned char>(before.back())))) {
           thisKey_ = NumberKey::kPoint;
         }
