@@ -460,6 +460,13 @@ macOS 27.3 不支援直接拖進清單；請先在系統設定按「+」，再�
 右 |Right |右
 關閉視窗|Close Window|ウインドウを閉じる
 結束 Project Key 設定|Quit Project Key Settings|Project Key 設定を終了
+編輯|Edit|編集
+還原|Undo|取り消す
+重做|Redo|やり直す
+剪下|Cut|カット
+拷貝|Copy|コピー
+貼上|Paste|ペースト
+全選|Select All|すべてを選択
 半形|Half width|半角
 按 Shift 切換|Press Shift to switch|Shift で切り替え
 學習紀錄|Learning History|学習履歴
