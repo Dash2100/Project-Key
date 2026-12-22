@@ -5092,6 +5092,27 @@ int main(int argc, char** argv) {
       }
     }
   }
+  // Down and Right at the end list the word the rerank leaves there, though pressed before it is done.
+  {
+    std::string sentencePath = (TestRoot() / "ControllerTest-sentence-list.bin").string();
+    WriteSentenceModel(sentencePath, {"候", "選", "字", "自"}, "自");
+    auto favoring = std::make_shared<ProjectKey::SentenceModel>();
+    assert(favoring->load(sentencePath));
+    MemorySettings localSettings;
+    for (ProjectKey::Key key : {ProjectKey::Key::kDown, ProjectKey::Key::kRight}) {
+      Environment local;
+      local.settings = &localSettings;
+      local.lm = env.lm;
+      local.sentences = favoring;
+      local.refines->setPost([] {});
+      FakeClient localClient;
+      Controller localCtrl(local, localClient);
+      localCtrl.setDeferredRerank(true);
+      Type(localCtrl, "c.4vm03y4");
+      assert(localCtrl.handleKey(Special(key)));
+      assert(localClient.marked == "候選自" && localClient.panel.rows[0][0] == "自");
+    }
+  }
   // Background reranking (RefineCoordinator), its post a count of the calls to deliver() due. Keys typed while
   // reranks run drop them, a rerank shows only over the composition it was made from, Enter sends what reranking
   // after every key sends, and a rerank due while the candidate list is open changes neither the list nor the text.

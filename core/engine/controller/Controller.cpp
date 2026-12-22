@@ -1015,6 +1015,7 @@ bool Controller::handleComposing(const KeyEvent& event) {
       }
       if (!composer_->pendingReading().empty() || composer_->readingCount() == 0) return true;
       if (!composer_->hasPendingReading()) composer_->clearPendingReading();
+      settleRefine();  // before the word to list is looked up: the rerank may start it elsewhere
       // A numbered column highlights its first word already, so Down moves on from it.
       if (digitsPick() && rowSegment_ && env_.settings->flag(Setting::kVertical)) startChoosingAtNext();
       else startChoosingAt(openSegment().value_or(defaultSegment()));
@@ -1092,6 +1093,7 @@ bool Controller::handleComposing(const KeyEvent& event) {
       // At the end, where the cursor has nowhere to go, Right opens the candidates and moves on to the
       // next one, as the highlighted guess in the row shown while typing is the one it moves on from.
       if (!empty && !extending && composer_->pendingReading().empty() && composer_->cursor() == composer_->readingCount()) {
+        settleRefine();  // as for Down
         startChoosingAtNext();
         return true;
       }
