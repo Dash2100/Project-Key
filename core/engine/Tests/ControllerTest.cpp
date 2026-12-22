@@ -3088,12 +3088,34 @@ int main(int argc, char** argv) {
   Type(controller, "2");
   assert(client.marked == picked + "ㄉ");
   EscapeAll(controller, client);
-  // With KeypadPicks off, numpad 2 commits and types "2" instead of ㄉ.
+  // With KeypadPicks off, numpad 2 types "2" in the composition instead of ㄉ (#130).
   settings.set(Setting::kKeypadPicks, 0);
   Type(controller, "su3");
   before = client.committed.size();
-  assert(controller.handleKey(keypad) && client.marked.empty());
-  assert(client.committed.substr(before) == picked + "2");  // the choice above is remembered
+  assert(controller.handleKey(keypad) && client.marked == picked + "2");  // the choice above is remembered
+  assert(client.committed.size() == before);
+  // What is around the number can be corrected, and the number itself.
+  for (std::string key : {".", "5", "+", "-", "*", "/", "0"}) assert(controller.handleKey(Numpad(key)));
+  Type(controller, "su3");
+  assert(client.marked.starts_with(picked + "2.5+-*/0") && client.marked.size() == picked.size() * 2 + 8);
+  assert(controller.handleKey(Special(ProjectKey::Key::kBackspace)));
+  assert(controller.handleKey(Special(ProjectKey::Key::kBackspace)) && client.marked == picked + "2.5+-*/");
+  assert(controller.handleKey(Special(ProjectKey::Key::kHome)) && controller.handleKey(Special(ProjectKey::Key::kForwardDelete)));
+  assert(client.marked == "2.5+-*/");
+  Type(controller, "su3");
+  assert(HasSuffix(client.marked, "2.5+-*/") && controller.handleKey(Special(ProjectKey::Key::kReturn)));
+  assert(client.marked.empty() && HasSuffix(client.committed, "2.5+-*/"));
+  // A minus is picked as the one syllable it is, though '-' joins those of a word's reading.
+  Type(controller, "su3");
+  assert(controller.handleKey(Numpad("-")) && controller.handleKey(Special(ProjectKey::Key::kDown)));
+  assert(controller.handleKey(Special(ProjectKey::Key::kReturn)) && client.marked == picked + "-");
+  assert(controller.handleKey(Special(ProjectKey::Key::kBackspace)) && client.marked == picked);
+  EscapeAll(controller, client);
+  // An unfinished syllable becomes a word, as before punctuation.
+  Type(controller, "su3ru");
+  assert(controller.handleKey(keypad) && client.marked.starts_with(picked) && HasSuffix(client.marked, "2"));
+  assert(client.marked.size() == picked.size() * 2 + 1);
+  EscapeAll(controller, client);
   // Idle in Chinese mode: numpad digits and operators pass through in half-width, or type full-width.
   for (std::string key : {"0", "1", "2", "3", "5", "8", "9", "+", "-", "*", "/", "."}) {
     assert(!controller.handleKey(Numpad(key)) && client.marked.empty());
@@ -3102,29 +3124,32 @@ int main(int argc, char** argv) {
   before = client.committed.size();
   assert(controller.handleKey(Numpad("1")) && controller.handleKey(Numpad("-")) && controller.handleKey(Numpad(".")));
   assert(client.committed.substr(before) == "１－．" && client.marked.empty());
+  Type(controller, "su3");
+  assert(controller.handleKey(Numpad("1")) && controller.handleKey(Numpad(".")) && HasSuffix(client.marked, "１．"));
+  EscapeAll(controller, client);
   controller.toggleFullWidth();
-  // With KeypadPicks on: keys outside the typing row (0, operators), or without a typing row, commit and type themselves.
+  // With KeypadPicks on: keys outside the typing row (0, operators), or without a typing row, type themselves.
   settings.set(Setting::kKeypadPicks, 1);
   Type(controller, "su3");
   before = client.committed.size();
-  assert(controller.handleKey(Numpad("0")) && client.marked.empty());
-  assert(client.committed.substr(before) == picked + "0");
+  assert(controller.handleKey(Numpad("0")) && client.marked == picked + "0");
+  EscapeAll(controller, client);
   Type(controller, "su3");
   assert(controller.handleKey(Special(ProjectKey::Key::kLeft)));
-  before = client.committed.size();
-  assert(controller.handleKey(Numpad("2")) && client.marked.empty());
-  assert(client.committed.substr(before) == picked + "2");
-  // While choosing, numpad 0 leaves choosing, commits, and types "0" instead of ㄢ.
+  assert(controller.handleKey(Numpad("2")) && client.marked.starts_with("2") && client.marked.size() == picked.size() + 1);
+  EscapeAll(controller, client);
+  // While choosing, numpad 0 leaves choosing and types "0" instead of ㄢ.
   Type(controller, "su3");
   assert(controller.handleKey(Special(ProjectKey::Key::kDown)));
-  before = client.committed.size();
-  assert(controller.handleKey(Numpad("0")) && client.marked.empty());
-  assert(client.committed.substr(before) == picked + "0");
-  // When the app types unhandled keys (macOS / Linux), numpad commits and returns false so the app types it.
+  assert(controller.handleKey(Numpad("0")) && client.marked == picked + "0");
+  EscapeAll(controller, client);
+  assert(client.committed.size() == before);
+  // When the app types unhandled keys (macOS / Linux), a keypad key that stays out of the composition commits it
+  // and returns false so the app types it.
   env.appTypesUnhandledKeys = true;
   Type(controller, "su3");
   before = client.committed.size();
-  assert(!controller.handleKey(Numpad("-")) && client.marked.empty());
+  assert(!controller.handleKey(Numpad("=")) && client.marked.empty());
   assert(client.committed.substr(before) == picked);
   env.appTypesUnhandledKeys = false;
   // In Pinyin mode, numpad digits type numbers instead of tone keys.
