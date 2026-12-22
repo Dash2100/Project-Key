@@ -59,6 +59,8 @@ if ($Elevated) {
     if (-not (Test-Path "$Source\install.ps1") -and $PSCommandPath -ne "$Dest\install.ps1") { Copy-Item $PSCommandPath "$Dest\install.ps1" -Force }
     # Files an earlier Copy-Item flattened out of Settings\.
     Remove-Item "$Dest\SettingsApp.xbf", "$Dest\SettingsMainWindow.xbf" -ErrorAction SilentlyContinue
+    # Retired with 聯想詞; an older release, or a build folder kept from one, may still have it.
+    Remove-Item "$Dest\associated-phrases-v2.txt" -ErrorAction SilentlyContinue
     # A GUI program: & would not wait for it, nor set its exit code.
     $register = Start-Process "$env:SystemRoot\System32\regsvr32.exe" -ArgumentList '/s', "`"$Dest\ProjectKey.dll`"" -Wait -PassThru
     if ($register.ExitCode) { throw "regsvr32 failed with exit code $($register.ExitCode)" }
