@@ -23,8 +23,11 @@ namespace {
 // (tools/lm-trainer/prepare.py), so a run of them ends one and its last digit, with text after it, starts the
 // next; still a token for each character, as positions in the text are positions in the tokens.
 uint32_t UnreadToken(std::u32string_view text, size_t i) {
-  auto digit = [&](size_t at) {
+  auto isDigit = [&](size_t at) {
     return at < text.size() && ((text[at] >= U'0' && text[at] <= U'9') || (text[at] >= U'０' && text[at] <= U'９'));
+  };
+  auto digit = [&](size_t at) {  // or the point between two, as in 3.5
+    return isDigit(at) || (at > 0 && at < text.size() && (text[at] == U'.' || text[at] == U'．') && isDigit(at - 1) && isDigit(at + 1));
   };
   if (!digit(i)) return SentenceModel::kUnknownToken;
   return i + 1 < text.size() && !digit(i + 1) ? SentenceModel::kStartToken : SentenceModel::kEndToken;

@@ -679,7 +679,7 @@ int main(int argc, char** argv) {
     assert(startModel->load(startPath));
     unreadComposer.setSentenceModel(startModel);
     assert(unreadComposer.text() == "候選，自");
-    for (const char* number : {"1", "12", "１２"}) {
+    for (const char* number : {"1", "12", "１２", "3.5"}) {
       unreadComposer.clear();
       type(unreadComposer, "c.4vm03");
       for (uint32_t digit : ProjectKey::CharModel::CodePoints(number)) assert(unreadComposer.insertLiteral(ProjectKey::EncodeUtf8(digit)));
