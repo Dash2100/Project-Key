@@ -6019,6 +6019,28 @@ int main(int argc, char** argv) {
     Type(engCtrl, "su3");
     assert(engClient.marked == "2你846");  // a lone digit before the cursor is not taken back
     engCtrl.reset();
+    for (auto key : {ProjectKey::Key::kLeft, ProjectKey::Key::kHome}) {
+      Type(engCtrl, "20");
+      assert(engCtrl.handleKey(Special(key)));
+      Type(engCtrl, "su3");
+      assert(engClient.marked == (key == ProjectKey::Key::kLeft ? "2你0" : "你20"));  // an arrow ends the number
+      engCtrl.reset();
+    }
+    Type(engCtrl, "2026");
+    assert(engCtrl.handleKey(Special(ProjectKey::Key::kHome)));
+    Type(engCtrl, "1");
+    engClient.committed.clear();
+    assert(engCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
+    assert(engClient.committed == "12026");  // a digit before a number is part of it
+    Type(engCtrl, "106");
+    engCtrl.handleKey(Special(ProjectKey::Key::kForwardDelete));  // nothing to delete, nothing kept
+    assert(engCtrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+    Type(engCtrl, "4");
+    assert(Contains("辦半伴扮瓣絆", engClient.marked));
+    engCtrl.reset();
+    for (const char* number : {"5678", "54900", "8431", "87654321"}) assert(typeAndReturn(number) == number);  // not 值78
+    assert(Contains(typeAndReturn("vup gjo356000m06"), "56000"));
+    assert(typeAndReturn("10..5").starts_with("10"));
     // Tab, a keypad mark and a Return that converts end a number as Return does.
     Type(engCtrl, "10");
     engClient.committed.clear();

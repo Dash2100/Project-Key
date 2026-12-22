@@ -779,9 +779,19 @@ bool ZhuyinComposer::continueNumber(char key) {
 void ZhuyinComposer::finishNumber() {
   if (abbreviated_ || omitTones_ || !mixedActive() || pendingKeys_.empty() ||
       !std::all_of(pendingKeys_.begin(), pendingKeys_.end(), IsNumberKey)) return;
-  // One key is no number of its own: reading ba and 0 again would only change the ba.
   size_t at = grid_.cursor() - (readingShown_ ? 1 : 0);
-  if (pendingKeys_.size() == 1 && (at == 0 || meta_[at - 1].rawKeys.empty() ||
+  if (pendingKeys_.size() == 1 && pendingKeys_[0] != '.' && isNumberSlot(grid_.cursor() + 1)) {  // 1 typed before 2026
+    std::string digit = pendingKeys_;
+    hideReading();
+    endReading();
+    insertNumberKey(digit[0], /*kept=*/true);
+    keepNumber(at + 1);
+    runnerUps_.clear();
+    walk();
+    return;
+  }
+  // One key is no number of its own: reading ba and 0 again would only change the ba.
+  if (pendingKeys_.size() == 1 && (at == 0 || meta_[at - 1].rawKeys.empty() || meta_[at - 1].rawKeys.back() == '.' ||
                                     !std::all_of(meta_[at - 1].rawKeys.begin(), meta_[at - 1].rawKeys.end(), IsNumberKey))) return;
   reparseActiveRun(/*forceWalk=*/true, /*ending=*/true);
 }
@@ -1020,6 +1030,7 @@ bool ZhuyinComposer::backspace() {
 }
 
 bool ZhuyinComposer::deleteForward() {
+  if (grid_.cursor() == grid_.length()) return false;
   keepNumber(grid_.cursor());
   if (!deleteReadingAfterCursor()) return false;
   if (grid_.length() == 0) leadingCapital_ = 0;
@@ -2315,12 +2326,15 @@ void ZhuyinComposer::addNumberEdges(KeyRun& run) const {
   // words they spell with their tones stay Zhuyin (284 is 大), and with 簡拼 or 省略聲調 any syllables they spell.
   if (mixedConfig_.englishEnabled) {
     std::vector<bool> endsNumber(N + 1, false);
+    // Digits alone are one number: 5678, not 值78, which 5678元 may be.
+    bool onlyDigits = runStart == 0 && !abbreviated_ && !omitTones_ && std::all_of(rawKeys.begin(), rawKeys.end(), IsNumberKey);
     for (size_t i = 0; i < N; i++) {
       if (!canStartRun[i] || !IsNumberKey(rawKeys[i]) || rawKeys[i] == '.' || (i == 0 && hasCap) || (i > 0 && isKept[i - 1])) continue;
+      if (i > 0 && onlyDigits) continue;
       // 20400 is no 但 with 00 after it.
-      size_t first = i;
-      while (first > 0 && IsNumberKey(rawKeys[first - 1])) first--;
-      if (first < i && canStartRun[first] && rawKeys[i] == '0' && i + 1 < N && rawKeys[i + 1] != '.') continue;
+      bool insideNumber = false;
+      for (size_t first = i; first > 0 && IsNumberKey(rawKeys[first - 1]) && !insideNumber;) insideNumber = canStartRun[--first];
+      if (insideNumber && rawKeys[i] == '0' && i + 1 < N && rawKeys[i + 1] != '.') continue;
       size_t digits = 0;
       for (size_t j = i + 1; j <= N && IsNumberKey(rawKeys[j - 1]); j++) {
         bool point = rawKeys[j - 1] == '.';
@@ -2331,7 +2345,7 @@ void ZhuyinComposer::addNumberEdges(KeyRun& run) const {
         if (!lastPoint && ((point && !isDigit[j - 1]) || (digits < 2 && !isKept[j - 1]))) continue;
         // The number takes every digit there is but those of a syllable with other keys after it (12 then 2u03: 12點).
         const Edge* next = j < N && hasSingleZhuyin[j] && singleZhuyin[j].toned && !singleZhuyin[j].overwritten ? &singleZhuyin[j] : nullptr;
-        bool openPoint = j + 1 == N && rawKeys[j] == '.';  // ㄡ until a digit follows
+        bool openPoint = j < N && rawKeys[j] == '.' && (j + 1 == N || !std::isdigit(static_cast<unsigned char>(rawKeys[j + 1])));  // ㄡ until a digit follows
         if (j < N && IsNumberKey(rawKeys[j]) && !openPoint &&
             (!next || rawKeys.find_first_not_of("0123456789.", j) >= next->to)) continue;
         // The last key may only have begun a syllable (102, then l3: 半島).
@@ -2373,7 +2387,7 @@ void ZhuyinComposer::addNumberEdges(KeyRun& run) const {
       } else if (e.kind == EdgeKind::kZhuyinPhrase && e.readings.size() == 2 && e.readings[1] == "ㄉㄜ˙" && endsNumber[e.from]) {
         e.score -= 0.5;  // 的 follows anything, so 演的 is no sign of a number before it: 125點的, not 1252演的
       } else if (ending && e.kind == EdgeKind::kOpenZhuyin && std::all_of(keys.begin(), keys.end(), IsNumberKey)) {
-        e.score = -12.0;  // the composition ends without its tone: 20 is no ㄉㄢ
+        e.score = std::min(e.score, -12.0);  // the composition ends without its tone: 20 is no ㄉㄢ
       }
     }
   }
