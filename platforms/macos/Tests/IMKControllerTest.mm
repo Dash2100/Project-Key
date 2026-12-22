@@ -301,8 +301,8 @@ int main() {
     NSUInteger before = client.committed.length;
 
     // Punctuation without Shift: ' and \ both give 、, [ and ] the corner brackets.
-    Type(controller, client, @"'\\[]");
-    assert([client.marked isEqualToString:@"、、「」"]);
+    Type(controller, client, @"rup wu0 '\\[]");
+    assert([client.marked isEqualToString:@"今天、、「」"]);
     assert([controller handleEvent:Key(@"\x1b", kVK_Escape) client:client]);
     assert(client.marked.length == 0);
 
