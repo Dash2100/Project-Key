@@ -1084,8 +1084,8 @@ bool Controller::handleComposing(const KeyEvent& event) {
     case Key::kEnd:
       if (empty) return false;
       // The cursor moves between whole syllables, so finish typing one first.
+      if (zhuyinComposer()) zhuyinComposer()->finishNumber();
       if (composer_->pendingReading().empty()) {
-        if (zhuyinComposer()) zhuyinComposer()->finishNumber();
         size_t cursor = composer_->cursor();
         if (extending && !selectAnchor_) selectAnchor_ = cursor;
         switch (event.key) {
@@ -1137,6 +1137,7 @@ bool Controller::handleComposing(const KeyEvent& event) {
   if (event.numpad && !empty && zhuyinComposer() && !boBan() && !roman_.preferred &&
       std::string_view("0123456789.+-*/").find(key) != std::string_view::npos) {
     roman_ = {};
+    zhuyinComposer()->finishNumber("#");  // the keypad's point goes on with a number, and ends no clause
     composer_->insertLiteral(env_.fullWidth ? FullWidth(key) : std::string(1, key));
     refresh();
     return true;
