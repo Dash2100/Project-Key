@@ -25,6 +25,7 @@ constexpr char kSeparator = '-';
 constexpr char kLiteral[] = "_literal_";
 constexpr char kMixedPrefix[] = "_mixed_";
 constexpr char kSoftSpace = '\x1f';
+constexpr std::string_view kClauseEnds = "，。？！、；,.?!;";
 constexpr double kFuzzyPenalty = 1.5;
 constexpr size_t kMaxFuzzyReadings = 16;
 constexpr double kNegInf = -std::numeric_limits<double>::infinity();
@@ -776,14 +777,29 @@ bool ZhuyinComposer::continueNumber(char key) {
 }
 
 // What ends the composition or the sentence makes digits left as a syllable without its tone a number: 20 is ㄉㄢ.
-void ZhuyinComposer::finishNumber() {
-  if (abbreviated_ || omitTones_ || !mixedActive() || pendingKeys_.empty() ||
-      !std::all_of(pendingKeys_.begin(), pendingKeys_.end(), IsNumberKey)) return;
+// Before a symbol a lone digit is one too (8:30), where Return leaves it ㄚ; what ends a clause follows 啊 rather than 8.
+void ZhuyinComposer::finishNumber(std::string_view symbol) {
+  auto pendingDigits = [this] {
+    return !pendingKeys_.empty() && std::all_of(pendingKeys_.begin(), pendingKeys_.end(), IsNumberKey);
+  };
+  if (!mixedActive() || !pendingDigits()) return;
+  bool toneless = abbreviated_ || omitTones_;
   // One key is no number of its own: reading ba and 0 again would only change the ba.
   size_t at = grid_.cursor() - (readingShown_ ? 1 : 0);
-  if (pendingKeys_.size() == 1 && (at == 0 || meta_[at - 1].rawKeys.empty() ||
-                                    !std::all_of(meta_[at - 1].rawKeys.begin(), meta_[at - 1].rawKeys.end(), IsNumberKey))) return;
-  reparseActiveRun(/*forceWalk=*/true, /*ending=*/true);
+  if (!toneless && (pendingKeys_.size() > 1 || (at > 0 && !meta_[at - 1].rawKeys.empty() &&
+                                                std::all_of(meta_[at - 1].rawKeys.begin(), meta_[at - 1].rawKeys.end(), IsNumberKey)))) {
+    reparseActiveRun(/*forceWalk=*/true, /*ending=*/true);
+  }
+  if (symbol.empty() || !mixedConfig_.englishEnabled || !pendingDigits() || pendingKeys_[0] == '.') return;
+  // Without tones the key may be a word (簡拼's 1 is 不); a key that is none would be dropped.
+  bool word = readingShown_ || (!reading_.hasToneMarker() && dictionary_->hasUnigrams(reading_.composedString() + kAnyTone));
+  if (word && (toneless || pendingKeys_.size() > 1 || kClauseEnds.find(symbol) != std::string_view::npos)) return;
+  std::string digits = pendingKeys_;
+  hideReading();
+  endReading();
+  for (char digit : digits) insertNumberKey(digit, /*kept=*/true);
+  runnerUps_.clear();
+  walk();
 }
 
 void ZhuyinComposer::showSymbols() {
@@ -853,7 +869,7 @@ bool ZhuyinComposer::insertLiteral(const std::string& text) { return insertSymbo
 
 bool ZhuyinComposer::insertSymbols(const std::string& reading, const std::string& letters) {
   if (!lm_->hasUnigrams(reading)) return false;
-  finishNumber();
+  finishNumber(lm_->getUnigrams(reading).front().value());
   if (!readingShown_) showReading(/*ending=*/true);
   if (readingShown_ && grid_.cursor() > 0) {
     meta_[grid_.cursor() - 1] = SlotMeta{pendingKeys_, false, pendingOverwritten_, false, false, {}};
