@@ -110,6 +110,9 @@ class Panel {
 
   // Candidate window.
   void paintPanel();
+  void createPanelWindow();
+  void layOutRows(const std::optional<PanelContent>& old);
+  void mapWindows(fcitx::InputContext& ic, bool split, bool hint, bool preedit);
   bool tickPanel();
   void clickPanel(int x, int y);
   void hoverPanel(int x, int y);

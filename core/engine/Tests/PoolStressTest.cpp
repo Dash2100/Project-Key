@@ -1,15 +1,13 @@
-// Stress test for the thread pool in SentenceModel.cpp (class Pool), which runs the sentence
+// Stress test for the thread pool in model/ThreadPool.h (class Pool), which runs the sentence
 // model's matrix products. Usage: PoolStressTest [seconds, default 60] [spinning threads, default 0] [wide]
 //
 // Runs of random size back to back, with spinning threads taking cores from the pool's workers so
 // that one is late. A worker late from one call must take an index of the next call only with that
 // call's task, and every block must run exactly once: the test exits 1 when one ran twice or not
 // at all, and 3 when run() does not return for 10 seconds. The build script runs it for a few seconds.
-//
-// SentenceModel.cpp is included whole so that the test exercises the real Pool (it lives in an
-// anonymous namespace), not a copy of it.
 #undef NDEBUG
-#include "model/SentenceModel.cpp"
+#include "model/SentenceModel.h"
+#include "model/ThreadPool.h"
 
 #include <chrono>
 #include <cstdio>

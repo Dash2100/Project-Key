@@ -58,13 +58,6 @@ bool MovesInCandidates(const KeyEvent& event) {
   return event.key == Key::kUp || event.key == Key::kDown || event.key == Key::kPageUp || event.key == Key::kPageDown;
 }
 
-// Whether text outside ASCII is a character, unlike a function key's, which macOS names in Unicode's private use area.
-bool IsTypedCharacter(const std::string& text) {
-  size_t i = 0;
-  char32_t cp = text.empty() ? 0 : NextCodePoint(text, i);
-  return cp >= 0xa0 && (cp < 0xe000 || cp > 0xf8ff);
-}
-
 // The layout Setting::kKeyboardLayout names; 大千 for a value it does not know.
 const Formosa::Mandarin::BopomofoKeyboardLayout* KeyboardLayout(int value) {
   using Formosa::Mandarin::BopomofoKeyboardLayout;
@@ -626,80 +619,54 @@ bool Controller::lookupKey(const KeyEvent& event) {
   return true;
 }
 
-bool Controller::handleKeyEvent(const KeyEvent& original) {
-  if (!env_.lm) return false;  // no dictionary loaded, even the bundled one: the keys go to the app
-  if (lookup_ || (original.control && original.shift && !original.alt && !original.win &&
-                  (original.characters == ";" || original.characters == ":") && personal_ &&
-                  CurrentMode(env_) == InputMode::kChinese && composer_->isEmpty() &&
-                  !choosing_ && !env_.userPhrasesPath.empty())) {
-    shiftAlone_ = false;
-    dictation_.interrupt();
-    return lookupKey(original);
+// Let ordinary Zhuyin reading keys and non-ASCII literals keep typing without stalling on a deferred sentence rerank.
+bool Controller::defersRefine(const KeyEvent& event) const {
+  if (choosing_ || env_.englishMode || japanese_ || romanized() || composer_->isEmpty() ||
+      !corrections_.empty() || event.control || event.alt || event.win || event.numpad || event.dead) {
+    return false;
   }
-  // Let ordinary Zhuyin reading keys and non-ASCII literals keep typing without stalling on a deferred sentence rerank.
-  auto defersRefine = [&]() {
-    if (choosing_ || env_.englishMode || japanese_ || romanized() || composer_->isEmpty() ||
-        !corrections_.empty() || original.control || original.alt || original.win || original.numpad || original.dead) {
-      return false;
-    }
-    if (original.key == Key::kSpace) return !original.shift && composer_->hasPendingReading();
-    if (original.key != Key::kCharacter) return false;
-    char c = SingleCharacter(original);
-    if (c < 0x20 || c > 0x7e) return !original.emojiList;  // Non-ASCII characters (e.g. ü) insert into the composition without committing.
-    return !original.shift && !digitsPick() && composer_->isReadingKey(c);
-  };
+  if (event.key == Key::kSpace) return !event.shift && composer_->hasPendingReading();
+  if (event.key != Key::kCharacter) return false;
+  char c = SingleCharacter(event);
+  if (c < 0x20 || c > 0x7e) return !event.emojiList;  // Non-ASCII characters (e.g. ü) insert into the composition without committing.
+  return !event.shift && !digitsPick() && composer_->isReadingKey(c);
+}
+
+void Controller::settleBeforeKey(const KeyEvent& event) {
   const bool commitsDirectly = !choosing_ && !selectAnchor_ && corrections_.empty() &&
-                               !original.control && !original.alt && !original.win &&
-                               (original.key == Key::kReturn || (original.key == Key::kTab && !original.shift));
+                               !event.control && !event.alt && !event.win &&
+                               (event.key == Key::kReturn || (event.key == Key::kTab && !event.shift));
   if (!env_.refines->background()) {
-    if (!defersRefine()) {
+    if (!defersRefine(event)) {
       if (commitsDirectly) refineComposer();
       else refine();  // what the front end has not asked for yet: the key acts on the text as the sentence model has it
     }
-  } else if (defersRefine() || LeavesCompositionUnsent(original)) {
+  } else if (defersRefine(event) || LeavesCompositionUnsent(event)) {
     env_.refines->drop(refineGeneration_);  // its rerank is of the text before the key
   } else if (choosing_) {
     env_.refines->drop(refineGeneration_);
-  } else if (!MovesInCandidates(original)) {
+  } else if (!MovesInCandidates(event)) {
     if (settleRefine() && !commitsDirectly) refresh();
   }
-  KeyEvent event = original;
-  shiftAlone_ = false;
-  dictation_.interrupt();
-  typed_ = false;
-  if (!choosing_) {
-    notice_.clear();
-    toast_.clear();
-    toastHintShown_ = false;
+}
+
+void Controller::prepareComposer() {
+  roman_ = {};
+  // Before the composer is made, which is 中's again if 日 is left here.
+  syncEnglishMode();
+  // With both switches turned off, there is no way back to 中, but from 英 with the system's.
+  InputMode now = CurrentMode(env_);
+  if (now != InputMode::kChinese && !(now == InputMode::kEnglish && env_.systemSwitch) &&
+      !SwitchesMode(*env_.settings, Setting::kShiftToggle) && !SwitchesMode(*env_.settings, Setting::kCapsLockToggle)) {
+    env_.englishMode = env_.japaneseMode = false;
   }
-  if ((!corrections_.empty() || (choosing_ && event.shift && event.key == Key::kReturn)) &&
-      handleCorrection(event)) return true;
-  if (composer_->isEmpty()) {
-    roman_ = {};
-    // Before the composer is made, which is 中's again if 日 is left here.
-    syncEnglishMode();
-    // With both switches turned off, there is no way back to 中, but from 英 with the system's.
-    InputMode now = CurrentMode(env_);
-    if (now != InputMode::kChinese && !(now == InputMode::kEnglish && env_.systemSwitch) &&
-        !SwitchesMode(*env_.settings, Setting::kShiftToggle) && !SwitchesMode(*env_.settings, Setting::kCapsLockToggle)) {
-      env_.englishMode = env_.japaneseMode = false;
-    }
-    uint64_t loaded = env_.userPhrasesVersion;
-    makeComposer();
-    // The files were just edited: a line they hold to no effect is said once, in the proof row.
-    if (env_.userPhrasesVersion != loaded) notice_ = env_.lm->userPhrasesProblem();
-  }
-  // A dead key types nothing itself; only the system's layout can join it to the next key, in the app.
-  if (event.key == Key::kBackspace && event.shift && !event.control && !event.alt && !event.win &&
-      composer_->isEmpty() && reconvertJapanese()) return true;
-  lastJapaneseText_.clear();
-  lastJapaneseKana_.clear();
-  if (event.dead) {
-    forgetEnglishRun();
-    commit();
-    recentText_.clear();
-    return false;
-  }
+  uint64_t loaded = env_.userPhrasesVersion;
+  makeComposer();
+  // The files were just edited: a line they hold to no effect is said once, in the proof row.
+  if (env_.userPhrasesVersion != loaded) notice_ = env_.lm->userPhrasesProblem();
+}
+
+bool Controller::normalizeKey(KeyEvent& event) {
   // 全拼 types ü as v, which a keyboard with an ü key types with it too, within a syllable (lü: 綠).
   if (romanized() && RomanizationOf(spec_.keyboardLayout) < Romanization::kMicrosoft && event.characters == "ü" &&
       composer_->hasPendingReading() && composer_->isReadingKey('v')) {
@@ -721,6 +688,44 @@ bool Controller::handleKeyEvent(const KeyEvent& original) {
                                        !event.alt && !event.win) {
     event.shift = false;
   }
+  return capsLetter;
+}
+
+bool Controller::handleKeyEvent(const KeyEvent& original) {
+  if (!env_.lm) return false;  // no dictionary loaded, even the bundled one: the keys go to the app
+  if (lookup_ || (original.control && original.shift && !original.alt && !original.win &&
+                  (original.characters == ";" || original.characters == ":") && personal_ &&
+                  CurrentMode(env_) == InputMode::kChinese && composer_->isEmpty() &&
+                  !choosing_ && !env_.userPhrasesPath.empty())) {
+    shiftAlone_ = false;
+    dictation_.interrupt();
+    return lookupKey(original);
+  }
+  settleBeforeKey(original);
+  KeyEvent event = original;
+  shiftAlone_ = false;
+  dictation_.interrupt();
+  typed_ = false;
+  if (!choosing_) {
+    notice_.clear();
+    toast_.clear();
+    toastHintShown_ = false;
+  }
+  if ((!corrections_.empty() || (choosing_ && event.shift && event.key == Key::kReturn)) &&
+      handleCorrection(event)) return true;
+  if (composer_->isEmpty()) prepareComposer();
+  // A dead key types nothing itself; only the system's layout can join it to the next key, in the app.
+  if (event.key == Key::kBackspace && event.shift && !event.control && !event.alt && !event.win &&
+      composer_->isEmpty() && reconvertJapanese()) return true;
+  lastJapaneseText_.clear();
+  lastJapaneseKana_.clear();
+  if (event.dead) {
+    forgetEnglishRun();
+    commit();
+    recentText_.clear();
+    return false;
+  }
+  const bool capsLetter = normalizeKey(event);
 
   if (event.emojiList && !env_.englishMode && !choosing_ && !composer_->hasPendingReading() && openSymbolList("_emoji_groups_alone")) {
     return true;
@@ -746,53 +751,8 @@ bool Controller::handleKeyEvent(const KeyEvent& original) {
     toggleFullWidth();
     return true;
   }
-  bool plainTab = event.key == Key::kTab && !event.shift;
-  if (env_.englishMode) {
-    // Only the first key after switching can still follow our own commit.
-    if (!env_.fullWidth && !recentText_.empty() && event.key == Key::kCharacter &&
-        SingleCharacter(event) && composedText(event.characters) != event.characters) {
-      insertText(" ");
-      if (client_.knowsTextBeforeCaret()) spacedPrefix_ = event.characters;
-    } else if (!spacedPrefix_.empty()) {
-      // The first letter cannot distinguish a word from a URL or email.
-      // Only undo our own space if the app still reports the exact prefix.
-      char c = SingleCharacter(event);
-      if (event.key != Key::kCharacter || env_.fullWidth || spacedPrefix_.size() >= 96 ||
-          !env_.settings->flag(Setting::kCjkSpacing)) {
-        spacedPrefix_.clear();
-      } else if (c == '@' || (c == '/' && spacedPrefix_.ends_with(":/"))) {
-        auto prefix = std::exchange(spacedPrefix_, "");
-        auto before = client_.textBeforeCaret();
-        if (before.ends_with(" " + prefix) &&
-            CjkSpaced(prefix, before.substr(0, before.size() - prefix.size() - 1)).starts_with(' ')) {
-          Composition replacement;
-          replacement.text = prefix + c;
-          replacement.caret = static_cast<uint32_t>(replacement.text.size());
-          replacement.replaceBefore = replacement.caret;
-          client_.setComposition(replacement);
-          client_.insertText(replacement.text);
-          forgetEnglishRun();
-          recentText_.clear();
-          return true;
-        }
-      } else if ((c > 0 && std::isalnum(static_cast<unsigned char>(c))) ||
-                 (c && std::string_view("._+-:").find(c) != std::string_view::npos) ||
-                 (c == '/' && spacedPrefix_.ends_with(':'))) {
-        spacedPrefix_ += c;
-      } else {
-        spacedPrefix_.clear();
-      }
-    }
-    recentText_.clear();
-    if (typeFullWidth(SingleCharacter(event))) return true;
-    if (plainTab && convertEnglishRun()) return true;
-    rememberTypedKey(event);
-    trackEnglish(event);
-    // Passed through, the app would capitalize it; insert the lowercase letter instead.
-    if (capsLetter) insertText(event.characters);
-    showEnglishHint();
-    return capsLetter;
-  }
+  if (env_.englishMode) return typeEnglish(event, capsLetter);
+  const bool plainTab = event.key == Key::kTab && !event.shift;
   if (plainTab && convertComposition()) return true;
   // Accept the highlighted word before tracking the next Zhuyin syllable. Numbered
   // choices take priority over the same keys on the phonetic layout.
@@ -907,398 +867,6 @@ void Controller::sendRoman(std::string word, bool learn) {
   roman_ = {};
   choosing_ = false;
   hidePanel();
-}
-
-bool Controller::handleComposing(const KeyEvent& event) {
-  bool empty = composer_->isEmpty();
-  // Space stays in Chinese. Only an explicit Tab may switch languages.
-  const bool plainTab = event.key == Key::kTab && !event.shift;
-  const bool acceptPreferred = roman_.preferred &&
-      (event.key == Key::kSpace || plainTab || (event.key == Key::kTab && roman_.literal) ||
-       (event.key == Key::kReturn && env_.settings->get(Setting::kReturnAction) == 1));
-  if (!selectAnchor_ && (acceptPreferred || (roman_.tabOnly && plainTab))) {
-    bool english = plainTab && roman_.known &&
-                   (spec_.mixedInput || env_.settings->flag(Setting::kZhuyinToEnglish)) && env_.settings->flag(Setting::kEnglishMode) &&
-                   env_.settings->flag(Setting::kTabSwitchesMode) &&
-                   roman_.offers.front().find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-") == std::string::npos;
-    sendRoman(roman_.offers.front());
-    if (english) setMode(InputMode::kEnglish);
-    return true;
-  }
-  bool extending = event.shift && (event.key == Key::kLeft || event.key == Key::kRight);
-  if (!extending && event.key != Key::kReturn) selectAnchor_.reset();
-  // Any key that is not typing ends the open romaji first, so it acts on kana.
-  if (event.key != Key::kCharacter && event.key != Key::kBackspace && event.key != Key::kEscape) {
-    flushKana();
-  }
-  switch (event.key) {
-    case Key::kSpace:
-      // Space accepts the sentence. The first tone is 1, and Down opens the candidates. With numbered
-      // words, it first goes through them one at a time.
-      if (romanized() && !empty) {
-        if (!pickHighlighted()) commitSentence();
-        return true;
-      }
-      if (composer_->hasPendingReading()) {
-        typed_ = true;
-        if (composer_->completeWithFirstTone() == Composer::KeyResult::kInvalid) client_.beep();
-        else if (boBan()) startChoosingAt(0, /*render=*/false);
-        refresh();
-        return true;
-      }
-      // Symbols an English word took, which the first tone makes a syllable of out of order.
-      if (zhuyinComposer() && zhuyinComposer()->completeWithFirstTone() == Composer::KeyResult::kHandled) {
-        typed_ = true;
-        refresh();
-        return true;
-      }
-      if (!japanese_ && !romanized() && !boBan() && env_.settings->get(Setting::kSpaceAction) == 0 &&
-          zhuyinComposer() && zhuyinComposer()->trailingPureEnglish() && zhuyinComposer()->insertEnglishSpace()) {
-        typed_ = true;
-        refresh();
-        return true;
-      }
-      if (!composer_->hasPendingReading()) {
-        composer_->clearPendingReading();
-        if (composer_->isEmpty()) {
-          if (!empty) refresh();
-          return typeFullWidth(' ');
-        }
-      }
-      if (empty) return typeFullWidth(' ');
-      if (auto* kana = japaneseComposer()) {
-        kana->beginConversion();
-        if (!cursorMoved_ && kana->cursor() == kana->readingCount()) {
-          auto initial = kana->initialConversion();
-          openListAt(initial.start, true, "", initial.start + initial.length);
-        } else {
-          startChoosingAt(defaultSegment());
-        }
-        return true;
-      }
-      switch (env_.settings->get(Setting::kSpaceAction)) {
-        case 1:  // 輸入空白
-          commit();
-          if (!typeFullWidth(' ')) insertText(" ");
-          break;
-        case 2:  // 送出整句
-          commitText(composer_->text());
-          break;
-        case 3:  // 無動作
-          break;
-        default:
-          startChoosingAt(defaultSegment());
-      }
-      return true;
-    case Key::kDown:
-      if (empty) return false;
-      if (auto* zhuyin = zhuyinComposer()) {
-        size_t start = segmentBeforeCursor().value_or(0);
-        auto domain = zhuyin->domainOffer(start);
-        bool numberedColumn = digitsPick() && rowSegment_ && env_.settings->flag(Setting::kVertical);
-        if (!domain.empty() && !(numberedColumn && composer_->pendingReading().empty())) {
-          // Preserve the highlighted word and its digit when the grid can
-          // expand. A vertical list can only show the selected row.
-          startChoosingAt(start, false);
-          if (choosing_) {
-            auto it = std::find(candidates_.begin(), candidates_.end(), domain);
-            if (it != candidates_.end()) {
-              int index = static_cast<int>(it - candidates_.begin());
-              if (rowOf(index) != rowOf(selection_)) {
-                if (!env_.settings->flag(Setting::kVertical) && rowOf(index) < kExpandedRows) expanded_ = true;
-                else selection_ = index;
-              }
-              refresh();
-              return true;
-            }
-            choosing_ = false;
-          }
-        }
-      }
-      if (!composer_->pendingReading().empty() || composer_->readingCount() == 0) return true;
-      if (!composer_->hasPendingReading()) composer_->clearPendingReading();
-      settleRefine();  // before the word to list is looked up: the rerank may start it elsewhere
-      // A numbered column highlights its first word already, so Down moves on from it.
-      if (digitsPick() && rowSegment_ && env_.settings->flag(Setting::kVertical)) startChoosingAtNext();
-      else startChoosingAt(openSegment().value_or(defaultSegment()));
-      return true;
-    case Key::kTab: {
-      // The sentence as the proof row has it: guesses for syllables still shown as Zhuyin. Shift+Tab
-      // when Tab offers English instead.
-      if (empty) return false;
-      commitSentence();
-      return true;
-    }
-    case Key::kReturn: {
-      if (empty) return false;
-      if (selectAnchor_) return addSelectedWord();
-      if (!boBan() && env_.settings->get(Setting::kReturnAction) == 1) {
-        commitSentence();
-        return true;
-      }
-      // A romanization's Return sends the letters as they were typed, as English; once a candidate was
-      // picked or the composition edited otherwise, it sends what the composition shows.
-      if (!roman_.keys.empty()) {
-        sendRoman(roman_.keys);
-        return true;
-      }
-      if (romanized()) {  // as shown: the words picked, the other syllables' letters, run together
-        Composition shown;
-        spell(shown);
-        std::string text;
-        std::copy_if(shown.text.begin(), shown.text.end(), std::back_inserter(text), [](char c) { return c != ' '; });
-        commitText(text);
-        return true;
-      }
-      // The text as shown, a syllable still open without a tone as its Zhuyin: taken before showSymbols(), whose
-      // walk without that syllable may change the words before it.
-      std::string shown = shownText();
-      composer_->showSymbols();
-      if (!composer_->hasPendingReading()) {  // nothing was open, or the keys made an acronym, which goes instead
-        settleRefine();
-        shown = shownText();
-      }
-      commitText(shown);
-      return true;
-    }
-    case Key::kBackspace:
-      if (empty) return false;
-      if (undoChoice()) return true;
-      if (!roman_.keys.empty()) {
-        roman_.keys.pop_back();
-        if (roman_.literal) {
-          composer_->clear();
-          roman_.literal = false;
-          for (char c : roman_.keys) {
-            if (composer_->typeReadingKey(c) == Composer::KeyResult::kInvalid) {
-              composer_->clear();
-              composer_->insertLiteral(roman_.keys);
-              roman_.literal = true;
-              break;
-            }
-          }
-        } else composer_->backspace();
-        updateRomanOffers();
-      } else {
-        composer_->backspace();
-      }
-      typed_ = !cursorMoved_;
-      refresh();
-      return true;
-    case Key::kEscape:
-      if (empty) return false;
-      if (!romanized() && composer_->hasPendingReading()) composer_->clearPendingReading();
-      else composer_->clear();
-      refresh();
-      return true;
-    case Key::kRight:
-      if (zhuyinComposer() && composer_->hasPendingReading()) {  // an open 20 is a number, not a word to choose for
-        zhuyinComposer()->finishNumber();
-        if (!composer_->hasPendingReading()) {
-          refresh();
-          return true;
-        }
-      }
-      // At the end, where the cursor has nowhere to go, Right opens the candidates and moves on to the
-      // next one, as the highlighted guess in the row shown while typing is the one it moves on from.
-      if (!empty && !extending && composer_->pendingReading().empty() && composer_->cursor() == composer_->readingCount()) {
-        settleRefine();  // as for Down
-        startChoosingAtNext();
-        return true;
-      }
-      [[fallthrough]];
-    case Key::kLeft:
-    case Key::kHome:
-    case Key::kEnd:
-      if (empty) return false;
-      // The cursor moves between whole syllables, so finish typing one first.
-      if (zhuyinComposer()) zhuyinComposer()->finishNumber();
-      if (composer_->pendingReading().empty()) {
-        size_t cursor = composer_->cursor();
-        if (extending && !selectAnchor_) selectAnchor_ = cursor;
-        switch (event.key) {
-          case Key::kLeft: cursor = cursor > 0 ? cursor - 1 : 0; break;
-          case Key::kRight: cursor++; break;
-          case Key::kHome: cursor = 0; break;
-          default: cursor = composer_->readingCount(); break;
-        }
-        roman_ = {};
-        composer_->setCursor(cursor);
-        cursorMoved_ = true;
-        refresh();
-      }
-      return true;
-    case Key::kForwardDelete:
-      if (empty) return false;
-      if (composer_->pendingReading().empty() && composer_->deleteForward()) refresh();
-      return true;
-    case Key::kUp:
-    case Key::kPageUp:
-    case Key::kPageDown:
-      return !empty;  // keep the app's caret still while composing
-    default:
-      break;
-  }
-
-  char key = SingleCharacter(event);
-  if (key < 0x20 || key > 0x7e) {
-    if (empty || !IsTypedCharacter(event.characters)) return !empty;
-    // A character outside ASCII, as German's ü, goes into the composition as itself, for Backspace to take back.
-    cursorMoved_ = false;
-    typed_ = true;
-    roman_ = {};
-    composer_->insertLiteral(event.characters);
-    refresh();
-    return true;
-  }
-  cursorMoved_ = false;
-  typed_ = true;
-  const bool digit = key >= '0' && key <= '9';
-  // The keypad's digits pick from the row shown while typing, as they say, and with a romanization the
-  // digit row's too when set to; typing goes on.
-  bool picks = event.numpad ? env_.settings->flag(Setting::kKeypadPicks) : !event.shift && digitsPick();
-  if (picks && key >= '1' && key < '1' + columns() && rowSegment_ && !composer_->isEmpty()) {
-    pickFromTypingRow(key - '1');
-    return true;
-  }
-  auto startsNumber = [&] {
-    return !event.numpad && !event.shift && !event.control && !env_.fullWidth && zhuyinComposer() && zhuyinComposer()->startsNumber(key);
-  };
-  // Where the point key is 「。」 (許氏, 倚天 26 鍵), the one between two digits is their number's point.
-  if (digit && !event.control && lastKey_ == NumberKey::kPoint && composer_->text() == "。") {
-    composer_->clear();
-    composer_->insertLiteral(env_.fullWidth ? FullWidth('.') : ".");
-  }
-  // Any other key on the numeric keypad types itself rather than Zhuyin or punctuation; while composing Zhuyin
-  // it does so in the composition, where the text before it can still be corrected (#130).
-  if (event.numpad && !empty && zhuyinComposer() && !boBan() && !roman_.preferred &&
-      std::string_view("0123456789.+-*/").find(key) != std::string_view::npos) {
-    roman_ = {};
-    zhuyinComposer()->finishNumber("#");  // the keypad's point goes on with a number, and ends no clause
-    composer_->insertLiteral(env_.fullWidth ? FullWidth(key) : std::string(1, key));
-    refresh();
-    return true;
-  }
-  if (!event.numpad) {
-    // 日 keeps a tone digit that ends Zhuyin syllables of the keys, for Tab to make them 中 (compositionOffer);
-    // IBM's tone keys are letters and marks, which romaji has its own uses for.
-    if (keepsTones() && !event.shift && !zhuyinEdited_ && key >= '0' && key <= '9' && mandarin().isToneKey(key) &&
-        ZhuyinAtEnd(mandarin(), zhuyinKeys_, nullptr) == zhuyinKeys_) {
-      flushKana();
-      composer_->insertLiteral(env_.fullWidth ? FullWidth(key) : std::string(1, key));
-      refresh();
-      return true;
-    }
-    if (japaneseComposer() && japaneseComposer()->typeModeKey(event, key)) {
-      refresh();
-      return true;
-    }
-    flushKana();
-    bool letter = (key >= 'a' && key <= 'z') || (key >= 'A' && key <= 'Z');
-    bool run = romanized() && !event.control && (empty || !roman_.keys.empty()) &&
-               (letter || (!roman_.literal && !empty && composer_->isReadingKey(key)));
-    if (run || startsNumber() || (!japanese_ && !event.shift && !event.control && composer_->isReadingKey(key))) {
-      if (empty) {
-        std::string before = client_.textBeforeCaret();
-        if (before.empty() && !client_.knowsTextBeforeCaret()) before = recentText_;
-        // 中英間加空格 spaces the composition from what the app says is before it, as English typed in
-        // English mode, which the app types itself (#74).
-        if (recentText_.empty()) recentText_ = before;
-        composer_->setTextBefore(before);
-        if (capital_ && zhuyinComposer()) zhuyinComposer()->setLeadingCapital(capital_);
-        if (capital_) {
-          recentText_ = std::string(1, capital_);  // what the app typed right before the composition
-          boundaryOnly_ = false;
-        }
-      }
-      if (run) {
-        roman_.keys += key;
-        if (roman_.literal || composer_->typeReadingKey(key) == Composer::KeyResult::kInvalid) {
-          composer_->clear();
-          composer_->insertLiteral(roman_.keys);
-          roman_.literal = true;
-        }
-        updateRomanOffers();
-        commitOverflow();
-        refresh();
-        return true;
-      }
-      bool single = boBan();
-      if (composer_->typeReadingKey(key, single) == Composer::KeyResult::kInvalid) client_.beep();
-      else if (single && !composer_->hasPendingReading()) startChoosingAt(0, /*render=*/false);
-      commitOverflow();
-      refresh();
-      return true;
-    }
-    if (zhuyinComposer() && !event.shift && !event.control && zhuyinComposer()->continueNumber(key)) {
-      refresh();
-      return true;
-    }
-    if (roman_.preferred) sendRoman(roman_.offers.front());
-    roman_ = {};
-    if (!composer_->hasPendingReading() && ((key == '`' && openSymbolList("_punctuation_list")) || (key == '~' && env_.settings->flag(Setting::kEmojiList) && openSymbolList("_emoji_groups")))) {
-      return true;
-    }
-    bool chinese = CurrentMode(env_) == InputMode::kChinese, control = event.control;
-    // With Ctrl's punctuation, Shift's marks type themselves, as Microsoft 注音's do; with \ 鍵輸入反斜線, \ does.
-    bool typesItself = chinese && !control &&
-                       (key == '\\' ? env_.settings->flag(Setting::kBackslashKey)
-                                    : env_.settings->flag(Setting::kControlPunctuation) && std::string_view("<>\"?:!").find(key) != std::string_view::npos);
-    // Apple's Zhuyin keyboard prints 、 on the \ key; McBopomofo's table has it on Ctrl+' whatever the layout, and
-    // on ' in some.
-    if (key == '\\' && !typesItself && (chinese || !composer_->isReadingKey('\''))) {
-      key = '\'';
-      control = chinese;
-    }
-    if (japaneseComposer()) key = japaneseComposer()->mapPunctuationKey(key);
-    // 半形標點: the mark goes into the composition half-width, where it has such a form.
-    std::string halfWidth;
-    if (chinese && env_.settings->flag(Setting::kHalfWidthPunctuation)) {
-      std::string reading = composer_->punctuationReading(key, control);
-      if (!reading.empty()) halfWidth = HalfWidthPunctuation(env_.lm->getUnigrams(reading).front().value());
-    }
-    if (!typesItself &&
-        (halfWidth.empty() ? composer_->insertPunctuation(key, control) : composer_->insertLiteral(halfWidth))) {
-      if (key == '.' && !control && spec_.mixedInput && zhuyinComposer() && composer_->text() == "。") {
-        std::string before = client_.knowsTextBeforeCaret() ? client_.textBeforeCaret() : std::string();
-        if (lastKey_ == NumberKey::kDigit || (!before.empty() && std::isdigit(static_cast<unsigned char>(before.back())))) {
-          thisKey_ = NumberKey::kPoint;
-        }
-      }
-      // A romanization's punctuation sends the sentence with it, as pinyin input methods do: the
-      // composition shows letters, so punctuation kept in it would open the window for itself.
-      // A standalone Chinese mark needs no selection if there is no alternative.
-      bool standalone = empty && !japanese_ && !romanized() && !boBan() &&
-                        composer_->segments().size() == 1 &&
-                        composer_->candidates(composer_->segments().front()).size() <= 1;
-      if (romanized() || boBan() || standalone) {
-        commit();
-      } else {
-        refresh();
-      }
-      return true;
-    }
-  }
-  // Otherwise the key types itself, after the composition is sent; with 中英間加空格, a letter or digit
-  // after the Han sent just before it is spaced from it.
-  if (!empty) {
-    if (zhuyinComposer()) zhuyinComposer()->finishNumber(std::string(1, key));
-    composer_->endOpenSyllable();  // a syllable typed last without a tone goes with it, as before punctuation
-    commit();
-    if (startsNumber()) return handleComposing(event);
-  }
-  if (!env_.fullWidth && !japanese_ && env_.settings->flag(Setting::kCjkSpacing) &&
-      CjkSpaced(std::string(1, key), recentText_).starts_with(' ')) {
-    insertText(" ");
-  }
-  if (digit) thisKey_ = NumberKey::kDigit;
-  if (empty) return typeFullWidth(key);
-  recentText_.clear();
-  if (typeFullWidth(key)) return true;
-  if (env_.appTypesUnhandledKeys) return false;
-  rememberTypedKey(event);
-  insertText(event.characters);
-  return true;
 }
 
 void Controller::commitOverflow() {

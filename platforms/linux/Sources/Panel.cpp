@@ -531,37 +531,21 @@ Panel::Rect Panel::shownSelectionRect() const {
           mix(pillFrom_.bottom, pillTo_.bottom)};
 }
 
-void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fcitx::Rect& anchor, bool preedit) {
-  if (!ok()) return;
-  use(ic);
-  scale_ = screen_->scale();  // GNOME's extension reports it after Project Key loads
-  light_ = light();
-  theme_ = ThemeOf(settings_.get(Setting::kThemeColor), accentColor_.value_or(kNoColor), settings_.get(Setting::kCustomThemeColor));
-  if (!panel_) {
-    // On Wayland the compositor can move the window above the text once it sees its size.
-    panel_ = screen_->createWindow([this] { paintPanel(); },
-                                   [this] {
-                                     if (owner_ && content_ && panel_->mapped) show(*owner_, givenContent(), anchor_);
-                                   });
-    panel_->clicked = [this](int x, int y) { clickPanel(x, y); };
-    panel_->moved = [this](int x, int y) { hoverPanel(x, y); };
-    panel_->scrolled = [this](int notches) {
-      if (scrolled && owner_ && content_ && !panelFade_.hiding()) scrolled(*owner_, notches);
-    };
-  }
-  bool wasVisible = panel_->mapped && !panelFade_.hiding();
-  bool animate = wasVisible && content_ && !ReducesMotion();
-  Rect from = shownSelectionRect();
-  const Frame current = panel_->frame;
-  std::optional<PanelContent> old = content_;
-  bool oldProofBelow = proofBelow_;
-  float oldRowTop = content_ ? shownRowTop() : 0;
-  owner_ = &ic;
-  anchor_ = anchor;
-  // Keep the candidates next to the caret and the proof beyond them.
-  bool split = content.showsProof && !content.rows.empty();
-  content_ = content;
-  if (split) content_->showsProof = false;
+void Panel::createPanelWindow() {
+  // On Wayland the compositor can move the window above the text once it sees its size.
+  panel_ = screen_->createWindow([this] { paintPanel(); },
+                                 [this] {
+                                   if (owner_ && content_ && panel_->mapped) show(*owner_, givenContent(), anchor_);
+                                 });
+  panel_->clicked = [this](int x, int y) { clickPanel(x, y); };
+  panel_->moved = [this](int x, int y) { hoverPanel(x, y); };
+  panel_->scrolled = [this](int notches) {
+    if (scrolled && owner_ && content_ && !panelFade_.hiding()) scrolled(*owner_, notches);
+  };
+}
+
+// Measures the words and labels that changed since the old content, then places every candidate in its row.
+void Panel::layOutRows(const std::optional<PanelContent>& old) {
   // Laid out once for these rows, not on each frame or pointer move: Pango shapes every candidate.
   if (!old || old->rows != content_->rows) {
     words_.clear();
@@ -585,6 +569,59 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
     float pageLine = content_->pageLabel.empty() ? 0 : PageLineWidth(width(ReservedPageLabel(content_->pageLabel), pageFont_));
     cells_.push_back(content_->vertical ? ColumnCells(naturalWidths, pageLine) : RowCells(spans, naturalWidths, columnWidth_, content_->gridAligned));
   }
+}
+
+// Shows the candidates, with the proof row and the hint in their own windows where they have them.
+void Panel::mapWindows(fcitx::InputContext& ic, bool split, bool hint, bool preedit) {
+  synchronizedBackdrops_ = panel_->blurred && (split || hint) && screen_->synchronizedBackdrops(ic);
+  if (synchronizedBackdrops_) panel_->map(ic);
+  if (split && proof_) {
+    proof_->setOpacity(fadeAlpha(panelFade_));
+    proof_->map(ic);
+  }
+  if (hint && hint_) {
+    hint_->setOpacity(fadeAlpha(hintFade_));
+    hint_->map(ic);
+  }
+  panel_->setOpacity(fadeAlpha(panelFade_));  // before the window shows
+  if (!synchronizedBackdrops_) panel_->map(ic);
+  if (preedit && panel_->blurred && (split || hint)) {
+    panel_->afterPreedit([this] {
+      if (!owner_ || !content_ || panelFade_.hiding()) return;
+      bool remapped = false;
+      for (auto* row : {proof_.get(), hint_.get()}) {
+        if (!row || !row->mapped || !row->backdropParent) continue;
+        row->map(*owner_);
+        remapped = true;
+      }
+      if (!remapped) return;
+      panel_->map(*owner_);  // last popup keeps tracking the caret
+      paintPanel();
+    });
+  }
+}
+
+void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fcitx::Rect& anchor, bool preedit) {
+  if (!ok()) return;
+  use(ic);
+  scale_ = screen_->scale();  // GNOME's extension reports it after Project Key loads
+  light_ = light();
+  theme_ = ThemeOf(settings_.get(Setting::kThemeColor), accentColor_.value_or(kNoColor), settings_.get(Setting::kCustomThemeColor));
+  if (!panel_) createPanelWindow();
+  bool wasVisible = panel_->mapped && !panelFade_.hiding();
+  bool animate = wasVisible && content_ && !ReducesMotion();
+  Rect from = shownSelectionRect();
+  const Frame current = panel_->frame;
+  std::optional<PanelContent> old = content_;
+  bool oldProofBelow = proofBelow_;
+  float oldRowTop = content_ ? shownRowTop() : 0;
+  owner_ = &ic;
+  anchor_ = anchor;
+  // Keep the candidates next to the caret and the proof beyond them.
+  bool split = content.showsProof && !content.rows.empty();
+  content_ = content;
+  if (split) content_->showsProof = false;
+  layOutRows(old);
   hover_ = {};  // the rows may have moved under a pointer that has not
   if (!wasVisible) {
     rounded_ = screen_->composited();
@@ -668,32 +705,7 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
   }
   if (shownHint) panel_->hintFrame = {0, 0, hintWidth, hintHeight()};
   placeRows();
-  synchronizedBackdrops_ = panel_->blurred && (split || shownHint) && screen_->synchronizedBackdrops(ic);
-  if (synchronizedBackdrops_) panel_->map(ic);
-  if (split && proof_) {
-    proof_->setOpacity(fadeAlpha(panelFade_));
-    proof_->map(ic);
-  }
-  if (shownHint && hint_) {
-    hint_->setOpacity(fadeAlpha(hintFade_));
-    hint_->map(ic);
-  }
-  panel_->setOpacity(fadeAlpha(panelFade_));  // before the window shows
-  if (!synchronizedBackdrops_) panel_->map(ic);
-  if (preedit && panel_->blurred && (split || shownHint)) {
-    panel_->afterPreedit([this] {
-      if (!owner_ || !content_ || panelFade_.hiding()) return;
-      bool remapped = false;
-      for (auto* row : {proof_.get(), hint_.get()}) {
-        if (!row || !row->mapped || !row->backdropParent) continue;
-        row->map(*owner_);
-        remapped = true;
-      }
-      if (!remapped) return;
-      panel_->map(*owner_);  // last popup keeps tracking the caret
-      paintPanel();
-    });
-  }
+  mapWindows(ic, split, shownHint.has_value(), preedit);
   paintPanel();
   if (badge_ && badge_->mapped) {  // the badge and the panel both sit under the caret
     avoidPanel();
@@ -1469,6 +1481,119 @@ struct KeyboardText {
   }
 };
 
+void DrawKeyboardButton(cairo_t* cr, PangoContext* context, const KeyboardPalette& p, const DesktopKeyboard& keys,
+                        const DesktopKeyboard::Item& item, bool hovered) {
+  using Hit = DesktopKeyboard::Hit;
+  if (hovered) FillRounded(cr, item.x, item.y, item.w, item.h, 5, p.keyHover);
+  Tint color = hovered ? p.text : p.muted;
+  std::string label = "✕";
+  if (item.kind == Hit::kLayoutSwitch) label = DesktopKeyboard::MetaFor(keys.page).switchLabel;
+  if (item.kind == Hit::kPin) {
+    label = keys.pinned ? "釘選" : "浮動";
+    if (keys.pinned && !hovered) color = p.soft;
+  }
+  KeyboardText(context, label, 11.5f, PANGO_WEIGHT_MEDIUM, Face::kText).drawCentered(cr, item, color);
+}
+
+void DrawKeyboardChevron(cairo_t* cr, const KeyboardPalette& p, const DesktopKeyboard& keys, const DesktopKeyboard::Item& item,
+                         bool hovered) {
+  if (hovered) FillRounded(cr, item.x, item.y, item.w, item.h, 7, p.keyHover);
+  float cx = item.x + item.w / 2, cy = item.y + item.h / 2, turn = keys.content->expanded ? -2 : 2;
+  cairo_move_to(cr, cx - 4, cy - turn);
+  cairo_line_to(cr, cx, cy + turn);
+  cairo_line_to(cr, cx + 4, cy - turn);
+  cairo_set_line_width(cr, 1.6);
+  cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+  cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+  SetTint(cr, hovered ? p.text : p.muted);
+  cairo_stroke(cr);
+}
+
+void DrawKeyboardCandidate(cairo_t* cr, PangoContext* context, const KeyboardPalette& p, const DesktopKeyboard& keys,
+                           const DesktopKeyboard::Item& item, bool hovered) {
+  const PanelContent& content = *keys.content;
+  const bool selected = (item.row == content.selectedRow && item.index == content.selection) ||
+                        (content.selectedRow < 0 && item.row == 0 && item.index == content.selection);
+  const bool inDrawer = item.y >= keys.candidateTop() + OskMetrics::kCandRowHeight - 1;
+  std::optional<Tint> fill;
+  if (selected) fill = content.excluding ? Tint{kDanger} : p.accent;
+  else if (hovered) fill = p.keyHover;
+  else if (inDrawer) fill = p.key;
+  if (fill) FillRounded(cr, item.x, item.y, item.w, item.h, DesktopKeyboard::kCandidateRadius, *fill);
+  Tint color = selected ? Tint{0xffffff} : p.text;
+  if (inDrawer) {
+    KeyboardText(context, item.text, 17, PANGO_WEIGHT_NORMAL, Face::kText).drawCentered(cr, item, color);
+    return;
+  }
+  KeyboardText number(context, std::to_string(item.index + 1), DesktopKeyboard::kCandidateNumberSize, PANGO_WEIGHT_MEDIUM, Face::kMono);
+  KeyboardText word(context, item.text, DesktopKeyboard::kCandidateSize, PANGO_WEIGHT_NORMAL, Face::kText);
+  float x = item.x + DesktopKeyboard::kCandidatePadX, middle = item.y + item.h / 2;
+  number.draw(cr, x, middle - number.height / 2 + 1.5f, selected ? Tint{0xffffff, 0.74f} : p.muted);
+  word.draw(cr, x + number.width + 5, middle - word.height / 2, color);
+}
+
+void DrawKeyboardKey(cairo_t* cr, PangoContext* context, const KeyboardPalette& p, const DesktopKeyboard& keys,
+                     const DesktopKeyboard::Item& item, bool hovered) {
+  const OskKey& key = item.key;
+  const bool primary = key.action == OskKeyAction::kReturn && keys.composing();
+  const bool space = key.action == OskKeyAction::kSpace;
+  const bool comma = key.input == "，" || key.input == ",";
+  FillRounded(cr, item.x, item.y + 1.5f, item.w, item.h, OskMetrics::kKeyRadius, p.keyLip);
+  Tint fill = p.key;
+  if (primary) fill = hovered ? Tint{Mix(p.accent.rgb, 0xffffff, 0.10f)} : p.accent;
+  else if (hovered) fill = key.isFunction ? p.keyFunctionHover : p.keyHover;
+  else if (key.isTone) fill = p.keyTone;
+  else if (key.isFunction) fill = p.keyFunction;
+  FillRounded(cr, item.x, item.y, item.w, item.h, OskMetrics::kKeyRadius, fill);
+  RoundedRect(cr, item.x + 0.5, item.y + 0.5, item.x + item.w - 0.5, item.y + item.h - 0.5, OskMetrics::kKeyRadius - 0.5);
+  SetTint(cr, p.keyEdge);
+  cairo_set_line_width(cr, 1);
+  cairo_stroke(cr);
+  float size = 17, dy = 0;
+  PangoWeight weight = PANGO_WEIGHT_MEDIUM;
+  Tint color = p.text;
+  if (primary) {
+    size = 13.5f;
+    weight = PANGO_WEIGHT_SEMIBOLD;
+    color = {0xffffff};
+  } else if (key.isTone) {
+    size = 21;
+    dy = 3;
+  } else if (space) {
+    size = 13;
+    weight = PANGO_WEIGHT_NORMAL;
+    color = p.muted;
+  } else if (comma) {
+    size = 18;
+  } else if (key.isFunction) {
+    size = 13;
+  }
+  KeyboardText(context, key.label, size, weight, Face::kText).drawCentered(cr, item, color, dy);
+  if (!key.subLabel.empty()) {
+    KeyboardText sub(context, key.subLabel, 9.5f, PANGO_WEIGHT_MEDIUM, Face::kMono);
+    sub.draw(cr, item.x + item.w - sub.width - 5, item.y + item.h - sub.height - 2, p.subLabel);
+  }
+}
+
+void DrawKeyboardItem(cairo_t* cr, PangoContext* context, const KeyboardPalette& p, const DesktopKeyboard& keys,
+                      const DesktopKeyboard::Item& item, bool hovered) {
+  using Hit = DesktopKeyboard::Hit;
+  switch (item.kind) {
+    case Hit::kLayoutSwitch:
+    case Hit::kPin:
+    case Hit::kClose: return DrawKeyboardButton(cr, context, p, keys, item, hovered);
+    case Hit::kExpand: return DrawKeyboardChevron(cr, p, keys, item, hovered);
+    case Hit::kCandidate: return DrawKeyboardCandidate(cr, context, p, keys, item, hovered);
+    case Hit::kPunctuation:
+      if (hovered) FillRounded(cr, item.x, item.y, item.w, item.h, 7, p.keyHover);
+      KeyboardText(context, item.text, 16, PANGO_WEIGHT_NORMAL, Face::kText).drawCentered(cr, item, p.text);
+      return;
+    case Hit::kKey: return DrawKeyboardKey(cr, context, p, keys, item, hovered);
+    case Hit::kDrag:
+    case Hit::kNone: return;
+  }
+}
+
 }  // namespace
 
 void Panel::showKeyboard(fcitx::InputContext& ic, std::optional<bool> romanized) {
@@ -1583,111 +1708,7 @@ void Panel::paintKeyboard() {
   rule(candidateTop + kCandRowHeight);
   if (float drawer = keys_.drawerHeight()) rule(candidateTop + kCandRowHeight + drawer);
 
-  using Hit = DesktopKeyboard::Hit;
-  const DesktopKeyboard::PageMeta meta = DesktopKeyboard::MetaFor(keys_.page);
-  for (int i = 0; i < static_cast<int>(keys_.items.size()); i++) {
-    const DesktopKeyboard::Item& item = keys_.items[i];
-    const bool hovered = i == keys_.hovered;
-    switch (item.kind) {
-      case Hit::kLayoutSwitch:
-      case Hit::kPin:
-      case Hit::kClose: {
-        if (hovered) FillRounded(cr, item.x, item.y, item.w, item.h, 5, p.keyHover);
-        Tint color = hovered ? p.text : p.muted;
-        std::string label = "✕";
-        if (item.kind == Hit::kLayoutSwitch) label = meta.switchLabel;
-        if (item.kind == Hit::kPin) {
-          label = keys_.pinned ? "釘選" : "浮動";
-          if (keys_.pinned && !hovered) color = p.soft;
-        }
-        KeyboardText(context_, label, 11.5f, PANGO_WEIGHT_MEDIUM, Face::kText).drawCentered(cr, item, color);
-        break;
-      }
-      case Hit::kExpand: {
-        if (hovered) FillRounded(cr, item.x, item.y, item.w, item.h, 7, p.keyHover);
-        float cx = item.x + item.w / 2, cy = item.y + item.h / 2, turn = keys_.content->expanded ? -2 : 2;
-        cairo_move_to(cr, cx - 4, cy - turn);
-        cairo_line_to(cr, cx, cy + turn);
-        cairo_line_to(cr, cx + 4, cy - turn);
-        cairo_set_line_width(cr, 1.6);
-        cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
-        cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
-        SetTint(cr, hovered ? p.text : p.muted);
-        cairo_stroke(cr);
-        break;
-      }
-      case Hit::kCandidate: {
-        const PanelContent& content = *keys_.content;
-        const bool selected = (item.row == content.selectedRow && item.index == content.selection) ||
-                              (content.selectedRow < 0 && item.row == 0 && item.index == content.selection);
-        const bool inDrawer = item.y >= candidateTop + kCandRowHeight - 1;
-        std::optional<Tint> fill;
-        if (selected) fill = content.excluding ? Tint{kDanger} : p.accent;
-        else if (hovered) fill = p.keyHover;
-        else if (inDrawer) fill = p.key;
-        if (fill) FillRounded(cr, item.x, item.y, item.w, item.h, DesktopKeyboard::kCandidateRadius, *fill);
-        Tint color = selected ? Tint{0xffffff} : p.text;
-        if (inDrawer) {
-          KeyboardText(context_, item.text, 17, PANGO_WEIGHT_NORMAL, Face::kText).drawCentered(cr, item, color);
-          break;
-        }
-        KeyboardText number(context_, std::to_string(item.index + 1), DesktopKeyboard::kCandidateNumberSize, PANGO_WEIGHT_MEDIUM, Face::kMono);
-        KeyboardText word(context_, item.text, DesktopKeyboard::kCandidateSize, PANGO_WEIGHT_NORMAL, Face::kText);
-        float x = item.x + DesktopKeyboard::kCandidatePadX, middle = item.y + item.h / 2;
-        number.draw(cr, x, middle - number.height / 2 + 1.5f, selected ? Tint{0xffffff, 0.74f} : p.muted);
-        word.draw(cr, x + number.width + 5, middle - word.height / 2, color);
-        break;
-      }
-      case Hit::kPunctuation:
-        if (hovered) FillRounded(cr, item.x, item.y, item.w, item.h, 7, p.keyHover);
-        KeyboardText(context_, item.text, 16, PANGO_WEIGHT_NORMAL, Face::kText).drawCentered(cr, item, p.text);
-        break;
-      case Hit::kKey: {
-        const OskKey& key = item.key;
-        const bool primary = key.action == OskKeyAction::kReturn && composing;
-        const bool space = key.action == OskKeyAction::kSpace;
-        const bool comma = key.input == "，" || key.input == ",";
-        FillRounded(cr, item.x, item.y + 1.5f, item.w, item.h, OskMetrics::kKeyRadius, p.keyLip);
-        Tint fill = p.key;
-        if (primary) fill = hovered ? Tint{Mix(p.accent.rgb, 0xffffff, 0.10f)} : p.accent;
-        else if (hovered) fill = key.isFunction ? p.keyFunctionHover : p.keyHover;
-        else if (key.isTone) fill = p.keyTone;
-        else if (key.isFunction) fill = p.keyFunction;
-        FillRounded(cr, item.x, item.y, item.w, item.h, OskMetrics::kKeyRadius, fill);
-        RoundedRect(cr, item.x + 0.5, item.y + 0.5, item.x + item.w - 0.5, item.y + item.h - 0.5, OskMetrics::kKeyRadius - 0.5);
-        SetTint(cr, p.keyEdge);
-        cairo_set_line_width(cr, 1);
-        cairo_stroke(cr);
-        float size = 17, dy = 0;
-        PangoWeight weight = PANGO_WEIGHT_MEDIUM;
-        Tint color = p.text;
-        if (primary) {
-          size = 13.5f;
-          weight = PANGO_WEIGHT_SEMIBOLD;
-          color = {0xffffff};
-        } else if (key.isTone) {
-          size = 21;
-          dy = 3;
-        } else if (space) {
-          size = 13;
-          weight = PANGO_WEIGHT_NORMAL;
-          color = p.muted;
-        } else if (comma) {
-          size = 18;
-        } else if (key.isFunction) {
-          size = 13;
-        }
-        KeyboardText(context_, key.label, size, weight, Face::kText).drawCentered(cr, item, color, dy);
-        if (!key.subLabel.empty()) {
-          KeyboardText sub(context_, key.subLabel, 9.5f, PANGO_WEIGHT_MEDIUM, Face::kMono);
-          sub.draw(cr, item.x + item.w - sub.width - 5, item.y + item.h - sub.height - 2, p.subLabel);
-        }
-        break;
-      }
-      case Hit::kDrag:
-      case Hit::kNone: break;
-    }
-  }
+  for (int i = 0; i < static_cast<int>(keys_.items.size()); i++) DrawKeyboardItem(cr, context_, p, keys_, keys_.items[i], i == keys_.hovered);
 
   cairo_reset_clip(cr);
   RoundedRect(cr, 0.5, 0.5, width - 0.5, height - 0.5, std::max(0.0f, radius - 0.5f));

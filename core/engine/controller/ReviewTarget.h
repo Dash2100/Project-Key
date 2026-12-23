@@ -5,7 +5,7 @@
 #include <string_view>
 #include <vector>
 
-#include "engines/pinyin/Reading.h"
+#include "model/Reading.h"
 #include "model/LatticeDecoder.h"
 
 namespace ProjectKey {

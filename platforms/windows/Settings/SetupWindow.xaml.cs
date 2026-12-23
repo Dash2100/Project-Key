@@ -122,7 +122,7 @@ public sealed partial class SetupWindow : Window {
     ShowBadge("", "SystemFillColorSuccessBrush");  // CheckMark
     if (update == null) {
       Shortcut.Visibility = Models.Visibility = Visibility.Visible;
-      MainWindow.CheckForReleases(MainWindow.ModelsReleases(Models), download: true);
+      MainWindow.Start(() => MainWindow.CheckForReleases(MainWindow.ModelsReleases(Models), download: true));
     }
     if (stale.Length > 0) ShowNote($"以下程式重新開啟後才會使用新版：\n{string.Join("、", stale)}");
   }

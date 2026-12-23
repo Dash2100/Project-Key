@@ -1,4 +1,4 @@
-#include "engines/pinyin/Reading.h"
+#include "model/Reading.h"
 
 #include <algorithm>
 #include <array>
@@ -13,7 +13,7 @@ using Formosa::Mandarin::BopomofoSyllable;
 namespace {
 
 constexpr const char* kTable =
-#include "engines/pinyin/RomanizationTable.inc"
+#include "model/RomanizationTable.inc"
     ;
 
 struct Spellings {

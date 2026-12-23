@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "Mandarin/Mandarin.h"
@@ -62,6 +63,13 @@ class Reading {
   static int ToneOf(char key) { return key >= '2' && key <= '5' ? key - '0' : 0; }
   // The mark of tone 2 to 5 (ˊ, ˇ, ˋ, ˙); empty for the first.
   static const char* ToneMark(int tone);
+  // The Zhuyin syllable without its tone mark.
+  static std::string_view StripTone(std::string_view syllable) {
+    for (std::string_view tone : {"ˊ", "ˇ", "ˋ", "˙"}) {
+      if (syllable.ends_with(tone)) return syllable.substr(0, syllable.size() - tone.size());
+    }
+    return syllable;
+  }
 
   // Read-only romanization table accessors for the Pinyin syllable DAG.
   static bool IsShuangpin(Romanization r) { return r >= Romanization::kMicrosoft; }

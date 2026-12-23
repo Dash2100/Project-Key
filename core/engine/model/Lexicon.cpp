@@ -26,7 +26,7 @@
 #include "Mandarin/Mandarin.h"
 #include "common/Utf8.h"
 #include "gramambular2/reading_grid.h"
-#include "engines/pinyin/PinyinIndex.h"
+#include "model/PinyinIndex.h"
 
 namespace ProjectKey {
 

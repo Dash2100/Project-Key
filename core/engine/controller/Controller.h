@@ -1,7 +1,7 @@
 // The input method's key handling, shared by every platform: each front end feeds
 // it key events and carries out what it does to the app through Client.
-// Controller.cpp has the keys and commits; ModeSwitch.cpp, CandidateGrid.cpp and
-// Display.cpp the modes, the candidate window and what is shown.
+// Controller.cpp has the way in for the keys, and commits; ComposingKeys.cpp the keys while typing;
+// ModeSwitch.cpp, CandidateGrid.cpp and Display.cpp the modes, the candidate window and what is shown.
 #pragma once
 
 #include <cstdint>
@@ -181,6 +181,9 @@ class Controller {
 
   void forgetEnglishRun();
   void clearTransientState();
+  bool typeEnglish(const KeyEvent& event, bool capsLetter);
+  // Follows the English after an automatic space, and takes the space out once the key makes it an address (true).
+  bool takeBackSpace(const KeyEvent& event);
   void trackEnglish(const KeyEvent& event);
   // What Tab makes of the end of the English run (englishRunOffer): its keys and the spaces after them,
   // as a composition in `mode` that shows `text`.
@@ -254,6 +257,14 @@ class Controller {
   void flushDictation();
   std::string dictated_;
   bool handleKeyEvent(const KeyEvent& event);
+  // handleKeyEvent's steps. Before the key: the rerank of the text it acts on, waited for, left for later or dropped.
+  bool defersRefine(const KeyEvent& event) const;
+  void settleBeforeKey(const KeyEvent& event);
+  // Before a composition's first key: the mode and the composer as the settings and files are now.
+  void prepareComposer();
+  // The key as the character it is meant as, whatever the layout or a lock made of it; true for a letter whose
+  // Caps Lock was taken off.
+  bool normalizeKey(KeyEvent& event);
   std::optional<PhraseLookup> lookup_;
   bool lookupKey(const KeyEvent& event);
   void endLookup();
@@ -288,6 +299,25 @@ class Controller {
   void syncEnglishMode();
 
   bool handleComposing(const KeyEvent& event);
+  // What handleComposing's keys do; `empty` is whether nothing was composed when the key came.
+  // Sends the English a romanization's keys are taken for, when this key accepts it.
+  bool acceptRoman(const KeyEvent& event);
+  bool composingSpace(bool empty);
+  bool composingDown();
+  bool composingReturn();
+  bool composingBackspace();
+  bool moveCursor(const KeyEvent& event, bool extending);  // Left, Right, Home and End
+  bool typeCharacter(const KeyEvent& event, bool empty);
+  // The rest are of a printable ASCII `key`, which punctuation may take as another one's.
+  bool typeIntoComposition(const KeyEvent& event, char& key, bool empty);
+  void beginComposition();     // tells the composer what is before it
+  void typeReading(char key);  // a key of a syllable
+  void typeRoman(char key);    // a letter of a romanization's run (roman_)
+  bool typePunctuation(char& key, bool control, bool empty);
+  bool startsNumber(const KeyEvent& event, char key) const;
+  // The key as the character it is, after the composition is sent; with 中英間加空格, a letter or digit after
+  // the Han sent just before it is spaced from it.
+  bool typeItself(const KeyEvent& event, char key, bool empty);
   bool handleChoosing(const KeyEvent& event);
   int rowOf(int index) const;
   int rowEnd(int row) const;
@@ -352,8 +382,41 @@ class Controller {
   uint64_t refineGeneration_ = 0;  // of the background rerank of the composition as shown, while current
   std::optional<std::chrono::steady_clock::time_point> keyDeadline_;  // of settleRefine's waits, in handleKey
   void refresh();
+  // The composition as marked in the document, in UTF-16.
+  struct MarkedText {
+    std::u16string text;
+    uint32_t caret = 0;                       // after `pending`
+    std::u16string pending;                   // the reading still being typed, in the text before the caret
+    uint32_t openUnits = 0, openGrowth = 0;   // the open syllable's Zhuyin, and what it adds to its word's character
+    bool hasActive = false;                   // the segment being chosen
+    uint32_t activeStart = 0, activeLength = 0;
+  };
+  // Also lists the segments in `proof`, the one at `typing` active.
+  MarkedText markText(std::optional<size_t> typing, PanelContent& proof) const;
   // The marked composition text as refresh() shows it, without updating the client or panel.
   std::string shownText() const;
+  // The syllables Shift+Left and Shift+Right selected, in UTF-16 units of the composition.
+  struct SyllableSelection {
+    uint32_t start, length;
+    bool canAddWord;
+  };
+  std::optional<SyllableSelection> selectedSyllables() const;
+  // The words of the segment being typed, in a row without digits (selectedRow -1): those keys still type
+  // Zhuyin. `guess` marks the engine's word, which the renderers draw brighter than the rest; -1 for none.
+  struct TypingRow {
+    std::vector<std::string> words;
+    int guess = -1;
+    std::string page;
+  };
+  TypingRow typingRow(size_t start);
+  void fillTypingRow(PanelContent& panel, const TypingRow& row) const;
+  // The first row without its emoji, so typing never decodes emoji bitmaps; they go right after it in `all`,
+  // for when the user opens the candidates.
+  std::vector<std::string> passiveRow(const Segment& segment, std::vector<std::string>& all) const;
+  // What Tab would turn the keys into, unless `shown` is that already; ja is English and ㄨㄇ alike.
+  std::optional<PanelContent> conversionHint(const std::string& shown);
+  // The grid, and in the proof row what the selection is or what a key would do to it.
+  void describeChoice(PanelContent& content);
   // A romanization's composition: the syllables as their letters, spaced apart, but the words
   // picked from the candidates and punctuation as they are; the proof row has the sentence.
   void spell(Composition& composition) const;

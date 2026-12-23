@@ -1,4 +1,4 @@
-#include "engines/pinyin/PinyinIndex.h"
+#include "model/PinyinIndex.h"
 
 #include <algorithm>
 #include <array>
@@ -19,7 +19,7 @@ namespace ProjectKey {
 namespace {
 
 constexpr const char* kRomanizationTableText =
-#include "engines/pinyin/RomanizationTable.inc"
+#include "model/RomanizationTable.inc"
     ;
 
 constexpr std::array<std::string_view, 21> kInitials = {

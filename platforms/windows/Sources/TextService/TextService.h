@@ -119,6 +119,19 @@ class TextService : public ITfTextInputProcessorEx,
   bool keyboardDisabled(ITfContext* context);
   KeyEvent keyEvent(WPARAM wParam, LPARAM lParam) const;
   void keyDown(ITfContext* context, WPARAM wParam, LPARAM lParam, BOOL* eaten, bool testing);
+  struct KeyPress {
+    ITfContext* context;
+    WPARAM wParam;
+    LPARAM lParam;
+    UINT vk;  // ResolveEventVk
+    bool repeat, testing;
+  };
+  // keyDown's steps, in the order they are tried; each returns whether the key goes no further.
+  bool takeDictationKey(const KeyPress& press, BOOL* eaten);
+  bool takeModifier(const KeyPress& press);
+  bool takeReviewKey(const KeyPress& press, const KeyEvent& key, BOOL* eaten);
+  bool takeReply(const KeyPress& press, std::optional<Protocol::Reply> reply, BOOL* eaten);
+  std::optional<Protocol::Reply> sendKey(const Protocol::Message& message, WPARAM wParam);
   void keyUp(ITfContext* context, WPARAM wParam, LPARAM lParam, BOOL* eaten);
   void candidateClicked(const Metrics::PanelHit& hit);
   // Tells the server where the windows of the last reply go: `anchor` in the app's coordinates, or

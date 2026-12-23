@@ -6,7 +6,7 @@
 #include <vector>
 
 #include "model/CharModel.h"
-#include "model/LearningFile.h"
+#include "common/LearningFile.h"
 #include "common/Utf8.h"
 
 namespace ProjectKey {

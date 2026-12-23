@@ -35,6 +35,33 @@ extern std::atomic<Metrics::Colors::Theme> gTheme;
 void AddRefDll();
 void ReleaseDll();
 
+// The reference count of an object with one interface: it starts with the one its maker holds.
+template <typename Interface>
+class ComObject : public Interface {
+ public:
+  STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override {
+    if (riid == IID_IUnknown || riid == __uuidof(Interface)) {
+      *ppv = static_cast<Interface*>(this);
+      AddRef();
+      return S_OK;
+    }
+    *ppv = nullptr;
+    return E_NOINTERFACE;
+  }
+  STDMETHODIMP_(ULONG) AddRef() override { return InterlockedIncrement(&refs_); }
+  STDMETHODIMP_(ULONG) Release() override {
+    LONG refs = InterlockedDecrement(&refs_);
+    if (!refs) delete this;
+    return refs;
+  }
+
+ protected:
+  virtual ~ComObject() = default;
+
+ private:
+  LONG refs_ = 1;
+};
+
 template <typename T>
 void SafeRelease(T*& p) {
   if (p) p->Release();

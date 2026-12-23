@@ -54,6 +54,58 @@ std::string GridComposer::readingsBetween(size_t from, size_t to) const {
   return typed;
 }
 
+bool GridComposer::spellsWords(size_t from, size_t to) const {
+  const std::vector<std::string>& readings = grid_.readings();
+  if (from >= to || to > readings.size()) return false;
+  return std::none_of(readings.begin() + static_cast<std::ptrdiff_t>(from), readings.begin() + static_cast<std::ptrdiff_t>(to),
+                      [](const std::string& reading) { return reading[0] == '_'; });
+}
+
+bool GridComposer::appendPart(const Segment& segment, const std::string& spelled, size_t from, size_t to,
+                              std::string& word, std::string& reading) const {
+  const std::string& separator = grid_.readingSeparator();
+  std::vector<std::string> syllables;
+  for (size_t at = 0;;) {
+    size_t end = spelled.find(separator, at);
+    syllables.push_back(spelled.substr(at, end - at));
+    if (end == std::string::npos) break;
+    at = end + separator.size();
+  }
+  if (syllables.size() != segment.length) return false;
+  std::vector<size_t> starts;
+  for (size_t at = 0; at < segment.text.size();) {
+    starts.push_back(at);
+    NextCodePoint(segment.text, at);
+  }
+  starts.push_back(segment.text.size());
+  if (starts.size() - 1 != segment.length) return false;
+  size_t first = std::max(from, segment.start) - segment.start;
+  size_t last = std::min(to, segment.start + segment.length) - segment.start;
+  word += segment.text.substr(starts[first], starts[last] - starts[first]);
+  for (size_t i = first; i < last; i++) reading += (reading.empty() ? "" : separator) + syllables[i];
+  return true;
+}
+
+void GridComposer::learnChoice(size_t start, size_t length, const std::string& reading, const std::string& value,
+                               const std::string& displaced) {
+  std::string previousReading, previousValue, hanContext = decoder_.hanBefore();
+  for (const Segment& before : segments_) {
+    if (before.start + before.length <= start) hanContext += before.text;
+    if (before.start + before.length == start) {
+      previousReading = before.reading;
+      previousValue = before.text;
+    }
+  }
+  if (userModel_) {
+    userModel_->observe(LatticeDecoder::UserKey(previousReading, previousValue, reading), value, LatticeDecoder::Now());
+  }
+  if (userChoices_) {
+    const auto& readings = grid_.readings();
+    std::string nextSyl = (start + length < readings.size()) ? readings[start + length] : "";
+    userChoices_->observe(hanContext, nextSyl, reading, value, displaced);
+  }
+}
+
 void GridComposer::addSpanChoices(const Segment& segment, bool fromEnd, Choices& found,
                                   const std::function<void(size_t, size_t, const Candidate*)>& add) {
   size_t end = segment.start + segment.length;
