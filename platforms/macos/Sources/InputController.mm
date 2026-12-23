@@ -712,9 +712,10 @@ ProjectKey::Environment &SharedEnvironment() {
       // cleared only once personal.txt is gone: removing it takes the user's own file access.
       // personalPath is empty until the keychain is available, but what is in memory must go too.
       NSDistributedNotificationCenter *center = NSDistributedNotificationCenter.defaultCenter;
-      [center addObserverForName:PKClearChoicesNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *) {
+      [center addObserverForName:PKClearChoicesNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
         NSURL *personal = [PKSupportDirectory() URLByAppendingPathComponent:@"personal.txt"];
-        if (![NSFileManager.defaultManager fileExistsAtPath:personal.path]) ProjectKey::ClearChoices(*env);
+        bool clearStats = [note.object isKindOfClass:NSString.class] && [note.object isEqualToString:@"all"];
+        if (![NSFileManager.defaultManager fileExistsAtPath:personal.path]) ProjectKey::ClearChoices(*env, clearStats);
       }];
       // Any app can post this too, so it never asks for the keychain password.
       [center addObserverForName:PKStorageReadyNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *) {

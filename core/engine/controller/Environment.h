@@ -269,9 +269,9 @@ inline std::string ModeLabel(const Environment& env) {
   return label;
 }
 
-// Forgets what the user chose and typed, in memory and in the saved file; and the typing counts
-// in memory once their file is gone.
-void ClearChoices(Environment& env);
+// Forgets what the user chose and typed, in memory and in the saved file; with clearStats, also
+// the typing counts in memory once their file is gone.
+void ClearChoices(Environment& env, bool clearStats = true);
 // Forgets only romanized/pinyin selection memory without affecting Zhuyin's.
 void ClearPinyinChoices(Environment& env);
 // pinyin-choices.txt, beside Environment::userChoicesPath.

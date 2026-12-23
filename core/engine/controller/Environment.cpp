@@ -51,10 +51,10 @@ void ClearPinyinChoices(Environment& env) {
   }
 }
 
-void ClearChoices(Environment& env) {
+void ClearChoices(Environment& env, bool clearStats) {
   env.refines->cancelAndWait();
-  // All data was deleted, with counts not saved yet. Clearing only the choices keeps a file already saved, and so the counts.
-  if (env.typingStats && env.typingStats->missing()) env.typingStats.reset();
+  // All data was deleted, with counts not saved yet. Clearing only the choices leaves the counts.
+  if (clearStats && env.typingStats && env.typingStats->missing()) env.typingStats.reset();
   if (env.userModel) *env.userModel = *NewUserModel();
   if (env.userChoices) {
     env.userChoices->clear();

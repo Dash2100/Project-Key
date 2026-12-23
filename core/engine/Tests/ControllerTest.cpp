@@ -915,7 +915,6 @@ int main(int argc, char** argv) {
     input.reset();
     assert(Contains(TypingStats(file.string()).report(), "Backspace  1"));
     {
-      // 一併刪除資料 before the first save (#200): there is no file to miss, yet the counts go too.
       fs::remove(file);
       prefs.set(Setting::kSwitchLife, 0);
       Environment cleared;  // its own: ClearChoices empties the learning the copies of env share
@@ -925,14 +924,25 @@ int main(int argc, char** argv) {
       Controller typing(cleared, app);
       typing.handleKey(back);
       typing.handleKey(back);
+      // Clearing only the choices keeps unsaved counts even before the first save.
       assert(cleared.typingStats && !fs::exists(file));
-      ClearChoices(cleared);
+      ClearChoices(cleared, /*clearStats=*/false);
+      typing.handleKey(back);
+      typing.deactivate();
+      assert(Contains(TypingStats(file.string()).report(), "Backspace  3"));
+      // 一併刪除資料 before the first save (#200): there is no file to miss, yet the counts go too.
+      fs::remove(file);
+      cleared.typingStats.reset();
+      typing.handleKey(back);
+      typing.handleKey(back);
+      assert(cleared.typingStats && !fs::exists(file));
+      ClearChoices(cleared, /*clearStats=*/true);
       typing.handleKey(back);
       typing.deactivate();
       assert(Contains(TypingStats(file.string()).report(), "Backspace  1"));
-      // Clearing only the choices leaves the file, and the counts not yet in it.
+      // If the file still exists, the counts not yet in it stay.
       typing.handleKey(back);
-      ClearChoices(cleared);
+      ClearChoices(cleared, /*clearStats=*/true);
       typing.deactivate();
       assert(Contains(TypingStats(file.string()).report(), "Backspace  2"));
     }
