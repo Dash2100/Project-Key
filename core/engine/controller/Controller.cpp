@@ -470,8 +470,8 @@ bool Controller::handleKey(const KeyEvent& event) {
       int limit = env_.settings->get(Setting::kSwitchLife);
       auto reminder = counts->press(event.physicalKey, std::max(0, limit), TypingStats::localDay(),
                                     env_.settings->get(Setting::kStatsShape), env_.settings->get(Setting::kStatsLegends));
+      counts->flush(!reminder.empty());  // before the client runs: ClearChoices may free counts
       if (!reminder.empty()) client_.showIndicator(reminder);
-      counts->flush(!reminder.empty());
     }
   }
   // A key ends a run of Shift taps, and the mode it is typed in is the one the next tap leaves.
