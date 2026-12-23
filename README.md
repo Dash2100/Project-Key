@@ -154,6 +154,10 @@ Project Key 會根據游標前的文字與正在輸入的句子排列候選字�
 
 [更多按鍵與操作範例](docs/input.md) · [完整按鍵表](https://koukeneko.github.io/Project-Key/wiki/keybindings.html)
 
+<p align="center">
+  <a href="https://koukeneko.github.io/Project-Key/wiki/"><img alt="開啟 Project Key Wiki：使用說明與開發文件" src=".github/assets/wiki-banner.png" width="780"></a>
+</p>
+
 ## 選字正確率
 
 第三批盲測涵蓋 19 類語料，共 5,700 句。測試在 macOS 上逐鍵輸入整句，中途不手動選字，只有整句與原文完全相符才計為正確。
