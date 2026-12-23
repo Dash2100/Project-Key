@@ -40,7 +40,7 @@
 #include "controller/Controller.h"
 #include "model/Models.h"
 #include "common/Update.h"
-#include "model/LearningFile.h"
+#include "common/LearningFile.h"
 
 using namespace ProjectKey;
 

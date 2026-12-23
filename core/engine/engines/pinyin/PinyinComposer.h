@@ -17,8 +17,8 @@
 #include "model/PersonalModel.h"
 #include "model/SentenceModel.h"
 #include "model/UserChoices.h"
-#include "engines/pinyin/PinyinIndex.h"
-#include "engines/pinyin/Reading.h"
+#include "model/PinyinIndex.h"
+#include "model/Reading.h"
 #include "UserOverrideModel.h"
 
 namespace ProjectKey {

@@ -1,11 +1,11 @@
 // What the settings window reads back to the user: 打字統計, 學習紀錄, the user's word files and 自我診斷,
-// each through the engine's own code (common/TypingStats.h, model/LearningRecords.h, model/LearningFile.h).
+// each through the engine's own code (common/TypingStats.h, model/LearningRecords.h, common/LearningFile.h).
 #include "Main.h"
 
 #include <algorithm>
 #include <fstream>
 
-#include "model/LearningFile.h"
+#include "common/LearningFile.h"
 #include "common/TypingStats.h"
 #include "model/LearningRecords.h"
 

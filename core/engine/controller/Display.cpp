@@ -62,6 +62,29 @@ static bool PreviewCorrection(PanelContent& panel, const std::vector<Segment>& s
   return true;
 }
 
+// Puts a message in the proof row in place of the sentence.
+static void SayInProof(PanelContent& panel, const std::string& text) {
+  panel.segments = {text};
+  panel.doubtful = {false};
+  panel.activeSegment = -1;
+  panel.caret = Utf16Length(text);
+  panel.showsProof = true;
+}
+
+// Splits the proof sentence around `length` UTF-16 units at `start`, so every platform's
+// proof row highlights exactly those.
+static void SplitProof(PanelContent& panel, uint32_t start, uint32_t length) {
+  std::string full;
+  for (const std::string& segment : panel.segments) full += segment;
+  const size_t from = Utf8Bytes(full, start), to = Utf8Bytes(full, start + length);
+  panel.segments.clear();
+  if (from > 0) panel.segments.push_back(full.substr(0, from));
+  panel.activeSegment = static_cast<int>(panel.segments.size());
+  panel.segments.push_back(full.substr(from, to - from));
+  if (to < full.size()) panel.segments.push_back(full.substr(to));
+  panel.doubtful.assign(panel.segments.size(), false);
+}
+
 Setting Controller::proofKey() const {
   return choosing_ ? Setting::kChoosingProof : Setting::kProofPreview;
 }
@@ -243,70 +266,15 @@ void Controller::spell(Composition& composition) const {
   }
 }
 
-std::string Controller::shownText() const {
-  if (composer_->isEmpty()) return {};
-  std::u16string marked;
-  size_t cursor = composer_->cursor();
-  uint32_t caret = 0;
-  bool showsWord = (choosing_ && !env_.candidatesAlwaysOpen) || (spec_.openWord && !japanese_);
-  std::u16string open = showsWord ? u"" : ToUtf16(composer_->shownReading());
-  for (const Segment& segment : composer_->segments()) {
-    std::u16string text = segment.reading == "_emoji_groups_alone" ? u"" : ToUtf16(segment.text);
-    if (japanese_ && !choosing_ && open.empty() && cursor > segment.start && cursor < segment.start + segment.length &&
-        text.size() != segment.length) {
-      std::string kana = segment.reading;
-      std::erase(kana, '-');
-      if (std::u16string shown = ToUtf16(kana); shown.size() == segment.length) {
-        text = std::move(shown);
-      }
-    }
-    uint32_t length = static_cast<uint32_t>(text.size());
-    size_t at = cursor - 1 - segment.start;
-    bool spliced = !open.empty() && cursor > segment.start && at < segment.length && length == segment.length;
-    if (cursor >= segment.start + segment.length) {
-      caret += length;
-    } else if (cursor > segment.start) {
-      caret += length == segment.length ? static_cast<uint32_t>(cursor - segment.start) : length;
-    }
-    if (spliced) {
-      text.replace(at, 1, open);
-      caret += static_cast<uint32_t>(open.size()) - 1;
-    }
-    marked += text;
-  }
-  marked.insert(caret, ToUtf16(composer_->pendingReading()));
-  return ToUtf8(marked);
-}
-
-void Controller::refresh() {
-  rowSegment_.reset();
-  if (composer_->isEmpty()) {
-    roman_ = {};
-    choosing_ = false;
-    client_.setComposition(Composition{});
-    hidePanel();
-    return;
-  }
-
-  PanelContent content;
-  content.columns = columns();
-  std::u16string marked;
-  bool hasActive = false;
-  uint32_t activeStart = 0, activeLength = 0;
-  size_t cursor = composer_->cursor();
-  uint32_t caret = 0;
-  // The syllable still open without a tone shows as its Zhuyin, so what is being typed
-  // stays visible (and Enter sends it so); its word shows once the syllable closes, and
-  // in the candidates. Not while choosing, where the text is what is chosen, unless the
-  // candidates are always open, nor where Enter sends its word (spec_.openWord).
-  bool showsWord = (choosing_ && !env_.candidatesAlwaysOpen) || (spec_.openWord && !japanese_);
-  std::u16string open = showsWord ? u"" : ToUtf16(composer_->shownReading());
-  uint32_t openGrowth = 0, openUnits = 0;
-  // That word is a guess, so the proof row shows it marked in the sentence. With no syllable
-  // open, the word just typed takes its place, so the panel stays up from one syllable to the
-  // next instead of fading out at each tone.
-  std::optional<size_t> typing = choosing_ ? std::nullopt : openSegment();
-  if (!typing && !choosing_ && typed_ && !choosingPrefix()) typing = segmentBeforeCursor();
+// The syllable still open without a tone shows as its Zhuyin, so what is being typed
+// stays visible (and Enter sends it so); its word shows once the syllable closes, and
+// in the candidates. Not while choosing, where the text is what is chosen, unless the
+// candidates are always open, nor where Enter sends its word (spec_.openWord).
+Controller::MarkedText Controller::markText(std::optional<size_t> typing, PanelContent& proof) const {
+  MarkedText marked;
+  const size_t cursor = composer_->cursor();
+  const bool showsWord = (choosing_ && !env_.candidatesAlwaysOpen) || (spec_.openWord && !japanese_);
+  const std::u16string open = showsWord ? u"" : ToUtf16(composer_->shownReading());
   for (const Segment& segment : composer_->segments()) {
     // The groups a key of their own opened are no text: the composition shows what is picked from them.
     std::u16string text = segment.reading == "_emoji_groups_alone" ? u"" : ToUtf16(segment.text);
@@ -325,67 +293,207 @@ void Controller::refresh() {
     size_t at = cursor - 1 - segment.start;  // the open syllable's place in this segment
     bool spliced = !open.empty() && cursor > segment.start && at < segment.length && length == segment.length;
     if (cursor >= segment.start + segment.length) {
-      caret += length;
+      marked.caret += length;
     } else if (cursor > segment.start) {
       // Inside a phrase: one character per syllable, except for odd phrases.
-      caret += length == segment.length ? static_cast<uint32_t>(cursor - segment.start) : length;
+      marked.caret += length == segment.length ? static_cast<uint32_t>(cursor - segment.start) : length;
     }
     if (choosing_ && activeStart_ >= segment.start && activeStart_ < segment.start + segment.length) {
-      content.activeSegment = static_cast<int>(content.segments.size());
-      hasActive = true;
-      activeStart = static_cast<uint32_t>(marked.size());
-      activeLength = length;
+      proof.activeSegment = static_cast<int>(proof.segments.size());
+      marked.hasActive = true;
+      marked.activeStart = static_cast<uint32_t>(marked.text.size());
+      marked.activeLength = length;
       // Only the part before the cursor, when that is what is chosen (one character per syllable).
       if (activeEnd_ < segment.start + segment.length && length == segment.length) {
-        activeLength = static_cast<uint32_t>(activeEnd_ - segment.start);
+        marked.activeLength = static_cast<uint32_t>(activeEnd_ - segment.start);
       }
     }
     if (japanese_ && choosing_ && activeEnd_ != SIZE_MAX && segment.start > activeStart_ && segment.start < activeEnd_) {
-      activeLength += length;
+      marked.activeLength += length;
     }
-    if (typing && segment.start == *typing) content.activeSegment = static_cast<int>(content.segments.size());
-    content.segments.push_back(std::move(shownText));
-    content.doubtful.push_back(segment.doubtful);
+    if (typing && segment.start == *typing) proof.activeSegment = static_cast<int>(proof.segments.size());
+    proof.segments.push_back(std::move(shownText));
+    proof.doubtful.push_back(segment.doubtful);
     if (spliced) {
       text.replace(at, 1, open);
-      openUnits = static_cast<uint32_t>(open.size());
-      openGrowth = openUnits - 1;
-      caret += openGrowth;  // the open syllable is always before the cursor
-      if (hasActive && activeStart == marked.size()) activeLength += openGrowth;  // chosen, it is chosen as its Zhuyin
+      marked.openUnits = static_cast<uint32_t>(open.size());
+      marked.openGrowth = marked.openUnits - 1;
+      marked.caret += marked.openGrowth;  // the open syllable is always before the cursor
+      if (marked.hasActive && marked.activeStart == marked.text.size()) marked.activeLength += marked.openGrowth;  // chosen, it is chosen as its Zhuyin
     }
-    marked += text;
+    marked.text += text;
   }
-  std::u16string reading = ToUtf16(composer_->pendingReading());
-  marked.insert(caret, reading);
-  caret += static_cast<uint32_t>(reading.size());
-  if (hasActive && activeStart >= caret - reading.size()) activeStart += static_cast<uint32_t>(reading.size());
-  std::string markedText = ToUtf8(marked);
-  bool selecting = false;
-  uint32_t selStart = 0, selLength = 0;
-  bool canAddWord = false;
-  if (selectAnchor_ && !choosing_) {  // the selected syllables, as a chosen word is marked
-    size_t from = std::min(*selectAnchor_, composer_->cursor()), to = std::max(*selectAnchor_, composer_->cursor());
-    uint32_t start = 0, end = 0;
-    bool whole = true;  // every character one to a syllable, so a syllable is a character
-    for (const Segment& segment : composer_->segments()) {
-      uint32_t units = Utf16Length(segment.text);
-      if (units != segment.length) whole = false;
-      for (size_t i = 0; i < segment.length && units == segment.length; i++) {
-        if (segment.start + i < from) start++;
-        if (segment.start + i < to) end++;
+  marked.pending = ToUtf16(composer_->pendingReading());
+  const uint32_t pendingUnits = static_cast<uint32_t>(marked.pending.size());
+  marked.text.insert(marked.caret, marked.pending);
+  if (marked.hasActive && marked.activeStart >= marked.caret) marked.activeStart += pendingUnits;
+  marked.caret += pendingUnits;
+  return marked;
+}
+
+std::string Controller::shownText() const {
+  if (composer_->isEmpty()) return {};
+  PanelContent proof;
+  return ToUtf8(markText(std::nullopt, proof).text);
+}
+
+std::optional<Controller::SyllableSelection> Controller::selectedSyllables() const {
+  if (!selectAnchor_ || choosing_) return std::nullopt;
+  size_t from = std::min(*selectAnchor_, composer_->cursor()), to = std::max(*selectAnchor_, composer_->cursor());
+  if (from >= to) return std::nullopt;
+  uint32_t start = 0, end = 0;
+  for (const Segment& segment : composer_->segments()) {
+    // Every character one to a syllable, so a syllable is a character.
+    if (Utf16Length(segment.text) != segment.length) return std::nullopt;
+    for (size_t i = 0; i < segment.length; i++) {
+      if (segment.start + i < from) start++;
+      if (segment.start + i < to) end++;
+    }
+  }
+  return SyllableSelection{start, end - start, to - from >= 2 && composer_->wordIn(from, to).has_value()};
+}
+
+std::vector<std::string> Controller::passiveRow(const Segment& segment, std::vector<std::string>& all) const {
+  std::vector<std::string> row, skipped;
+  const int limit = columns();
+  int used = 0;
+  size_t i = 0;
+  for (; i < all.size(); i++) {
+    if (Metrics::IsSingleEmoji(all[i]) && all[i] != segment.text) {
+      skipped.push_back(all[i]);
+      continue;
+    }
+    int width = span(all[i], limit);
+    if (used + width > limit) break;
+    used += width;
+    row.push_back(all[i]);
+  }
+  if (!skipped.empty()) {
+    std::vector<std::string> ordered;
+    ordered.reserve(all.size());
+    ordered.insert(ordered.end(), row.begin(), row.end());
+    ordered.insert(ordered.end(), skipped.begin(), skipped.end());
+    ordered.insert(ordered.end(), all.begin() + static_cast<std::ptrdiff_t>(i), all.end());
+    all = std::move(ordered);
+  }
+  return row;
+}
+
+Controller::TypingRow Controller::typingRow(size_t start) {
+  TypingRow row;
+  std::optional<Segment> segment = composer_->segmentFrom(start);
+  // Punctuation keeps the proof row alone.
+  if (!segment || (!roman_.literal && segment->reading[0] == '_' && !segment->reading.starts_with("_mixed_"))) {
+    pinnedRow_.reset();
+    return row;
+  }
+  const bool pinned = keepPinnedRow(*segment);
+  if (pinned) {
+    row.words = pinnedRow_->words;
+    row.page = pinnedRow_->page;
+  } else {
+    pinnedRow_.reset();
+    // The grid's first row, as choosing shows it, so a digit means the same word in both.
+    int readingIndex;
+    std::vector<std::string> all = choicesFor(*segment, &readingIndex);
+    if (!env_.candidatesAlwaysOpen && roman_.offers.empty()) {
+      row.words = passiveRow(*segment, all);
+    } else {
+      row.words.assign(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(firstRowSize(all)));
+    }
+    std::vector<int> rowStarts, columns;
+    pack(all, &rowStarts, &columns);
+    // Folded as when choosing: with more rows, the page label, drawn with a down chevron.
+    if (rowStarts.size() > 1) row.page = "1/" + std::to_string(rowStarts.size());
+  }
+  auto at = std::find(row.words.begin(), row.words.end(), segment->text);
+  if (roman_.preferred) row.guess = 0;
+  else if (at != row.words.end()) row.guess = static_cast<int>(at - row.words.begin());
+  else if (!row.words.empty() && segment->reading.starts_with("_mixed_")) row.guess = 0;
+  if (!env_.candidatesAlwaysOpen && !pinned && !row.words.empty() && roman_.offers.empty()) {
+    pinnedRow_ = PinnedRow{segment->start, segment->length, columns(), segment->reading, row.words, row.page};
+  }
+  return row;
+}
+
+void Controller::fillTypingRow(PanelContent& panel, const TypingRow& row) const {
+  if (row.words.empty()) return;
+  panel.rows = {row.words};
+  panel.columns = columns();
+  panel.selectedRow = digitsPick() ? 0 : -1;  // a selected row is numbered
+  panel.selection = row.guess;
+  panel.pageLabel = row.page;
+}
+
+std::optional<PanelContent> Controller::conversionHint(const std::string& shown) {
+  std::optional<std::pair<InputMode, std::string>> offer = compositionOffer();
+  std::string alreadyShown = (capital_ ? std::string(1, capital_) : "") + shown;
+  if (!offer || (offer->first == InputMode::kEnglish && offer->second == alreadyShown)) return std::nullopt;
+  PanelContent hint;
+  SayInProof(hint, offer->second);
+  hint.keyHint = env_.tabKeycap;
+  hint.replacedText = shown;
+  return hint;
+}
+
+void Controller::describeChoice(PanelContent& content) {
+  fillGrid(content);
+  if (!corrections_.empty()) content.keyHint = "Enter 確認　Esc 返回";
+  if (auto* zh = zhuyinComposer(); zh && symbolReading_.empty() && notice_.empty() && !excludeConfirm_) {
+    if (auto span = activeSegment(); span && span->length &&
+        zh->canCorrect(span->start + (choosesFromEnd(span->start) ? span->length - 1 : 0)))
+      content.keyHint = "Shift+↵ 修正讀音";
+  }
+  content.labels = SelectionKeys(*env_.settings);
+  if (static_cast<size_t>(selection_) < corrections_.size() &&
+      PreviewCorrection(content, composer_->segments(), corrections_[selection_])) {
+    content.keyHint = "局部預覽　" + notice_ + "　↵ 確認　Esc 返回";
+  } else if (excludeConfirm_ || !notice_.empty()) {  // in the proof row, as the Tab hint is
+    SayInProof(content, excludeConfirm_ ? "按 " + env_.deleteKeycap + " 排除「" + candidates_[selection_] + "」，之後不再出現" : notice_);
+    content.excluding = excludeConfirm_;
+  } else if (!symbolReading_.empty()) {  // what the list is, in the proof row, not the word the composition holds meanwhile
+    SayInProof(content, symbolReading_.rfind("_emoji_groups", 0) == 0 ? "Emoji"
+                        : symbolReading_.rfind("_emoji_list_", 0) == 0
+                            ? env_.lm->emojiGroupName(std::atoi(symbolReading_.c_str() + std::strlen("_emoji_list_")))
+                            : "符號");
+  }
+  if (japanese_ && !excludeConfirm_ && notice_.empty() && symbolReading_.empty() &&
+      static_cast<size_t>(selection_) < candidates_.size()) {
+    if (auto segment = activeSegment()) {
+      auto note = japaneseComposer()->candidateNote(*segment, candidates_[selection_]);
+      if (!note.empty()) {
+        content.spelling = std::move(note);
+        content.showsProof = true;
       }
     }
-    if (whole && from < to) {
-      hasActive = true;
-      activeStart = start;
-      activeLength = end - start;
-      selecting = true;
-      selStart = start;
-      selLength = end - start;
-      canAddWord = to - from >= 2 && composer_->wordIn(from, to).has_value();
-    }
   }
-  Composition composition{markedText, caret, activeStart, hasActive ? activeLength : 0, replacing_};
+}
+
+void Controller::refresh() {
+  rowSegment_.reset();
+  if (composer_->isEmpty()) {
+    roman_ = {};
+    choosing_ = false;
+    client_.setComposition(Composition{});
+    hidePanel();
+    return;
+  }
+
+  PanelContent content;
+  content.columns = columns();
+  // The open syllable's word is a guess, so the proof row shows it marked in the sentence. With no syllable
+  // open, the word just typed takes its place, so the panel stays up from one syllable to the
+  // next instead of fading out at each tone.
+  std::optional<size_t> typing = choosing_ ? std::nullopt : openSegment();
+  if (!typing && !choosing_ && typed_ && !choosingPrefix()) typing = segmentBeforeCursor();
+  MarkedText marked = markText(typing, content);
+  const std::optional<SyllableSelection> selected = selectedSyllables();
+  if (selected) {  // marked as a chosen word is
+    marked.hasActive = true;
+    marked.activeStart = selected->start;
+    marked.activeLength = selected->length;
+  }
+  Composition composition{ToUtf8(marked.text), marked.caret, marked.activeStart, marked.hasActive ? marked.activeLength : 0, replacing_};
   if (romanized()) spell(composition);
   if (roman_.preferred) {
     composition = Composition{roman_.keys, Utf16Length(roman_.keys), 0, 0, replacing_};
@@ -397,7 +505,9 @@ void Controller::refresh() {
   std::u16string sentence;
   for (const std::string& segment : content.segments) sentence += ToUtf16(segment);
   // The proof row draws the reading still being typed at the cursor; an offered word has none.
-  if (!roman_.preferred) sentence.insert(std::min<size_t>(caret - reading.size() - openGrowth, sentence.size()), reading);
+  const uint32_t pendingUnits = static_cast<uint32_t>(marked.pending.size());
+  const uint32_t proofCaret = marked.caret - pendingUnits - marked.openGrowth;
+  if (!roman_.preferred) sentence.insert(std::min<size_t>(proofCaret, sentence.size()), marked.pending);
   composition.sentence = ToUtf8(sentence);
   Composition shownInApp = composition;
   if (env_.settings->flag(Setting::kInputWindow)) {
@@ -406,119 +516,46 @@ void Controller::refresh() {
     shownInApp.text = "\u3000";
     shownInApp.caret = shownInApp.activeStart = shownInApp.activeLength = 0;
   } else if (!japanese_ && !romanized() && !roman_.preferred) {
-    shownInApp.pendingZhuyin = openUnits + static_cast<uint32_t>(reading.size());
+    shownInApp.pendingZhuyin = marked.openUnits + pendingUnits;
   }
   if (!sameComposition_) client_.setComposition(shownInApp);
   replacing_ = 0;
 
-  // The words there in a row without digits (selectedRow -1): those keys still type
-  // Zhuyin. selection marks the guess, which the renderers draw brighter than the rest.
-  std::vector<std::string> guesses;
-  int guessAt = -1;
-  std::string guessPage;
-  if (typing && !selecting && !boBan() && (env_.candidatesAlwaysOpen || env_.settings->flag(Setting::kTypingCandidates))) {
-    std::optional<Segment> segment = composer_->segmentFrom(*typing);
-    if (segment && (roman_.literal || segment->reading[0] != '_' || segment->reading.starts_with("_mixed_"))) {  // punctuation keeps the proof row alone
-      bool keepPinned = keepPinnedRow(*segment);
-      if (keepPinned) {
-        guesses = pinnedRow_->words;
-        guessPage = pinnedRow_->page;
-      } else {
-        pinnedRow_.reset();
-        // The grid's first row, as choosing shows it, so a digit means the same word in both.
-        int readingIndex;
-        std::vector<std::string> all = choicesFor(*segment, &readingIndex);
-        if (!env_.candidatesAlwaysOpen && roman_.offers.empty()) {
-          // Keep emojis out of the passive typing row so typing never decodes emoji bitmaps;
-          // they remain in `all` right after the first row when the user opens candidates.
-          int limit = columns();
-          int used = 0;
-          std::vector<std::string> skipped;
-          size_t i = 0;
-          for (; i < all.size(); i++) {
-            if (Metrics::IsSingleEmoji(all[i]) && all[i] != segment->text) {
-              skipped.push_back(all[i]);
-              continue;
-            }
-            int width = span(all[i], limit);
-            if (used + width > limit) break;
-            used += width;
-            guesses.push_back(all[i]);
-          }
-          if (!skipped.empty()) {
-            std::vector<std::string> ordered;
-            ordered.reserve(all.size());
-            ordered.insert(ordered.end(), guesses.begin(), guesses.end());
-            ordered.insert(ordered.end(), skipped.begin(), skipped.end());
-            ordered.insert(ordered.end(), all.begin() + static_cast<std::ptrdiff_t>(i), all.end());
-            all = std::move(ordered);
-          }
-        } else {
-          guesses.assign(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(firstRowSize(all)));
-        }
-        std::vector<int> rowStarts, columns;
-        pack(all, &rowStarts, &columns);
-        // Folded as when choosing: with more rows, the page label, drawn with a down chevron.
-        if (rowStarts.size() > 1) guessPage = "1/" + std::to_string(rowStarts.size());
-      }
-      auto at = std::find(guesses.begin(), guesses.end(), segment->text);
-      if (roman_.preferred) guessAt = 0;
-      else if (at != guesses.end()) guessAt = static_cast<int>(at - guesses.begin());
-      else if (!guesses.empty() && segment->reading.starts_with("_mixed_")) guessAt = 0;
-      if (!env_.candidatesAlwaysOpen && !keepPinned && !guesses.empty() && roman_.offers.empty()) {
-        pinnedRow_ = PinnedRow{segment->start, segment->length, columns(), segment->reading, guesses, guessPage};
-      }
-    } else {
-      pinnedRow_.reset();
-    }
+  TypingRow row;
+  if (typing && !selected && !boBan() && (env_.candidatesAlwaysOpen || env_.settings->flag(Setting::kTypingCandidates))) {
+    row = typingRow(*typing);
   } else if (!choosing_) {
     pinnedRow_.reset();
   }
-  rowSegment_ = guesses.empty() ? std::nullopt : typing;
-  auto showRow = [&](PanelContent& panel) {
-    if (guesses.empty()) return;
-    panel.rows = {guesses};
-    panel.columns = columns();
-    panel.selectedRow = digitsPick() ? 0 : -1;  // a selected row is numbered
-    panel.selection = guessAt;
-    panel.pageLabel = guessPage;
-  };
+  rowSegment_ = row.words.empty() ? std::nullopt : typing;
 
   std::string toast = std::exchange(toast_, {});
-  std::optional<PanelContent> hint;  // what Tab would turn the keys into; ja is English and ㄨㄇ alike
-  std::string alreadyShown = (capital_ ? std::string(1, capital_) : "") + composition.text;
-  if (std::optional<std::pair<InputMode, std::string>> offer = selecting ? std::nullopt : compositionOffer();
-      offer && (offer->first != InputMode::kEnglish || offer->second != alreadyShown)) {
-    hint.emplace();
-    hint->segments = {offer->second};
-    hint->doubtful = {false};
-    hint->caret = Utf16Length(offer->second);
-    hint->showsProof = true;
-    hint->keyHint = env_.tabKeycap;
-    hint->replacedText = composition.text;
-  }
+  auto indicateToast = [&] {
+    if (!toast.empty()) client_.showIndicator(toast);
+  };
+  std::optional<PanelContent> hint = selected ? std::nullopt : conversionHint(composition.text);
   // Beside the panel, which goes on as without it; otherwise in the panel's proof row.
-  bool hintApart = hint && !guesses.empty() && env_.hintWindow;
+  bool hintApart = hint && !row.words.empty() && env_.hintWindow;
   if (hint && !hintApart) {
     toastHintShown_ = false;
     client_.hideHint();
-    showRow(*hint);
+    fillTypingRow(*hint, row);
     showPanel(*hint);
-    if (!toast.empty()) client_.showIndicator(toast);
+    indicateToast();
     return;
   }
   // While typing, the row of guesses stands alone, as the grid does once chosen from; the
   // proof row joins it as the setting says (by default when something is doubtful), and always
   // while selecting syllables with Shift+Left/Right so apps that drop inline preedit highlights
   // (e.g. Ghostty) still show which characters are selected.
-  bool showsProof = proofVisible() || selecting;
-  if (!choosing_ && !showsProof && guesses.empty() && notice_.empty()) {
+  bool showsProof = proofVisible() || selected;
+  if (!choosing_ && !showsProof && row.words.empty() && notice_.empty()) {
     hidePanel();
-    if (!toast.empty()) client_.showIndicator(toast);
+    indicateToast();
     return;
   }
-  content.pendingReading = ToUtf8(reading);
-  content.caret = caret - static_cast<uint32_t>(reading.size()) - openGrowth;
+  content.pendingReading = ToUtf8(marked.pending);
+  content.caret = proofCaret;
   if (roman_.preferred) {
     content.pendingReading.clear();
     content.caret = Utf16Length(roman_.offers.front());
@@ -536,89 +573,25 @@ void Controller::refresh() {
     if (roman_.tabOnly) content.keyHint += "　" + env_.tabKeycap + " " + roman_.keys;
   }
   if (choosing_) {
-    fillGrid(content);
-    if (!corrections_.empty()) content.keyHint = "Enter 確認　Esc 返回";
-    if (auto* zh = zhuyinComposer(); zh && symbolReading_.empty() && notice_.empty() && !excludeConfirm_) {
-      if (auto span = activeSegment(); span && span->length &&
-          zh->canCorrect(span->start + (choosesFromEnd(span->start) ? span->length - 1 : 0)))
-        content.keyHint = "Shift+↵ 修正讀音";
-    }
-    content.labels = SelectionKeys(*env_.settings);
-    if (static_cast<size_t>(selection_) < corrections_.size() &&
-        PreviewCorrection(content, composer_->segments(), corrections_[selection_])) {
-      content.keyHint = "局部預覽　" + notice_ + "　↵ 確認　Esc 返回";
-    } else if (excludeConfirm_ || !notice_.empty()) {  // in the proof row, as the Tab hint is
-      std::string text = excludeConfirm_ ? "按 " + env_.deleteKeycap + " 排除「" + candidates_[selection_] + "」，之後不再出現" : notice_;
-      content.segments = {text};
-      content.doubtful = {false};
-      content.activeSegment = -1;
-      content.caret = Utf16Length(text);
-      content.showsProof = true;
-      content.excluding = excludeConfirm_;
-    } else if (!symbolReading_.empty()) {  // what the list is, in the proof row, not the word the composition holds meanwhile
-      std::string title = symbolReading_.rfind("_emoji_groups", 0) == 0 ? "Emoji"
-                          : symbolReading_.rfind("_emoji_list_", 0) == 0
-                              ? env_.lm->emojiGroupName(std::atoi(symbolReading_.c_str() + std::strlen("_emoji_list_")))
-                              : "符號";
-      content.segments = {title};
-      content.doubtful = {false};
-      content.activeSegment = -1;
-      content.caret = Utf16Length(title);
-      content.showsProof = true;
-    }
+    describeChoice(content);
   } else {
-    showRow(content);
+    fillTypingRow(content, row);
     if (!notice_.empty()) {  // what was just done with the composition, in the proof row
-      content.segments = {notice_};
-      content.doubtful = {false};
-      content.activeSegment = -1;
-      content.caret = Utf16Length(notice_);
-      content.showsProof = true;
+      SayInProof(content, notice_);
       content.keyHint.clear();
-    } else if (selecting) {
-      // Split the proof sentence around [selStart, selStart + selLength) so every platform's
-      // proof row highlights the exact Shift+Left/Right selection.
-      std::string full;
-      for (const std::string& seg : content.segments) full += seg;
-      size_t bStart = Utf8Bytes(full, selStart);
-      size_t bEnd = Utf8Bytes(full, selStart + selLength);
-      content.segments.clear();
-      content.doubtful.clear();
-      if (bStart > 0) {
-        content.segments.push_back(full.substr(0, bStart));
-        content.doubtful.push_back(false);
-      }
-      content.activeSegment = static_cast<int>(content.segments.size());
-      content.segments.push_back(full.substr(bStart, bEnd - bStart));
-      content.doubtful.push_back(false);
-      if (bEnd < full.size()) {
-        content.segments.push_back(full.substr(bEnd));
-        content.doubtful.push_back(false);
-      }
-      content.keyHint = canAddWord ? "Enter" : "";
-    }
-  }
-  if (japanese_ && choosing_ && !excludeConfirm_ && notice_.empty() && symbolReading_.empty() &&
-      static_cast<size_t>(selection_) < candidates_.size()) {
-    if (auto segment = activeSegment()) {
-      auto note = japaneseComposer()->candidateNote(*segment, candidates_[selection_]);
-      if (!note.empty()) {
-        content.spelling = std::move(note);
-        content.showsProof = true;
-      }
+    } else if (selected) {
+      SplitProof(content, selected->start, selected->length);
+      content.keyHint = selected->canAddWord ? "Enter" : "";
     }
   }
   if (hintApart) {
     toastHintShown_ = false;
     showPanel(content);
     client_.showHint(*hint);  // placed by the panel just shown
-    if (!toast.empty()) client_.showIndicator(toast);
+    indicateToast();
   } else if (!toast.empty() && env_.hintWindow) {
     PanelContent toastHint;
-    toastHint.segments = {toast};
-    toastHint.doubtful = {false};
-    toastHint.caret = Utf16Length(toast);
-    toastHint.showsProof = true;
+    SayInProof(toastHint, toast);
     toastHint.transient = true;
     showPanel(content);
     client_.showHint(toastHint);
@@ -626,7 +599,7 @@ void Controller::refresh() {
   } else {
     if (!toastHintShown_) client_.hideHint();
     showPanel(content);
-    if (!toast.empty()) client_.showIndicator(toast);
+    indicateToast();
   }
 }
 

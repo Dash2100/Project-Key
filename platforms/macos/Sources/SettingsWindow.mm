@@ -7,7 +7,7 @@
 #import <Carbon/Carbon.h>
 #import <UserNotifications/UserNotifications.h>
 
-#include "model/LearningFile.h"
+#include "common/LearningFile.h"
 #include "common/InterfaceMessages.h"
 #include "common/Settings.h"
 

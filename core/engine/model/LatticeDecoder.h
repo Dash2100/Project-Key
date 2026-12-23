@@ -3,6 +3,7 @@
 // composition engines. Independent of ReadingGrid.
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -127,6 +128,10 @@ class LatticeDecoder {
                              const std::string& reading) {
     return (previousReading.empty() ? "" : "(" + previousReading + "," + previousValue + ")") + "|" + reading;
   }
+  // The user model's clock: what its observe and suggest take, in seconds.
+  static double Now() {
+    return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+  }
 
   LatticeDecoder(std::shared_ptr<Lexicon> lexicon, std::shared_ptr<const Bigram> bigram = nullptr,
                  std::shared_ptr<McBopomofo::UserOverrideModel> userModel = nullptr,
@@ -156,6 +161,9 @@ class LatticeDecoder {
   bool rankSegmentFollowing(size_t segmentIndex, std::vector<std::string>& segmentWords) const;
 
  private:
+  class Walk;    // model/LatticeWalk.h
+  class Rerank;  // model/SentenceRerank.h
+
   struct WordIds {
     std::weak_ptr<const void> owner;
     std::vector<uint32_t> ids;
@@ -180,6 +188,13 @@ class LatticeDecoder {
   };
 
   bool scoresChars() const { return chars_ || personal_; }
+  double sentenceWeight() const { return profile_ == DecodeProfile::kChat ? kChatSentenceWeight : kSentenceWeight; }
+
+  // The steps of decode().
+  std::vector<uint32_t> tokensBefore() const;
+  std::vector<size_t> readPath(const Walk& walk, const std::vector<uint32_t>& prefixTokens);
+  void rankCandidates(Walk& walk, size_t i, const std::vector<bool>& sentenceDoubtful,
+                      const std::vector<size_t>& tokenAt, DecodeResult& out);
 
   std::shared_ptr<Lexicon> lexicon_;
   std::shared_ptr<const Bigram> bigram_;

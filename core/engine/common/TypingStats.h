@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-#include "model/LearningFile.h"
+#include "common/LearningFile.h"
 
 namespace ProjectKey {
 
