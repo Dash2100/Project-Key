@@ -345,6 +345,8 @@ int main() {
     CheckCandidateAnchor();
     CheckModeIndicatorAnchor();
     [NSUserDefaults.standardUserDefaults removeObjectForKey:@"ProofPreview"];
+    // An aborted run can leave this behind.
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:PKControlPunctuationKey];
     // These steps choose after the cursor; macOS defaults to before it.
     [NSUserDefaults.standardUserDefaults setInteger:0 forKey:@"CandidatePosition"];
     // These steps type toneless syllables in a row.
@@ -1219,6 +1221,21 @@ int main() {
     [NSUserDefaults.standardUserDefaults removeObjectForKey:PKSimplifiedToggleKey];
     [NSUserDefaults.standardUserDefaults removeObjectForKey:PKSimplifiedKeyCodeKey];
     [NSUserDefaults.standardUserDefaults removeObjectForKey:PKSimplifiedModifiersKey];
+
+    // #182: Ctrl+Shift+; types ： from the characters the system's layout gives the key, not the test's.
+    {
+      [NSUserDefaults.standardUserDefaults setInteger:1 forKey:PKControlPunctuationKey];
+      CGEventRef press = CGEventCreateKeyboardEvent(nullptr, kVK_ANSI_Semicolon, true);
+      CGEventSetFlags(press, static_cast<CGEventFlags>(kCGEventFlagMaskControl | kCGEventFlagMaskShift));
+      NSEvent *colon = [NSEvent eventWithCGEvent:press];
+      CFRelease(press);
+      Type(controller, client, @"2u04sl3");  // 電腦, not 今天, which can expand to a date
+      BOOL handled = [controller handleEvent:colon client:client];
+      [NSUserDefaults.standardUserDefaults removeObjectForKey:PKControlPunctuationKey];
+      assert(handled && [client.marked isEqualToString:@"電腦："]);
+      assert([controller handleEvent:Key(@"\x1b", kVK_Escape) client:client]);
+      assert(client.marked.length == 0);
+    }
 
     // Custom EmojiKey: ~ commits standalone ～ immediately, while custom Ctrl+E sets KeyEvent::emojiList.
     [NSUserDefaults.standardUserDefaults setBool:YES forKey:PKEmojiListKey];
