@@ -16,6 +16,7 @@
 
 #include "common/FileReads.h"
 #include "common/PhraseFile.h"
+#include "common/TypingStats.h"
 #include "controller/LearningStore.h"
 #include "model/EnglishWords.h"
 #include "model/Models.h"
@@ -54,8 +55,10 @@ void ClearRecentChoices(Environment& env) {
   for (const auto& model : {env.userModel, env.japaneseUserModel}) if (model) *model = *NewUserModel();
 }
 
-void ClearChoices(Environment& env) {
+void ClearChoices(Environment& env, bool clearStats) {
   env.refines->cancelAndWait();
+  // All data was deleted, with counts not saved yet. Clearing only the choices leaves the counts.
+  if (clearStats && env.typingStats && env.typingStats->missing()) env.typingStats.reset();
   ClearRecentChoices(env);
   if (env.userChoices) {
     env.userChoices->clear();

@@ -711,10 +711,14 @@ ProjectKey::Environment &SharedEnvironment() {
       // From the settings app. Any app can post these, sandboxed ones too, so the choices are
       // cleared only once personal.txt is gone: removing it takes the user's own file access.
       // personalPath is empty until the keychain is available, but what is in memory must go too.
+      // Drop any clear-all token left behind before this input method started.
+      PKDiscardClearAllToken();
       NSDistributedNotificationCenter *center = NSDistributedNotificationCenter.defaultCenter;
-      [center addObserverForName:PKClearChoicesNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *) {
+      [center addObserverForName:PKClearChoicesNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
         NSURL *personal = [PKSupportDirectory() URLByAppendingPathComponent:@"personal.txt"];
-        if (![NSFileManager.defaultManager fileExistsAtPath:personal.path]) ProjectKey::ClearChoices(*env);
+        if (![NSFileManager.defaultManager fileExistsAtPath:personal.path]) {
+          ProjectKey::ClearChoices(*env, PKConsumeClearAllToken(note.object));
+        }
       }];
       // Any app can post this too, so it never asks for the keychain password.
       [center addObserverForName:PKStorageReadyNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *) {

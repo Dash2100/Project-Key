@@ -275,8 +275,9 @@ inline std::string ModeLabel(const Environment& env) {
   return label;
 }
 
-// Forgets what the user chose and typed, in memory and in the saved file.
-void ClearChoices(Environment& env);
+// Forgets what the user chose and typed, in memory and in the saved file; with clearStats, also
+// the typing counts in memory once their file is gone.
+void ClearChoices(Environment& env, bool clearStats = false);
 // Empties the short-term models beside choices.txt, which may hold a choice deleted from it.
 void ClearRecentChoices(Environment& env);
 // Forgets only romanized/pinyin selection memory without affecting Zhuyin's.
