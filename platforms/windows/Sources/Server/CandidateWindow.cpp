@@ -225,10 +225,19 @@ void ApplyAppearance(HWND hwnd, int material, bool light, DWM_WINDOW_CORNER_PREF
 }
 
 // What a window fills its client area with: the background, a tint of it over
-// Acrylic, which shows the window behind as is, or nothing over Mica.
+// Acrylic, or nothing over Mica. The system backdrop's Acrylic has a tint of its own;
+// Windows 10's shows the window behind as is, so it takes a heavier one.
 D2D1_COLOR_F Fill(int material, bool light) {
   uint32_t background = PaletteOf(light).background;
-  return material == 0 ? Color(background) : material == 1 ? Color(background, kAcrylicTint) : D2D1::ColorF(0, 0, 0, 0);
+  return material == 0   ? Color(background)
+         : material == 1 ? Color(background, HasSystemBackdrops() ? kAcrylicTint : kAccentAcrylicTint)
+                         : D2D1::ColorF(0, 0, 0, 0);
+}
+
+// The muted text, halfway to the text color over Acrylic, where it would fade into the window behind.
+uint32_t MutedOf(int material, bool light) {
+  const Palette& colors = PaletteOf(light);
+  return material == 1 ? Mix(colors.muted, colors.text, 0.5) : colors.muted;
 }
 
 // Windows 10 edges its flyouts in a 1px line, which Windows 11 draws itself.
@@ -992,7 +1001,7 @@ void CandidateWindow::drawProof(ID2D1RenderTarget* target, const PanelContent& c
   // go without moving the text.
   float lineTop = top + kProofPad;
   const Palette& colors = PaletteOf(light_);
-  const D2D1_COLOR_F mutedColor = Color(colors.muted);
+  const D2D1_COLOR_F mutedColor = Color(MutedOf(material_, light_));
   const D2D1_COLOR_F textColor = Color(colors.text);
   if (!c.spelling.empty()) {
     if (ID2D1SolidColorBrush* brush = solidBrush(mutedColor)) {
@@ -1107,7 +1116,7 @@ void CandidateWindow::drawCandidates(ID2D1RenderTarget* target, float top, float
   const D2D1_COLOR_F textColor = Color(colors.text);
   const D2D1_COLOR_F whiteColor = D2D1::ColorF(1, 1, 1, 1);
   const D2D1_COLOR_F onLabelColor = D2D1::ColorF(1, 1, 1, 0.72f);
-  const D2D1_COLOR_F mutedColor = Color(colors.muted);
+  const D2D1_COLOR_F mutedColor = Color(MutedOf(material_, light_));
   const D2D1_COLOR_F hoverColor = Color(colors.text, kHoverAlpha);
   for (size_t r = 0; r < content_->rows.size() && r < cells_.size() && r < wordLines_.size(); r++) {
     float rowTop = top + kRowTop + r * (kCellHeight + kCellGap);
