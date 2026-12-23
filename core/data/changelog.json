@@ -1,14 +1,52 @@
 {
-  "latest": "0.21.3",
-  "tag_name": "v0.21.3",
-  "html_url": "https://github.com/KoukeNeko/Project-Key/releases/tag/v0.21.3",
+  "latest": "0.21.4",
+  "tag_name": "v0.21.4",
+  "html_url": "https://github.com/KoukeNeko/Project-Key/releases/tag/v0.21.4",
   "published_at": "",
   "assets": [],
   "releases": [
     {
+      "version": "0.21.4",
+      "tag": "v0.21.4",
+      "date": "",
+      "summary": "本次更新新增支援 Windows 10 1809，並修正 Windows 10 安裝完成後設定視窗空白等問題。",
+      "url": "https://github.com/KoukeNeko/Project-Key/releases/tag/v0.21.4",
+      "sections": [
+        {
+          "title": "新增功能",
+          "items": [
+            "支援 Windows 10 1809 與 LTSC 2019 — Windows 最低系統需求由 Windows 10 1903 降為 1809（組建 17763），包含 LTSC 2019。先前版本的安裝程式會在 1809 拒絕安裝。",
+            "在 1809 上，設定程式的文字輸入、對話框與多視窗顯示已另行處理，試打框、詞彙編輯器與學習紀錄搜尋均可輸入中文。使用者資料夾路徑包含中文時，也能正常讀取檔案。",
+            "已在未安裝任何更新的 Windows 10 1809（x64）虛擬機測試安裝、移除、文字輸入與各設定頁。",
+            "#157"
+          ]
+        },
+        {
+          "title": "問題修正",
+          "items": [
+            "Windows 10｜安裝完成後開啟「使用方向設定」顯示空白視窗 — 在 v0.21.3 的安裝完成頁選擇「使用方向設定」時，可能出現空白視窗。現在會改為開啟已安裝的設定程式，「更新摘要」也採用相同方式。",
+            "#157",
+            "Windows 10｜設定視窗無法以 Alt+F4 關閉 — 焦點位於設定視窗的內容時，按 Alt+F4 不會關閉視窗。現在可正常關閉。",
+            "#157",
+            "macOS｜更新摘要的「查看完整修正與改進」難以展開 — 在 macOS 的更新摘要視窗中，「查看完整修正與改進」先前僅能點選左側箭頭展開。現在點選整列任一處皆可展開。",
+            "#159",
+            "Linux｜「關於」頁面缺少貢獻者名單 — 在 v0.21.3 中，以 install.sh 從原始碼建置（例如 Gentoo 或 ARM 裝置），或透過 Homebrew 安裝時，「關於」頁面不會顯示貢獻者名單。現在安裝時會一併下載同版本的名單。若 install.sh 無法取得名單，會顯示提示並繼續安裝。",
+            "#158"
+          ]
+        },
+        {
+          "title": "測試與專案維護",
+          "items": [
+            "Ubuntu 22.04 套件建置　修正以 GCC 11 啟用 LTO 建置 .deb 時連結失敗的問題。v0.21.3 提供的套件已包含此修正，僅影響自行以 v0.21.3 標籤的原始碼打包的使用者。",
+            "官網版本號　發布新版時會同步更新官網的版本號，避免無法連線至 GitHub API 時顯示舊版本。 #161"
+          ]
+        }
+      ]
+    },
+    {
       "version": "0.21.3",
       "tag": "v0.21.3",
-      "date": "",
+      "date": "2026-12-23",
       "summary": "本次更新新增注音連續數字輸入與送出後重選詞彙，並修正 Windows Terminal 於輸入中文時關閉等問題。",
       "url": "https://github.com/KoukeNeko/Project-Key/releases/tag/v0.21.3",
       "sections": [
@@ -1067,21 +1105,6 @@
             "候選視窗位置（Linux）：於 Wayland 下，候選視窗改顯示於選取區段下方（54784fa）。",
             "語音輸入結果遺失（Linux）：辨識完成時若無欄位取得焦點，文字可能遺失；現改於下一個取得焦點的欄位送出（743a2a3）。",
             "安裝程序（Linux）：安裝時改經 D-Bus 重新啟動 Fcitx5，Fcitx5 不再隨執行安裝程式的終端機關閉而結束（b163b89）。"
-          ]
-        }
-      ]
-    },
-    {
-      "version": "0.12.5",
-      "tag": "v0.12.5",
-      "date": "",
-      "summary": "語音模型的記憶體用量（所有平台）：語音模型（約 1 GB）改為僅在開啟語音輸入時載入，關閉後即自記憶體釋放",
-      "url": "https://github.com/KoukeNeko/Project-Key/releases/tag/v0.12.5",
-      "sections": [
-        {
-          "title": "變更",
-          "items": [
-            "語音模型的記憶體用量（所有平台）：語音模型（約 1 GB）改為僅在開啟語音輸入時載入，關閉後即自記憶體釋放。先前版本只要已下載語音模型，即使未開啟語音輸入，仍會常駐記憶體。macOS 與 Windows 版變更語音輸入設定後，於下次選取輸入欄位時生效。"
           ]
         }
       ]
