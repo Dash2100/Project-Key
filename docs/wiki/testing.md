@@ -82,6 +82,7 @@
 | `tools/check-dictionary.py` | 發行詞典的排序、單字讀音、常用字、常用詞與標點順序 | 是 |
 | `tools/settings-rules.py --check` | 產生的設定規則與各平台預設值 | 是 |
 | `tools/settings-search.py --check` | macOS 設定視窗的搜尋清單是否過期 | 是 |
+| `tools/licenses.py --check` | 授權頁的內容是否過期，以及 `THIRD_PARTY_NOTICES.md` 的格式與版本 | 是 |
 | `tools/test-contributors.py` | 貢獻者名單的完整性判斷與機器人帳號處理 | 否 |
 | `tools/test-dictionary-pipeline.py` | 詞典合併、分數調整與回報詞處理的步驟 | 否 |
 | `tools/test-security.py` | 下載工具的安全限制 | 否 |

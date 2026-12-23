@@ -685,6 +685,10 @@ void Controller::forgetSelectedLearned() {
     client_.beep();
     return;
   }
+  if (japanese_ && env_.japaneseUserModel) {  // it holds the pick too, and would type it again
+    *env_.japaneseUserModel = *NewUserModel();
+    composer_->setUserChoices(env_.userChoices);
+  }
   if (!isRoman && romanized()) env_.pinyinUserChoicesDirty = true;
   else env_.userChoicesDirty = true;
   SaveUserChoices(env_, /*force=*/true);
@@ -926,6 +930,10 @@ void Controller::pick(int index, bool moveOn) {
     uint64_t beforeVer = activeChoices ? activeChoices->version() : 0;
     if (std::string reading = japanese_ ? composer_->readingOf(*segment, candidates_[index]) : ""; !reading.empty()) {
       pickedLength = IComposer::SyllableCount(reading);
+    }
+    // Asked at the pick: the settings can change while the composition is open.
+    if (auto* kana = japaneseComposer()) {
+      kana->setLearning(personal_ && !privateJapanese() && env_.settings->flag(Setting::kRememberChoices));
     }
     composer_->choose(*segment, candidates_[index], choosesFromEnd(segment->start));
     if (activeChoices && activeChoices->version() != beforeVer) {

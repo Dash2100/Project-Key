@@ -61,6 +61,14 @@ constexpr wchar_t kMarkup[] = LR"(
       <Style x:Key="Panel" TargetType="StackPanel">
         <Setter Property="Background" Value="{ThemeResource SystemControlBackgroundListLowBrush}" />
       </Style>
+      <!-- Such a row that opens something. -->
+      <Style x:Key="RowButton" TargetType="Button">
+        <Setter Property="Background" Value="{ThemeResource SystemControlBackgroundListLowBrush}" />
+        <Setter Property="Padding" Value="16,8" />
+        <Setter Property="MinHeight" Value="60" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      </Style>
       <!-- A bare swatch; the ring BindSwatches draws around it marks the chosen one. -->
       <Style x:Key="Swatch" TargetType="ToggleButton">
         <Setter Property="UseSystemFocusVisuals" Value="True" />
@@ -75,6 +83,12 @@ constexpr wchar_t kMarkup[] = LR"(
       <!-- The secondary text's color, which a swatch's local color replaces and ClearValue brings back. -->
       <Style x:Key="QuietStroke" TargetType="Ellipse">
         <Setter Property="Stroke" Value="{ThemeResource SystemControlForegroundBaseMediumBrush}" />
+      </Style>
+      <!-- Behind a mark of BindWidthMarks. -->
+      <Style x:Key="MarkFill" TargetType="Rectangle">
+        <Setter Property="Fill" Value="{ThemeResource SystemControlHighlightAccentBrush}" />
+        <Setter Property="Opacity" Value="0.4" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
       </Style>
       <Style x:Key="QuietFill" TargetType="Rectangle">
         <Setter Property="Fill" Value="{ThemeResource SystemControlForegroundBaseMediumBrush}" />
@@ -146,6 +160,7 @@ constexpr wchar_t kMarkup[] = LR"(
       <StackPanel x:Name="StatsPage" Spacing="12" Visibility="Collapsed" />
       <StackPanel x:Name="UpdatesPage" Spacing="12" Visibility="Collapsed" />
       <StackPanel x:Name="AboutPage" Spacing="12" Visibility="Collapsed" />
+      <StackPanel x:Name="LicensesPage" Spacing="12" Visibility="Collapsed" />
     </Grid>
   </ScrollViewer>
 </NavigationView>)";
@@ -242,7 +257,8 @@ SettingsWindow::SettingsWindow(const wchar_t* editFile) : XamlWindow(kSettingsCl
       if (auto header = item.try_as<NavigationViewItemHeader>()) header.Content(box_value(Tr(source)));
       else item.as<NavigationViewItem>().Content(box_value(Tr(source)));
     }
-    if (auto selected = pages.SelectedItem().try_as<NavigationViewItem>()) pages.Header(selected.Content());
+    if (auto show = showSubpage_) show();  // a copy, as it sets itself
+    else if (auto selected = pages.SelectedItem().try_as<NavigationViewItem>()) pages.Header(selected.Content());
   });
   // The pane as the Settings app of Windows 10 draws it: rows 48 high where the template fixes 40, and the
   // group names in the normal weight, not semibold. Template parts of the system's NavigationView.
@@ -261,18 +277,12 @@ SettingsWindow::SettingsWindow(const wchar_t* editFile) : XamlWindow(kSettingsCl
     });
   }
 
-  pages.SelectionChanged([this](NavigationView const& sender, NavigationViewSelectionChangedEventArgs const& args) {
-    auto item = args.SelectedItem().try_as<NavigationViewItem>();
-    if (!item) return;
-    StopKeyRecording();
-    hstring target = unbox_value<hstring>(item.Tag());
-    for (const UIElement& child : Find<Grid>(L"PageHost").Children()) {
-      auto page = child.as<StackPanel>();
-      page.Visibility(page.Name() == target ? Visibility::Visible : Visibility::Collapsed);
-    }
-    sender.Header(item.Content());
-    Find<ScrollViewer>(L"PageScroll").ChangeView(nullptr, Windows::Foundation::IReference<double>(0.0), nullptr, true);
-    if (target == L"StatsPage") LoadStats();
+  pages.SelectionChanged([this](auto&&, NavigationViewSelectionChangedEventArgs const& args) {
+    if (auto item = args.SelectedItem().try_as<NavigationViewItem>()) ShowPage(item);
+  });
+  // The pane's 關於 leads back from its sub pages too, where it is already selected.
+  pages.ItemInvoked([this](NavigationView const& sender, auto&&) {
+    if (auto item = sender.SelectedItem().try_as<NavigationViewItem>(); item && showSubpage_) ShowPage(item);
   });
 
   version_ = [] {
@@ -305,6 +315,19 @@ SettingsWindow::SettingsWindow(const wchar_t* editFile) : XamlWindow(kSettingsCl
 
 Style SettingsWindow::Resource(const wchar_t* key) const {
   return Find<NavigationView>(L"Pages").Resources().Lookup(box_value(key)).as<Style>();
+}
+
+void SettingsWindow::ShowPage(NavigationViewItem item) {
+  StopKeyRecording();
+  showSubpage_ = nullptr;
+  hstring target = unbox_value<hstring>(item.Tag());
+  for (const UIElement& child : Find<Grid>(L"PageHost").Children()) {
+    auto page = child.as<StackPanel>();
+    page.Visibility(page.Name() == target ? Visibility::Visible : Visibility::Collapsed);
+  }
+  Find<NavigationView>(L"Pages").Header(item.Content());
+  Find<ScrollViewer>(L"PageScroll").ChangeView(nullptr, Windows::Foundation::IReference<double>(0.0), nullptr, true);
+  if (target == L"StatsPage") LoadStats();
 }
 
 StackPanel SettingsWindow::BeginPage(const wchar_t* item) {
@@ -427,6 +450,7 @@ void SettingsWindow::OpenSetting(size_t index) {
   const Setting& setting = settings_[index];
   search_.IsSuggestionListOpen(false);
   Find<NavigationView>(L"Pages").SelectedItem(setting.item);
+  if (showSubpage_) ShowPage(setting.item);  // from 關於's own sub page, still selected
   // Once the page is laid out.
   Windows::System::DispatcherQueue::GetForCurrentThread().TryEnqueue(Windows::System::DispatcherQueuePriority::Low, [this, card = setting.card] {
     if (closed()) return;
@@ -830,6 +854,106 @@ void SettingsWindow::BuildGeneral() {
   Bind(juche, L"Juche", false);
 }
 
+// 自訂標點寬度: a button for each mark, on a character's box, filled for full-width and on the left half only for
+// half-width, as the mode badge draws 全半形. HalfWidthMarks has a bit per mark (kWidthMarks).
+void SettingsWindow::BindWidthMarks(StackPanel panel, ComboBox controlPunctuation) {
+  const int fallback = Settings::DefaultValue(ProjectKey::Setting::kHalfWidthMarks);
+  auto half = std::make_shared<int>(Read(L"HalfWidthMarks", fallback));
+  auto parts = std::make_shared<std::vector<std::function<void()>>>();
+  auto show = [parts] {
+    for (const auto& part : *parts) part();
+  };
+  // The other marks stay as saved, maybe by another window.
+  auto save = [half, show, fallback](int bits, bool toHalf) {
+    const int saved = Read(L"HalfWidthMarks", fallback);
+    *half = toHalf ? saved | bits : saved & ~bits;
+    Write(L"HalfWidthMarks", *half);
+    show();
+  };
+  auto addText = [this, parts](Panel parent, const char* source, const wchar_t* style) {
+    TextBlock text;
+    text.Style(StyleNamed(style));
+    text.TextWrapping(TextWrapping::Wrap);
+    parts->push_back([text, source] { text.Text(Tr(source)); });
+    parent.Children().Append(text);
+    return text;
+  };
+  const int count = static_cast<int>(std::size(kWidthMarks));
+  for (int first : {0, kPunctuationMarks}) {
+    const int last = first ? count : kPunctuationMarks, bits = (1 << last) - (1 << first);
+    StackPanel line;
+    line.Orientation(Orientation::Horizontal);
+    line.Spacing(12);
+    addText(line, first ? "符號" : "標點", L"Secondary").VerticalAlignment(VerticalAlignment::Center);
+    for (bool toHalf : {false, true}) {
+      HyperlinkButton all;
+      all.Click([save, bits, toHalf](auto&&, auto&&) { save(bits, toHalf); });
+      parts->push_back([all, half, bits, first, toHalf] {
+        hstring label = Tr(toHalf ? "全部半形" : "全部全形");
+        all.Content(box_value(label));
+        Automation::AutomationProperties::SetName(all, Tr(first ? "符號" : "標點") + L" " + label);
+        all.IsEnabled((*half & bits) != (toHalf ? bits : 0));
+      });
+      line.Children().Append(all);
+    }
+    panel.Children().Append(line);
+    VariableSizedWrapGrid boxes;
+    boxes.Orientation(Orientation::Horizontal);
+    boxes.ItemWidth(52);
+    boxes.ItemHeight(52);
+    if (first) boxes.MaximumRowsOrColumns(6);  // two lines, which the page's width would leave uneven
+    for (int i = first; i < last; i++) {
+      const char* const* mark = kWidthMarks[i];
+      const int cells = static_cast<int>(std::strlen(mark[1]));  // （） takes two boxes
+      const double width = 44 * cells;
+      Shapes::Rectangle fill;
+      fill.Style(Resource(L"MarkFill"));
+      TextBlock text;
+      text.HorizontalAlignment(HorizontalAlignment::Left);
+      text.VerticalAlignment(VerticalAlignment::Center);
+      text.TextAlignment(TextAlignment::Center);
+      Grid content;
+      content.Children().Append(fill);
+      content.Children().Append(text);
+      Button button;
+      button.Width(width);
+      button.Height(44);
+      button.Padding(ThicknessHelper::FromUniformLength(0));
+      button.BorderThickness(ThicknessHelper::FromUniformLength(0));
+      button.HorizontalAlignment(HorizontalAlignment::Left);
+      button.VerticalAlignment(VerticalAlignment::Top);
+      button.HorizontalContentAlignment(HorizontalAlignment::Stretch);
+      button.VerticalContentAlignment(VerticalAlignment::Stretch);
+      button.Content(content);
+      button.Click([half, save, i](auto&&, auto&&) { save(1 << i, !(*half >> i & 1)); });
+      VariableSizedWrapGrid::SetColumnSpan(button, cells);
+      parts->push_back([half, i, mark, width, fill, text, button] {
+        const bool isHalf = *half >> i & 1;
+        fill.Width(isHalf ? width / 2 : width);
+        text.Width(isHalf ? width / 2 : width);
+        text.Text(to_hstring(mark[isHalf]));
+        text.FontSize(isHalf ? 22 : 26);
+        hstring name = Tr(isHalf ? "%s：半形" : "%s：全形", std::wstring(Tr(mark[2])));
+        ToolTipService::SetToolTip(button, box_value(name));
+        Automation::AutomationProperties::SetName(button, name);
+      });
+      boxes.Children().Append(button);
+    }
+    panel.Children().Append(boxes);
+  }
+  addText(panel, "引號、書名號、頓號和刪節號沒有半形，一律是全形。", L"Secondary");
+  TextBlock control = addText(panel, "標點組合鍵是 Ctrl，所以 Shift+標點鍵仍直接打出半形的 < > ? : ! \"。", L"Secondary");
+  parts->push_back([control, controlPunctuation] {
+    control.Visibility(controlPunctuation.SelectedIndex() == 1 ? Visibility::Visible : Visibility::Collapsed);
+  });
+  controlPunctuation.SelectionChanged([show](auto&&, auto&&) { show(); });
+  Localize(show);
+  showDefaults_.push_back([half, show, fallback] {
+    *half = fallback;
+    show();
+  });
+}
+
 void SettingsWindow::BuildMode() {
   StackPanel page = BeginPage(L"ModeItem");
   Group(page, "切換語言");
@@ -849,8 +973,10 @@ void SettingsWindow::BuildMode() {
   Group(page, "標點符號");
   auto controlPunctuation = Combo({"Shift", "Ctrl"});
   AddCard(page, "標點組合鍵", "中文模式下搭配標點鍵輸入全形標點；選 Ctrl 時，Shift+標點鍵輸入半形", controlPunctuation);
-  auto halfWidthPunctuation = Toggle();
-  cards_[L"HalfWidthPunctuation"] = AddCard(page, "半形標點", nullptr, halfWidthPunctuation);
+  auto halfWidthPunctuation = Combo({"全形", "半形", "自訂"});
+  StackPanel widthMarks;
+  cards_[L"HalfWidthPunctuation"] = AddCard(page, "標點寬度", "中文模式的標點打成全形或半形；選「自訂」可逐個指定", halfWidthPunctuation);
+  Card widthMarksCard = cards_[L"HalfWidthMarks"] = AddCard(page, "自訂標點寬度", "點標點切換：底色填滿是全形，只填左半是半形", widthMarks);
   auto backslashKey = Toggle();
   cards_[L"BackslashKey"] = AddCard(page, "\\ 鍵輸入反斜線", nullptr, backslashKey);
   Group(page, "表情符號");
@@ -871,7 +997,11 @@ void SettingsWindow::BuildMode() {
   BindHotkey(simplifiedKey, kSimplifiedKeyValue, kSimplifiedModifiersValue, kDefaultSimplifiedVk, kDefaultSimplifiedMods, false);
   Bind(fullWidthToggle, L"FullWidthToggle");
   Bind(controlPunctuation, L"ControlPunctuation", 1);
-  Bind(halfWidthPunctuation, L"HalfWidthPunctuation", false);
+  Bind(halfWidthPunctuation, L"HalfWidthPunctuation", 0);
+  auto showWidthMarks = [halfWidthPunctuation, widthMarksCard] { widthMarksCard.Show(halfWidthPunctuation.SelectedIndex() == 2); };
+  halfWidthPunctuation.SelectionChanged([showWidthMarks](auto&&, auto&&) { showWidthMarks(); });
+  showWidthMarks();
+  BindWidthMarks(widthMarks, controlPunctuation);
   Bind(backslashKey, L"BackslashKey", false);
   Bind(emojiList, L"EmojiList", false);
   // 表情符號表's description names the key that opens it.
@@ -1212,10 +1342,10 @@ void SettingsWindow::BuildAbout() {
   version.Text(version_);
   version.IsTextSelectionEnabled(true);
   AddCard(page, "版本", nullptr, version);
-  Button openWelcome = TextButton("開啟");
+  Button openWelcome = TextButton("顯示");
   openWelcome.Click([](auto&&, auto&&) { OpenWelcome(); });
   AddCard(page, "歡迎視窗", nullptr, openWelcome);
-  Button openWhatsNew = TextButton("開啟");
+  Button openWhatsNew = TextButton("顯示");
   openWhatsNew.Click([](auto&&, auto&&) { OpenWhatsNew(); });
   AddCard(page, "更新摘要", nullptr, openWhatsNew);
   Button diagnostics = TextButton("自我診斷");
@@ -1230,7 +1360,10 @@ void SettingsWindow::BuildAbout() {
   AddCard(page, "GitHub", nullptr, link(L"KoukeNeko/Project-Key", L"https://github.com/KoukeNeko/Project-Key"));
   AddCard(page, "贊助 Project Key", nullptr, link(L"Buy Me a Coffee", L"https://buymeacoffee.com/doeshing"));
   AddCard(page, "隱私權政策", nullptr, link(L"PRIVACY.md", L"https://github.com/KoukeNeko/Project-Key/blob/main/PRIVACY.md"));
-  AddCard(page, "授權", nullptr, Text(L"MITNC-1.0"));
+  HyperlinkButton licenses;
+  licenses.Content(Text(L"MITNC-1.0"));
+  licenses.Click([this, licenses](auto&&, auto&&) { OpenLicenses(licenses); });
+  AddCard(page, "授權", "Project Key 與所用軟體、詞庫、模型的授權條文", licenses);
   AddCard(page, "引擎與詞庫", nullptr, link(L"McBopomofo", L"https://github.com/openvanilla/McBopomofo"));
   LoadContributors();
   Group(page, "重設");
@@ -1299,6 +1432,7 @@ void SettingsWindow::BindAvailability() {
     }
     card(L"FuzzySounds").Enable(chinese);
     card(L"HalfWidthPunctuation").Enable(chinese);
+    card(L"HalfWidthMarks").Enable(chinese);
     card(L"BackslashKey").Enable(chinese);
     card(L"CjkSpacing").Enable(chinese);
     card(L"ZhuyinReconversion").Enable(chinese);

@@ -95,7 +95,7 @@ Controller::Controller(Environment& environment, Client& client, bool personal)
 Controller::~Controller() { env_.refines->drop(refineGeneration_); }
 
 bool Controller::privateJapanese() const {
-  return JapaneseModeActive(env_) && env_.settings->flag(Setting::kJapanesePrivate);
+  return JapaneseModeChosen(env_) && env_.settings->flag(Setting::kJapanesePrivate);
 }
 
 void Controller::setPersonalEnabled(bool enabled) {
@@ -111,7 +111,6 @@ void Controller::setPersonalEnabled(bool enabled) {
     bool active = personal_ && !privateJapanese() && env_.settings->flag(Setting::kRememberChoices);
     auto choices = romanized() ? env_.pinyinUserChoices : env_.userChoices;
     composer_->setUserChoices(active ? choices : nullptr);
-    if (auto* kana = japaneseComposer()) kana->setLearning(active);
     if (composer_->isEmpty()) {
       composer_.reset();
       makeComposer();
@@ -153,13 +152,15 @@ void Controller::makeComposer() {
   japanese_ = japanese;
   dropMandarin();
   if (japanese_) {  // its lexicon's words by themselves: the other models are Mandarin's, but for the user
-    // model, whose kana readings never meet Zhuyin's.
+    // model and choices, whose kana readings never meet Zhuyin's.
     // On the layout's keys, which trackZhuyin keeps for Tab to make 中 of.
+    if (env_.userModel && !env_.japaneseUserModel) env_.japaneseUserModel = NewUserModel();
     composer_ = std::make_unique<JapaneseComposer>(env_.japanese, env_.lm, env_.japaneseBigram,
-                                                   spec_.rememberChoices && personal_ ? env_.userModel : nullptr,
+                                                   spec_.rememberChoices && personal_ ? env_.japaneseUserModel : nullptr,
                                                    japanese_, KeyboardLayout(spec_.keyboardLayout));
     japaneseComposer()->setTraditional(spec_.japaneseTraditional);
     if (env_.japaneseSentences) composer_->setSentenceModel(env_.japaneseSentences);
+    if (spec_.rememberChoices && personal_) composer_->setUserChoices(env_.userChoices);
     return;
   }
   composer_ = makeMandarin();
@@ -693,13 +694,19 @@ bool Controller::normalizeKey(KeyEvent& event) {
 
 bool Controller::handleKeyEvent(const KeyEvent& original) {
   if (!env_.lm) return false;  // no dictionary loaded, even the bundled one: the keys go to the app
-  if (lookup_ || (original.control && original.shift && !original.alt && !original.win &&
-                  (original.characters == ";" || original.characters == ":") && personal_ &&
-                  CurrentMode(env_) == InputMode::kChinese && composer_->isEmpty() &&
-                  !choosing_ && !env_.userPhrasesPath.empty())) {
+  const bool lookupShortcut = original.control && original.shift && !original.alt && !original.win &&
+                              (original.characters == ";" || original.characters == ":");
+  const bool lookupOpen = lookup_.has_value();
+  // Pressed again before anything is looked up, or with no phrases to look up, the shortcut is the key it is
+  // without the lookup: ： with Ctrl's punctuation.
+  if (lookupOpen && lookup_->empty() && lookupShortcut) {
+    endLookup();
+  } else if (lookupOpen || (lookupShortcut && personal_ && CurrentMode(env_) == InputMode::kChinese && composer_->isEmpty() &&
+                            !choosing_ && !env_.userPhrasesPath.empty())) {
     shiftAlone_ = false;
     dictation_.interrupt();
-    return lookupKey(original);
+    const bool handled = lookupKey(original);
+    if (handled || lookupOpen) return handled;
   }
   settleBeforeKey(original);
   KeyEvent event = original;

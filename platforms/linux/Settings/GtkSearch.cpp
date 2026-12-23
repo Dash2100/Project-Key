@@ -81,6 +81,7 @@ void OpenSetting(Search* search, GtkListBoxRow* result) {
   for (int i = 0; auto* row = gtk_list_box_get_row_at_index(search->pages, i); i++) {
     if (g_str_equal(g_object_get_data(G_OBJECT(row), "page"), setting.page)) gtk_list_box_select_row(search->pages, row);
   }
+  ShowSettings(setting.row);
   // Once the page is laid out.
   g_idle_add_full(G_PRIORITY_LOW, +[](gpointer data) -> gboolean {
     auto* row = GTK_WIDGET(data);

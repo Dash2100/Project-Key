@@ -51,11 +51,15 @@ void ClearPinyinChoices(Environment& env) {
   }
 }
 
+void ClearRecentChoices(Environment& env) {
+  for (const auto& model : {env.userModel, env.japaneseUserModel}) if (model) *model = *NewUserModel();
+}
+
 void ClearChoices(Environment& env, bool clearStats) {
   env.refines->cancelAndWait();
   // All data was deleted, with counts not saved yet. Clearing only the choices leaves the counts.
   if (clearStats && env.typingStats && env.typingStats->missing()) env.typingStats.reset();
-  if (env.userModel) *env.userModel = *NewUserModel();
+  ClearRecentChoices(env);
   if (env.userChoices) {
     env.userChoices->clear();
     env.userChoicesDirty = true;
@@ -168,8 +172,8 @@ std::optional<FileVersion> FileStamp(const std::string& utf8Path) {
 
 void ReloadLearning(Environment& env) {
   RefineCoordinator* refines = env.refines.get();
-  if (ReloadLearningFile(env.userChoices, env.userChoicesPath, env.userChoicesStamp, env.userChoicesDirty, refines) && env.userModel) {
-    *env.userModel = *NewUserModel();  // it may hold a deleted choice too
+  if (ReloadLearningFile(env.userChoices, env.userChoicesPath, env.userChoicesStamp, env.userChoicesDirty, refines)) {
+    ClearRecentChoices(env);
   }
   if (ReloadLearningFile(env.pinyinUserChoices, PinyinUserChoicesPath(env), env.pinyinUserChoicesStamp, env.pinyinUserChoicesDirty, refines) &&
       env.pinyinUserModel) {

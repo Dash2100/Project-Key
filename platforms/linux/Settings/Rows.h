@@ -5,6 +5,7 @@
 // write through Fcitx5's controller on D-Bus.
 #pragma once
 
+#include "common/LearningFile.h"
 #include "common/PhraseHeader.h"
 #include <algorithm>
 #include <cctype>
@@ -33,6 +34,9 @@ namespace ProjectKey::SettingsRows {
 
 using ProjectKey::kCustomSelectionKeys;  // the settings windows name and check 自訂選字鍵 as the engine does
 using ProjectKey::SelectionKeysError;
+using ProjectKey::kDefaultHalfWidthMarks;
+using ProjectKey::kPunctuationMarks;
+using ProjectKey::kWidthMarks;
 
 constexpr char kFcitx[] = "org.fcitx.Fcitx5";
 constexpr char kConfig[] = "fcitx://config/addon/projectkey";
@@ -42,6 +46,7 @@ constexpr char kReleases[] = "https://api.github.com/repos/KoukeNeko/Project-Key
 constexpr char kAllReleases[] = "https://api.github.com/repos/KoukeNeko/Project-Key/releases?per_page=100";
 constexpr char kSponsorUrl[] = "https://buymeacoffee.com/doeshing";
 constexpr char kPrivacyUrl[] = "https://github.com/KoukeNeko/Project-Key/blob/main/PRIVACY.md";
+constexpr char kNoticesUrl[] = "https://github.com/KoukeNeko/Project-Key/blob/main/THIRD_PARTY_NOTICES.md";
 constexpr char kRepository[] = "https://github.com/KoukeNeko/Project-Key";
 constexpr char kReleasesPage[] = "https://github.com/KoukeNeko/Project-Key/releases";
 
@@ -1015,12 +1020,12 @@ inline WhatsNewDigest BuildWhatsNewDigest(const std::vector<ChangelogRelease>& r
 constexpr char kRestoreTitle[] = "恢復原廠設定？";
 constexpr char kRestoreBody[] = "設定將改回預設值。「一併刪除資料」另刪除自訂詞、排除詞、選字紀錄與打字統計，無法復原；下載的選字模型保留。";
 
-// 一併刪除資料's files: the user's words, 日's too, and personal.txt. False when one could not be removed.
+// 一併刪除資料's files: the user's words, choices and statistics. False when one could not be removed.
 inline bool RemoveUserData() {
   std::filesystem::path data = UserData();
   if (data.empty()) return true;
   bool removed = true;
-  for (const char* name : {"phrases.txt", "exclude-phrases.txt", "japanese-phrases.txt", "japanese-exclude-phrases.txt", "personal.txt", "choices.txt", "typing-stats.txt"}) {
+  for (const char* name : LearningFile::kLearningFiles) {
     std::error_code error;
     std::filesystem::remove(data / name, error);  // false, without an error, when it is not there
     if (error) removed = false;
@@ -1078,6 +1083,7 @@ struct Row {
     kMicrophone,  // 麥克風: a kChoice of the microphones there are (MicrophoneChoice)
     kThemeColor,  // a swatch for each of values, then the color CustomThemeColor keeps (ThemeSwatches)
     kSelectionKeys,  // 自訂選字鍵's field: saved once SelectionKeysError finds nothing wrong, which it shows otherwise
+    kWidthMarks,     // 自訂標點寬度: a button for each of ProjectKey::kWidthMarks
   } kind;
   const char* key;  // empty for kLearningRecords, kShowFolder, kRestore and kHeading; the file's name for kEditPhrases
   const char* title;
@@ -1095,6 +1101,18 @@ struct Row {
     return heading;
   }
 };
+
+// 自訂標點寬度's groups: the title and the marks from first up to last. 符號's bits are the setting's default.
+struct MarkGroup {
+  const char* title;
+  int first, last;
+  int bits() const { return (1 << last) - (1 << first); }
+};
+inline constexpr MarkGroup kMarkGroups[] = {{"標點", 0, kPunctuationMarks},
+                                            {"符號", kPunctuationMarks, static_cast<int>(std::size(kWidthMarks))}};
+// Under them; the second only with 標點組合鍵 at Ctrl.
+inline constexpr char kFullWidthOnlyNote[] = "引號、書名號、頓號和刪節號沒有半形，一律是全形。";
+inline constexpr char kControlPunctuationNote[] = "標點組合鍵是 Ctrl，所以 Shift+標點鍵仍直接打出半形的 < > ? : ! \"。";
 
 // 麥克風's row as the kChoice it is shown as: 跟隨系統, saved as empty, then the microphones by name
 // (Microphone::Names), and the saved one too while it is unplugged. Kept as long as the windows that
@@ -1139,7 +1157,7 @@ inline const std::vector<const char*> kZhuyinLayouts = {"大千", "倚天", "許
 template <class Value>
 bool RowEnabled(const Row& row, Value value);
 
-// Whether a kToggle or kChoice row shows. Only hide subordinate switches, keeping the parent and layout selectors
+// Whether a kToggle, kChoice or kWidthMarks row shows. Only hide subordinate switches, keeping the parent and layout selectors
 // reachable, and the speech model choice while there is nothing to choose between.
 template <class Value>
 bool ShowRow(const Row& row, Value value) {
@@ -1149,6 +1167,7 @@ bool ShowRow(const Row& row, Value value) {
     return !method.empty() && method != "關閉";
   }
   if (key == "CapsLockToggle") return value("EnglishMode") == "True";
+  if (key == "HalfWidthMarks") return value("HalfWidthPunctuation") == "自訂";
   if (key == "EnglishPhraseFirst") return value("ZhuyinToEnglish") == "True" || !RowEnabled(Row{Row::kToggle, "ZhuyinToEnglish", ""}, value);
   if (key == "AutomaticSpeech" || key == "SpeechChinese" || key == "SpeechEnglish" || key == "SpeechJapanese") return BothSpeechModels();
   return true;
@@ -1210,7 +1229,7 @@ bool RowEnabled(const Row& row, Value value) {
   if (key == "BoBan") return hasZhuyin;
   if (key == "SpaceAction" || key == "ZhuyinReconversion") return zhuyinSentence;
   if (key == "OmitTones") return canOmitTones;
-  if (key == "FuzzySounds" || key == "HalfWidthPunctuation" || key == "BackslashKey" || key == "CjkSpacing") return chinese;
+  if (key == "FuzzySounds" || key == "HalfWidthPunctuation" || key == "HalfWidthMarks" || key == "BackslashKey" || key == "CjkSpacing") return chinese;
   if (key == "Abbreviated" || key == "MixedInput") return chineseSentence;
   if (key == "KeypadPicks") return canPickByKeypad;
   if (key == kCustomSelectionKeys) return value("SelectionKeys") == "自訂";
@@ -1408,7 +1427,8 @@ inline const std::vector<Group>& Groups() {
            {Row::kToggle, "FullWidthToggle", "Shift+Space 切換全形", "全形時英數與符號打成全形"},
            {Row::kHeading, "", "標點符號"},
            {Row::kChoice, "ControlPunctuation", "標點組合鍵", "中文模式下搭配標點鍵輸入全形標點；選 Ctrl 時，Shift+標點鍵輸入半形", {"Shift", "Ctrl"}},
-           {Row::kToggle, "HalfWidthPunctuation", "半形標點"},
+           {Row::kChoice, "HalfWidthPunctuation", "標點寬度", "中文模式的標點打成全形或半形；選「自訂」可逐個指定", {"全形", "半形", "自訂"}},
+           {Row::kWidthMarks, "HalfWidthMarks", "自訂標點寬度", "點標點切換：底色填滿是全形，只填左半是半形"},
            {Row::kToggle, "BackslashKey", "\\ 鍵輸入反斜線"},
            {Row::kHeading, "", "表情符號"},
            {Row::kToggle, "EmojiList", "表情符號表"},

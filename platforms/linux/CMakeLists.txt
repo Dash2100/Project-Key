@@ -115,6 +115,8 @@ endforeach()
 add_library(projectkey MODULE Sources/ProjectKey.cpp Sources/Panel.cpp Sources/X11Screen.cpp Sources/GnomeScreen.cpp Sources/WaylandScreen.cpp
   ${WAYLAND_PROTOCOL_SOURCES})
 target_include_directories(projectkey PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+# A setting Config lacks stops the build: ConfigSettings::stored has a case for each.
+set_source_files_properties(Sources/ProjectKey.cpp PROPERTIES COMPILE_OPTIONS -Werror=switch)
 target_link_libraries(projectkey PRIVATE engine Fcitx5::Core Fcitx5::Utils Fcitx5::Module::DBus Fcitx5::Module::Wayland Fcitx5::Module::Notifications
   PkgConfig::PANEL)
 if(Fcitx5Core_VERSION VERSION_GREATER_EQUAL 5.1.11)
@@ -209,6 +211,8 @@ install(FILES "${CMAKE_CURRENT_BINARY_DIR}/projectkey-addon.conf" RENAME project
 install(FILES projectkey.conf DESTINATION "${FCITX_INSTALL_PKGDATADIR}/inputmethod")
 install(FILES "${MCBOPOMOFO}/Source/Data/data.txt" DESTINATION "${DATA_DIR}")
 install(FILES "${MCBOPOMOFO}/LICENSE.txt" RENAME McBopomofo-LICENSE.txt DESTINATION "${DATA_DIR}")
+# The notices of what is linked in, as their licenses ask.
+install(FILES ../../THIRD_PARTY_NOTICES.md DESTINATION "${DATA_DIR}")
 # The emoji, and the license of their annotations (tools/emoji/build-emoji.py).
 install(FILES ../../core/data/emoji.txt ../../core/data/EMOJI-NOTICE.txt DESTINATION "${DATA_DIR}")
 # The English words typed among Zhuyin, and their license (tools/english-words/build-english-words.py).
@@ -220,7 +224,7 @@ if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../core/data/contributors")
   message("no core/data/contributors: building without the contributor list (run tools/fetch-contributors.py)")
 endif()
 install(DIRECTORY ../../core/data/mixed-words DESTINATION "${DATA_DIR}")
-install(FILES ../../core/data/TSCharacters.txt ../../core/data/OPENCC-LICENSE.txt ../../core/data/changelog.json DESTINATION "${DATA_DIR}")
+install(FILES ../../core/data/TSCharacters.txt ../../core/data/OPENCC-LICENSE.txt ../../core/data/changelog.json ../../core/data/licenses.json DESTINATION "${DATA_DIR}")
 # From tools/bigram-trainer when it was run: the dictionary with the words McBopomofo
 # lacks (it replaces McBopomofo's) and the context ranking models.
 # REQUIRE_MODELS stops the build without them, as releases need them; models-version.txt is
