@@ -1008,16 +1008,19 @@ class ClientAdapter : public ProjectKey::Client {
                              SharedEnvironment().settings->flag(ProjectKey::Setting::kInputWindow);
     const bool waitForLayout = opening && panelCaret_ == 0 &&
                                (placeholder || !SharedEnvironment().settings->flag(ProjectKey::Setting::kTypingCandidates));
-    // VS Code's terminal can move its hidden text field during every keyDown.
-    // Update the content immediately at the last confirmed placeholder position.
+    // VS Code's terminal can move its hidden text field during every keyDown, and in Teams and LINE the
+    // list jumped to the screen's corner at index zero (#163). Update the content immediately at the
+    // last confirmed position.
+    const bool choosing = markedLength_ && panelCaret_ == 0 && !panel.rows.empty() && panel.selectedRow >= 0;
+    const bool settled = !opening && (placeholder || choosing) && UsableLineRect(lastLine_);
     NSRect line;
-    if (placeholder && !opening && UsableLineRect(lastLine_)) {
+    if (settled) {
       line = lastLine_;
-      textSize = PKCandidatePanel.proof.content.textSize;
+      textSize = (PKCandidatePanel.proof.visible ? PKCandidatePanel.proof : PKCandidatePanel.shared).content.textSize;
     } else {
       line = waitForLayout ? NSZeroRect : lineRect(&textSize);
     }
-    confirmLayout_ = waitForLayout || placeholder;
+    confirmLayout_ = waitForLayout || placeholder || settled;
     // Electron/Qt apps (e.g. LINE) may finish laying out the marked text only after keyDown returns.
     // Coalesce rapid edits and never move another client's shared windows.
     NSUInteger revision = ++revision_;
