@@ -1107,7 +1107,7 @@ inline bool ConsumeClearAllToken(const std::string& token, const std::filesystem
   char stored[kClearAllTokenHexLen + 1];
   size_t total = 0;
   while (total < sizeof(stored)) {
-    ssize_t n = ::read(fd, stored + total, sizeof(stored) - total);
+    ssize_t n = ::read(fd, stored + total, sizeof(stored) - total);  // flawfinder: ignore, never past stored
     if (n < 0) {
       ::close(fd);
       return false;

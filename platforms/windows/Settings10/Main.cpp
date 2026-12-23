@@ -430,16 +430,22 @@ void SettingsWindow::ShowFound() {
   found_.clear();
   auto listed = single_threaded_observable_vector<IInspectable>();
   std::string query = to_string(search_.Text());
+  // Not those their pages leave out for now: an exact match among them would leave out the near ones.
+  std::vector<size_t> shown;
   std::string lines;
-  for (const Setting& setting : settings_) lines += SettingLine(setting.texts);
-  for (size_t line : FindSettings(query, lines)) {
-    const Setting& setting = settings_[line];
-    // Not one its page leaves out for now.
+  const auto host = Find<Grid>(L"PageHost");
+  for (size_t i = 0; i < settings_.size(); i++) {
+    const Setting& setting = settings_[i];
     bool offered = setting.item.Visibility() == Visibility::Visible;
-    for (FrameworkElement at = setting.card.grid; offered && at && at.Parent() != Find<Grid>(L"PageHost"); at = at.Parent().try_as<FrameworkElement>())
+    for (FrameworkElement at = setting.card.grid; offered && at && at.Parent() != host; at = at.Parent().try_as<FrameworkElement>())
       offered = at.Visibility() == Visibility::Visible;
     if (!offered) continue;
-    found_.emplace_back(Tr(setting.title) + L"\n" + unbox_value<hstring>(setting.item.Content()), line);
+    shown.push_back(i);
+    lines += SettingLine(setting.texts);
+  }
+  for (size_t line : FindSettings(query, lines)) {
+    const Setting& setting = settings_[shown[line]];
+    found_.emplace_back(Tr(setting.title) + L"\n" + unbox_value<hstring>(setting.item.Content()), shown[line]);
     listed.Append(box_value(found_.back().first));
   }
   if (found_.empty() && query.find_first_not_of(' ') != query.npos) listed.Append(box_value(Tr("沒有符合的設定")));
@@ -458,12 +464,13 @@ void SettingsWindow::OpenSetting(size_t index) {
     if (auto control = Input::FocusManager::FindFirstFocusableElement(card.grid).try_as<Control>()) control.Focus(FocusState::Keyboard);
     LeaveEdit();
     // A disabled setting takes no focus.
-    card.header.Foreground(SolidColorBrush(Windows::UI::ViewManagement::UISettings().GetColorValue(Windows::UI::ViewManagement::UIColorType::Accent)));
+    SolidColorBrush mark(Windows::UI::ViewManagement::UISettings().GetColorValue(Windows::UI::ViewManagement::UIColorType::Accent));
+    card.header.Foreground(mark);
     DispatcherTimer timer;
     timer.Interval(std::chrono::milliseconds(1500));
-    timer.Tick([card](const IInspectable& sender, auto&&) {
+    timer.Tick([card, mark](const IInspectable& sender, auto&&) {
       sender.as<DispatcherTimer>().Stop();
-      card.header.ClearValue(TextBlock::ForegroundProperty());
+      if (card.header.Foreground() == mark) card.header.ClearValue(TextBlock::ForegroundProperty());  // not one opened again since
     });
     timer.Start();
   });
