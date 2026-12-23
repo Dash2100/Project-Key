@@ -79,20 +79,32 @@ struct LicenseRow<Label: View>: View {
   }
 }
 
+// Goes back from a sub page to the one it was opened from.
+struct LicenseBackButton: View {
+  @AppStorage("InterfaceLanguage") private var interfaceLanguage = 0
+  let page: LicensePage
+  let open: (LicensePage?) -> Void  // nil goes back to 關於
+
+  var body: some View {
+    Button { open(page == .list ? nil : .list) } label: {
+      Label(interfaceText(page == .list ? "關於" : "授權", interfaceLanguage), systemImage: "chevron.left")
+    }
+    .help(interfaceText("返回", interfaceLanguage))
+  }
+}
+
 // The sections of the settings form while a sub page is open.
 struct LicensesForm: View {
   @AppStorage("InterfaceLanguage") private var interfaceLanguage = 0
   private func ui(_ source: String) -> String { interfaceText(source, interfaceLanguage) }
   let page: LicensePage
-  let open: (LicensePage?) -> Void  // nil goes back to 關於
+  let open: (LicensePage?) -> Void
 
   var body: some View {
-    // In the page, not the toolbar: before macOS 14 the window does not take SwiftUI's.
-    Button { open(page == .list ? nil : .list) } label: {
-      Label(ui(page == .list ? "關於" : "授權"), systemImage: "chevron.left")
+    // Before macOS 14 the window does not take SwiftUI's toolbar, so the button is in the page.
+    if #unavailable(macOS 14) {
+      LicenseBackButton(page: page, open: open).buttonStyle(.link)
     }
-    .buttonStyle(.link)
-    .accessibilityHint(ui("返回"))
     switch page {
     case .list: list
     case .item(let item): details(item)
@@ -190,7 +202,7 @@ struct LicensesForm: View {
   }
 }
 
-// A license's text, as the file has it line for line.
+// A license's text, as the file has it line for line: a row that opens it, and the text in a row of its own.
 private struct LicenseTextRow: View {
   @AppStorage("InterfaceLanguage") private var interfaceLanguage = 0
   let title: String
@@ -199,23 +211,33 @@ private struct LicenseTextRow: View {
   @State private var copied = "複製"
 
   var body: some View {
-    DisclosureGroup(isExpanded: $expanded) {
-      HStack(alignment: .top, spacing: 12) {
-        Text(verbatim: text)
-          .font(.system(.caption, design: .monospaced))
-          .textSelection(.enabled)
-          .fixedSize(horizontal: false, vertical: true)
-          .frame(maxWidth: .infinity, alignment: .leading)
-        Button(interfaceText(copied, interfaceLanguage)) {
-          NSPasteboard.general.clearContents()
-          copied = NSPasteboard.general.setString(text, forType: .string) ? "已複製" : "無法複製"
+    HStack(spacing: 12) {
+      Button { expanded.toggle() } label: {
+        HStack(spacing: 8) {
+          Image(systemName: "chevron.right")
+            .font(.caption.bold())
+            .rotationEffect(.degrees(expanded ? 90 : 0))
+            .accessibilityHidden(true)
+          Text(title)
         }
-        .accessibilityHint(title)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
       }
-      .padding(.bottom, 6)
-    } label: {
-      Text(title)
+      .buttonStyle(.plain)
+      .accessibilityValue(interfaceText(expanded ? "已展開" : "已收合", interfaceLanguage))
+      Button(interfaceText(copied, interfaceLanguage)) {
+        NSPasteboard.general.clearContents()
+        copied = NSPasteboard.general.setString(text, forType: .string) ? "已複製" : "無法複製"
+      }
+      .controlSize(.small)
+      .accessibilityHint(title)
     }
-    .disclosureGroupStyle(ReleaseDisclosureStyle())
+    if expanded {
+      Text(verbatim: text)
+        .font(.system(.caption, design: .monospaced))
+        .textSelection(.enabled)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
   }
 }

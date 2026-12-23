@@ -933,10 +933,7 @@ struct SettingsForm: View {
       ScrollViewReader { rows in
         Form {
           if let licenses {
-            LicensesForm(page: licenses) { next in
-              if next == nil { licenseLeft = "授權" } else if case .item(let item) = licenses { licenseLeft = item.name } else { licenseLeft = nil }
-              self.licenses = next
-            }
+            LicensesForm(page: licenses, open: openLicenses)
           } else {
             pageContent(page)
           }
@@ -958,6 +955,11 @@ struct SettingsForm: View {
           }
       }
       .navigationTitle(detailTitle)
+      .toolbar {
+        if let licenses {
+          ToolbarItem(placement: .navigation) { LicenseBackButton(page: licenses, open: openLicenses) }
+        }
+      }
     }
     .frame(width: min(940, (NSScreen.main?.visibleFrame.width ?? 972) - 32),
            height: min(740, (NSScreen.main?.visibleFrame.height ?? 788) - 48))
@@ -973,6 +975,11 @@ struct SettingsForm: View {
         await qwen.check()
       }
     }
+  }
+
+  private func openLicenses(_ next: LicensePage?) {
+    if next == nil { licenseLeft = "授權" } else if case .item(let item) = licenses { licenseLeft = item.name } else { licenseLeft = nil }
+    licenses = next
   }
 
   private var detailTitle: String {
