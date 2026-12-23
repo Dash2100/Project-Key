@@ -226,12 +226,10 @@ void ApplyAppearance(HWND hwnd, int material, bool light, DWM_WINDOW_CORNER_PREF
 
 // What a window fills its client area with: the background, a tint of it over
 // Acrylic, or nothing over Mica. The system backdrop's Acrylic has a tint of its own;
-// Windows 10's shows the window behind as is, so it takes a heavier one.
-D2D1_COLOR_F Fill(int material, bool light) {
+// Windows 10's shows the window behind as is, so it takes the heavy one.
+D2D1_COLOR_F Fill(int material, bool light, float acrylicTint = HasSystemBackdrops() ? kAcrylicTint : kHeavyAcrylicTint) {
   uint32_t background = PaletteOf(light).background;
-  return material == 0   ? Color(background)
-         : material == 1 ? Color(background, HasSystemBackdrops() ? kAcrylicTint : kAccentAcrylicTint)
-                         : D2D1::ColorF(0, 0, 0, 0);
+  return material == 0 ? Color(background) : material == 1 ? Color(background, acrylicTint) : D2D1::ColorF(0, 0, 0, 0);
 }
 
 // A muted or accent color for text and marks, halfway to the text color over Acrylic, where it
@@ -1425,7 +1423,7 @@ void ModeBadge::drawMode(ID2D1RenderTarget* target, float width, wchar_t glyph, 
   SelectObject(dc, old);
   DeleteDC(dc);
 
-  uint32_t themeRgb = Legible(BadgeColorRgb(light_), material_, light_);
+  uint32_t themeRgb = BadgeColorRgb(light_);
   uint8_t tr = static_cast<uint8_t>((themeRgb >> 16) & 0xff);
   uint8_t tg = static_cast<uint8_t>((themeRgb >> 8) & 0xff);
   uint8_t tb = static_cast<uint8_t>(themeRgb & 0xff);
@@ -1507,7 +1505,7 @@ void ModeBadge::paint() {
   target_->SetDpi(96 * scale_, 96 * scale_);
   target_->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
   target_->BeginDraw();
-  target_->Clear(Fill(material_, light_));
+  target_->Clear(Fill(material_, light_, kHeavyAcrylicTint));  // small and brief: its theme color, pure, must read
   float width = client.right / scale_;
   if (std::optional<ModeGlyph> mode = !dictating_ ? ParseModeLabel(label_) : std::nullopt) {
     drawMode(target_.Get(), width, Widen(mode->glyph).front(), mode->fill, nullptr);
