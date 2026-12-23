@@ -2816,6 +2816,91 @@ int main(int argc, char** argv) {
       assert(app.marked == first);
       EscapeAll(input, app);
     }
+    {
+      // So is it after a restart (#201), read back from choices.txt.
+      std::filesystem::path folder = TestRoot() / "ControllerTest-japanese-choices";
+      std::filesystem::create_directories(folder);
+      auto start = [&] {
+        auto started = std::make_unique<Environment>(env);
+        started->userModel = ProjectKey::NewUserModel();
+        started->pinyinUserModel.reset();
+        started->pinyinUserChoices.reset();
+        started->userChoices = std::make_shared<ProjectKey::UserChoices>();
+        started->userChoicesPath = (folder / "choices.txt").string();
+        started->userChoicesStamp.reset();
+        started->userChoicesSaved = {};
+        assert(started->userChoices->load(started->userChoicesPath));
+        return started;
+      };
+      auto pickIn = [&](Controller& session, const std::string& keys, const std::string& word) {
+        Type(session, keys + " ");
+        auto at = std::find(session.candidates().begin(), session.candidates().end(), word);
+        assert(at != session.candidates().end());
+        session.choose(static_cast<int>(at - session.candidates().begin()));
+        session.handleKey(Special(ProjectKey::Key::kReturn));
+        session.deactivate();
+        assert(std::exchange(client.committed, "") == word);
+      };
+      auto typedIn = [&](Controller& session, const std::string& keys) {
+        Type(session, keys);
+        session.handleKey(Special(ProjectKey::Key::kReturn));
+        return std::exchange(client.committed, "");
+      };
+      // Private, it is not learned.
+      settings.set(Setting::kJapanesePrivate, 1);
+      {
+        auto session = start();
+        Controller first(*session, client);
+        pickIn(first, "hashi", "端");
+        assert(session->userChoices->empty());
+      }
+      settings.remove(Setting::kJapanesePrivate);
+      {
+        auto session = start();
+        Controller first(*session, client);
+        assert(typedIn(first, "hashi") == "橋");
+        pickIn(first, "hashi", "端");
+      }
+      auto records = LearningRecords::Choices(folder);
+      assert(records.size() == 1 && records[0].word == "端" && records[0].reading == "は-し" && !records[0].pinyin && !records[0].newWord);
+      {
+        auto session = start();
+        Controller again(*session, client);
+        assert(typedIn(again, "hashi") == "端" && typedIn(again, "hashiwowataru") == "端を渡る");
+        assert(typedIn(again, "sonohashi") == "その橋");  // after another word, not picked there
+        Type(again, "hashi ");  // Space opens its list on the word shown, which Return keeps
+        assert(again.handleKey(Special(ProjectKey::Key::kReturn)) && client.marked == "端");
+        assert(typedIn(again, "") == "端");
+        // Neither used nor taught where the app, 日文隱私模式 or 記住選過的字 says so.
+        again.setPersonalEnabled(false);
+        assert(typedIn(again, "hashi") == "橋");
+        again.setPersonalEnabled(true);
+        for (auto [setting, value] : {std::pair{Setting::kJapanesePrivate, 1}, std::pair{Setting::kRememberChoices, 0}}) {
+          settings.set(setting, value);
+          assert(typedIn(again, "hashi") == "橋");
+          settings.remove(setting);
+          assert(typedIn(again, "hashi") == "端");
+        }
+        pickIn(again, "hashi", "橋");  // the dictionary's first again
+      }
+      {
+        auto session = start();
+        Controller again(*session, client);
+        assert(session->userChoices->size() == 1 && typedIn(again, "hashi") == "橋");
+        // Alt+Backspace forgets a pick, here and in the file.
+        pickIn(again, "hashi", "箸");
+        Type(again, "hashi ");
+        assert(client.marked == "箸");
+        KeyEvent forget = Special(ProjectKey::Key::kBackspace);
+        forget.alt = true;
+        assert(again.handleKey(forget) && client.marked == "橋" && LearningRecords::Choices(folder).empty());
+        EscapeAll(again, client);
+        // The settings window's deletion is read by the next composition.
+        pickIn(again, "hashi", "箸");
+        assert(LearningRecords::ForgetChoices(folder, LearningRecords::Choices(folder)));
+        assert(typedIn(again, "hashi") == "橋");
+      }
+    }
     // F6 to F10 turn the whole composition into hiragana, katakana, half-width katakana, or the letters
     // typed, full- and half-width; Return sends that, Escape goes back to the words.
     auto converted = [&](const std::string& keys, ProjectKey::Key key) {

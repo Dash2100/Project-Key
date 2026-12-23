@@ -99,7 +99,9 @@ void GridComposer::learnChoice(size_t start, size_t length, const std::string& r
   if (userModel_) {
     userModel_->observe(LatticeDecoder::UserKey(previousReading, previousValue, reading), value, LatticeDecoder::Now());
   }
-  if (userChoices_) {
+  if (userChoices_ && lm_->isJapanese()) {
+    userChoices_->observeKana(previousValue, reading, value);
+  } else if (userChoices_) {
     const auto& readings = grid_.readings();
     std::string nextSyl = (start + length < readings.size()) ? readings[start + length] : "";
     userChoices_->observe(hanContext, nextSyl, reading, value, displaced);

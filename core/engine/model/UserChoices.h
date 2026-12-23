@@ -52,6 +52,13 @@ class UserChoices {
   void observe(const std::string& hanBefore, const std::string& nextSyllable, const std::string& reading,
                const std::string& chosenWord, const std::string& displacedWord = "", int64_t day = Today());
 
+  // 日: records the word picked for a kana reading after the word `previous` (empty at the start), over any other
+  // word picked there. kanaChoice gives it back to be used as it is: the word classes and the sentence model
+  // outweigh what boost() adds.
+  void observeKana(const std::string& previous, const std::string& reading, const std::string& word,
+                   int64_t day = Today());
+  std::string kanaChoice(const std::string& previous, const std::string& reading, int64_t day = Today()) const;
+
   // Automatically learns a 2-4 Han character phrase assembled from consecutive single-char
   // corrections when it contains no function words and does not shadow a strong dictionary word.
   bool learnNewWord(const std::string& reading, const std::string& word, bool shadowsStrongDictionaryWord = false,

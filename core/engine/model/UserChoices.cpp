@@ -37,6 +37,7 @@ constexpr double kGlobalWeightFactor = 0.5;
 constexpr double kSingleCharContextDelta = 1.0;
 constexpr double kMultiCharContextDelta = 1.2;
 constexpr double kNewWordInitialWeight = 1.5;
+constexpr const char* kKanaKey = "ja:";  // before the previous word, in the contexts of 日's picks
 constexpr size_t kMinNewWordChars = 2;
 constexpr size_t kMaxNewWordChars = 4;
 
@@ -252,6 +253,33 @@ void UserChoices::observe(const std::string& hanBefore, const std::string& nextS
   }
   prune(day);
   version_++;
+}
+
+void UserChoices::observeKana(const std::string& previous, const std::string& reading, const std::string& word,
+                              int64_t day) {
+  if (reading.empty() || word.empty() || reading[0] == '_') return;
+  const std::string context = kKanaKey + previous;
+  if (std::erase_if(entries_, [&](const auto& kv) {
+        return kv.second.contextKey == context && kv.second.reading == reading && kv.second.word != word;
+      })) {
+    rebuildNewWordsIndex();
+  }
+  upsert(context, reading, word, kMultiCharContextDelta, day);
+  prune(day);
+  version_++;
+}
+
+std::string UserChoices::kanaChoice(const std::string& previous, const std::string& reading, int64_t day) const {
+  auto bucket = wordsByReading_.find(reading);
+  if (bucket == wordsByReading_.end()) return {};
+  const std::string context = kKanaKey + previous;
+  const Entry* latest = nullptr;  // merge() can leave two
+  for (const std::string& key : bucket->second) {
+    auto it = entries_.find(key);
+    if (it == entries_.end() || it->second.contextKey != context || DecayedWeight(it->second, day) < kMinWeight) continue;
+    if (!latest || it->second.day >= latest->day) latest = &it->second;
+  }
+  return latest ? latest->word : std::string{};
 }
 
 bool UserChoices::learnNewWord(const std::string& reading, const std::string& word, bool shadowsStrongDictionaryWord,

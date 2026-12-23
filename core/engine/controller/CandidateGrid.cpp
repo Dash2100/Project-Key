@@ -685,6 +685,10 @@ void Controller::forgetSelectedLearned() {
     client_.beep();
     return;
   }
+  if (japanese_ && env_.userModel) {  // it holds the pick too, and would type it again
+    *env_.userModel = *NewUserModel();
+    composer_->setUserChoices(env_.userChoices);
+  }
   if (!isRoman && romanized()) env_.pinyinUserChoicesDirty = true;
   else env_.userChoicesDirty = true;
   SaveUserChoices(env_, /*force=*/true);
