@@ -759,6 +759,7 @@ struct WhatsNewForm: View {
             }
             .frame(maxHeight: 210)
           }
+          .padding(.bottom, 10)
         } label: {
           HStack(spacing: 8) {
             Text(ui("查看完整修正與改進")).font(.system(size: 13, weight: .medium))
@@ -769,7 +770,7 @@ struct WhatsNewForm: View {
               .font(.system(size: 11.5)).foregroundStyle(.secondary)
           }
         }
-        .padding(.horizontal, 14).padding(.vertical, 10)
+        .disclosureGroupStyle(ReleaseDisclosureStyle(inset: 14))
         .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.035)))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color(nsColor: .separatorColor).opacity(0.6)))
       }

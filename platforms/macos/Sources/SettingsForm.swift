@@ -2015,7 +2015,9 @@ private func isHomebrewCaskInstalled() -> Bool {
   return fm.fileExists(atPath: "/opt/homebrew/Caskroom/project-key") || fm.fileExists(atPath: "/usr/local/Caskroom/project-key")
 }
 
-private struct ReleaseDisclosureStyle: DisclosureGroupStyle {
+struct ReleaseDisclosureStyle: DisclosureGroupStyle {
+  var inset: CGFloat = 0  // inside the button, so a card's side margins open it too
+
   func makeBody(configuration: Configuration) -> some View {
     VStack(alignment: .leading, spacing: 4) {
       Button {
@@ -2030,12 +2032,13 @@ private struct ReleaseDisclosureStyle: DisclosureGroupStyle {
         }
         .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
         .padding(.vertical, 4)
+        .padding(.horizontal, inset)
         .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
       .accessibilityValue(interfaceText(configuration.isExpanded ? "已展開" : "已收合", PKDefaults().integer(forKey: "InterfaceLanguage")))
       if configuration.isExpanded {
-        configuration.content
+        configuration.content.padding(.horizontal, inset)
       }
     }
   }
