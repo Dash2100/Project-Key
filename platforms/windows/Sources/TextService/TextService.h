@@ -134,9 +134,7 @@ class TextService : public ITfTextInputProcessorEx,
   bool immersive_ = false;
   Mirror mirror_;
   // On clickWindow_: asks the server to rerank (Protocol::Request::kRefine) right after a key's reply
-  // (kRefineMessage), or once the keys typed ahead are handled (kRefineTimer), and polls dictation (kDictationTimer).
-  static constexpr UINT kRefineMessage = WM_APP;
-  static constexpr UINT kOpenMessage = WM_APP + 1;  // openCompartment_ changed
+  // (RefineMessage), or once the keys typed ahead are handled (kRefineTimer), and polls dictation (kDictationTimer).
   static constexpr UINT_PTR kRefineTimer = 1;
   static constexpr UINT_PTR kDictationTimer = 2;
   void updateLangBar();

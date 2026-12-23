@@ -61,6 +61,19 @@ HRESULT SetSelection(TfEditCookie cookie, ITfContext* context, ITfRange* range) 
 
 constexpr UINT kDictationPollMs = 33;  // while dictating, how often the server is asked for the level and what was said
 
+// Posted to clickWindow_, in the app's own queue: registered, as an app may take a WM_APP message for its own
+// whatever its window (Windows Terminal 1.18 to 1.22 closes its window on WM_APP).
+UINT RefineMessage() {
+  static const UINT message = RegisterWindowMessageW(L"ProjectKeyRefine");
+  return message;
+}
+
+// openCompartment_ changed.
+UINT OpenMessage() {
+  static const UINT message = RegisterWindowMessageW(L"ProjectKeyOpenChanged");
+  return message;
+}
+
 bool IsDown(int key) {
   return (GetKeyState(key) & 0x8000) != 0;
 }
@@ -1153,11 +1166,11 @@ LRESULT CALLBACK TextService::ClickProc(HWND hwnd, UINT message, WPARAM wParam, 
     if (GetTickCount64() >= self->reviewDeadline_) self->finishReview();
     return 0;
   }
-  if ((message == kRefineMessage || (message == WM_TIMER && wParam == kRefineTimer)) && self) {
+  if ((message == RefineMessage() || (message == WM_TIMER && wParam == kRefineTimer)) && self) {
     // Keys typed ahead go first and the model reads them all once (a timer comes after input); else
     // rerank now, as a timer would wait for the next system tick (15.6 ms).
     MSG typedAhead;
-    if (message == kRefineMessage && PeekMessageW(&typedAhead, nullptr, WM_KEYDOWN, WM_KEYDOWN, PM_NOREMOVE | PM_NOYIELD)) {
+    if (message == RefineMessage() && PeekMessageW(&typedAhead, nullptr, WM_KEYDOWN, WM_KEYDOWN, PM_NOREMOVE | PM_NOYIELD)) {
       SetTimer(hwnd, kRefineTimer, USER_TIMER_MINIMUM, nullptr);
       return 0;
     }
@@ -1171,7 +1184,7 @@ LRESULT CALLBACK TextService::ClickProc(HWND hwnd, UINT message, WPARAM wParam, 
     }
     return 0;
   }
-  if (message == kOpenMessage && self) {
+  if (message == OpenMessage() && self) {
     self->openChanged();
     return 0;
   }
@@ -1316,7 +1329,7 @@ void TextService::apply(ITfContext* context, const Protocol::Reply& reply, bool 
   capsLockSwitch_ = reply.capsLockSwitch;
   // A press already set the lock unlike the mode it left, which the server has just switched to.
   if (!capsLockPressed_) syncCapsLock(/*leaving=*/false);
-  if (reply.refine && clickWindow_) PostMessageW(clickWindow_, kRefineMessage, 0, 0);
+  if (reply.refine && clickWindow_) PostMessageW(clickWindow_, RefineMessage(), 0, 0);
   // The reply came from a new server session (the server restarted, or a request
   // timed out): it knows nothing of the composition in the document, so that
   // text stays as typed instead of being replaced by the new session's.
@@ -1807,7 +1820,7 @@ void TextService::syncOpen(bool leaving) {
 
 // The change is taken once this returns: the compartment cannot be set meanwhile.
 STDMETHODIMP TextService::OnChange(REFGUID guid) {
-  if (guid == GUID_COMPARTMENT_KEYBOARD_OPENCLOSE && clickWindow_) PostMessageW(clickWindow_, kOpenMessage, 0, 0);
+  if (guid == GUID_COMPARTMENT_KEYBOARD_OPENCLOSE && clickWindow_) PostMessageW(clickWindow_, OpenMessage(), 0, 0);
   return S_OK;
 }
 
