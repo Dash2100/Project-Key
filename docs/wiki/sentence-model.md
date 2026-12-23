@@ -12,7 +12,9 @@ n-gram 只看前面一兩個詞，難以處理距離較遠的線索。`SentenceM
 
 走訪分數仍包含詞庫、n-gram 與個人化結果，因此模型不能單獨決定句子。沒有載入 `sentence.bin` 時，重排階段不執行。
 
-來源：[core/engine/model/SentenceModel.h:1-6]() [core/engine/model/LatticeDecoder.h:102-103]() [core/engine/model/LatticeDecoder.cpp:1105-1122]() [core/engine/model/SentenceModel.cpp:2641-2683]()
+模型的詞表不含數字，訓練文字也在數字處斷句。因此 `UnreadToken()` 把一串數字換成句尾符號，數字後還有文字時，最後一個數字改用句首符號；夾在兩個數字之間的小數點視為同一串。其他不在詞表內的字使用未知符號。每個字仍對應一個符號，字的位置與符號位置因此相同。
+
+來源：[core/engine/model/SentenceModel.h:1-6]() [core/engine/model/LatticeDecoder.h:103-104]() [core/engine/model/LatticeDecoder.cpp:179-191]() [core/engine/model/SentenceRerank.cpp:42-51]() [core/engine/model/SentenceRerank.cpp:384-392]() [core/engine/model/SentenceModel.cpp:1116-1158]()
 
 ## 重排步驟
 
@@ -29,13 +31,15 @@ flowchart TD
   H -->|"否"| J["保留走訪結果"]
 ```
 
-解碼器替詞格中的每個候選詞找出一條經過它的最佳路徑，再依分數取前 10 條。與最佳分數差距過大的路徑不送進模型；若原句已領先第二名 3 分以上，也不再比較其他路徑，只保留虛詞等檢查。若較好的句子之間改動了不同位置，解碼器嘗試把改動合併。接著再依模型的下一字機率，從詞格中提出單詞替換；此階段也能取用排在前 10 名以外的詞。
+重排由 `SentenceRerank.cpp` 的 `Rerank` 執行。它替詞格中的每個候選詞找出一條經過它的最佳路徑，再依分數取前 10 條。與最佳分數差距過大的路徑不送進模型；若原句已領先第二名 3 分以上，也不再比較其他路徑，只保留虛詞等檢查。若較好的句子之間改動了不同位置，`Rerank` 嘗試把改動合併。接著再依模型的下一字機率，從詞格中提出單詞替換；此階段也能取用排在前 10 名以外的詞。
 
 替換只做一輪，且新增的前綴須放進一個批次，讓最慢的按鍵也有固定上限。`的`、`得`、`地` 以及 `在`、`再` 的互換不受下一字增益的門檻限制，因為正確與否常要看後文。
 
+使用者選定或學過的詞，以及含有模型不認識的字的詞，在所有候選路徑中都必須保留。
+
 最後檢查改動處的局部證據。總分領先太少，或流暢的後文掩蓋了不自然的替換時，解碼器保留原來的句子。
 
-來源：[core/engine/model/LatticeDecoder.h:98-124]() [core/engine/model/LatticeDecoder.cpp:863-890]() [core/engine/model/LatticeDecoder.cpp:1038-1122]() [core/engine/model/LatticeDecoder.cpp:1152-1160]() [core/engine/model/LatticeDecoder.cpp:1242-1297]() [core/engine/model/LatticeDecoder.cpp:1375-1410]() [core/engine/model/LatticeDecoder.cpp:1412-1485]()
+來源：[core/engine/model/LatticeDecoder.h:99-125]() [core/engine/model/SentenceRerank.cpp:74-88]() [core/engine/model/SentenceRerank.cpp:161-192]() [core/engine/model/SentenceRerank.cpp:290-393]() [core/engine/model/SentenceRerank.cpp:468-522]() [core/engine/model/SentenceRerank.cpp:524-579]() [core/engine/model/SentenceRerank.cpp:621-664]() [core/engine/model/SentenceRerank.cpp:666-730]()
 
 ## 模型檔與運算
 
@@ -46,11 +50,11 @@ flowchart TD
 | `PKSM0001` | FP16 | `loadFp16()` |
 | `PKSM0002` | 每列對稱量化的 INT8 | `loadInt8()` |
 
-權重留在唯讀映射中，標頭、偏差值與縮放係數則複製到記憶體。Apple 平台使用 Accelerate，其他平台使用執行緒池與依 CPU 指令集選擇的矩陣核心。
+權重留在唯讀映射中，標頭、偏差值與縮放係數則複製到記憶體。Apple 平台使用 Accelerate，其他平台使用 `ThreadPool.h` 的執行緒池，以及 `SentenceKernels.h` 中依 CPU 指令集選擇的矩陣核心（AVX2、AVX-512、NEON 或一般 C++）。
 
 Linux 執行模型時逐層讀入頁面，跑完一層就釋放，常駐記憶體因此不必容納整個檔案。Windows 也有逐層處理的路徑。Apple 晶片的 macOS 在組字期間保留頁面，停止打字或記憶體不足時才釋放。
 
-來源：[core/engine/model/SentenceModel.cpp:34-88]() [core/engine/model/SentenceModel.cpp:1739-1861]() [core/engine/model/SentenceModel.cpp:2189-2226]() [core/engine/model/SentenceModel.cpp:2361-2389]() [platforms/macos/Sources/InputController.mm:745-751]()
+來源：[core/engine/model/SentenceModel.cpp:32-48]() [core/engine/model/SentenceModel.cpp:131-212]() [core/engine/model/SentenceModel.cpp:214-336]() [core/engine/model/SentenceKernels.h:1-49]() [core/engine/model/ThreadPool.h:1-38]() [core/engine/model/SentenceModel.cpp:664-701]() [core/engine/model/SentenceModel.cpp:836-864]() [platforms/macos/Sources/InputController.mm:746-752]()
 
 ## 前綴快取
 
@@ -60,7 +64,7 @@ Linux 執行模型時逐層讀入頁面，跑完一層就釋放，常駐記憶�
 
 起始符號的狀態與句子無關，載入模型時就先算好，因此第一次組字不需重算。
 
-來源：[core/engine/model/SentenceModel.h:76-128]() [core/engine/model/SentenceModel.cpp:2103-2136]() [core/engine/model/SentenceModel.cpp:2576-2625]() [core/engine/model/SentenceModel.cpp:2684-2706]()
+來源：[core/engine/model/SentenceModel.h:76-128]() [core/engine/model/SentenceModel.cpp:578-611]() [core/engine/model/SentenceModel.cpp:1051-1100]() [core/engine/model/SentenceModel.cpp:1159-1181]()
 
 ## 背景排程
 
@@ -85,7 +89,7 @@ stateDiagram-v2
 
 模型在批次開始前檢查是否過期，執行批次時也會中途檢查。過期批次的節點從快取移除，先前完成的節點仍可供下次使用。
 
-來源：[core/engine/controller/RefineCoordinator.h:43-97]() [core/engine/controller/RefineCoordinator.h:130-202]() [core/engine/engines/zhuyin/ZhuyinComposer.cpp:962-981]() [core/engine/model/SentenceModel.cpp:2626-2653]()
+來源：[core/engine/controller/RefineCoordinator.h:43-97]() [core/engine/controller/RefineCoordinator.h:130-202]() [core/engine/engines/zhuyin/ZhuyinComposer.cpp:779-798]() [core/engine/model/SentenceModel.cpp:1101-1128]()
 
 ## 按鍵何時等候
 
@@ -100,7 +104,9 @@ stateDiagram-v2
 
 拼音引擎沒有 `refineJob()`，控制器會同步執行 `refine()`。沒有設定 `post` 的前端也同步重排。
 
-來源：[core/engine/controller/Controller.cpp:32-35]() [core/engine/controller/Controller.cpp:494-570]() [core/engine/controller/Controller.cpp:625-645]() [core/engine/engines/IComposer.h:75-80]()
+簡拼開啟時，注音引擎會把尚未打完的音節也放進詞格。前端延後重排且設定了 `post` 時，控制器以 `setRerankOpen()` 讓這種詞格也參與重排，前面的詞不會因新音節而退回走訪結果。在按鍵執行緒上同步重排的前端則等音節打完，避免每個按鍵都執行模型。
+
+來源：[core/engine/controller/Controller.cpp:32-35]() [core/engine/controller/Controller.cpp:495-577]() [core/engine/controller/Controller.cpp:622-651]() [core/engine/engines/IComposer.h:77-88]() [core/engine/engines/zhuyin/ZhuyinComposer.cpp:859-869]() [core/engine/model/LatticeDecoder.cpp:179-184]()
 
 ## 平台接法
 
@@ -114,4 +120,4 @@ stateDiagram-v2
 
 平台整體架構見[平台整合架構](platforms.md)。
 
-來源：[platforms/macos/Sources/InputController.mm:752-759]() [platforms/linux/Sources/ProjectKey.cpp:1180-1194]() [platforms/windows/Sources/Server/Server.cpp:779-781]() [platforms/windows/Sources/Server/Server.cpp:922-924]() [platforms/windows/Sources/Server/Server.cpp:967-968]() [core/engine/controller/Controller.h:114-134]()
+來源：[platforms/macos/Sources/InputController.mm:753-760]() [platforms/linux/Sources/ProjectKey.cpp:1434-1448]() [platforms/windows/Sources/Server/Server.cpp:642-644]() [platforms/windows/Sources/Server/Server.cpp:788-797]() [platforms/windows/Sources/Server/Server.cpp:975-977]() [platforms/windows/Sources/Server/Server.cpp:1020-1021]() [core/engine/controller/Controller.h:123-143]()

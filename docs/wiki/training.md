@@ -30,7 +30,7 @@ flowchart TD
   K --> L["sentence.bin"]
 ```
 
-來源：[tools/bigram-trainer/train.sh:37-69]() [tools/lm-trainer/prepare.py:1-14]() [tools/lm-trainer/export.py:1-20]() [tools/speech-model/convert_blackbear.py:1-10]()
+來源：[tools/bigram-trainer/train.sh:38-69]() [tools/lm-trainer/prepare.py:1-14]() [tools/lm-trainer/export.py:1-20]() [tools/speech-model/convert_blackbear.py:1-10]()
 
 ## 本機訓練與發布模型
 
@@ -48,7 +48,7 @@ flowchart TD
 
 1. 加入 libchewing 有而 McBopomofo 沒有的詞。
 2. 由 `mine.cpp` 從語料找出常相鄰、但詞庫未收錄的組合。
-3. 加入路名與地名。
+3. 加入路名與地名，並把 `standard-punctuation.txt` 的標準鍵盤標點放在最前面。詞庫保留每個標點第一次出現的列，因此這份檔案決定標點候選的順序。
 4. 依單字在語料中的實際讀音，調整多音字分數。
 5. 套用回報詞彙與排除清單。
 
@@ -58,7 +58,7 @@ flowchart TD
 
 `rebase` 用於 McBopomofo 更新詞庫的情況。它把新版的修正帶入已發布的詞庫，不重新訓練 n-gram。
 
-來源：[tools/bigram-trainer/train.sh:54-65]() [tools/bigram-trainer/supplement.py:1-44]() [tools/bigram-trainer/mine.cpp:1-10]() [tools/bigram-trainer/reading_shares.py:1-11]()
+來源：[tools/bigram-trainer/train.sh:54-66]() [tools/bigram-trainer/standard-punctuation.txt:1-24]() [tools/bigram-trainer/supplement.py:1-44]() [tools/bigram-trainer/mine.cpp:1-10]() [tools/bigram-trainer/reading_shares.py:1-11]()
 
 ## 訓練 n-gram
 
@@ -68,7 +68,7 @@ flowchart TD
 
 兩個程式直接使用引擎的 `Bigram` 與 `CharModel` 程式碼寫檔，因此訓練端與執行端共用同一份檔案格式定義。
 
-來源：[tools/bigram-trainer/train.cpp:50-126]() [tools/bigram-trainer/chars.cpp:1-50]() [tools/bigram-trainer/train.sh:38-41]() [tools/bigram-trainer/train.sh:66-67]()
+來源：[tools/bigram-trainer/train.cpp:50-126]() [tools/bigram-trainer/chars.cpp:1-50]() [tools/bigram-trainer/train.sh:38-41]() [tools/bigram-trainer/train.sh:67-68]()
 
 ## 訓練整句模型
 
@@ -87,7 +87,15 @@ flowchart TD
 
 `export.py` 將權重寫成引擎格式，可選 FP16 或每列對稱量化的 INT8。
 
-來源：[tools/lm-trainer/prepare.py:1-98]() [tools/lm-trainer/train.py:24-83]() [tools/lm-trainer/colloquial.py:1-12]() [tools/lm-trainer/homophones.py:1-12]() [tools/lm-trainer/engine_pairs.py:1-10]() [tools/lm-trainer/contrast.py:1-16]() [tools/lm-trainer/export.py:1-64]()
+以 `train.sh` 留下的語料訓練小型模型的指令如下。`train.py` 沒有 CUDA 時會改用 CPU：
+
+```sh
+python3 -I tools/lm-trainer/prepare.py <資料目錄> < tools/bigram-trainer/.cache/text-200000000.txt
+python3 tools/lm-trainer/train.py <資料目錄> <模型目錄> --size small
+python3 tools/lm-trainer/export.py <模型目錄> tools/bigram-trainer/.cache/sentence.bin
+```
+
+來源：[tools/lm-trainer/prepare.py:1-98]() [tools/lm-trainer/train.py:24-90]() [tools/bigram-trainer/train.sh:25]() [tools/lm-trainer/colloquial.py:1-12]() [tools/lm-trainer/homophones.py:1-12]() [tools/lm-trainer/engine_pairs.py:1-10]() [tools/lm-trainer/contrast.py:1-16]() [tools/lm-trainer/export.py:1-64]()
 
 ## 日文資料
 

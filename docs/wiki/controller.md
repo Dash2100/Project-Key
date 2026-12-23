@@ -4,18 +4,19 @@
 
 ## 職責與檔案
 
-類別宣告集中在 `Controller.h`，實作依主題分成四個檔案。
+類別宣告集中在 `Controller.h`，實作依主題分成五個檔案。
 
 | 檔案 | 內容 |
 |---|---|
-| `Controller.cpp` | 建立引擎、按鍵分派、組字中的按鍵、送出 |
-| `ModeSwitch.cpp` | 中英日模式、`Tab` 轉換、全半形與繁簡切換 |
+| `Controller.cpp` | 建立引擎、按鍵分派、重排的等待與捨棄、送出 |
+| `ComposingKeys.cpp` | 候選尚未開啟時的按鍵：空白鍵、`Enter`、游標移動，以及各種字元 |
+| `ModeSwitch.cpp` | 中英日模式、英文模式的按鍵、`Tab` 轉換、全半形與繁簡切換 |
 | `CandidateGrid.cpp` | 候選視窗的操作、選字、自訂詞與排除詞 |
 | `Display.cpp` | 把引擎狀態轉成 `Composition` 與 `PanelContent` |
 
-平台除了 `handleKey`，還會呼叫幾個專用入口：`handleShift`、`handleCapsLock` 與 `setOpen` 處理模式鍵，`clickCandidate`、`toggleGrid` 與 `scrollCandidates` 處理滑鼠，`deactivate` 與 `reset` 處理焦點離開，`setPersonalEnabled` 讓敏感欄位停用學習。
+macOS、Linux 與 iOS 的按鍵先經過 `InPlaceReview`，由它決定交給送出後重選或 `handleKey`，見[候選字、顯示與送出後重選](candidates.md)。平台除了 `handleKey`，還會呼叫幾個專用入口：`handleShift`、`handleCapsLock` 與 `setOpen` 處理模式鍵，`clickCandidate`、`toggleGrid` 與 `scrollCandidates` 處理滑鼠，`deactivate` 與 `reset` 處理焦點離開，`setPersonalEnabled` 讓敏感欄位停用學習。
 
-來源：[core/engine/controller/Controller.h:1-52]() [core/engine/controller/Controller.h:85-105]() [core/engine/controller/Controller.h:148-162]()
+來源：[core/engine/controller/Controller.h:1-54]() [core/engine/controller/Controller.h:86-113]() [core/engine/controller/Controller.h:157-171]() [core/engine/controller/InPlaceReview.h:13-29]()
 
 ## 建立組字引擎
 
@@ -37,11 +38,11 @@ flowchart TD
   L -->|"5 以上"| P["PinyinComposer"]
 ```
 
-來源：[core/engine/controller/Controller.cpp:134-174]() [core/engine/controller/Controller.cpp:186-216]() [core/engine/controller/Controller.h:404-421]() [core/engine/controller/Environment.h:242-252]()
+來源：[core/engine/controller/Controller.cpp:127-167]() [core/engine/controller/Controller.cpp:179-210]() [core/engine/controller/Controller.h:478-495]() [core/engine/controller/Environment.h:242-252]()
 
 ## 按鍵分派順序
 
-`handleKey` 是外層：結束上一次的送出後重選、累計打字統計、結束 Shift 連按的輪替，並設定這個鍵可以等待重排的期限，然後呼叫 `handleKeyEvent`。後者依固定順序檢查，前面的條件成立就不再往下。
+`handleKey` 是外層：結束上一次的送出後重選、累計打字統計、結束 Shift 連按的輪替，並設定這個鍵可以等待重排的期限，然後呼叫 `handleKeyEvent`。後者把較長的步驟交給 `settleBeforeKey`、`prepareComposer`、`normalizeKey` 與 `typeEnglish`，並依固定順序檢查，前面的條件成立就不再往下。
 
 1. 沒有詞庫時直接回傳未處理，按鍵交給應用程式。
 2. 詞庫查詢列（`Ctrl+Shift+;`）開啟時由它接手。
@@ -57,11 +58,11 @@ flowchart TD
 
 第 6 步的正規化有明確目的：大寫鎖定留著不會讓中文模式打出英文，而 AZERTY 這類需要按 Shift 才能打出數字的配置，Shift 會視為字元的一部分。
 
-來源：[core/engine/controller/Controller.cpp:460-487]() [core/engine/controller/Controller.cpp:615-794]()
+來源：[core/engine/controller/Controller.cpp:465-493]() [core/engine/controller/Controller.cpp:635-774]()
 
 ## 組字中的按鍵
 
-`handleComposing` 處理沒有開啟候選時的按鍵。同一個鍵的作用會隨讀音是否完成與引擎種類而變。
+`handleComposing` 處理沒有開啟候選時的按鍵，再依鍵種交給 `composingSpace`、`composingReturn`、`moveCursor` 或 `typeCharacter` 等函式。同一個鍵的作用會隨讀音是否完成與引擎種類而變。
 
 | 按鍵 | 注音 | 拼音 |
 |---|---|---|
@@ -70,32 +71,39 @@ flowchart TD
 | `Enter` | 依畫面送出，未加聲調的音節送出注音；可改設為送出整句 | 送出原始字母；選過字後依畫面送出 |
 | `Backspace` | 刪除一個符號或一個音節 | 先還原上一次選字，否則刪除一個字母或已選詞的最後音節 |
 | `Esc` | 清除未完成讀音，沒有時清除整個組字 | 清除整個組字 |
-| 句尾的 `→`、`↓` | 開啟候選 | 開啟候選 |
+| 句尾的 `→`、`↓` | 開啟候選；`→` 會先把尚未結束的數字收尾 | 開啟候選 |
+| 數字鍵盤的數字與 `. + - * /` | 直接放進組字，前面的文字仍可修改（ㄅ半除外）；沒有組字時交給應用程式 | 送出組字後輸入該字元 |
 | `Shift+←`、`Shift+→` | 選取音節，再按 `Enter` 加入自訂詞 | 相同 |
 
-日文的空白鍵開始變換並開啟候選，細節見[日文引擎](japanese.md)。組字中按到的 `↑`、`PageUp` 與 `PageDown` 會被吃掉，避免應用程式的游標移動。
+日文的空白鍵開始變換並開啟候選，細節見[日文引擎](japanese.md)。組字中按到的 `↑`、`PageUp` 與 `PageDown` 會被吃掉，避免應用程式的游標移動。「數字鍵盤選字」開啟時，數字鍵盤的數字改為從打字中的候選列選字。
 
-一般字元依序嘗試：從打字中的候選列選字、當作讀音鍵、開啟符號或表情清單、插入標點；都不適用時才送出目前組字，讓該字元自行輸入。組字的第一個讀音鍵會先向平台取得游標前文字，提供給引擎作為解碼前文。
+`Enter` 依畫面送出時，先以 `shownText` 取得目前顯示的文字，再收尾未完成的音節，因為收尾會重新選字，可能改變前面的詞。
 
-來源：[core/engine/controller/Controller.cpp:914-1100]() [core/engine/controller/Controller.cpp:1113-1221]()
+一般字元依序嘗試：從打字中的候選列選字、數字鍵盤的字元放進組字、當作讀音鍵、延續數字、開啟符號或表情清單、插入標點；都不適用時才由 `typeItself` 收尾未完成的音節或數字、送出目前組字，再讓該字元自行輸入。ASCII 以外的字元（例如德文鍵盤的 ü）則直接放進組字。
+
+中文模式的 `\` 鍵預設在各種鍵盤配置都輸入「、」；「\ 鍵輸入反斜線」開啟時改為輸入 `\` 本身。組字的第一個讀音鍵會先向平台取得游標前文字，提供給引擎作為解碼前文。
+
+來源：[core/engine/controller/ComposingKeys.cpp:23-64]() [core/engine/controller/ComposingKeys.cpp:84-268]() [core/engine/controller/ComposingKeys.cpp:270-344]() [core/engine/controller/ComposingKeys.cpp:385-445]()
 
 ## 送出
 
 送出文字的路徑主要有三條，都會視設定加上中英間空格，並完成學習與清除組字。
 
-- `commit()` 送出引擎目前的文字，用於快捷鍵、切換模式與焦點離開。只有未完成讀音時不送出任何文字，但仍結束組字。
+- `commit()` 送出引擎目前的文字，用於快捷鍵、切換模式與焦點離開。尚未結束的數字先收尾；只有未完成讀音時不送出任何文字，但仍結束組字。
 - `commitSentence()` 先收尾未加聲調的音節並結算重排，再送出整句，未能成字的讀音會附在最後。
 - `commitText()` 送出指定文字，並在條件符合時改走可重選的送出流程。
+
+三者都先清除組字，才呼叫平台的 `insertText`。平台可能在該呼叫中同步重設或停用控制器，先清除可避免同一段文字送出兩次。
 
 拼音可設定組字音節上限。超過時 `commitOverflow` 只送出最前面的完整詞，後面的音節繼續組字；這段文字要等整句確認後才用於學習。
 
 學習由 `learn` 更新個人字元模型，日文、未啟用記憶選字或敏感欄位都會略過。簡體輸出不在這一層處理：`Controller` 內部一律使用繁體，`SimplifiedClient` 包在平台的 `Client` 外，只在輸出時轉換。
 
-來源：[core/engine/controller/Controller.cpp:218-224]() [core/engine/controller/Controller.cpp:1223-1283]() [core/engine/controller/Environment.h:304-328]()
+來源：[core/engine/controller/Controller.cpp:212-218]() [core/engine/controller/Controller.cpp:872-941]() [core/engine/controller/Environment.h:304-328]()
 
 ## 重排與按鍵延遲
 
-整句模型的重排比一次按鍵慢，控制器依按鍵種類決定是否等待。繼續輸入讀音、刪除與移動游標的鍵不需要重排結果，直接丟棄舊工作；會送出文字或開啟候選的鍵則會先呼叫 `settleRefine` 等待結果。
+整句模型的重排比一次按鍵慢，控制器依按鍵種類決定是否等待。繼續輸入讀音、刪除與移動游標的鍵不需要重排結果，直接丟棄舊工作；會送出文字或開啟候選的鍵則會先呼叫 `settleRefine` 等待結果。`↓` 與 `→` 在決定要列出哪個詞之前就先等待，因為重排可能改變詞的起點。
 
 ```mermaid
 stateDiagram-v2
@@ -110,9 +118,11 @@ stateDiagram-v2
   Applied --> Shown: 新的讀音鍵
 ```
 
-等待上限是每個鍵合計 30 毫秒，逾時就照目前畫面送出，之後也不再顯示遲到的結果。前端若呼叫 `requireSettledRefine`，會在這之後再等最多 500 毫秒，讓送出的文字盡量是重排後的結果。候選視窗開啟時不套用重排，避免清單在使用者眼前改變。背景執行緒本身的規則見[核心引擎架構](engine.md)。
+等待上限是每個鍵合計 30 毫秒，逾時就照目前畫面送出，之後也不再顯示遲到的結果。前端若呼叫 `requireSettledRefine`，會在這之後再等最多 500 毫秒，讓送出的文字盡量是重排後的結果。候選視窗開啟時不套用重排，避免清單在使用者眼前改變。
 
-來源：[core/engine/controller/Controller.cpp:32-59]() [core/engine/controller/Controller.cpp:508-570]() [core/engine/controller/Controller.cpp:625-645]() [core/engine/controller/Controller.h:105-138]()
+前端若在呼叫 `setDeferredRerank` 之前設定了背景重排的 `post`，注音未完成的音節也會納入重排，前面的詞不會因為開始輸入下一個音節而退回未重排的結果。背景執行緒本身的規則見[核心引擎架構](engine.md)。
+
+來源：[core/engine/controller/Controller.cpp:32-59]() [core/engine/controller/Controller.cpp:515-577]() [core/engine/controller/Controller.cpp:623-651]() [core/engine/controller/ComposingKeys.cpp:168-174]() [core/engine/controller/ComposingKeys.cpp:245-250]() [core/engine/controller/Controller.h:114-147]()
 
 ## 讓應用程式保持一致
 
@@ -120,4 +130,4 @@ stateDiagram-v2
 
 焦點離開時，`deactivate` 送出組字並寫入統計與學習資料；`reset` 則放棄目前狀態。
 
-來源：[core/engine/controller/Controller.cpp:309-394]() [core/engine/controller/Controller.cpp:786-794]() [core/engine/controller/Controller.cpp:1142-1154]() [core/engine/controller/Controller.cpp:1207-1220]()
+來源：[core/engine/controller/Controller.cpp:313-399]() [core/engine/controller/Controller.cpp:768-774]() [core/engine/controller/ComposingKeys.cpp:270-282]() [core/engine/controller/ComposingKeys.cpp:397-403]()

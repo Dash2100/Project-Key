@@ -4,7 +4,7 @@
 
 ## 啟用與資料
 
-日文由 `kJapanese` 設定開啟，數值同時決定輸入方式。日文的資料檔與中文分開，第一次切換到日文時才由 `Controller::loadJapanese` 讀取；中文也關閉、只剩日文時則提前載入。
+日文由 `kJapanese` 設定開啟，數值同時決定輸入方式。日文的資料檔與中文分開，第一次切換到日文時才由 `Controller::loadJapanese` 讀取；中文也關閉、只剩日文時則提前載入。切換語言會先結束開啟中的送出後重選。
 
 | 檔案 | 用途 | 缺少時 |
 |---|---|---|
@@ -17,7 +17,7 @@
 
 引擎繼承 `GridComposer`，每個假名是讀音格中的一格。它不使用中文的個人字元模型；短期的覆寫模型與中文共用，因為兩者的讀音文字不同，不會互相影響。
 
-來源：[core/engine/controller/ModeSwitch.cpp:80-107]() [core/engine/model/Lexicon.cpp:626-646]() [core/engine/controller/Environment.h:113-125]() [core/engine/controller/Controller.cpp:162-171]() [core/engine/common/Settings.h:50-51]()
+來源：[core/engine/controller/ModeSwitch.cpp:80-111]() [core/engine/model/Lexicon.cpp:626-646]() [core/engine/controller/Environment.h:113-125]() [core/engine/controller/Controller.cpp:139-164]() [core/engine/common/Settings.h:50-51]()
 
 ## 假名輸入
 
@@ -42,7 +42,7 @@ flowchart TD
   W --> S["顯示變換結果"]
 ```
 
-來源：[core/engine/engines/japanese/JapaneseComposer.cpp:48-130]() [core/engine/engines/japanese/JapaneseComposer.cpp:137-163]() [core/engine/engines/japanese/JapaneseComposer.cpp:286-306]() [core/engine/engines/japanese/JapaneseComposer.cpp:335-378]()
+來源：[core/engine/engines/japanese/JapaneseComposer.cpp:41-123]() [core/engine/engines/japanese/JapaneseComposer.cpp:130-156]() [core/engine/engines/japanese/JapaneseComposer.cpp:279-299]() [core/engine/engines/japanese/JapaneseComposer.cpp:328-371]()
 
 ## 變換與重排
 
@@ -65,7 +65,7 @@ flowchart TD
 
 使用者選定的詞、自訂詞、符合使用者習慣的詞與沒有成本資料的長專名會固定，重排的路徑必須經過它們。三個假名以內且只有一段的輸入不重排，因為單獨的短讀音受句首用法影響太大。
 
-來源：[core/engine/engines/japanese/JapaneseComposer.cpp:989-1073]() [core/engine/engines/japanese/JapaneseComposer.cpp:933-981]() [core/engine/engines/japanese/JapanesePath.h:20-26]() [core/engine/engines/japanese/JapanesePath.h:94-136]() [core/engine/engines/japanese/JapaneseRerank.h:13-54]()
+來源：[core/engine/engines/japanese/JapaneseComposer.cpp:940-1024]() [core/engine/engines/japanese/JapaneseComposer.cpp:884-932]() [core/engine/engines/japanese/JapanesePath.h:20-26]() [core/engine/engines/japanese/JapanesePath.h:94-136]() [core/engine/engines/japanese/JapaneseRerank.h:13-54]()
 
 ## 變換操作
 
@@ -83,7 +83,7 @@ flowchart TD
 
 每個候選清單只取代反白的讀音範圍。候選先列該範圍的詞，再列專名與日期時間，最後列同一起點的較短詞；選了較短的詞後會接著處理剩下的部分。鄰近文節的詞性已知時，`rankByContext` 以連接成本微調前 12 個候選，遇到自訂詞就停止，避免改變使用者指定的順序。
 
-來源：[core/engine/controller/CandidateGrid.cpp:77-133]() [core/engine/controller/Controller.cpp:943-952]() [core/engine/engines/japanese/JapaneseComposer.cpp:718-851]() [core/engine/engines/japanese/JapaneseComposer.cpp:1074-1080]()
+來源：[core/engine/controller/CandidateGrid.cpp:77-133]() [core/engine/controller/ComposingKeys.cpp:118-127]() [core/engine/engines/japanese/JapaneseComposer.cpp:684-817]() [core/engine/engines/japanese/JapaneseComposer.cpp:1025-1031]()
 
 ## 字形轉換與補全
 
@@ -98,7 +98,7 @@ flowchart TD
 
 預覽不會寫入讀音格，取消時可以完整回到原本的輸入。連續按下會輪流顯示下一個結果。
 
-來源：[core/engine/controller/ModeSwitch.cpp:566-598]() [core/engine/engines/japanese/JapaneseComposer.cpp:380-432]() [core/engine/engines/japanese/JapaneseComposer.cpp:617-650]() [core/engine/engines/japanese/JapaneseComposer.cpp:660-716]()
+來源：[core/engine/controller/ModeSwitch.cpp:621-653]() [core/engine/engines/japanese/JapaneseComposer.cpp:373-425]() [core/engine/engines/japanese/JapaneseComposer.cpp:583-616]() [core/engine/engines/japanese/JapaneseComposer.cpp:626-682]()
 
 ## 選字、學習與再變換
 
@@ -108,4 +108,4 @@ flowchart TD
 
 「日文隱私模式」停用選字學習、打字統計與再變換。敏感欄位停用個人化時，再變換也不可用。
 
-來源：[core/engine/engines/japanese/JapaneseComposer.cpp:878-931]() [core/engine/controller/ModeSwitch.cpp:547-564]() [core/engine/controller/Controller.cpp:309-321]() [core/engine/controller/Controller.cpp:673-676]() [core/engine/common/Settings.h:90-91]()
+來源：[core/engine/engines/japanese/JapaneseComposer.cpp:844-882]() [core/engine/engines/GridComposer.cpp:89-107]() [core/engine/controller/ModeSwitch.cpp:602-619]() [core/engine/controller/Controller.cpp:313-325]() [core/engine/controller/Controller.cpp:718-721]() [core/engine/common/Settings.h:90-91]()

@@ -4,7 +4,7 @@
 
 ## 分層
 
-核心大致分為四層，依賴方向由上往下。`common` 放平台與引擎都會用到的型別與工具，`controller` 處理按鍵與狀態，`engines` 是三種語言的組字器，`model` 是詞庫、語言模型與解碼器。
+核心大致分為四層，依賴方向由上往下，下層不引用上層的標頭；`speech` 只使用 `common`。`common` 放平台與引擎都會用到的型別與工具，`controller` 處理按鍵與狀態，`engines` 是三種語言的組字器，`model` 是詞庫、語言模型與解碼器。
 
 ```mermaid
 flowchart TD
@@ -23,16 +23,16 @@ flowchart TD
 
 | 目錄或檔案 | 內容 |
 |---|---|
-| `common/` | `Client`、`KeyEvent`、`Settings`、UTF-8 與檔案工具、候選視窗尺寸 |
-| `controller/` | 按鍵、模式切換、候選視窗、顯示、學習存檔的時機、背景重排 |
+| `common/` | `Client`、`KeyEvent`、`Settings`、設定搜尋、學習檔的格式、UTF-8 與檔案工具、候選視窗尺寸 |
+| `controller/` | 按鍵、模式切換、候選視窗、顯示、送出後重選、學習存檔的時機、背景重排 |
 | `engines/` | `IComposer` 介面與注音、拼音、日文三個實作 |
-| `model/` | 詞庫、n-gram、整句模型、個人化資料 |
+| `model/` | 詞庫、拼音讀音表、n-gram、格狀解碼、整句模型、個人化資料 |
 | `speech/` | 語音辨識，見[語音輸入](speech.md) |
 | `OnScreenKeyboard.h`、`DesktopKeyboard.h` | 桌面版螢幕鍵盤的按鍵對應與版面 |
 
 `common/Client.h` 只使用標準函式庫，平台的繪圖程式與 Windows 文字服務引入它時，不會連帶需要引擎的其他部分。
 
-來源：[core/engine/common/Client.h:1-12]() [core/engine/engines/IComposer.h:1-20]() [core/engine/engines/GridComposer.h:1-4]() [core/engine/model/LatticeDecoder.h:1-3]()
+來源：[core/engine/common/Client.h:1-12]() [core/engine/engines/IComposer.h:1-19]() [core/engine/engines/GridComposer.h:1-4]() [core/engine/model/LatticeDecoder.h:1-3]() [AGENTS.md:10-14]()
 
 ## 平台介面
 
@@ -46,12 +46,13 @@ flowchart TD
 | `showIndicator`、`beep` | 模式徽章與提示音 | 是 |
 | `textBeforeCaret` | 游標前的文字，未知時為空字串 | 是 |
 | `knowsTextBeforeCaret` | 上一項是否真的反映文件內容 | 否，預設為真 |
+| `hasSelection` | 文件內是否有選取的文字，送出後重選時用來避免取代到選取內容 | 否，預設為假 |
 | `showHint`、`hideHint` | 候選視窗旁的 `Tab` 提示 | 否 |
 | `showDictation`、`dictate` | 語音輸入的顯示與錄音步驟 | 否 |
 
 候選視窗的全部內容由 `PanelContent` 描述，包含整句預覽、各列候選、選取位置、頁碼與提示鍵帽；平台只負責畫出來。`Composition` 描述文件內的組字文字。兩者的字串是 UTF-8，但游標與範圍以 UTF-16 單位計算，和 TSF 的計數方式一致。
 
-來源：[core/engine/common/Client.h:16-41]() [core/engine/common/Client.h:58-99]() [core/engine/common/Client.h:101-120]()
+來源：[core/engine/common/Client.h:16-41]() [core/engine/common/Client.h:58-101]() [core/engine/common/Client.h:103-122]() [core/engine/controller/InPlaceReview.h:71-81]()
 
 ## 共用狀態 Environment
 
@@ -67,7 +68,7 @@ flowchart TD
 
 日文詞庫與模型不在啟動時讀取，第一次需要時才載入。
 
-來源：[core/engine/controller/Environment.h:64-157]() [core/engine/controller/ModeSwitch.cpp:48-99]() [platforms/linux/Sources/ProjectKey.cpp:1174-1179]() [platforms/windows/Sources/Server/Server.cpp:965-972]() [platforms/ios/Keyboard/KeyboardViewController.mm:147-147]()
+來源：[core/engine/controller/Environment.h:64-157]() [core/engine/controller/ModeSwitch.cpp:48-99]() [platforms/linux/Sources/ProjectKey.cpp:1428-1433]() [platforms/windows/Sources/Server/Server.cpp:1018-1025]() [platforms/ios/Keyboard/KeyboardViewController.mm:148-148]()
 
 ## 組字引擎
 
@@ -80,7 +81,7 @@ flowchart TD
 
 只有單一引擎才有的功能（日文的假名按鍵、注音的行內英文、拼音的拼寫）留在該引擎的類別上，`Controller` 需要時以 `dynamic_cast` 取得具體型別。`engines/Composer.h` 是包住三個引擎的外層類別，供評估工具與測試使用；`Controller` 直接建立具體引擎，不經過它。
 
-來源：[core/engine/engines/IComposer.h:22-102]() [core/engine/engines/GridComposer.h:23-74]() [core/engine/model/LatticeDecoder.h:29-37]() [core/engine/controller/Controller.cpp:162-186]() [core/engine/engines/Composer.cpp:9-29]()
+來源：[core/engine/engines/IComposer.h:23-110]() [core/engine/engines/GridComposer.h:23-84]() [core/engine/model/LatticeDecoder.h:30-38]() [core/engine/controller/Controller.cpp:155-210]() [core/engine/engines/Composer.cpp:9-29]()
 
 ## 一次按鍵的路徑
 
@@ -106,7 +107,7 @@ sequenceDiagram
 
 最後一步是整句模型重排。解碼器的即時結果先顯示，前端在這個鍵的畫面送出後才要求重排；以 Linux 為例，`handleKey` 之後若 `refinePending()` 為真，就排入一個延後事件呼叫 `refineAfterKey()`。按鍵的細部分派見[控制器與按鍵處理](controller.md)。
 
-來源：[core/engine/controller/Controller.cpp:460-487]() [core/engine/controller/Controller.cpp:892-1221]() [core/engine/controller/Display.cpp:246-260]() [platforms/linux/Sources/ProjectKey.cpp:1415-1428]()
+來源：[core/engine/controller/Controller.cpp:465-493]() [core/engine/controller/ComposingKeys.cpp:346-379]() [core/engine/controller/Display.cpp:472-521]() [platforms/linux/Sources/ProjectKey.cpp:1313-1326]()
 
 ## 執行緒模型
 
@@ -125,14 +126,14 @@ flowchart TD
 
 重點規則如下：
 
-- 平台以 `setPost` 提供「請主執行緒稍後呼叫 `deliver()`」的方法。未設定時沒有背景執行緒，重排改為同步執行。
+- 平台以 `setPost` 提供「請主執行緒稍後呼叫 `deliver()`」的方法。未設定時沒有背景執行緒，重排改為同步執行。背景執行時，注音尚未加聲調的音節也會一起重排；同步執行時則等音節結束，避免每個鍵都重排一次。
 - 每個工作有世代編號，新工作取代佇列中的舊工作；執行中的舊工作在下一個檢查點停止。
 - 工作只讀取快照後的 `Lattice` 與一個獨立的解碼器，結果套用前再比對組字版本，組字已改變就不套用。
 - 會修改詞庫或學習資料的動作（選字、重新載入自訂詞等）先呼叫 `cancelAndWait()`，確保背景工作不再讀取。
 
-macOS 以主佇列、Linux 以事件迴圈的排程器呼叫 `deliver()`。Windows 伺服器的 `post` 是空函式，由持有鎖的管線連線以輪詢方式取回結果。目前只有注音引擎提供背景工作；拼音只在 `refine()` 內同步重排，日文則在每次解碼時就完成重排。
+macOS 以主佇列、Linux 以事件迴圈的排程器呼叫 `deliver()`。Windows 伺服器預設同步重排；登錄檔的 `BackgroundRefine` 實驗旗標開啟時才使用背景執行緒，此時 `post` 是空函式，由持有鎖的管線連線以輪詢方式取回結果。目前只有注音引擎提供背景工作；拼音只在 `refine()` 內同步重排，日文則在每次解碼時就完成重排。
 
-來源：[core/engine/controller/RefineCoordinator.h:1-5]() [core/engine/controller/RefineCoordinator.h:43-97]() [core/engine/controller/RefineCoordinator.h:155-202]() [core/engine/engines/zhuyin/ZhuyinComposer.cpp:962-981]() [platforms/macos/Sources/InputController.mm:752-759]() [platforms/linux/Sources/ProjectKey.cpp:1183-1194]() [platforms/windows/Sources/Server/Server.cpp:741-750]() [platforms/windows/Sources/Server/Server.cpp:967-968]()
+來源：[core/engine/controller/RefineCoordinator.h:1-5]() [core/engine/controller/RefineCoordinator.h:43-97]() [core/engine/controller/RefineCoordinator.h:155-202]() [core/engine/engines/zhuyin/ZhuyinComposer.cpp:779-798]() [core/engine/engines/IComposer.h:78-88]() [core/engine/controller/Controller.cpp:495-499]() [platforms/macos/Sources/InputController.mm:753-760]() [platforms/linux/Sources/ProjectKey.cpp:1437-1448]() [platforms/windows/Sources/Server/Server.cpp:788-797]() [platforms/windows/Sources/Server/Server.cpp:976-977]() [platforms/windows/Sources/Server/Server.cpp:1020-1021]()
 
 ## 螢幕鍵盤
 

@@ -13,7 +13,7 @@
 
 拼寫與注音的對應集中在 `RomanizationTable.inc`，由 `tools/romanization/generate.py` 產生。`Reading` 類別載入這張表，提供查整個音節、查前綴、列出可能的聲母與補全等靜態函式。國語羅馬字的拼法本身帶有聲調，郵政式的一個拼法可能對應多個音節，因此查詢結果是清單而不是單一讀音。
 
-來源：[core/engine/engines/pinyin/Reading.h:13-78]() [core/engine/engines/pinyin/Reading.cpp:28-66]() [core/engine/engines/pinyin/RomanizationTable.inc:1-3]() [core/engine/common/Settings.h:33-34]()
+來源：[core/engine/model/Reading.h:14-87]() [core/engine/model/Reading.cpp:28-66]() [core/engine/model/RomanizationTable.inc:1-3]() [core/engine/common/Settings.h:33-34]()
 
 ## 從字母到句子
 
@@ -33,7 +33,7 @@ flowchart TD
 
 `Lattice` 的座標是字母位置，解碼後再換算成音節座標，讓 `Controller` 與其他引擎一樣以音節為單位操作游標與候選。
 
-來源：[core/engine/engines/pinyin/PinyinComposer.cpp:800-903]() [core/engine/engines/pinyin/PinyinIndex.h:55-99]()
+來源：[core/engine/engines/pinyin/PinyinComposer.cpp:795-898]() [core/engine/model/PinyinIndex.h:55-99]()
 
 ## 音節圖的規則
 
@@ -48,7 +48,7 @@ flowchart TD
 
 聲調數字與隔音符號會綁定到它前面最長的完整音節。例如 `yue4` 的 4 屬於 `yue`，不會被切成 `yu` 加 `e4`；`fang'an` 的隔音符號屬於 `fang`。雙拼則由左至右嚴格兩鍵一組，只有結尾或隔音符號前可以出現單獨一鍵。
 
-來源：[core/engine/engines/pinyin/PinyinIndex.cpp:213-255]() [core/engine/engines/pinyin/PinyinIndex.cpp:297-358]() [core/engine/engines/pinyin/PinyinIndex.cpp:360-442]()
+來源：[core/engine/model/PinyinIndex.cpp:213-255]() [core/engine/model/PinyinIndex.cpp:297-358]() [core/engine/model/PinyinIndex.cpp:360-442]()
 
 ## 無聲調索引
 
@@ -63,7 +63,7 @@ flowchart TD
 - 使用者學到的新詞在這一步加入。
 - 每一段只保留排序最前的詞；句子解碼用 60 個，列候選時用 200 個。
 
-來源：[core/engine/engines/pinyin/PinyinIndex.h:101-172]() [core/engine/engines/pinyin/PinyinIndex.cpp:446-616]() [core/engine/engines/pinyin/PinyinIndex.cpp:838-950]() [core/engine/model/Lexicon.cpp:655-658]() [core/engine/engines/pinyin/PinyinComposer.cpp:29-30]()
+來源：[core/engine/model/PinyinIndex.h:101-172]() [core/engine/model/PinyinIndex.cpp:446-616]() [core/engine/model/PinyinIndex.cpp:838-950]() [core/engine/model/Lexicon.cpp:655-658]() [core/engine/engines/pinyin/PinyinComposer.cpp:28-29]()
 
 ## 組字狀態
 
@@ -78,11 +78,11 @@ flowchart TD
 
 已選定的詞在 `Lattice` 中成為固定節點，把字母切成幾個獨立的自由區段，之後輸入的字母不會改變它。
 
-來源：[core/engine/engines/pinyin/PinyinComposer.h:98-138]() [core/engine/engines/pinyin/PinyinComposer.h:171-175]() [core/engine/engines/pinyin/PinyinComposer.cpp:252-369]() [core/engine/engines/pinyin/PinyinComposer.cpp:441-488]() [core/engine/engines/pinyin/PinyinComposer.cpp:752-776]()
+來源：[core/engine/engines/pinyin/PinyinComposer.h:98-138]() [core/engine/engines/pinyin/PinyinComposer.h:171-175]() [core/engine/engines/pinyin/PinyinComposer.cpp:247-364]() [core/engine/engines/pinyin/PinyinComposer.cpp:436-483]() [core/engine/engines/pinyin/PinyinComposer.cpp:747-771]()
 
 ## 候選順序
 
-從某一段開始列候選時，`gatherCandidates` 依下列順序排列，前面出現過的字不再重複：
+`gatherCandidates` 收集從目前這一段開始的詞；候選設定在游標前時，改收集在這一段結尾結束的詞。兩種方向都依下列順序排列，前面出現過的字不再重複：
 
 1. 句子預測的詞。
 2. 更長的詞，涵蓋較多字母的在前。
@@ -90,11 +90,11 @@ flowchart TD
 4. 預測切法的其他詞。
 5. 較短的詞，選定後再處理剩下的字母。
 
-扣分比預測切法更重的切法，會排到第 4 項之後，避免憑猜測補全的詞擋在常用字前面。
+扣分比預測切法更重的切法，會排到第 4 項之後，避免憑猜測補全的詞擋在常用字前面。整句模型認為接近的其他寫法若已在清單中，會移到第一個候選之後。
 
 選定後 `choose` 加入一個鎖定範圍，重疊的舊鎖定會移除，並記下還原資訊，讓 `Backspace` 可以退回上一次選字。未輸入聲調時，選字紀錄以無聲調的讀音學習，下次同樣不打聲調也能套用。拼音有自己的選字檔，見[個人化與學習紀錄](personalization.md)。
 
-來源：[core/engine/engines/pinyin/PinyinComposer.cpp:1068-1123]() [core/engine/engines/pinyin/PinyinComposer.cpp:1192-1199]() [core/engine/engines/pinyin/PinyinComposer.cpp:1287-1367]() [core/engine/engines/pinyin/PinyinComposer.cpp:593-604]()
+來源：[core/engine/engines/pinyin/PinyinComposer.cpp:949-1124]() [core/engine/engines/pinyin/PinyinComposer.cpp:1126-1133]() [core/engine/engines/pinyin/PinyinComposer.cpp:1221-1301]() [core/engine/engines/pinyin/PinyinComposer.cpp:588-599]()
 
 ## 與控制器的配合
 
@@ -107,4 +107,4 @@ flowchart TD
 
 整串字母也可能是英文，判斷方式見[中英混打與模式切換](mixed-input.md)。
 
-來源：[core/engine/controller/Display.cpp:143-244]() [core/engine/controller/Controller.cpp:494-506]() [core/engine/controller/Controller.cpp:1191-1204]() [core/engine/controller/Controller.cpp:1223-1239]() [core/engine/engines/pinyin/PinyinComposer.cpp:619-626]()
+來源：[core/engine/controller/Display.cpp:166-267]() [core/engine/controller/Controller.cpp:501-513]() [core/engine/controller/ComposingKeys.cpp:330-341]() [core/engine/controller/Controller.cpp:872-888]() [core/engine/engines/pinyin/PinyinComposer.cpp:614-621]()

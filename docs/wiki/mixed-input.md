@@ -1,6 +1,6 @@
 # 中英混打與模式切換
 
-同一組按鍵可能是注音、拼音、英文或日文。Project Key 用兩種機制處理：在中文組字中自動辨識英文，以及用 `Tab` 或模式鍵明確切換。本頁說明模式狀態、注音按鍵的重新判讀、拼音中的英文，以及 `Tab` 轉換的條件。
+同一組按鍵可能是注音、拼音、英文或日文。Project Key 用兩種機制處理：在中文組字中自動辨識英文，以及用 `Tab` 或模式鍵明確切換。本頁說明模式狀態、注音按鍵的重新判讀、數字、拼音中的英文，以及 `Tab` 轉換的條件。
 
 ## 三種模式
 
@@ -13,32 +13,32 @@
 | `setOpen` | 供系統自己的中英開關使用 |
 | `Shift`+空白鍵 | 切換全形與半形 |
 
-`Shift` 只有在按下與放開之間沒有其他按鍵時才算單按，並可限定左側或右側。`Shift` 與 `Caps Lock` 切換都會先送出目前組字。
+`Shift` 只有在按下與放開之間沒有其他按鍵時才算單按，並可限定左側或右側。`Shift` 與 `Caps Lock` 切換都會先送出目前組字；切換模式也會結束進行中的送出後重選。
 
 「各 App 獨立模式」開啟時，`showMode` 在焦點移到另一個 App 時保存並還原模式、全半形與繁簡；最先取得焦點的 App 沿用目前狀態，之後第一次出現的 App 從中文、半形開始。
 
-來源：[core/engine/controller/ModeSwitch.cpp:48-78]() [core/engine/controller/ModeSwitch.cpp:138-247]() [core/engine/controller/Environment.h:184-227]()
+來源：[core/engine/controller/ModeSwitch.cpp:48-78]() [core/engine/controller/ModeSwitch.cpp:110-119]() [core/engine/controller/ModeSwitch.cpp:140-250]() [core/engine/controller/Environment.h:184-227]()
 
 ## 注音中的英文
 
-「中英混打」預設開啟，讓英文直接留在注音組字中，例如 `USB線` 或 `GitHub`，不必切換模式。它的做法是保留每個音節的原始按鍵，每次輸入後把游標前尚未選定的按鍵整段重新判讀，由 `ZhuyinComposer::reparseActiveRun` 執行。
+「中英混打」預設開啟，讓英文直接留在注音組字中，例如 `USB線` 或 `GitHub`，不必切換模式。它的做法是保留每個音節的原始按鍵，每次輸入後把游標前尚未選定的按鍵整段重新判讀，由 `ZhuyinComposer::reparseActiveRun` 執行。這部分的實作集中在 `MixedInput.cpp`；待判讀的按鍵與所有可能的解讀存放在 `KeyRun`，依序由 `addZhuyinEdges`、`addNumberEdges`、`addMixedWordEdges` 與 `addEnglishEdges` 等函式加入。
 
-判讀範圍從游標往前，遇到已選定的字、標點或文字就停止。如果範圍內都是帶聲調且輸入正常的音節，而目前的音節只按了一個鍵，就略過重新判讀。
+判讀範圍從游標往前，遇到已選定的字、標點或文字就停止。如果範圍內都是帶聲調且輸入正常的音節（不含數字），而目前的音節只按了一個鍵，就略過重新判讀。
 
 ```mermaid
 flowchart TD
   A["新的按鍵"] --> B["收集可重新判讀的按鍵"]
   B --> C["建立注音、英文、混合詞與數字的邊"]
-  C --> D["兩狀態動態規劃"]
+  C --> D["bestPath()<br/>兩狀態動態規劃"]
   D --> E{"最佳路徑含英文或數字"}
-  E -->|"是"| F["重建這段讀音格"]
+  E -->|"是"| F["insertPath()<br/>重建這段讀音格"]
   E -->|"否"| G["維持注音"]
-  F --> H["記錄次佳英文為候選"]
+  F --> H["offerRunnerUps()<br/>記錄落選的解讀為候選"]
   G --> H
   H --> I["walk() 選字"]
 ```
 
-來源：[core/engine/engines/zhuyin/ZhuyinComposer.cpp:1880-1945]() [core/engine/engines/zhuyin/ZhuyinComposer.cpp:2585-2653]() [core/engine/common/Settings.h:89-89]()
+來源：[core/engine/engines/zhuyin/MixedInput.cpp:242-276]() [core/engine/engines/zhuyin/MixedInput.cpp:930-1044]() [core/engine/engines/zhuyin/MixedInput.cpp:1110-1224]() [core/engine/common/Settings.h:89-89]()
 
 ## 判讀規則
 
@@ -46,16 +46,37 @@ flowchart TD
 
 避免誤判的限制比分數更重要：
 
-- 英文只能從判讀範圍的開頭、帶聲調的音節之後，或英文之間的空格之後開始。
+- 英文只能從判讀範圍的開頭、帶聲調的音節之後、數字或混合詞之後，或英文之間的空格之後開始。
 - 按鍵本身能組成合法注音時維持注音。未開簡拼與省略聲調時有一個例外：後面接著打字，卻沒有聲調或空白。
 - 連字號同時是ㄦ，所以兩側都必須是英文，或結果是已知的正式名稱。
 - 第一個字也能讀成一聲音節的英文片語（例如 `up next` 也是「因 next」）預設以中文優先，可用「整段英文優先」設定反轉。
 
-網域名稱也有獨立判斷，因為句點與連字號都是注音鍵。常見的頂級網域可以自動採用，其他頂級網域只列為候選。
+網域名稱也有獨立判斷（`Domains.h`），因為句點與連字號都是注音鍵。常見的頂級網域可以自動採用，其他頂級網域只列為候選。
 
 判讀結果是英文或混合詞時，整段成為讀音格的一格並保留原始按鍵，因此繼續輸入或刪除時仍可改判。沒有勝出的英文解讀記為次佳候選，使用者可從候選清單選取。
 
-來源：[core/engine/engines/zhuyin/ZhuyinComposer.cpp:34-80]() [core/engine/engines/zhuyin/ZhuyinComposer.cpp:2221-2230]() [core/engine/engines/zhuyin/ZhuyinComposer.cpp:2305-2339]() [core/engine/engines/zhuyin/ZhuyinComposer.cpp:2430-2434]() [core/engine/engines/zhuyin/ZhuyinComposer.cpp:2479-2553]() [core/engine/engines/zhuyin/ZhuyinComposer.cpp:2657-2714]()
+來源：[core/engine/engines/zhuyin/Domains.h:11-57]() [core/engine/engines/zhuyin/MixedInput.cpp:694-728]() [core/engine/engines/zhuyin/MixedInput.cpp:754-805]() [core/engine/engines/zhuyin/MixedInput.cpp:848-891]() [core/engine/engines/zhuyin/MixedInput.cpp:930-960]() [core/engine/engines/zhuyin/MixedInput.cpp:1046-1108]() [core/engine/engines/zhuyin/MixedInput.cpp:1181-1192]()
+
+## 數字
+
+大千配置的數字列同時是注音鍵，`2026` 也能讀成「但ㄉ」。「中英混打」開啟時，連續兩個以上的數字視為數字，中間可以有小數點或句點，例如 `3.14` 與 `192.168.1.1`；後面接的音節照常判讀，例如 `2026年`。
+
+哪些情況維持注音，由 `addNumberEdges` 決定：
+
+- 數字連同聲調能拼出詞時，注音優先，例如 `284` 是「大」，數字排在候選的最後。
+- 開啟簡拼或省略聲調時，只要數字能拆成音節就維持注音。
+- 判讀範圍從組字開頭起全是數字時，不從中間切開，所以 `5678` 不會變成「值78」。
+- 按鍵既是數字加一個詞，也是符號順序不同的一個音節時，另外列出前者。例如 `10u4` 是「變」，候選最後有「10億」；排除過「億」就不列出。
+
+數字的每一位各佔讀音格的一格，可以個別刪除。四位以上的數字、游標停在中間的數字，或後面已有文字的數字，修改後剩下的位數會標記為保留，不再重新判讀成注音。
+
+單獨一個數字鍵仍是未完成的音節，後面的按鍵才決定它的身分。`finishNumber` 在組字結束、`→` 或插入符號時處理：`20` 收尾為數字而不是「單」；數字後面接冒號這類符號時保留該數字，所以 `8:30` 不會變成「啊:30」；接句尾標點時則維持注音。
+
+部分配置的數字鍵不全是注音鍵。倚天的 `5` 與 `6` 不是注音鍵，而句點鍵是ㄔ，因此由 `startsNumber` 讓這兩個數字直接開始組字，才能輸入 `5.3` 這類小數。許氏與倚天 26 鍵的句點鍵是「。」，夾在兩個數字之間時改為小數點；判斷依據是控制器記錄的前一個按鍵，或平台確認可讀取的游標前文字。
+
+注音組字中，數字鍵盤的數字與運算符號直接放進組字，不會先送出前面的文字。
+
+來源：[core/engine/engines/zhuyin/MixedInput.cpp:560-639]() [core/engine/engines/zhuyin/ZhuyinComposer.cpp:377-497]() [core/engine/engines/zhuyin/ZhuyinComposer.cpp:716-740]() [core/engine/engines/zhuyin/ZhuyinComposer.cpp:1015-1030]() [core/engine/controller/ComposingKeys.cpp:324-329]() [core/engine/controller/ComposingKeys.cpp:428-442]()
 
 ## 英文與混合詞資料
 
@@ -84,7 +105,7 @@ flowchart TD
 
 使用者在候選中選過的英文會以 `latin:` 加上字母為鍵學習，之後提升為首選；改選中文則會取消這項偏好。
 
-來源：[core/engine/controller/Controller.h:428-441]() [core/engine/controller/Controller.cpp:809-890]() [core/engine/controller/Controller.cpp:1155-1166]() [core/engine/controller/CandidateGrid.cpp:865-879]()
+來源：[core/engine/controller/Controller.h:502-515]() [core/engine/controller/Controller.cpp:789-870]() [core/engine/controller/ComposingKeys.cpp:66-82]() [core/engine/controller/ComposingKeys.cpp:290-298]() [core/engine/controller/CandidateGrid.cpp:866-880]()
 
 ## Tab 轉換
 
@@ -103,10 +124,10 @@ flowchart TD
 
 「轉換後切換語言」關閉時，由英文轉成的組字送出後會自動回到英文模式。需要預先告訴系統是否會處理 `Tab` 的平台，可呼叫 `willHandleTab`。
 
-來源：[core/engine/controller/ModeSwitch.cpp:269-324]() [core/engine/controller/ModeSwitch.cpp:435-545]() [core/engine/controller/Controller.cpp:483-484]()
+來源：[core/engine/controller/ModeSwitch.cpp:328-379]() [core/engine/controller/ModeSwitch.cpp:490-600]() [core/engine/controller/Controller.cpp:489-490]()
 
 ## 中英之間的空格
 
-「中英間加空格」在送出時由 `CjkSpaced` 處理，在漢字與英數字相接處插入空格，並略過含有網址或電子郵件的文字。英文模式的第一個鍵若緊接在剛送出的中文後面，也會先補一個空格；之後若發現使用者輸入的是網址或電子郵件，且應用程式仍顯示相同內容，就把空格取回。
+「中英間加空格」在送出時由 `CjkSpaced` 處理，在漢字與英數字相接處插入空格，並略過含有網址或電子郵件的文字。英文模式的第一個鍵若緊接在剛送出的中文後面，也會先補一個空格；之後若發現使用者輸入的是網址或電子郵件，且應用程式仍顯示相同內容，就把空格取回。中文模式下由應用程式自行輸入的數字或字母若緊接在剛送出的中文後面，控制器也會先補上空格。
 
-來源：[core/engine/controller/Typing.h:60-85]() [core/engine/controller/Controller.cpp:299-307]() [core/engine/controller/Controller.cpp:730-767]()
+來源：[core/engine/controller/Typing.h:60-85]() [core/engine/controller/Controller.cpp:303-311]() [core/engine/controller/ModeSwitch.cpp:276-326]() [core/engine/controller/ComposingKeys.cpp:392-395]()

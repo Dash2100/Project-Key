@@ -8,7 +8,7 @@
 
 模型只在 CPU 執行。Linux 與 macOS 把模型放在獨立的輔助程式，Windows 則由輸入法伺服器中的工作執行緒載入。
 
-來源：[platforms/linux/CMakeLists.txt:55-80]() [platforms/macos/build.sh:146-152]() [platforms/windows/Sources/Server/Server.cpp:311-334]() [core/engine/speech/SpeechModel.cpp:57-80]()
+來源：[platforms/linux/CMakeLists.txt:58-83]() [platforms/macos/build.sh:148-154]() [platforms/windows/Sources/Server/Server.cpp:312-335]() [core/engine/speech/SpeechModel.cpp:57-80]()
 
 ## 按鍵狀態
 
@@ -62,7 +62,7 @@ sequenceDiagram
 
 辨識結果會移除子句開頭的「嗯」「呃」「欸」。目前若有組字或候選視窗，文字先保留，等組字結束再送出，避免插入未完成的輸入。送出的文字也會依[個人化](personalization.md)設定參與學習。
 
-來源：[core/engine/speech/Microphone.cpp:40-114]() [core/engine/speech/Dictation.h:39-90]() [core/engine/controller/Controller.cpp:400-427]() [platforms/linux/Sources/ProjectKey.cpp:898-936]()
+來源：[core/engine/speech/Microphone.cpp:40-114]() [core/engine/speech/Dictation.h:39-90]() [core/engine/controller/Controller.cpp:405-432]() [platforms/linux/Sources/ProjectKey.cpp:954-992]()
 
 ## 模型選擇
 
@@ -75,7 +75,7 @@ sequenceDiagram
 
 選擇在錄音開始時決定。錄音途中切換輸入模式，只影響下一次錄音。
 
-來源：[core/engine/controller/Environment.h:204-240]() [core/engine/common/Settings.h:95-110]() [core/engine/speech/SpeechModel.h:1-6]()
+來源：[core/engine/controller/Environment.h:204-240]() [core/engine/common/Settings.h:97-112]() [core/engine/speech/SpeechModel.h:1-6]()
 
 ## 辨識器
 
@@ -111,7 +111,7 @@ Linux 與 macOS 以標準輸入與輸出連接輔助程式。輔助程式載入�
 
 關閉語音輸入時，平台關閉管線並結束輔助程式，讓系統收回模型記憶體。取消辨識不必等模型停止；世代編號不符的回答會被丟棄。
 
-來源：[core/engine/speech/SpeechProtocol.h:1-101]() [core/engine/speech/SpeechHelper.cpp:1-53]() [platforms/linux/Sources/ProjectKey.cpp:946-1075]() [platforms/macos/Sources/InputController.mm:234-300]()
+來源：[core/engine/speech/SpeechProtocol.h:1-101]() [core/engine/speech/SpeechHelper.cpp:1-53]() [platforms/linux/Sources/ProjectKey.cpp:1002-1131]() [platforms/macos/Sources/InputController.mm:235-301]()
 
 ## 平台差異
 
@@ -123,4 +123,4 @@ Linux 與 macOS 以標準輸入與輸出連接輔助程式。輔助程式載入�
 
 Linux 的 Wayland 輸入法不能把文字送到沒有焦點的欄位，因此結果會保留到 Project Key 的欄位取得焦點。Windows 工作執行緒閒置五分鐘後，只保留最近使用的模型。
 
-來源：[platforms/macos/Sources/InputController.mm:174-261]() [platforms/windows/Sources/Server/Server.cpp:384-478]() [platforms/windows/Sources/Server/Server.cpp:565-593]() [platforms/linux/Sources/ProjectKey.cpp:1582-1635]()
+來源：[platforms/macos/Sources/InputController.mm:175-262]() [platforms/windows/Sources/Server/Server.cpp:383-477]() [platforms/windows/Sources/Server/Server.cpp:586-612]() [platforms/windows/Sources/Server/Server.cpp:742-761]() [platforms/linux/Sources/ProjectKey.cpp:1670-1723]()

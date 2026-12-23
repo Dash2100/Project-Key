@@ -8,7 +8,7 @@
 flowchart TD
   CHANGE["修改"]
   UNIT["引擎與平台測試<br/>行為正確"]
-  STATIC["一致性檢查<br/>設定規則、詞典"]
+  STATIC["一致性檢查<br/>設定規則、搜尋清單、詞典"]
   REPLAY["等價回放<br/>輸出未改變"]
   EVAL["凍結評測集<br/>選字品質"]
   CI["CI<br/>各平台建置與測試"]
@@ -27,12 +27,12 @@ flowchart TD
 | 層次 | 防範的問題 | 自動執行 |
 |---|---|---|
 | 引擎與平台測試 | 按鍵、組字、儲存與通訊協定的錯誤 | 是 |
-| 設定規則與詞典檢查 | 平台之間不一致、詞典缺字或排序錯誤 | 是 |
+| 設定規則、搜尋清單與詞典檢查 | 平台之間不一致、產生的程式碼過期、詞典缺字或排序錯誤 | 是 |
 | 模型雜湊 | 下載到錯誤或損壞的模型 | 是 |
 | 等價回放 | 效能修改意外改變選字 | 否 |
 | 選字評測 | 模型或排序修改造成選字退步 | 否 |
 
-來源：[.github/workflows/ci.yml:18-162]() [tools/bigram-trainer/fetch-models.sh:24-40]() [tools/fair-eval/compare-engine.py:1-88]()
+來源：[.github/workflows/ci.yml:18-175]() [tools/bigram-trainer/fetch-models.sh:24-40]() [tools/fair-eval/compare-engine.py:1-88]()
 
 ## 行為測試
 
@@ -40,7 +40,7 @@ flowchart TD
 
 平台測試只驗證各前端特有的部分，例如 macOS 的真實按鍵事件、Windows 的管線協定，以及 Linux 的金鑰儲存。各測試程式的範圍見 [測試與 CI](testing.md)。
 
-來源：[core/engine/Tests/ControllerTest.cpp:1-130]() [platforms/macos/test.sh:1-36]() [platforms/linux/test.sh:1-28]() [platforms/windows/build.ps1:132-199]()
+來源：[core/engine/Tests/ControllerTest.cpp:1-137]() [platforms/macos/test.sh:1-26]() [platforms/linux/test.sh:1-18]() [platforms/windows/build.ps1:132-199]()
 
 ## 資料與模型的檢查
 
@@ -56,13 +56,34 @@ flowchart TD
 
 前四項在 CI 對發行用的詞典執行。最後一項只在 `train.sh` 產生新詞典時執行。
 
-來源：[tools/check-dictionary.py:1-51]() [tools/check-dictionary.py:54-144]() [tools/bigram-trainer/train.sh:62-65]() [.github/workflows/ci.yml:114-116]()
+來源：[tools/check-dictionary.py:1-51]() [tools/check-dictionary.py:54-144]() [tools/bigram-trainer/train.sh:63-66]() [.github/workflows/ci.yml:127-129]()
 
 ## 避免重複定義失去同步
 
 設定項目之間有相依規則，例如某項目關閉時另一項不能使用。這些規則要出現在 C++、Swift 與 C# 的設定程式中，因此由 `settings-rules.py` 從單一來源產生。`--check` 模式重新產生後與現有內容比對，也檢查 Windows 與 iOS 的預設值是否與引擎相同。iOS 刻意不同的預設值必須明列在工具內。
 
-來源：[tools/settings-rules.py:9-48]() [tools/settings-rules.py:90-120]() [.github/workflows/ci.yml:108]()
+設定搜尋的比對規則只有一份，位於 `SettingsSearch.h`，五個桌面設定視窗共用。macOS 的可搜尋清單由 `settings-search.py` 從設定頁面產生，也以 `--check` 檢查。`RowsTest` 以實際查詢測試搜尋，並確認 `SettingsSearchTerms.h` 的每組別稱仍對應到介面文字，設定改名後遺留的別稱會讓測試失敗。
+
+來源：[tools/settings-rules.py:9-48]() [tools/settings-rules.py:90-120]() [tools/settings-search.py:1-16]() [core/engine/common/SettingsSearch.h:1-3]() [platforms/linux/Settings/RowsTest.cpp:384-455]() [.github/workflows/ci.yml:120-121]()
+
+## 審查規則
+
+根目錄的 `AGENTS.md` 規定程式碼審查的範圍：只回報該次修改新增或加重的問題，並指出具體代價。
+
+| 類別 | 要點 |
+|---|---|
+| 耦合 | 引擎相依方向為 `common` ← `model` ← `engines` ← `controller`；輸入、轉換與候選規則不得寫在 `platforms/` |
+| 內聚 | 類別、函式或檔案不承擔第二項職責；單純過長不構成問題 |
+| 程式碼 | 不得有第二份規則來源、手動修改產生的程式碼、忽略錯誤，或沒有第二個用途的抽象 |
+| 相容性 | Windows 管線協定只能在尾端附加欄位或操作，因為更新後執行中的應用程式仍使用舊的文字服務 |
+| 使用者資料 | 讀取或解密失敗的詞彙、學習與統計檔案必須保留原檔並回報 |
+| 設定 | 桌面設定的修改須涵蓋所有設定程式，僅單一平台具備的設定除外 |
+
+安全性審查依 `SECURITY.md`。它把管線訊息、游標前的文字、下載的檔案與 GitHub API 回應列為外部輸入，並列出優先回報的情況，例如輸入內容外洩、在密碼欄位使用個人化學習，以及未通過簽章或雜湊驗證仍安裝更新。文件也說明不視為漏洞的範圍。
+
+這些規則由審查者套用，不是 CI 檢查。
+
+來源：[AGENTS.md:1-46]() [SECURITY.md:13-32]()
 
 ## 效能修改的等價驗證
 
@@ -104,4 +125,6 @@ flowchart LR
 
 Linux 設定視窗可產生診斷資訊。環境變數只有在值屬於預先允許的清單時才會輸出，否則一律顯示 `unknown`。新的設定項目也要先加入清單才會出現，避免診斷內容洩漏使用者資料。
 
-來源：[.github/ISSUE_TEMPLATE/conversion_error.yml:1-49]() [platforms/linux/Settings/Diagnostics.h:10-32]()
+安全性漏洞不經公開 Issue，改由 GitHub 的私下回報功能提交。僅最新發行版提供安全性修正。
+
+來源：[.github/ISSUE_TEMPLATE/conversion_error.yml:1-49]() [platforms/linux/Settings/Diagnostics.h:10-32]() [SECURITY.md:3-9]()

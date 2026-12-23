@@ -14,21 +14,31 @@ macOS 版是以 InputMethodKit 實作的沙盒化輸入法 App，另有獨立的
 
 輸入法最低支援 macOS 13，以 `LSUIElement` 執行，不出現在 Dock。只有設定 App 連結 SwiftUI，常駐的輸入法不必載入它。語音辨識程式只在建置時提供 `PROJECTKEY_LLAMA` 才會產生。
 
-來源：[platforms/macos/build.sh:43-80]() [platforms/macos/build.sh:109-155]() [platforms/macos/Resources/Info.plist:64-82]() [platforms/macos/Sources/Updater/Client.h:3-25]()
+來源：[platforms/macos/build.sh:43-80]() [platforms/macos/build.sh:111-157]() [platforms/macos/Resources/Info.plist:64-82]() [platforms/macos/Sources/Updater/Client.h:3-25]()
+
+### 設定視窗的頁面與搜尋
+
+`SettingsForm.swift` 以側邊欄列出頁面，每一頁有自己的檢視屬性，例如 `inputsPage` 與 `voicePage`，由 `pageContent` 依選取的頁面顯示。
+
+側邊欄頂端的搜尋由 `PKFindSettings` 呼叫共用的 `FindSettings` 比對。SwiftUI 無法走訪未顯示的頁面，因此可搜尋的設定清單由 `tools/settings-search.py` 從同一個檔案產生，標題以 `SettingTitle` 標示。清單也記錄各設定的顯示條件，目前不顯示的設定不會出現在結果中。CI 以 `--check` 檢查清單是否過期。
+
+來源：[platforms/macos/Sources/SettingsForm.swift:526-674]() [platforms/macos/Sources/SettingsForm.swift:1027-1043]() [platforms/macos/Sources/SettingsWindow.mm:420-424]() [tools/settings-search.py:1-16]()
 
 ## 啟動與記憶體
 
 `main.mm` 先處理 `--selftest`、`--preview` 等命令列模式，再啟用檔案加密、建立 `IMKServer` 並註冊預設值。從輸入法資料夾以外開啟時，程式只提供下載安裝檔，不啟動輸入服務。輸入來源尚未啟用時會開啟設定 App 的歡迎畫面。
 
+`ProjectKey --preview <資料夾>` 把候選視窗的多種狀態繪製成 PNG，供檢查外觀，並讓套件內的設定 App 以相同參數執行一次。
+
 共用的 `Environment` 由 `SharedEnvironment()` 在首次使用時建立，內容包括套件內的詞庫與模型。個人資料由 `PrepareLearning()` 另外接上：取得鑰匙圈金鑰之前，引擎沒有檔案路徑，學習結果只留在記憶體。金鑰可用後，`AttachLearning()` 載入檔案並合併先前累積的紀錄。
 
 macOS 的組字物件在兩次組字之間保留讀過的模型頁面。最後一次按鍵後 60 秒，或系統回報記憶體不足時，`ReleaseModelPages()` 會釋放這些頁面。
 
-來源：[platforms/macos/Sources/main.mm:51-90]() [platforms/macos/Sources/main.mm:242-261]() [platforms/macos/Sources/InputController.mm:674-707]() [platforms/macos/Sources/InputController.mm:745-751]() [core/engine/controller/Environment.cpp:178-197]()
+來源：[platforms/macos/Sources/main.mm:51-90]() [platforms/macos/Sources/main.mm:159-241]() [platforms/macos/Sources/main.mm:242-261]() [platforms/macos/Sources/InputController.mm:675-708]() [platforms/macos/Sources/InputController.mm:746-752]() [core/engine/controller/Environment.cpp:178-197]()
 
 ## 按鍵處理
 
-每個 IMK 工作階段有一個 `PKInputController`，持有各自的 `ClientAdapter` 與 `Controller`。
+每個 IMK 工作階段有一個 `PKInputController`，持有各自的 `ClientAdapter`、`Controller` 與 `InPlaceReview`。
 
 ```mermaid
 flowchart TD
@@ -37,10 +47,13 @@ flowchart TD
   C -->|"修飾鍵"| D["handleFlagsChanged"]
   C -->|"語音或繁簡快捷鍵"| E["對應的 Controller 方法"]
   C -->|"一般按鍵"| F["handleReadingKey"]
-  F --> G["Controller::handleKey"]
+  F --> R["InPlaceReview::handleKey"]
+  R --> G["Controller"]
   G --> H["ClientAdapter 更新文字與候選字"]
-  G --> I["refineAfterKey：下一輪主佇列"]
+  F --> I["refineAfterKey：下一輪主佇列"]
 ```
+
+按鍵與候選字點選都經過 `InPlaceReview`。它處理送出後重選注音詞，其餘交給 `Controller`，見[候選字](candidates.md)。
 
 `syncContextPolicy` 每次都檢查安全輸入狀態。應用程式識別碼需要同步的跨行程呼叫，因此依用戶端快取，並在啟用輸入時更新。聊天軟體使用對話用的排序設定，其他應用程式使用一般文字設定。
 
@@ -48,15 +61,15 @@ flowchart TD
 
 切換焦點時，`deactivateServer` 先重新檢查隱私條件，再讓引擎送出組字內容，避免在敏感欄位學習。
 
-來源：[platforms/macos/Sources/InputController.mm:1486-1529]() [platforms/macos/Sources/InputController.mm:1566-1578]() [platforms/macos/Sources/InputController.mm:1899-1977]() [platforms/macos/Sources/InputController.mm:1979-2057]()
+來源：[platforms/macos/Sources/InputController.mm:1490-1534]() [platforms/macos/Sources/InputController.mm:1571-1583]() [platforms/macos/Sources/InputController.mm:1894-1982]() [platforms/macos/Sources/InputController.mm:1984-2062]() [core/engine/controller/InPlaceReview.h:13-94]()
 
 ## 寫入文字的相容處理
 
 `ClientAdapter` 將引擎的 `Composition` 轉成標記文字，並標示正在選字的區段。部分操作需要取代游標前已送出的字，例如把誤打的英文還原成注音，此時以取代範圍交給 `setMarkedText:`。
 
-終端機無法收回已送給 shell 的文字，清單中的終端機因此不提供這類操作。iTerm2 是例外：它忽略取代範圍，但會把插入的文字原樣送到終端機，所以改送對應數量的 `DEL` 字元。
+終端機無法收回已送給 shell 的文字，清單中的終端機因此不提供這類操作。iTerm2 是例外：它忽略取代範圍，但會把插入的文字原樣送到終端機，所以改送對應數量的 `DEL` 字元。送出後重選需要可靠的游標前文字，而且不能有選取範圍，因此這些終端機與 iTerm2 都不提供。
 
-來源：[platforms/macos/Sources/InputController.mm:913-981]() [platforms/macos/Sources/InputController.mm:1122-1162]()
+來源：[platforms/macos/Sources/InputController.mm:914-982]() [platforms/macos/Sources/InputController.mm:1123-1165]()
 
 ## 候選字視窗與定位
 
@@ -70,7 +83,7 @@ flowchart TD
 
 Electron、Qt 等應用程式可能在按鍵事件結束後才完成版面配置。`scheduleAnchorRefresh` 因此在 24 毫秒後重新查詢，並以修訂編號捨棄過期結果，避免移動其他輸入欄位的視窗。
 
-來源：[platforms/macos/Sources/CandidatePanel.mm:90-122]() [platforms/macos/Sources/CandidatePanel.mm:800-811]() [platforms/macos/Sources/InputController.mm:983-1076]() [platforms/macos/Sources/InputController.mm:1168-1298]()
+來源：[platforms/macos/Sources/CandidatePanel.mm:90-122]() [platforms/macos/Sources/CandidatePanel.mm:800-811]() [platforms/macos/Sources/InputController.mm:984-1077]() [platforms/macos/Sources/InputController.mm:1171-1301]()
 
 ## Tab 事件攔截
 
@@ -78,7 +91,7 @@ Chromium 類應用程式即使在輸入法處理 Tab 後，仍可能收到同一
 
 攔截函式只檢查記憶體中的狀態，並把實際工作排到主佇列，避免阻塞系統的按鍵傳遞。引擎最後沒有使用該次 Tab 時，程式會送出帶有標記的合成按鍵，讓應用程式照常收到。
 
-來源：[platforms/macos/Sources/InputController.mm:431-460]() [platforms/macos/Sources/InputController.mm:579-655]() [platforms/macos/Sources/SettingsWindow.mm:541-546]()
+來源：[platforms/macos/Sources/InputController.mm:432-461]() [platforms/macos/Sources/InputController.mm:580-656]() [platforms/macos/Sources/SettingsWindow.mm:549-554]()
 
 ## 沙盒與行程間通訊
 
@@ -97,14 +110,14 @@ flowchart TD
 
 任何程式都能發送分散式通知，所以通知本身不視為授權。收到清除紀錄的通知時，輸入法先確認 `personal.txt` 已不存在；收到儲存空間可用的通知時，也只以不顯示提示的方式重試鑰匙圈。
 
-來源：[platforms/macos/Resources/ProjectKey.entitlements:5-29]() [platforms/macos/Sources/InputController.mm:708-725]() [platforms/macos/Sources/InputController.mm:302-337]() [platforms/macos/Sources/SettingsWindow.h:94-107]()
+來源：[platforms/macos/Resources/ProjectKey.entitlements:5-29]() [platforms/macos/Sources/InputController.mm:709-726]() [platforms/macos/Sources/InputController.mm:303-338]() [platforms/macos/Sources/SettingsWindow.h:95-108]()
 
 ## 建置、安裝與更新
 
-`build.sh` 編譯引擎與兩個 App，將可用的模型放入套件，並由內而外簽章。`install.sh` 先把新版本複製到目的地旁的暫存位置，再替換舊版，避免系統啟動只複製到一半的套件。`package.sh` 產生安裝到使用者家目錄的 `.pkg`，不需要管理員密碼。
+`build.sh` 收錄引擎資料夾內的所有 `.cpp`，編譯引擎與兩個 App，將可用的模型放入套件，並由內而外簽章。`install.sh` 先把新版本複製到目的地旁的暫存位置，再替換舊版，避免系統啟動只複製到一半的套件。`package.sh` 產生安裝到使用者家目錄的 `.pkg`，不需要管理員密碼。
 
 輸入法在沙盒內無法更新系統的輸入來源快取，註冊因此交給 `ProjectKeyRegister`。相依套件與模型的準備方式見[從原始碼建置](build.md)。
 
-輸入法啟動時與之後每 24 小時檢查一次新版本，可在設定中關閉。更新服務的介面不接受呼叫端提供的網址或路徑，並驗證版本格式、下載網址、SHA-256 與檔案大小欄位。結果用於輸入法選單中的更新項目。發行流程見[發行與更新](release.md)。
+輸入法啟動時與之後每 24 小時檢查一次新版本，可在設定中關閉。更新服務的介面不接受呼叫端提供的網址或路徑，並驗證版本格式、下載網址、SHA-256 與檔案大小欄位。結果用於輸入法選單中的更新項目。實際更新由設定 App 進行：它把 `.pkg` 下載到自己的快取資料夾，核對 SHA-256 後交給系統的安裝程式。發行流程見[發行與更新](release.md)。
 
-來源：[platforms/macos/build.sh:75-107]() [platforms/macos/install.sh:10-35]() [platforms/macos/package.sh:1-5]() [platforms/macos/Sources/main.mm:74-86]() [platforms/macos/Sources/InputController.mm:399-407]() [platforms/macos/Sources/InputController.mm:2103-2107]() [platforms/macos/Sources/Updater/main.m:45-56]()
+來源：[platforms/macos/build.sh:31-41]() [platforms/macos/build.sh:75-109]() [platforms/macos/install.sh:10-35]() [platforms/macos/package.sh:1-5]() [platforms/macos/Sources/main.mm:74-86]() [platforms/macos/Sources/InputController.mm:400-408]() [platforms/macos/Sources/InputController.mm:2108-2112]() [platforms/macos/Sources/Updater/main.m:45-56]() [platforms/macos/Sources/SettingsForm.swift:2431-2453]()

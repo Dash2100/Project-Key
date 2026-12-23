@@ -34,14 +34,14 @@ flowchart TD
 
 工作流程也能以既有標籤手動執行，重新建置並取代該版本的檔案。發行工作使用同一個並行群組，且不會取消正在執行的工作，避免發行到一半中斷。iOS 目前不在發行流程內。
 
-來源：[.github/workflows/release.yml:1-60]() [.github/workflows/release.yml:275-337]() [.github/workflows/release.yml:383-391]()
+來源：[.github/workflows/release.yml:1-60]() [.github/workflows/release.yml:279-341]() [.github/workflows/release.yml:387-395]()
 
 ## 平台成品
 
 | 平台 | 成品 | 處理 |
 |---|---|---|
 | macOS | `.pkg`、`.zip` | 執行測試、簽章、公證，產生簽章過的 `appcast.xml` |
-| Windows | `-setup.exe`、`.zip`，各有 x64 與 ARM64 | 安裝程式是執行檔後方接上同一份 zip |
+| Windows | `-setup.exe`、`.zip`，各有 x64 與 ARM64 | 支援 Windows 10 1809 以上，安裝程式是執行檔後方接上同一份 zip |
 | Arch Linux | `.pkg.tar.zst` | 以 `makepkg` 建置 |
 | openSUSE Leap 16.0 | `.rpm` | 直接附在 Release |
 | Debian 13、Ubuntu 24.04、22.04 | `.deb` | 程式套件進入 apt 套件庫 |
@@ -49,27 +49,29 @@ flowchart TD
 
 macOS 以 `--require-models` 建置，缺少模型就會失敗。應用程式會先公證，有安裝套件簽章憑證時再公證 `.pkg`。安裝套件只為目前使用者安裝，不需要管理員密碼，路徑也與應用程式內更新及 Homebrew 使用的相同。
 
-`release` 工作產生 `SHA256SUMS`，並在發行說明後方附上檔案與雜湊的表格。`distribution/release-notes/<標籤>.md` 存在時使用該檔案，否則由 GitHub 依 commit 產生。
+`release` 工作產生 `SHA256SUMS`，並在發行說明後方附上安裝檔與雜湊的表格。`distribution/release-notes/<標籤>.md` 存在時使用該檔案，否則由 GitHub 依 commit 產生。
 
-來源：[.github/workflows/release.yml:62-273]() [.github/workflows/release.yml:330-381]() [platforms/macos/package.sh:1-44]()
+設定程式顯示的貢獻者名單在各建置工作中產生，不在標籤的原始碼內。openSUSE 工作因此另外打包 `contributors.tar.gz` 附在 Release，供 `install.sh` 與 Homebrew formula 從原始碼建置時使用。它列入 `SHA256SUMS`，但不出現在發行說明的表格。
+
+來源：[.github/workflows/release.yml:62-277]() [.github/workflows/release.yml:334-385]() [platforms/macos/package.sh:1-44]()
 
 ## 套件管理來源
 
 **apt 與 dnf**　`publish-repos.sh` 以 `reprepro` 與 `createrepo_c` 更新 `gh-pages` 分支上的套件庫，簽章後只保留最新的程式套件。詞庫與模型套件超過 GitHub 對單一檔案的 100 MB 限制，因此附在 Release，並各有一個 `.asc` 簽章。`install.sh` 下載資料套件後，會用套件庫的公開金鑰驗證。簽章不符時停止安裝，沒有簽章檔時改從原始碼建置。
 
-**Homebrew 與 Scoop**　`packages` 工作從 `SHA256SUMS` 取得雜湊，更新 macOS cask、Linux formula 與 Windows manifest。
+**Homebrew 與 Scoop**　`packages` 工作從 `SHA256SUMS` 取得雜湊，更新 macOS cask、Linux formula 與 Windows manifest。Linux formula 從標籤的原始碼建置，並以個別雜湊取得 McBopomofo、llama.cpp、貢獻者名單與模型。
 
 資料套件的版本由模型日期與 McBopomofo commit 決定，與程式版本分開。只更新程式時，使用者不必重新下載詞庫與模型。
 
-來源：[.github/workflows/release.yml:275-329]() [.github/workflows/release.yml:383-611]() [platforms/linux/publish-repos.sh:1-42]() [platforms/linux/install.sh:86-132]() [platforms/linux/package-rpm.sh:21]()
+來源：[.github/workflows/release.yml:279-333]() [.github/workflows/release.yml:387-622]() [platforms/linux/publish-repos.sh:1-42]() [platforms/linux/install.sh:86-132]() [platforms/linux/package-rpm.sh:21]()
 
 ## 更新日誌與下載資訊
 
 `build-releases-json.py` 讀取 `distribution/release-notes` 內的發行說明，擷取繁體中文段落，並以 git 標籤的日期作為發行日期。最多保留 20 個版本，不包含測試版。`core/data/changelog.json` 即為這種格式。這個檔案隨桌面版一起安裝，用來顯示更新內容。
 
-`downloads-badge.yml` 每天與每次發行後統計下載次數，寫入 `gh-pages`。正式發行時，`update-site-downloads.py` 會更新網站首頁的下載連結。
+`downloads-badge.yml` 每天與每次發行後統計下載次數，寫入 `gh-pages`。正式發行時，`update-site-downloads.py` 會更新網站首頁的下載連結與版本標示，連結找不到對應檔案或頁面沒有版本標示時停止。
 
-來源：[tools/build-releases-json.py:76-276]() [platforms/macos/build.sh:93]() [platforms/windows/build.ps1:273-287]() [.github/workflows/downloads-badge.yml:3-90]() [tools/update-site-downloads.py:1-44]()
+來源：[tools/build-releases-json.py:76-276]() [platforms/macos/build.sh:95]() [platforms/windows/build.ps1:274-288]() [.github/workflows/downloads-badge.yml:3-90]() [tools/update-site-downloads.py:1-58]()
 
 ## 程式更新檢查
 
@@ -100,7 +102,7 @@ Windows 在提高權限後才做最後一次雜湊核對。使用者的暫存資
 
 macOS 使用 Sparkle 檢查更新，但關閉自動檢查與自動安裝。更新來源必須經過簽章，服務還會確認下載網址、版本與雜湊格式，任何一項不符就視為檢查失敗。
 
-來源：[core/engine/common/Update.h:12-65]() [platforms/macos/Sources/InputController.mm:399-407]() [platforms/macos/Sources/InputController.mm:2103-2107]() [platforms/macos/Sources/Updater/main.m:19-67]() [platforms/macos/Sources/Updater/Info.plist:10-16]() [platforms/macos/Sources/SettingsForm.swift:2141-2195]() [platforms/windows/Sources/Server/Server.cpp:259-304]() [platforms/windows/Settings10/MainUpdates.cpp:456-497]() [platforms/windows/install.ps1:21-88]() [platforms/linux/Sources/ProjectKey.cpp:813-849]() [platforms/linux/Sources/ProjectKey.cpp:1243-1250]() [platforms/linux/Settings/Rows.h:581-607]()
+來源：[core/engine/common/Update.h:12-65]() [platforms/macos/Sources/InputController.mm:400-408]() [platforms/macos/Sources/InputController.mm:2108-2112]() [platforms/macos/Sources/Updater/main.m:19-67]() [platforms/macos/Sources/Updater/Info.plist:10-16]() [platforms/macos/Sources/SettingsForm.swift:2399-2453]() [platforms/windows/Sources/Server/Server.cpp:260-305]() [platforms/windows/Settings10/MainUpdates.cpp:465-506]() [platforms/windows/install.ps1:21-88]() [platforms/linux/Sources/ProjectKey.cpp:869-905]() [platforms/linux/Sources/ProjectKey.cpp:1504-1511]() [platforms/linux/Settings/Rows.h:581-607]()
 
 ## 模型發行
 
@@ -110,4 +112,4 @@ Windows 與 Linux 的設定程式可以下載較新的模型，不必更新程�
 
 `ModelsDirectory` 只在下載版本比內附版本新時使用它。啟動時下載的詞庫損壞，會退回內附版本。macOS 的輸入法只使用內附模型。模型檔案格式必須能由已發行的程式讀取，格式不相容時要改用新的標籤前綴。
 
-來源：[tools/bigram-trainer/fetch-models.sh:1-40]() [core/engine/model/Models.h:13-44]() [core/engine/controller/Environment.cpp:68-104]() [platforms/macos/Sources/InputController.mm:395-397]() [platforms/linux/Settings/Rows.h:236-239]() [platforms/windows/Settings10/Releases.cpp:216-224]()
+來源：[tools/bigram-trainer/fetch-models.sh:1-40]() [core/engine/model/Models.h:13-44]() [core/engine/controller/Environment.cpp:68-104]() [platforms/macos/Sources/InputController.mm:396-398]() [platforms/linux/Settings/Rows.h:236-239]() [platforms/windows/Settings10/Releases.cpp:215-223]()

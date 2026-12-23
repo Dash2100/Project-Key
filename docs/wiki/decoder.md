@@ -10,9 +10,17 @@
 
 詞格由[注音](zhuyin.md)、[拼音](pinyin.md)與[日文](japanese.md)引擎各自建立，解碼器不處理按鍵。
 
-來源：[core/engine/model/LatticeDecoder.h:29-92]()
+來源：[core/engine/model/LatticeDecoder.h:30-93]()
 
 ## 解碼步驟
+
+`LatticeDecoder::decode()` 依序執行各步驟，並持有模型、學習資料與跨次解碼的快取。單次解碼的狀態放在兩個內部類別：
+
+| 檔案 | 類別 | 責任 |
+|---|---|---|
+| `LatticeDecoder.cpp` | `LatticeDecoder` | 串接步驟、保存前文、排出每段的候選順序 |
+| `LatticeWalk.cpp` | `LatticeDecoder::Walk` | 補入詞、計算分數、還原 `Memo`、Viterbi 搜尋 |
+| `SentenceRerank.cpp` | `LatticeDecoder::Rerank` | 以[整句模型](sentence-model.md)比較路徑並標記存疑處 |
 
 ```mermaid
 flowchart TD
@@ -32,7 +40,7 @@ flowchart TD
 
 搜尋狀態必須記住前面的詞，才能計算三詞組分數。落後同一位置最佳狀態超過 `kWalkBeam` 的狀態會被捨棄。每次按鍵通常只改動句尾，因此 `Memo` 保存前次的走訪狀態，讓相同的前段不必重算。
 
-來源：[core/engine/model/LatticeDecoder.cpp:241-312]() [core/engine/model/LatticeDecoder.cpp:503-762]() [core/engine/model/LatticeDecoder.h:98-124]() [core/engine/model/LatticeDecoder.h:159-180]()
+來源：[core/engine/model/LatticeDecoder.cpp:153-201]() [core/engine/model/LatticeWalk.h:17-20]() [core/engine/model/LatticeWalk.cpp:310-399]() [core/engine/model/LatticeWalk.cpp:417-574]() [core/engine/model/LatticeDecoder.h:99-125]() [core/engine/model/LatticeDecoder.h:167-188]()
 
 ## 分數組成
 
@@ -57,7 +65,7 @@ flowchart TD
 
 搜尋的起點也有上下文。`setTextBefore()` 收下游標前的文字，讓句首的詞能與已在文件中的詞計算詞對。
 
-來源：[core/engine/model/LatticeDecoder.cpp:22-45]() [core/engine/model/LatticeDecoder.cpp:160-189]() [core/engine/model/LatticeDecoder.cpp:230-239]() [core/engine/model/LatticeDecoder.cpp:347-483]()
+來源：[core/engine/model/LatticeDecoder.cpp:22-45]() [core/engine/model/LatticeDecoder.cpp:73-102]() [core/engine/model/LatticeDecoder.cpp:143-152]() [core/engine/model/LatticeWalk.cpp:153-291]() [core/engine/model/LatticeWalk.cpp:344-363]() [core/engine/model/LatticeWalk.cpp:480-517]()
 
 ## 詞的 n-gram 檔案
 
@@ -67,7 +75,7 @@ flowchart TD
 
 解碼器先把候選詞轉成編號並快取，走訪時只以編號查詢。
 
-來源：[core/engine/model/Bigram.h:19-73]() [core/engine/model/Bigram.cpp:141-175]() [core/engine/model/LatticeDecoder.cpp:296-312]()
+來源：[core/engine/model/Bigram.h:19-73]() [core/engine/model/Bigram.cpp:141-175]() [core/engine/model/LatticeWalk.cpp:120-127]()
 
 ## 字元 n-gram
 
@@ -85,12 +93,12 @@ flowchart TD
 
 候選視窗如何取用這份順序，見[候選字、顯示與送出後重選](candidates.md)。
 
-來源：[core/engine/model/LatticeDecoder.cpp:1546-1661]() [core/engine/model/LatticeDecoder.cpp:1684-1754]()
+來源：[core/engine/model/LatticeDecoder.cpp:17-23]() [core/engine/model/LatticeDecoder.cpp:47-55]() [core/engine/model/LatticeDecoder.cpp:241-324]() [core/engine/model/LatticeDecoder.cpp:326-389]()
 
 ## 快取與取消
 
-解碼器保存詞編號、字元分數與走訪狀態。詞庫、模型或前文改變時，相關快取會失效；組字結束時，`clearMemory()` 清除它們。`GridComposer::releaseMemory()` 同時釋放模型頁面與執行緒的讀取快取，但 macOS 桌面版把模型頁面留到閒置時才釋放。
+解碼器保存詞編號、字元分數、走訪狀態與整句模型的前綴快取。個人模型更新時，字元分數與走訪狀態失效；選字紀錄更新時，走訪狀態失效；更換整句模型時則清除前綴快取。組字結束時，`clearMemory()` 清除全部快取與前文。`GridComposer::releaseMemory()` 同時釋放模型頁面與執行緒的讀取快取，但 macOS 桌面版把模型頁面留到閒置時才釋放。
 
 注音引擎用 `newRefiner()` 另建一個解碼器執行重排，設定與模型相同，前文與快取各自獨立。按鍵時的走訪因此不需取得鎖；`refineMutex_` 只由重排中的解碼與其他設定操作持有。重排途中會檢查 `CancelToken`，過期時丟出 `Cancelled` 並清除走訪狀態。
 
-來源：[core/engine/model/LatticeDecoder.cpp:203-264]() [core/engine/model/LatticeDecoder.cpp:429-438]() [core/engine/model/LatticeDecoder.h:221-223]() [core/engine/engines/GridComposer.cpp:131-143]()
+來源：[core/engine/model/LatticeDecoder.cpp:104-141]() [core/engine/model/LatticeDecoder.cpp:153-166]() [core/engine/model/LatticeWalk.cpp:99-108]() [core/engine/model/LatticeDecoder.h:236-238]() [core/engine/engines/GridComposer.cpp:183-195]()

@@ -37,11 +37,11 @@ DLL 匯出 COM 的註冊函式。註冊時寫入 `HKLM` 的 `InprocServer32`、z
 
 系統的「開啟／關閉輸入法」compartment 也與中／英模式同步，因此 Ctrl+Space 切換的是同一個狀態。輸入欄停用鍵盤時，按鍵直接交回應用程式。
 
-來源：[platforms/windows/Sources/TextService/TextService.cpp:202-369]() [platforms/windows/Sources/TextService/TextService.cpp:373-450]() [platforms/windows/Sources/TextService/TextService.cpp:1788-1826]()
+來源：[platforms/windows/Sources/TextService/TextService.cpp:199-366]() [platforms/windows/Sources/TextService/TextService.cpp:370-447]() [platforms/windows/Sources/TextService/TextService.cpp:1798-1836]()
 
 ## 一次按鍵的流程
 
-TSF 先以測試階段詢問輸入法是否要處理按鍵，再送出正式的按下事件；也有應用程式（例如 Chromium）直接呼叫後者。服務因此在測試階段就送出請求並保留回覆，正式階段沿用同一份，確保每個按鍵只讓引擎處理一次。
+TSF 先以測試階段詢問輸入法是否要處理按鍵，再送出正式的按下事件；也有應用程式（例如 Chromium）直接呼叫後者。服務因此在測試階段就送出請求並保留回覆，正式階段沿用同一份，確保每個按鍵只讓引擎處理一次。`keyDown()` 依序嘗試語音鍵、繁簡切換快捷鍵、修飾鍵與送出後重選的按鍵，都不符合才送出 `kKeyDown`。
 
 ```mermaid
 sequenceDiagram
@@ -60,13 +60,23 @@ sequenceDiagram
   S-->>T: 更新後的動作
 ```
 
-`kKeyDown` 會附上游標前最多 64 個字元，供引擎計算上下文；前文如何影響排序見 [注音引擎](zhuyin.md) 與 [句子模型](sentence-model.md)。回覆中的動作依序套用：先改寫文件，再依新的游標位置放置視窗，所以座標取自應用程式完成排版之後。
+按鍵可能開始新的組字，或在英文模式下可能把剛輸入的注音轉回組字時，`kKeyDown` 會附上游標前最多 64 個字元，供引擎使用；前文如何影響排序見 [注音引擎](zhuyin.md) 與 [句子模型](sentence-model.md)。回覆中的動作依序套用：先改寫文件，再依新的游標位置放置視窗，所以座標取自應用程式完成排版之後。
 
-句子模型的重排不與按鍵一起等待。伺服器回報還有重排工作時，DLL 以視窗訊息排程 `kRefine`；使用者若已先打了後續按鍵，這些按鍵優先處理。
+句子模型的重排不與按鍵一起等待。伺服器回報還有重排工作時，DLL 以視窗訊息排程 `kRefine`；訊息編號由 `RegisterWindowMessageW` 取得，因為有應用程式會把佇列中的 `WM_APP` 當成自己的訊息，例如 Windows Terminal 會因此關閉視窗。使用者若已先打了後續按鍵，這些按鍵優先處理。
 
 `EditSession` 會先要求同步執行，遭拒時再改為非同步。取得錨點時依序嘗試游標、游標前一字、上次的錨點、GUI 游標與輸入欄位，因為不少應用程式無法回報所有位置。
 
-來源：[platforms/windows/Sources/TextService/TextService.cpp:512-555]() [platforms/windows/Sources/TextService/TextService.cpp:784-946]() [platforms/windows/Sources/TextService/TextService.cpp:1149-1198]() [platforms/windows/Sources/TextService/TextService.cpp:1277-1380]() [platforms/windows/Sources/TextService/TextService.cpp:1632-1738]()
+經由 IMM32 相容層運作的傳統文字框不提供文件內容，服務因此讀不到游標前的文字。這類欄位在英文模式下不顯示轉換成注音的提示，Tab 也照常交給應用程式。
+
+來源：[platforms/windows/Sources/TextService/TextService.cpp:509-552]() [platforms/windows/Sources/TextService/TextService.cpp:47-59]() [platforms/windows/Sources/TextService/TextService.cpp:781-956]() [platforms/windows/Sources/TextService/TextService.cpp:1159-1208]() [platforms/windows/Sources/TextService/TextService.cpp:1287-1390]() [platforms/windows/Sources/TextService/TextService.cpp:1642-1748]()
+
+### 送出後重選
+
+「送出後重選注音詞」開啟時，以 Enter 或 Tab 送出組字的請求會標示為 `reviewable`。伺服器在回覆中附上可重選的整句文字，DLL 記住送出位置，並在十秒內接受 Shift+Backspace；之後的選字按鍵以 `kReview` 送到伺服器。
+
+改寫前，`checkReview()` 會確認焦點、游標位置與游標前的文字都和送出時相同，再只替換有差異的部分。文件有其他編輯、焦點改變、逾時或輸入其他按鍵時，DLL 以 `kFinishReview` 結束重選。其他平台使用引擎的 `InPlaceReview`，見 [候選字、顯示與送出後重選](candidates.md)。
+
+來源：[platforms/windows/Sources/TextService/TextService.cpp:673-779]() [platforms/windows/Sources/TextService/TextService.cpp:845-879]() [platforms/windows/Sources/TextService/TextService.cpp:916-919]() [platforms/windows/Sources/Common/ReviewRange.h:8-24]() [platforms/windows/Sources/Server/Server.cpp:652-665]()
 
 ## 管道協定
 
@@ -79,7 +89,7 @@ sequenceDiagram
 | 按鍵 | `kKeyDown`、`kShift`、`kCapsLock`、`kOtherModifier` |
 | 狀態 | `kState`、`kToggleMode`、`kToggleSimplified`、`kToggleFullWidth`、`kShowMode` |
 | 組字生命週期 | `kDeactivate`、`kReset`、`kRefine`、`kReview`、`kFinishReview` |
-| 視窗 | `kPlace`、`kHideWindows`、`kClickCandidate`、`kToggleGrid`、`kScrollCandidates` |
+| 視窗 | `kPlace`、`kHideWindows`、`kClickCandidate`、`kToggleGrid`、`kScrollCandidates`、`kToggleKeyboard` |
 | 語音 | `kDictationKey`、`kDictated` |
 | 設定 | `kShowSettings`、`kClearChoices`、`kReloadModels`、`kOpen` |
 
@@ -105,11 +115,11 @@ sequenceDiagram
 
 個人化學習只對一般應用程式啟用，沙盒應用程式與已知的密碼管理程式除外，語音輸入也拒絕來自沙盒的請求。清除選字紀錄與重新載入模型只接受設定程式送出的請求。學習資料的內容見 [個人化學習](personalization.md)。
 
-來源：[platforms/windows/Sources/TextService/EngineClient.cpp:11-186]() [platforms/windows/Sources/Server/Server.cpp:480-560]() [platforms/windows/Sources/Server/Server.cpp:644-666]() [platforms/windows/Sources/Server/Server.cpp:824-843]()
+來源：[platforms/windows/Sources/TextService/EngineClient.cpp:11-186]() [platforms/windows/Sources/Server/Server.cpp:479-555]() [platforms/windows/Sources/Server/Server.cpp:682-690]() [platforms/windows/Sources/Server/Server.cpp:727-732]() [platforms/windows/Sources/Server/Server.cpp:875-894]()
 
 ## 伺服器行程
 
-`wWinMain` 以 mutex 確保每位使用者只有一個伺服器，接著載入模型、啟動視窗執行緒、開啟使用者資料，再進入接受管道連線的迴圈。每條連線由一個執行緒處理，並擁有自己的 `Controller`；引擎與模型由所有連線共用，以 `gLock` 保護。`Controller` 的行為見 [按鍵控制器](controller.md)。
+`wWinMain` 以 mutex 確保每位使用者只有一個伺服器，接著載入模型、啟動視窗執行緒、開啟使用者資料，再進入接受管道連線的迴圈。每條連線由一個執行緒處理，對應一個 `Connection` 物件，其中持有該連線的 `Controller`、`Recorder` 與尚未放置的視窗內容；同時最多 256 條連線。引擎與模型由所有連線共用，以 `gLock` 保護。`Connection::handle()` 依請求種類分派，`fillState()` 在每個回覆填入目前的模式與設定。`Controller` 的行為見 [按鍵控制器](controller.md)。
 
 `Controller` 要求的動作由 `Recorder` 收集成回覆。顯示面板的動作會先留在伺服器，等 DLL 送來 `kPlace` 告知座標後才交給視窗執行緒，伺服器會先確認請求所附的視窗屬於管道另一端的行程。
 
@@ -119,7 +129,9 @@ sequenceDiagram
 
 伺服器若繼承了應用程式的 MSIX 套件身分，會以沒有套件身分的方式重新啟動自己，避免登錄檔與檔案寫入被導向該套件的虛擬化位置。
 
-來源：[core/engine/model/LearningFile.h:60-85]() [platforms/windows/Sources/Server/Server.cpp:58-238]() [platforms/windows/Sources/Server/Server.cpp:311-478]() [platforms/windows/Sources/Server/Server.cpp:544-822]() [platforms/windows/Sources/Server/Server.cpp:879-1015]() [platforms/windows/Sources/Common/Process.h:14-67]()
+早於 1903 的 Windows 10 不支援資訊清單的 `activeCodePage`，伺服器在組建 18362 以前改以 `setlocale` 設定 UTF-8，使窄字元檔案路徑仍能正確解讀。
+
+來源：[core/engine/common/LearningFile.h:60-85]() [platforms/windows/Sources/Server/Server.cpp:59-239]() [platforms/windows/Sources/Server/Server.cpp:197-211]() [platforms/windows/Sources/Server/Server.cpp:312-477]() [platforms/windows/Sources/Server/Server.cpp:543-863]() [platforms/windows/Sources/Server/Server.cpp:930-1068]() [platforms/windows/Sources/Common/Process.h:14-67]()
 
 ## 候選視窗
 
@@ -131,11 +143,11 @@ sequenceDiagram
 
 全螢幕遊戲與觸控式鍵盤等自行繪製候選字的應用程式，則透過 `CandidateList` 這個 TSF UI 元素取得清單，不顯示伺服器的視窗。
 
-來源：[platforms/windows/Sources/Server/Panels.cpp:28-341]() [platforms/windows/Sources/Server/CandidateWindow.cpp:136-225]() [platforms/windows/Sources/Server/CandidateWindow.cpp:525-715]() [platforms/windows/Sources/TextService/Mirror.cpp:42-147]() [platforms/windows/Sources/TextService/CandidateList.h:1-55]()
+來源：[platforms/windows/Sources/Server/Panels.cpp:28-341]() [platforms/windows/Sources/Server/CandidateWindow.cpp:136-225]() [platforms/windows/Sources/Server/CandidateWindow.cpp:524-719]() [platforms/windows/Sources/TextService/Mirror.cpp:42-147]() [platforms/windows/Sources/TextService/CandidateList.h:1-55]()
 
 ## 建置與測試
 
-`build.ps1` 取得固定版本的 McBopomofo，編譯 DLL、伺服器、安裝程式 stub 與兩個設定程式，產生詞庫後執行測試。提供 llama.cpp 時才加入語音輸入。
+`build.ps1` 取得固定版本的 McBopomofo，將 `core/engine` 的 `common`、`controller`、`engines` 與 `model` 資料夾中所有 `.cpp` 編成引擎函式庫，再編譯 DLL、伺服器、安裝程式 stub 與兩個設定程式，產生詞庫後執行測試。提供 llama.cpp 時才加入語音輸入。
 
 | 測試 | 範圍 |
 |---|---|
@@ -145,6 +157,6 @@ sequenceDiagram
 | `LearningFileTest`、`LayerStreamTest`、`UpgradesTest` | 學習檔的讀寫與加密、句子模型逐層載入、排序與學習規則 |
 | `ServerTest.ps1`、`TypingTest.ps1`、`BrowserTest.ps1` | 對實際伺服器與應用程式的操作 |
 
-最後一列的 PowerShell 測試不在 `build.ps1` 的自動測試清單內。各平台測試的整體安排見 [測試](testing.md)。
+最後一列的 PowerShell 測試不在 `build.ps1` 的自動測試清單內。`ProjectKeyServer.exe --selftest` 可檢查已安裝的模型：它載入隨附模型並打出「今天」，成功時結束代碼為 0。各平台測試的整體安排見 [測試](testing.md)。
 
-來源：[platforms/windows/build.ps1:1-146]() [platforms/windows/build.ps1:194-326]() [platforms/windows/Tests/EngineClientTest.cpp:1-5]() [platforms/windows/Tests/ProtocolTest.cpp]() [platforms/windows/Tests/ServerTest.ps1]()
+來源：[platforms/windows/build.ps1:1-146]() [platforms/windows/build.ps1:194-327]() [platforms/windows/Tests/EngineClientTest.cpp:1-5]() [platforms/windows/Tests/ProtocolTest.cpp]() [platforms/windows/Tests/ServerTest.ps1]() [platforms/windows/Sources/Server/Server.cpp:896-926]()

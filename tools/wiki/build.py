@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import unquote
 
 from markdown_it import MarkdownIt
 
@@ -33,7 +34,7 @@ errors: list[str] = []
 
 
 def git(*args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True)
+    return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, check=False)
 
 
 @functools.cache
@@ -132,7 +133,7 @@ class Page:
         for j, child in enumerate(inline.children):
             if child.type != "link_open":
                 continue
-            href = child.attrGet("href")
+            href = unquote(child.attrGet("href"))  # markdown-it percent-encodes Chinese headings
             if not href:
                 label = inline.children[j + 1]
                 cite = label.content
@@ -202,7 +203,7 @@ def main() -> None:
             "date": dated.stdout.decode().strip(),
         }
         name = "index.html" if page.slug == "overview" else page.href
-        (out / name).write_text(re.sub(r"\{\{(\w+)\}\}", lambda m: values[m[1]], template), encoding="utf-8")
+        (out / name).write_text(re.sub(r"\{\{(\w+)\}\}", lambda m, values=values: values[m[1]], template), encoding="utf-8")
 
     index = [[p.href + (f"#{ident}" if ident else ""), p.title, heading, text.strip()] for p in pages for ident, heading, text in p.sections]
     (out / "search.json").write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")

@@ -4,7 +4,7 @@ iOS 版是開發中的自訂鍵盤，由提供設定的主程式與執行引擎�
 
 ## 專案組成
 
-`project.yml` 是 XcodeGen 的專案定義，包含 `ProjectKey` 主程式與 `Keyboard` 擴充，最低版本為 iOS 17。擴充直接編譯 `core/engine` 與 McBopomofo 的原始碼，沒有另外產生函式庫。原始碼清單不含桌面版設定介面使用的 `LearningRecords.cpp`，也沒有語音辨識。
+`project.yml` 是 XcodeGen 的專案定義，包含 `ProjectKey` 主程式與 `Keyboard` 擴充，最低版本為 iOS 17。擴充直接編譯 `core/engine` 與 McBopomofo 的原始碼，沒有另外產生函式庫。引擎部分以資料夾指定，納入 `common`、`controller`、`engines` 與 `model` 的所有 `.cpp`；`speech` 不在其中，因此沒有語音辨識。
 
 | 檔案 | 內容 |
 | --- | --- |
@@ -15,7 +15,7 @@ iOS 版是開發中的自訂鍵盤，由提供設定的主程式與執行引擎�
 
 `build.sh` 產生資源與專案，並以 Release 組態建置模擬器版本。未最佳化的引擎載入詞庫過慢，系統會放棄啟動該鍵盤並改用內建鍵盤。
 
-來源：[platforms/ios/project.yml:1-105]() [platforms/ios/build.sh:14-31]()
+來源：[platforms/ios/project.yml:1-89]() [platforms/ios/build.sh:14-31]()
 
 ## 引擎連接
 
@@ -24,19 +24,20 @@ iOS 版是開發中的自訂鍵盤，由提供設定的主程式與執行引擎�
 ```mermaid
 flowchart TD
   A["觸控按鍵"] --> B["send：建立 KeyEvent"]
-  B --> C["Controller::handleKey"]
-  C --> D{"引擎是否處理"}
+  B --> C["InPlaceReview::handleKey"]
+  C --> I["Controller"]
+  I --> D{"引擎是否處理"}
   D -->|"是"| E["ClientAdapter"]
   D -->|"否"| F["直接寫入 textDocumentProxy"]
   E --> G["標記文字或送出文字"]
   E --> H["重新載入候選列"]
 ```
 
-一次按鍵可能讓引擎經過數個中間狀態。`batch` 期間會暫存組字區更新，只把最後的結果交給應用程式與候選列。送出文字前先清除標記文字，因為部分應用程式直接從標記狀態送出時會留下底線。
+一次按鍵可能讓引擎經過數個中間狀態。`batch` 期間會暫存組字區更新，只把最後的結果交給應用程式與候選列。送出文字前先清除標記文字，因為部分應用程式直接從標記狀態送出時會留下底線。替換游標前的文字時，每次 `deleteBackward` 會刪除一個完整字元，因此刪除次數依字元長度換算，不直接使用 UTF-16 單位數。
 
 `ClientAdapter` 沒有實作模式提示與提示音，相關方法為空。鍵盤也沒有語音輸入。
 
-來源：[platforms/ios/Keyboard/KeyboardViewController.mm:82-156]() [platforms/ios/Keyboard/KeyboardViewController.mm:158-213]() [platforms/ios/Keyboard/KeyboardViewController.mm:1148-1177]()
+來源：[platforms/ios/Keyboard/KeyboardViewController.mm:83-157]() [platforms/ios/Keyboard/KeyboardViewController.mm:159-226]() [platforms/ios/Keyboard/KeyboardViewController.mm:1177-1209]()
 
 ## 鍵盤頁面
 
@@ -44,7 +45,7 @@ flowchart TD
 
 日文設定開啟後，會出現在中文與日文之間切換的按鍵。羅馬字輸入使用字母頁，注音式日文沿用大千鍵；中文使用拼音時，後者不可用。未開啟日文時模式鍵隱藏，所以目前無法從鍵盤進入英文頁。
 
-來源：[platforms/ios/Keyboard/KeyboardViewController.mm:223-270]() [platforms/ios/Keyboard/KeyboardViewController.mm:1298-1353]()
+來源：[platforms/ios/Keyboard/KeyboardViewController.mm:251-298]() [platforms/ios/Keyboard/KeyboardViewController.mm:1334-1389]()
 
 ## 觸控範圍與按鍵機率
 
@@ -62,17 +63,19 @@ flowchart TD
 
 `TouchMap` 將機率與觸控點到鍵中心的距離合併計分。可能性較高的鍵能延伸到相鄰鍵的邊緣，範圍不超過鍵寬的四分之一。機率中有 15% 平均分給所有鍵，沒有任何鍵會因機率過低而無法按到。拼音、日文、字母與符號頁使用一般按鍵範圍。
 
-來源：[platforms/ios/Keyboard/KeyOdds.mm:15-18]() [platforms/ios/Keyboard/KeyOdds.mm:73-158]() [platforms/ios/Keyboard/KeyboardViewController.mm:480-510]() [platforms/ios/Keyboard/KeyboardViewController.mm:992-1044]()
+來源：[platforms/ios/Keyboard/KeyOdds.mm:15-18]() [platforms/ios/Keyboard/KeyOdds.mm:73-158]() [platforms/ios/Keyboard/KeyboardViewController.mm:508-538]() [platforms/ios/Keyboard/KeyboardViewController.mm:1022-1074]()
 
 ## 候選列與面板
 
-候選列有三種狀態：選字時顯示可水平捲動的候選字，組字但未選字時顯示整句，沒有輸入時顯示工具。候選字較多時可展開成覆蓋按鍵的格狀清單。
+候選列依狀態顯示不同內容：選字時顯示可水平捲動的候選字，組字但未選字時顯示整句，重選已送出的詞時顯示該詞的候選字與操作按鈕，沒有輸入時顯示工具。候選字較多時可展開成覆蓋按鍵的格狀清單。
 
-點選候選字會呼叫 `chooseAndCommit()`，把整句一起送出。這與桌面版先替換詞語再繼續編輯的流程不同，送出後無法回到句中較前的位置修改。
+點選候選字會呼叫 `chooseAndCommit()`，把整句一起送出。這與桌面版先替換詞語再繼續編輯的流程不同。
+
+主程式開啟「送出後重選注音詞」後，送出注音句子的十秒內，候選列會顯示「重選」。進入重選後，候選列提供取消、上一個詞、下一個詞與下一頁按鈕，各自對應實體鍵盤的按鍵；空白鍵套用目前的候選字，輸入其他字元則結束重選。這項設定預設關閉。
 
 沒有輸入時可開啟表情符號、GIF、顏文字與設定面板。最近使用的符號保存在鍵盤自己的偏好設定中，表情符號與顏文字各最多 32 項。
 
-來源：[platforms/ios/Keyboard/KeyboardViewController.mm:1377-1478]() [platforms/ios/Keyboard/KeyboardViewController.mm:1591-1603]() [platforms/ios/Keyboard/KeyboardViewController.mm:1838-1843]()
+來源：[platforms/ios/Keyboard/KeyboardViewController.mm:1413-1511]() [platforms/ios/Keyboard/KeyboardViewController.mm:1667-1679]() [platforms/ios/Keyboard/KeyboardViewController.mm:1914-1943]() [platforms/ios/Keyboard/KeyboardViewController.mm:1251-1264]() [core/engine/controller/CommitReview.h:17-24]()
 
 ## 設定與完整取用
 
@@ -82,7 +85,7 @@ flowchart TD
 
 主程式無法直接修改擴充容器中的學習紀錄。按下清除後，主程式將 `ClearChoicesRequest` 加一；鍵盤下次出現時與已完成的編號比較，不同才清除。
 
-來源：[platforms/ios/Keyboard/KeyboardViewController.mm:36-80]() [platforms/ios/Keyboard/KeyboardViewController.mm:963-984]() [platforms/ios/Keyboard/KeyboardViewController.mm:1650-1677]() [platforms/ios/App/ProjectKeyApp.swift:11-40]() [platforms/ios/App/ProjectKeyApp.swift:140-148]()
+來源：[platforms/ios/Keyboard/KeyboardViewController.mm:37-81]() [platforms/ios/Keyboard/KeyboardViewController.mm:993-1014]() [platforms/ios/Keyboard/KeyboardViewController.mm:1726-1753]() [platforms/ios/App/ProjectKeyApp.swift:11-41]() [platforms/ios/App/ProjectKeyApp.swift:142-150]()
 
 ## 學習紀錄與網路
 
@@ -90,7 +93,7 @@ flowchart TD
 
 只有 GIF 面板的程式碼會連線到網路，並需要完整取用與建置時提供的 GIPHY 金鑰。請求內容是熱門圖片，或面板預設分類的關鍵字，不含輸入的文字。選取圖片後，資料會複製到剪貼簿，由使用者自行貼上。
 
-來源：[platforms/ios/Keyboard/KeyboardViewController.mm:129-146]() [core/engine/model/LearningFile.h:28-35]() [core/engine/model/LearningFile.h:195-199]() [platforms/ios/Keyboard/GIFPanel.mm:197-224]() [platforms/ios/Keyboard/GIFPanel.mm:306-318]()
+來源：[platforms/ios/Keyboard/KeyboardViewController.mm:130-147]() [core/engine/common/LearningFile.h:28-35]() [core/engine/common/LearningFile.h:195-199]() [platforms/ios/Keyboard/GIFPanel.mm:197-224]() [platforms/ios/Keyboard/GIFPanel.mm:306-318]()
 
 ## 目前的模型範圍
 
@@ -98,4 +101,4 @@ flowchart TD
 
 各模型的作用見[格狀解碼器與 n-gram](decoder.md)與[整句模型與背景重排](sentence-model.md)。
 
-來源：[platforms/ios/build.sh:2-6]() [platforms/ios/build.sh:16-23]() [platforms/ios/Keyboard/KeyboardViewController.mm:96-120]()
+來源：[platforms/ios/build.sh:2-6]() [platforms/ios/build.sh:16-23]() [platforms/ios/Keyboard/KeyboardViewController.mm:97-121]()

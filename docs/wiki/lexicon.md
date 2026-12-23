@@ -46,7 +46,7 @@ flowchart TD
 
 Big5 的扣分只影響排序，不移除字。日文的單漢字使用接近下限的手動分數，供使用者逐字挑選，但日文引擎不讓它們參與自動選句。
 
-來源：[core/engine/model/Lexicon.cpp:858-947]() [core/engine/model/Big5.h:13-31]() [core/engine/model/SingleKanji.h:10-12]() [core/engine/engines/japanese/JapaneseComposer.cpp:994-998]()
+來源：[core/engine/model/Lexicon.cpp:858-947]() [core/engine/model/Big5.h:13-31]() [core/engine/model/SingleKanji.h:10-12]() [core/engine/engines/japanese/JapaneseComposer.cpp:945-949]()
 
 ## 罕用讀音校正
 
