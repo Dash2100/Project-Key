@@ -430,6 +430,7 @@ struct CpuFeatures {
   bool avx2Fma = false;
   bool f16c = false;
   bool avx512 = false;
+  bool avx512dq = false;
 };
 
 const CpuFeatures& X86Features() {
@@ -452,6 +453,7 @@ const CpuFeatures& X86Features() {
     }
 #elif defined(__GNUC__) || defined(__clang__)
     f.avx512 = __builtin_cpu_supports("avx512f");
+    f.avx512dq = __builtin_cpu_supports("avx512dq");  // here only: called elsewhere too, GCC 11 fails to link with LTO
     f.avx2Fma = __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma");
     f.f16c = __builtin_cpu_supports("avx2") && __builtin_cpu_supports("f16c");
 #endif
@@ -994,7 +996,7 @@ PK_TARGET_AVX2_FMA void MatMulTransposedBlockInt8Avx2(const float* PK_RESTRICT x
                                                       float* PK_RESTRICT y, int from, int to) {
   int b = 0;
 #if defined(__GNUC__) || defined(__clang__)
-  if (in % 8 == 0 && __builtin_cpu_supports("avx512dq")) {
+  if (in % 8 == 0 && X86Features().avx512dq) {
     for (; b + 8 <= rows; b += 8) {
       int v = from;
       for (; v + 6 <= to; v += 6) Vocab8x6(x + b * in, in, out, w + v * in, scales + v, y + b * out + v);
