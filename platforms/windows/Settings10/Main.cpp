@@ -1203,14 +1203,13 @@ void SettingsWindow::BindAvailability() {
 fire_and_forget SettingsWindow::Restore() {
   StopKeyRecording();
   ContentDialog dialog;
-  dialog.XamlRoot(root.XamlRoot());
   dialog.Title(box_value(Tr("恢復原廠設定？")));
   dialog.Content(box_value(Tr("設定將改回預設值。「一併刪除資料」另刪除自訂詞、排除詞、選字紀錄與打字統計，無法復原；下載的選字模型保留。")));
   dialog.PrimaryButtonText(Tr("恢復設定"));
   dialog.SecondaryButtonText(Tr("一併刪除資料"));
   dialog.CloseButtonText(Tr("取消"));
   dialog.DefaultButton(ContentDialogButton::Close);
-  ContentDialogResult result = co_await dialog.ShowAsync();
+  ContentDialogResult result = co_await ShowDialog(dialog, root);
   if (result == ContentDialogResult::None) co_return;
   RegDeleteTreeW(HKEY_CURRENT_USER, kSettingsKey);
   quiet_ = true;
@@ -1229,6 +1228,8 @@ fire_and_forget SettingsWindow::Restore() {
   co_await SendToServer(Request::kClearChoices);
 }
 
-void OpenSettings(const wchar_t* editFile) { (new SettingsWindow(editFile))->Show(); }
+void OpenSettings(const wchar_t* editFile) {
+  if (!XamlWindow::OpenElsewhere(L"")) (new SettingsWindow(editFile))->Show();
+}
 
 }  // namespace ProjectKey::Settings10

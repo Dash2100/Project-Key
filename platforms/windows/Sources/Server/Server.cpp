@@ -12,6 +12,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <clocale>
 #include <cmath>
 #include <cstdio>
 #include <condition_variable>
@@ -912,6 +913,8 @@ bool RelaunchUnpackaged(std::wstring_view arguments, const std::wstring& mutexNa
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR arguments, int) {
   std::wstring_view args = arguments ? arguments : L"";
+  // Before Windows 10 1903 the manifest's activeCodePage does nothing; the CRT's narrow file calls also follow the locale.
+  if (WindowsBuild() < 18362) setlocale(LC_CTYPE, ".UTF8");
   if (args == L"--selftest") return SelfTest();
   std::wstring mutexName = L"Local\\ProjectKeyServer-" + UserSid();
   if (RelaunchUnpackaged(args, mutexName)) return 0;

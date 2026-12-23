@@ -24,8 +24,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
   bool welcome = !installing && has(L"--welcome");
 
   // DesktopWindowXamlSource, which the windows are drawn in.
-  if (ProjectKey::WindowsBuild() < 18362) {
-    MessageBoxW(nullptr, L"Project Key 需要 Windows 10 1903 或更新版本。", installing ? L"Project Key 安裝程式" : L"Project Key", MB_OK | MB_ICONERROR);
+  if (ProjectKey::WindowsBuild() < 17763) {
+    MessageBoxW(nullptr, L"Project Key 需要 Windows 10 1809 或更新版本。", installing ? L"Project Key 安裝程式" : L"Project Key", MB_OK | MB_ICONERROR);
     return 1;
   }
   if (whatsNewAuto) {
