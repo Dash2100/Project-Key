@@ -1014,15 +1014,14 @@ class ClientAdapter : public ProjectKey::Client {
     // list jumped to the screen's corner at index zero (#163). Update the content immediately at the
     // last confirmed position.
     const bool choosing = markedLength_ && panelCaret_ == 0 && !panel.rows.empty() && panel.selectedRow >= 0;
-    const bool settled = !opening && (placeholder || choosing) && UsableLineRect(lastLine_);
     NSRect line;
-    if (settled) {
+    if (!opening && (placeholder || choosing) && UsableLineRect(lastLine_)) {
       line = lastLine_;
       textSize = (PKCandidatePanel.proof.visible ? PKCandidatePanel.proof : PKCandidatePanel.shared).content.textSize;
     } else {
       line = waitForLayout ? NSZeroRect : lineRect(&textSize);
     }
-    confirmLayout_ = waitForLayout || placeholder || settled;
+    confirmLayout_ = waitForLayout || placeholder;
     // Electron/Qt apps (e.g. LINE) may finish laying out the marked text only after keyDown returns.
     // Coalesce rapid edits and never move another client's shared windows.
     NSUInteger revision = ++revision_;

@@ -1147,7 +1147,7 @@ int main() {
       while (client.marked.length) assert([controller handleEvent:Key(@"\x1b", kVK_Escape) client:client]);
 
       // #163: moving through an open list at the first character keeps the panel in place while the
-      // host reports a stale position during keyDown, and still follows a real move after layout.
+      // host reports a stale position during keyDown, and still follows a real move while the key repeats.
       const NSRect settled = NSMakeRect(620, 420, 0, 20);
       asyncRect = settled;
       Type(controller, client, @"su3cl3");
@@ -1158,9 +1158,9 @@ int main() {
       assert([controller handleEvent:Key(@"", kVK_DownArrow) client:client]);
       assert(NSEqualRects(PKCandidatePanel.shared.anchorRect, settled));
       asyncRect = NSMakeRect(620, 460, 0, 20);
-      for (NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:5];
-           !NSEqualRects(PKCandidatePanel.shared.anchorRect, asyncRect) && limit.timeIntervalSinceNow > 0;) {
-        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+      for (int press = 0; press < 10 && !NSEqualRects(PKCandidatePanel.shared.anchorRect, asyncRect); ++press) {
+        assert([controller handleEvent:Key(@"", kVK_DownArrow) client:client]);
+        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.03]];  // the fastest key repeat
       }
       assert(NSEqualRects(PKCandidatePanel.shared.anchorRect, asyncRect));
       while (client.marked.length) assert([controller handleEvent:Key(@"\x1b", kVK_Escape) client:client]);
