@@ -18,7 +18,11 @@ concurrency:
 jobs:
   # Builds the input method and runs the engine, IMK controller and --selftest checks.
   macos:
-    runs-on: macos-26  # NSGlassEffectView needs the macOS 26 SDK
+    # NSGlassEffectView needs the macOS 26 SDK. The repository variable MACOS_RUNNER picks a
+    # self-hosted runner instead; unset, or for a fork's pull request, macos-26.
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.MACOS_RUNNER || 'macos-26' }}
+    env:
+      PROJECTKEY_SIGN_IDENTITY: '-'  # ad-hoc as on macos-26, never a certificate in a self-hosted keychain
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 tools/fetch-contributors.py
@@ -46,7 +50,7 @@ jobs:
 
   # Builds the app and keyboard for the iOS Simulator.
   ios:
-    runs-on: macos-26
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.MACOS_RUNNER || 'macos-26' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: platforms/ios/build.sh
