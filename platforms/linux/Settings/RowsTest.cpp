@@ -425,10 +425,32 @@ int main() {
     first("近音", "近似音");
     first("單按 shfit", "單按 Shift 切換語言");
     first("candidte layout", "候選字排列");
+    // What each region calls it (SettingsSearchTerms.h), and the way it is asked.
+    first("字典", "自訂詞");
+    first("皮膚", "外觀");
+    first("皮肤设置", "外觀");
+    first("候选词个数", "每列欄數");
+    first("词典", "自訂詞");
+    first("how to change the theme", "主題色");
+    first("dark mode", "外觀");
+    first("turn off emojis", "表情符號表");
+    first("user dictionary", "自訂詞");
+    first("ダークモード", "外觀");
+    first("単語登録", "自訂詞");
+    first("候補の色", "主題色");
+    // A setting renamed leaves its terms behind.
+    for (const auto& term : ProjectKey::SettingsSearch::kTerms) {
+      auto name = ProjectKey::SettingsSearch::Fold(term.title).text;
+      bool named = std::any_of(std::begin(Interface::messages), std::end(Interface::messages), [&](const auto& message) {
+        return ProjectKey::SettingsSearch::Fold(message[0]).text.find(name) != name.npos;
+      });
+      if (!named) fprintf(stderr, "no setting is called %s\n", term.title);
+      assert(named);
+    }
     // Every word has to match, and a loose match shows only where nothing has the words as typed.
     assert(find("深色 注音二式").empty());
     for (const std::string& title : find("選字鍵")) assert(title.find("選字鍵") != std::string::npos);
     // Nothing to look for, or nothing like it.
-    for (const char* query : {"", " ／ ", "藍牙", "シフト", "zzzz"}) assert(find(query).empty());
+    for (const char* query : {"", " ／ ", "藍牙", "zzzz"}) assert(find(query).empty());
   }
 }

@@ -3,11 +3,13 @@
 #pragma once
 
 #include <algorithm>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "common/InterfaceMessages.h"
+#include "common/SettingsSearchTerms.h"
 #include "common/Utf8.h"
 
 namespace ProjectKey {
@@ -36,6 +38,7 @@ inline Folded Fold(std::string_view source) {
     if (c >= 0x30a1 && c <= 0x30f6) c -= 0x60;  // katakana
     if (c == U'臺') c = U'台';  // written either way, as 全形 and 全型
     if (c == U'型') c = U'形';
+    if (c == U'紀') c = U'記';
     // macOS writes its keys as symbols.
     const char* key = c == U'⇧' ? "shift" : c == U'⌃' ? "ctrl" : c == U'⌥' ? "option" : c == U'⌘' ? "command"
                     : c == U'⇥' ? "tab" : c == U'⇪' ? "capslock" : c == U'⌦' ? "delete" : nullptr;
@@ -97,6 +100,112 @@ inline int Difference(const std::u32string& word, const Folded& in) {
   return least <= allowed ? least : -1;
 }
 
+// 設定 as a query says it, after a word (字體設定) or on its own.
+inline constexpr const char32_t* kSettingWords[] = {U"設定", U"设置", U"设定"};
+
+// Whether the word only makes the query a sentence.
+inline bool Filler(const std::u32string& word) {
+  static constexpr const char32_t* kFillers[] = {U"a", U"an", U"the", U"to", U"of", U"for", U"in", U"on", U"off", U"and", U"or", U"my",
+                                                 U"how", U"do", U"i", U"turn", U"change", U"set", U"setting"};
+  auto same = [&](const char32_t* other) { return word == other; };
+  return std::any_of(std::begin(kFillers), std::end(kFillers), same) || std::any_of(std::begin(kSettingWords), std::end(kSettingWords), same);
+}
+
+// The query's words, all of which a setting has to match, without what only makes it a sentence.
+inline std::vector<std::u32string> Words(std::string_view query) {
+  std::vector<std::u32string> words;
+  bool apart = true;
+  for (size_t i = 0; i < query.size();) {
+    size_t from = i;
+    char32_t c = NextCodePoint(query, i);
+    std::u32string part = Fold(query.substr(from, i - from)).text;  // empty for what separates words
+    if (c == U'的' || c == U'の') part.clear();  // 候選字的顏色, 候補の色
+    if (!part.empty()) {
+      if (apart) words.emplace_back();
+      words.back() += part;
+    }
+    apart = part.empty();
+  }
+  for (std::u32string& word : words) {
+    for (const char32_t* setting : kSettingWords) {
+      if (word.size() > 2 && word.ends_with(setting)) word.resize(word.size() - 2);
+    }
+    if (word.size() > 3 && std::all_of(word.begin(), word.end(), Latin) && word.back() == 's') word.pop_back();  // a plural
+  }
+  if (!std::all_of(words.begin(), words.end(), Filler)) std::erase_if(words, Filler);
+  return words;
+}
+
+// Calls each with every part of text between separators.
+template <typename Each>
+void ForEachPart(std::string_view text, std::string_view separator, Each each) {
+  while (!text.empty()) {
+    std::string_view part = text.substr(0, text.find(separator));
+    each(part);
+    text.remove_prefix(std::min(text.size(), part.size() + separator.size()));
+  }
+}
+
+// What a match counts by where it is, before how good it is: Literal's 0 to 3 more, Difference's 1 to 4 less.
+struct Weight {
+  int literal;
+  int close;
+};
+inline constexpr Weight kTitle{20, 9}, kCalled{15, 4}, kOther{10, 4};
+
+// How well one setting has each of the words, at best; -1 for not at all.
+class Match {
+ public:
+  explicit Match(const std::vector<std::u32string>& words) : words_(words), literal_(words.size(), -1), close_(words.size(), -1) {}
+
+  void Add(std::string_view source, Weight weight) {
+    const Folded text = Fold(source);
+    for (size_t i = 0; i < words_.size(); i++) {
+      if (int found = Literal(words_[i], text); found >= 0) literal_[i] = std::max(literal_[i], weight.literal + found);
+      else if (int off = Difference(words_[i], text); off >= 0) close_[i] = std::max(close_[i], weight.close - off);
+    }
+  }
+
+  // The scores of all the words together; -1 when one is missing.
+  int literal() const { return Sum(literal_); }
+  int close() const {
+    std::vector<int> either(words_.size());
+    for (size_t i = 0; i < either.size(); i++) either[i] = std::max(literal_[i], close_[i]);
+    return Sum(either);
+  }
+
+ private:
+  static int Sum(const std::vector<int>& scores) {
+    int sum = 0;
+    for (int score : scores) {
+      if (score < 0) return -1;
+      sum += score;
+    }
+    return sum;
+  }
+
+  const std::vector<std::u32string>& words_;
+  std::vector<int> literal_, close_;
+};
+
+// The text in every language of the interface.
+inline void AddTranslated(Match& match, const std::string& source, Weight weight) {
+  match.Add(source, weight);
+  for (int language = 1; language < static_cast<int>(std::size(Interface::messages[0])); language++) {
+    const char* shown = Interface::Translate(source.c_str(), language);
+    if (shown != source.c_str()) match.Add(shown, weight);
+  }
+}
+
+// What else each region calls the setting of this title.
+inline void AddCalled(Match& match, std::string_view title) {
+  const Folded name = Fold(title);
+  for (const Term& term : kTerms) {
+    if (name.text.find(Fold(term.title).text) == name.text.npos) continue;
+    for (const char* names : term.names) ForEachPart(names, "、", [&](std::string_view called) { match.Add(called, kCalled); });
+  }
+}
+
 }  // namespace SettingsSearch
 
 // The settings a query means, best first, as their lines' numbers. A line of `settings` is one setting:
@@ -104,60 +213,32 @@ inline int Difference(const std::u32string& word, const Folded& in) {
 // Chinese the interface messages have. Every language of the interface matches, whichever one shows.
 inline std::vector<size_t> FindSettings(std::string_view query, std::string_view settings) {
   using namespace SettingsSearch;
-  std::vector<std::u32string> words;
-  bool apart = true;
-  for (size_t i = 0; i < query.size();) {
-    size_t from = i;
-    NextCodePoint(query, i);
-    std::u32string part = Fold(query.substr(from, i - from)).text;  // empty for what separates words
-    if (!part.empty()) {
-      if (apart) words.emplace_back();
-      words.back() += part;
-    }
-    apart = part.empty();
-  }
+  const std::vector<std::u32string> words = Words(query);
   if (words.empty()) return {};
 
-  struct Match {
+  struct Found {
     size_t line;
     int score;
   };
-  std::vector<Match> literal, close;
+  std::vector<Found> literal, close;
   size_t line = 0;
-  while (!settings.empty()) {
-    std::string_view rest = settings.substr(0, settings.find('\n'));
-    settings.remove_prefix(std::min(settings.size(), rest.size() + 1));
-    std::vector<int> best(words.size(), -1), nearest(words.size(), -1);
-    for (bool title = true; !rest.empty(); title = false) {
-      std::string source(rest.substr(0, rest.find('\t')));
-      rest.remove_prefix(std::min(rest.size(), source.size() + 1));
-      for (int language = 0; language < 4; language++) {
-        const char* shown = Interface::Translate(source.c_str(), language);
-        if (language > 0 && shown == source.c_str()) continue;
-        Folded text = Fold(shown);
-        for (size_t i = 0; i < words.size(); i++) {
-          if (int found = Literal(words[i], text); found >= 0) best[i] = std::max(best[i], found + (title ? 20 : 10));
-          else if (int off = Difference(words[i], text); off >= 0) nearest[i] = std::max(nearest[i], (title ? 9 : 4) - off);
-        }
-      }
-    }
-    int exact = 0, loose = 0;
-    bool all = true, any = true;
-    for (size_t i = 0; i < words.size(); i++) {
-      all = all && best[i] >= 0;
-      any = any && std::max(best[i], nearest[i]) >= 0;
-      exact += best[i];
-      loose += std::max(best[i], nearest[i]);
-    }
-    if (all) literal.push_back({line, exact});
-    else if (any) close.push_back({line, loose});
+  ForEachPart(settings, "\n", [&](std::string_view setting) {
+    Match match(words);
+    bool title = true;
+    ForEachPart(setting, "\t", [&](std::string_view text) {
+      AddTranslated(match, std::string(text), title ? kTitle : kOther);
+      if (title) AddCalled(match, text);
+      title = false;
+    });
+    if (int score = match.literal(); score >= 0) literal.push_back({line, score});
+    else if (score = match.close(); score >= 0) close.push_back({line, score});
     line++;
-  }
+  });
   // A loose match is a guess, worth showing only where nothing has the words as typed.
-  std::vector<Match>& found = literal.empty() ? close : literal;
-  std::stable_sort(found.begin(), found.end(), [](const Match& a, const Match& b) { return a.score > b.score; });
+  std::vector<Found>& found = literal.empty() ? close : literal;
+  std::stable_sort(found.begin(), found.end(), [](const Found& a, const Found& b) { return a.score > b.score; });
   std::vector<size_t> lines;
-  for (const Match& match : found) lines.push_back(match.line);
+  for (const Found& each : found) lines.push_back(each.line);
   return lines;
 }
 
