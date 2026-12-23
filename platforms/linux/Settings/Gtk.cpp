@@ -26,11 +26,16 @@ void ToggleChanged(GtkWidget* toggle, GParamSpec*, gpointer key) {
   if (!refused) Unsaved(GTK_WIDGET(toggle));
 }
 
-// The row keeps the index last saved as its "saved" data.
+// Whether a drop-down or combo row shows the index last saved, its "saved" data: translating its names
+// (TranslateWidgets) notifies of the selection too, with nothing to save.
+bool ShowsSaved(gpointer choice, guint index) {
+  return index == GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(choice), "saved"));
+}
+
 void ChoiceChanged(AdwComboRow* combo, GParamSpec*, gpointer data) {
   const Row* row = static_cast<const Row*>(data);
   guint index = adw_combo_row_get_selected(combo);
-  if (index >= row->values.size()) return;
+  if (index >= row->values.size() || ShowsSaved(combo, index)) return;
   bool refused = TurnsOffLastLanguage(row->key, row->values[index], ConfigText);
   if (!refused && WriteConfig(row->key, row->values[index])) {
     g_object_set_data(G_OBJECT(combo), "saved", GUINT_TO_POINTER(index));
@@ -112,7 +117,7 @@ void ShowLayouts(GtkDropDown* method, guint chosen, guint selected, const Row* r
 void MethodChanged(GtkDropDown* method, GParamSpec*, gpointer data) {
   const Row* row = static_cast<const Row*>(data);
   guint chosen = gtk_drop_down_get_selected(method);
-  if (chosen >= row->methods->size()) return;
+  if (chosen >= row->methods->size() || ShowsSaved(method, chosen)) return;
   if (WriteConfig(row->key, row->methods->at(chosen).values.front())) return ShowLayouts(method, chosen, 0, row);
   g_signal_handlers_block_by_func(method, reinterpret_cast<gpointer>(MethodChanged), data);
   gtk_drop_down_set_selected(method, GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(method), "saved")));
@@ -125,7 +130,7 @@ void LayoutChanged(GtkDropDown* layout, GParamSpec*, gpointer data) {
   auto* method = GTK_DROP_DOWN(g_object_get_data(G_OBJECT(layout), "method"));
   const std::vector<const char*>& values = row->methods->at(gtk_drop_down_get_selected(method)).values;
   guint selected = gtk_drop_down_get_selected(layout);
-  if (selected >= values.size()) return;
+  if (selected >= values.size() || ShowsSaved(layout, selected)) return;
   if (WriteConfig(row->key, values[selected])) {
     g_object_set_data(G_OBJECT(layout), "saved", GUINT_TO_POINTER(selected));
     return;

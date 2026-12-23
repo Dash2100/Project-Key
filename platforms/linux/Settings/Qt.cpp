@@ -899,7 +899,7 @@ class SettingsWindow {
 
   // Opens this app again with an option, for the window it shows.
   QPushButton* openButton(const char* option) {
-    auto* open = new QPushButton("開啟");
+    auto* open = new QPushButton("顯示");
     QObject::connect(open, &QPushButton::clicked, [this, option] { QProcess::startDetached(app.applicationFilePath(), {option}); });
     return open;
   }

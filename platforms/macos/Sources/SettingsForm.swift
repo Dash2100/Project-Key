@@ -1661,12 +1661,12 @@ struct SettingsForm: View {
       LabeledContent { Text(currentVersion) } label: { SettingTitle("版本") }
       diagnosticButton
       LabeledContent {
-        Button(ui("開啟")) { WelcomeWindow.show(models: models) }
+        Button(ui("顯示")) { WelcomeWindow.show(models: models) }
       } label: {
         SettingTitle("歡迎視窗")
       }
       LabeledContent {
-        Button(ui("開啟")) { WhatsNewWindow.show() }
+        Button(ui("顯示")) { WhatsNewWindow.show() }
       } label: {
         SettingTitle("更新摘要")
       }

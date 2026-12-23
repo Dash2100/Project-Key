@@ -329,9 +329,9 @@ public sealed partial class MainWindow {
     CheckForUpdates.OnContent = tr("開啟");
     Models.Header = tr("選字模型");
     WelcomeCard.Header = tr("歡迎視窗");
-    OpenWelcomeBtn.Content = tr("開啟");
+    OpenWelcomeBtn.Content = tr("顯示");
     WhatsNewCard.Header = tr("更新摘要");
-    OpenWhatsNewBtn.Content = tr("開啟");
+    OpenWhatsNewBtn.Content = tr("顯示");
     Localized185.Header = tr("恢復原廠設定");
     AutomationProperties.SetName(InputMethod, tr("繁體中文輸入方式"));
     AutomationProperties.SetName(SimplifiedInputMethod, tr("簡體中文輸入方式"));

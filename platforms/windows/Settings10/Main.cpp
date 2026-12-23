@@ -1212,10 +1212,10 @@ void SettingsWindow::BuildAbout() {
   version.Text(version_);
   version.IsTextSelectionEnabled(true);
   AddCard(page, "版本", nullptr, version);
-  Button openWelcome = TextButton("開啟");
+  Button openWelcome = TextButton("顯示");
   openWelcome.Click([](auto&&, auto&&) { OpenWelcome(); });
   AddCard(page, "歡迎視窗", nullptr, openWelcome);
-  Button openWhatsNew = TextButton("開啟");
+  Button openWhatsNew = TextButton("顯示");
   openWhatsNew.Click([](auto&&, auto&&) { OpenWhatsNew(); });
   AddCard(page, "更新摘要", nullptr, openWhatsNew);
   Button diagnostics = TextButton("自我診斷");
