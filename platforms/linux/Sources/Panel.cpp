@@ -1381,7 +1381,12 @@ void Panel::paintBadge() {
     // the glyph is in the theme color.
     PangoFontDescription* font = (mode->glyph == "A" || mode->glyph == "a") ? badgeGlyphAsciiFont_ : badgeGlyphHanFont_;
     Line glyph(layout(mode->glyph, font));
-    float x = (width - glyph.width) / 2, split = width * mode->fill;
+    // Centered by its ink, as on macOS: the line box leaves room above for ascenders, so a would sit low.
+    PangoRectangle ink;
+    pango_layout_get_extents(glyph.layout, &ink, nullptr);
+    float x = (width - static_cast<float>(2 * ink.x + ink.width) / PANGO_SCALE) / 2;
+    float y = (kBadgeSide - static_cast<float>(2 * ink.y + ink.height) / PANGO_SCALE) / 2;
+    float split = width * mode->fill;
     // 切換提示色: its own choice, the theme's, or the text color.
     int choice = settings_.get(Setting::kBadgeColor);
     uint32_t system = accentColor_.value_or(kNoColor);
@@ -1396,13 +1401,13 @@ void Panel::paintBadge() {
     cairo_rectangle(cr, 0, 0, split, kBadgeSide);
     cairo_fill(cr);
     cairo_set_operator(cr, CAIRO_OPERATOR_DEST_OUT);
-    glyph.draw(cr, x, 0, kBadgeSide);
+    glyph.draw(cr, x, y);
     cairo_pop_group_to_source(cr);
     cairo_paint(cr);
     cairo_rectangle(cr, split, 0, width - split, kBadgeSide);
     cairo_clip(cr);
     SetColor(cr, accent);
-    glyph.draw(cr, x, 0, kBadgeSide);
+    glyph.draw(cr, x, y);
     cairo_restore(cr);
   } else {
     Line line(layout(badgeLabel_, badgeFont_));

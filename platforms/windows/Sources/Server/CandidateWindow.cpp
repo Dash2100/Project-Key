@@ -1395,18 +1395,22 @@ void ModeBadge::drawMode(ID2D1RenderTarget* target, float width, wchar_t glyph, 
       D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
   RECT bounds{0, 0, pxW, pxH};
   ComPtr<IDWriteTextFormat> format;
+  ComPtr<IDWriteTextLayout> layout;
   bool ascii = glyph < 128;
   if (SUCCEEDED(factory_->CreateDCRenderTarget(&props, &glyphTarget)) && SUCCEEDED(glyphTarget->BindDC(dc, &bounds)) &&
       SUCCEEDED(fonts_.factory()->CreateTextFormat(kTextFont, nullptr, DWRITE_FONT_WEIGHT_BOLD, DWRITE_FONT_STYLE_NORMAL,
-                                                   DWRITE_FONT_STRETCH_NORMAL, ascii ? 18.f : 17.5f, L"zh-TW", &format))) {
+                                                   DWRITE_FONT_STRETCH_NORMAL, ascii ? 18.f : 17.5f, L"zh-TW", &format)) &&
+      SUCCEEDED(fonts_.factory()->CreateTextLayout(&glyph, 1, format.Get(), width, kBadgeSide, &layout))) {
     glyphTarget->SetDpi(dpiX, dpiY);
     glyphTarget->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-    format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-    format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    // Centered by its ink, as on macOS: the line box leaves room above for ascenders, so a would sit low.
+    DWRITE_OVERHANG_METRICS ink{};  // how far the ink reaches past each side of the badge, negative inside it
+    layout->GetOverhangMetrics(&ink);
+    D2D1_POINT_2F origin = D2D1::Point2F((ink.left - ink.right) / 2, (ink.top - ink.bottom) / 2);
     auto white = Brush(glyphTarget.Get(), D2D1::ColorF(1, 1, 1, 1));
     glyphTarget->BeginDraw();
     glyphTarget->Clear(D2D1::ColorF(0, 0, 0, 0));
-    glyphTarget->DrawTextW(&glyph, 1, format.Get(), D2D1::RectF(0, 0, width, kBadgeSide), white.Get());
+    glyphTarget->DrawTextLayout(origin, layout.Get(), white.Get());
     glyphTarget->EndDraw();
   }
   SelectObject(dc, old);
