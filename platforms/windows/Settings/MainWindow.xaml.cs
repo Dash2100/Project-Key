@@ -19,6 +19,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.Win32;
+using CommunityToolkit.WinUI.Controls;
 using Windows.Foundation;
 using Windows.Graphics;
 using Ellipse = Microsoft.UI.Xaml.Shapes.Ellipse;  // the Shapes namespace has a Path of its own, which System.IO.Path would clash with
@@ -64,6 +65,7 @@ public sealed partial class MainWindow : Window {
 
   public MainWindow() {
     InitializeComponent();
+    ListSettings();
     var command = Environment.GetCommandLineArgs();
     if (command.Contains("--edit-phrases") || command.Contains("--edit-excluded")) {
       Root.Loaded += OpenRequestedEditor;
@@ -405,6 +407,9 @@ public sealed partial class MainWindow : Window {
       AutomationProperties.SetName(SimplifiedInputMethod, tr("簡體中文輸入方式"));
       Title = tr("Project Key 設定");
       if (Pages.SelectedItem is NavigationViewItem selected) Pages.Header = selected.Content;
+      SearchBox.PlaceholderText = tr("搜尋");
+      AutomationProperties.SetName(SearchBox, tr("搜尋"));
+      ShowFound();
     });
     LoadContributors();
     AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "ProjectKey.ico"));
@@ -692,6 +697,85 @@ public sealed partial class MainWindow : Window {
     PageScroll.ChangeView(null, 0, null, true);
     if (target == nameof(StatsPage)) LoadStats();
   }
+
+  // The search over the pages: the settings as the XAML names them, and FindSettings's list of them.
+  private sealed record Setting(string Title, NavigationViewItem Item, SettingsCard Card);
+  private readonly List<Setting> settings = new();
+  private string settingLines = "";
+
+  // What a result shows, by the XAML's bindings.
+  private sealed class Found(string title, string page, Setting? setting) {
+    public string Title { get; } = title;
+    public string Page { get; } = page;
+    public Setting? Setting { get; } = setting;
+  }
+
+  // Before InterfaceLanguage.Bind translates the text.
+  private void ListSettings() {
+    var lines = new StringBuilder();
+    foreach (StackPanel page in PageHost.Children.OfType<StackPanel>()) {
+      NavigationViewItem item = Pages.MenuItems.OfType<NavigationViewItem>().First(i => (string)i.Tag == page.Name);
+      string group = "";
+      void Add(Panel panel) {
+        foreach (UIElement child in panel.Children) {
+          if (child is Panel inner) Add(inner);
+          else if (child is TextBlock heading) group = heading.Text;
+          else if (child is SettingsCard { Header: string title } card && card != Update) {
+            IEnumerable<string> options = card == Localized34 || card == Localized35
+              ? InputMethods.SelectMany(method => method.Layouts.Prepend(method.LayoutsTitle).Prepend(method.Name))
+              : card.Content is ComboBox box
+                ? box.Items.Select(option => (option is ComboBoxItem { Content: string text } ? text : option as string) ?? "")
+                : [];
+            lines.AppendJoin('\t', options.Prepend(card.Description as string ?? "").Prepend(group).Prepend((string)item.Content).Prepend(title)).Append('\n');
+            settings.Add(new Setting(title, item, card));
+          }
+        }
+      }
+      Add(page);
+    }
+    settingLines = lines.ToString();
+  }
+
+  // Not one its page leaves out for now.
+  private bool Offered(Setting setting) {
+    if (setting.Item.Visibility == Visibility.Collapsed) return false;
+    for (FrameworkElement at = setting.Card; at.Parent != PageHost; at = (FrameworkElement)at.Parent)
+      if (at.Visibility == Visibility.Collapsed) return false;
+    return true;
+  }
+
+  private void ShowFound() {
+    string numbers = FindSettings(SearchBox.Text, settingLines) ?? "";
+    List<Found> found = numbers.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(number => settings[int.Parse(number)])
+      .Where(Offered).Select(s => new Found(InterfaceLanguage.Text(s.Title), (string)s.Item.Content, s)).ToList();
+    if (found.Count == 0 && !string.IsNullOrWhiteSpace(SearchBox.Text)) found.Add(new Found(InterfaceLanguage.Text("沒有符合的設定"), "", null));
+    SearchBox.ItemsSource = found;
+  }
+
+  private void OnSearch(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args) => ShowFound();
+
+  private void OpenSetting(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args) {
+    var found = args.ChosenSuggestion as Found ?? (sender.ItemsSource as List<Found>)?.FirstOrDefault();
+    if (found?.Setting is not { } setting) return;
+    sender.IsSuggestionListOpen = false;
+    Pages.SelectedItem = setting.Item;
+    // Once the page is laid out.
+    DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, async () => {
+      SettingsCard card = setting.Card;
+      card.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false, VerticalAlignmentRatio = 0.3 });
+      (Microsoft.UI.Xaml.Input.FocusManager.FindFirstFocusableElement(card) as Control)?.Focus(FocusState.Keyboard);
+      card.BorderBrush = (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];  // a disabled card takes no focus
+      await Task.Delay(1500);
+      card.ClearValue(Control.BorderBrushProperty);
+    });
+  }
+
+  // The settings a query means, best first, as their lines' numbers: "3,7" (core/engine/common/SettingsSearch.h).
+  [DllImport("ProjectKeyStats.dll", ExactSpelling = true)]
+  [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
+  [return: MarshalAs(UnmanagedType.LPUTF8Str)]
+  private static extern string? FindSettings([MarshalAs(UnmanagedType.LPUTF8Str)] string query,
+                                             [MarshalAs(UnmanagedType.LPUTF8Str)] string settings);
 
   private void RefreshStats(object sender, RoutedEventArgs args) => LoadStats();
 
@@ -3087,6 +3171,7 @@ internal static class InterfaceLanguage {
     ["已開啟"] = new[] { "已开启", "On", "オン" },
     ["未開啟"] = new[] { "未开启", "Off", "オフ" },
     ["本次更新沒有可顯示的摘要。"] = new[] { "本次更新没有可显示的摘要。", "No release notes are available for this version.", "このバージョンの更新内容はありません。" },
+    ["沒有符合的設定"] = new[] { "没有符合的设置", "No matching settings", "一致する設定はありません" },
 // End generated messages
   };
 }

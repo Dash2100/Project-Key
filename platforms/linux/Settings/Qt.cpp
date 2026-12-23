@@ -42,6 +42,7 @@
 #include <QTabBar>
 #include <QDialog>
 #include <QResizeEvent>
+#include <QRubberBand>
 #include <QListWidget>
 #include <QScrollBar>
 #include <QMessageBox>
@@ -63,6 +64,7 @@
 #include <fcitx-utils/key.h>
 
 #include "Rows.h"
+#include "common/SettingsSearch.h"
 #ifdef PROJECTKEY_ADVANCED_MODEL
 #include "speech/Microphone.h"
 #endif
@@ -1161,6 +1163,11 @@ void TranslateWindow(QWidget& window) {
       item->setText(translate(item->data(Qt::UserRole+1).toString()));
     }
   }
+  if (auto* search = window.findChild<QLineEdit*>("search")) {
+    search->setPlaceholderText(Interface::Tr("搜尋"));
+    search->setAccessibleName(Interface::Tr("搜尋"));
+    emit search->textChanged(search->text());  // the results again
+  }
 }
 
 QComboBox* LanguageChoice(QWidget& window) {
@@ -1894,6 +1901,97 @@ class InputColumns : public QWidget {
   }
 };
 
+// The search over the sidebar, whose results stand in for the pages while it has text. It lists what the
+// pages' forms have, so it is added once they are filled, before TranslateWindow changes their text.
+void AddSearch(QVBoxLayout* side, QListWidget* sidebar, const std::vector<QScrollArea*>& pages, const std::vector<const char*>& pageTitles) {
+  struct Setting {
+    QString title;
+    int page;
+    QWidget* control;
+  };
+  std::vector<Setting> settings;
+  QStringList lines;
+  for (size_t page = 0; page < pages.size(); page++) {
+    for (auto* form : pages[page]->widget()->findChildren<QFormLayout*>()) {
+      QString group;
+      for (int i = 0; i < form->rowCount(); i++) {
+        auto* name = form->itemAt(i, QFormLayout::LabelRole);
+        auto* field = form->itemAt(i, QFormLayout::FieldRole);
+        if (!field) field = form->itemAt(i, QFormLayout::SpanningRole);
+        if (!field) continue;
+        // 繁體中文 and 簡體中文 are a line of their switch and its layouts.
+        QWidget* control = field->layout() && field->layout()->count() ? field->layout()->itemAt(0)->widget() : field->widget();
+        auto* label = name ? qobject_cast<QLabel*>(name->widget()) : nullptr;
+        auto* text = qobject_cast<QLabel*>(control);
+        if (!label && text) {
+          if (text->font().bold()) group = text->text();                  // a heading
+          else if (!lines.isEmpty()) lines.back() += "\t" + text->text();  // the note under a setting
+          continue;
+        }
+        auto* button = qobject_cast<QAbstractButton*>(control);
+        if (!label && (!button || (field->layout() && !qobject_cast<QCheckBox*>(button)))) continue;
+        QString title = label ? label->text() : button->text();
+        if (title.endsWith("：")) title.chop(1);
+        QStringList line{title, pageTitles[page], group};
+        if (auto* choice = qobject_cast<QComboBox*>(control)) {
+          for (int option = 0; option < choice->count(); option++) line << choice->itemText(option);
+        }
+        if (QVariant more = control->property("searchOptions"); more.isValid()) line << more.toString();
+        lines << line.join('\t');
+        settings.push_back({title, static_cast<int>(page), control});
+      }
+    }
+  }
+  auto* search = new QLineEdit;
+  search->setObjectName("search");
+  search->setClearButtonEnabled(true);
+  auto* results = new QListWidget;
+  results->setWordWrap(true);
+  results->hide();
+  auto* none = DimLabel("沒有符合的設定");
+  none->setAlignment(Qt::AlignCenter);
+  none->hide();
+  side->insertWidget(0, search);
+  side->addWidget(results, 1);
+  side->addWidget(none, 1);
+  QObject::connect(search, &QLineEdit::textChanged, results, [=, list = lines.join('\n').toStdString()](const QString& query) {
+    results->clear();
+    for (size_t found : ProjectKey::FindSettings(query.toStdString(), list)) {
+      const Setting& setting = settings[found];
+      if (setting.control->isHidden()) continue;  // it applies only with another setting on
+      auto* item = new QListWidgetItem(
+          QString("%1\n%2").arg(Interface::Tr(setting.title.toUtf8().constData()), Interface::Tr(pageTitles[setting.page])), results);
+      item->setData(Qt::UserRole, static_cast<int>(found));
+    }
+    bool searching = !query.trimmed().isEmpty();
+    sidebar->setVisible(!searching);
+    results->setVisible(searching && results->count());
+    none->setVisible(searching && !results->count());
+  });
+  auto open = [=](QListWidgetItem* item) {
+    const Setting& setting = settings[item->data(Qt::UserRole).toInt()];
+    for (int i = 0; i < sidebar->count(); i++) {
+      QVariant page = sidebar->item(i)->data(Qt::UserRole);
+      if (page.isValid() && page.toInt() == setting.page) sidebar->setCurrentRow(i);
+    }
+    // Once the page is laid out.
+    QTimer::singleShot(0, setting.control, [scroll = pages[setting.page], control = setting.control] {
+      scroll->ensureWidgetVisible(control, 0, scroll->height() / 3);
+      control->setFocus(Qt::TabFocusReason);
+      // Not every style shows the focus, and a disabled control takes none.
+      auto* mark = new QRubberBand(QRubberBand::Rectangle, control->parentWidget());
+      mark->setGeometry(control->geometry().adjusted(-3, -3, 3, 3));
+      mark->show();
+      QTimer::singleShot(1500, mark, &QObject::deleteLater);
+    });
+  };
+  QObject::connect(results, &QListWidget::itemClicked, open);
+  QObject::connect(results, &QListWidget::itemActivated, open);
+  QObject::connect(search, &QLineEdit::returnPressed, results, [=] {
+    if (results->count()) open(results->item(0));
+  });
+}
+
 }  // namespace
 
 static void EditWords(QWidget* parent, const std::string& name) {
@@ -1961,13 +2059,18 @@ int main(int argc, char** argv) {
   auto* split = new QHBoxLayout;
   layout->addLayout(split);
   auto* sidebar = new QListWidget;
-  sidebar->setFixedWidth(180);
   sidebar->setIconSize(QSize(16, 16));
-  split->addWidget(sidebar);
+  auto* sidePane = new QWidget;
+  sidePane->setFixedWidth(180);
+  auto* side = new QVBoxLayout(sidePane);
+  side->setContentsMargins(0, 0, 0, 0);
+  side->addWidget(sidebar, 1);
+  split->addWidget(sidePane);
   auto* stack = new QStackedWidget;
   split->addWidget(stack);
   std::vector<QScrollArea*> pages;
-  auto page = [sidebar, stack, &pages](const char* title, const char* icon, const char* category) {
+  std::vector<const char*> pageTitles;
+  auto page = [sidebar, stack, &pages, &pageTitles](const char* title, const char* icon, const char* category) {
     if (category) {
       auto* heading = new QListWidgetItem(category, sidebar);
       heading->setFlags(Qt::NoItemFlags);
@@ -1989,6 +2092,7 @@ int main(int argc, char** argv) {
     scroll->setWidget(content);
     stack->addWidget(scroll);
     pages.push_back(scroll);
+    pageTitles.push_back(title);
     return column;
   };
   QObject::connect(sidebar, &QListWidget::currentItemChanged, [stack](QListWidgetItem* item) {
@@ -2186,6 +2290,7 @@ int main(int argc, char** argv) {
         line->addWidget(method);
         line->addWidget(layout);
         form->addRow(line);
+        language->setProperty("searchOptions", QString::fromStdString(LayoutNames(row)));
         method->setAccessibleName(row.title);
         auto show = [&methods, method, layout, language](size_t chosen, size_t selected) {
           const InputMethod& shown = methods[chosen];
@@ -2500,6 +2605,7 @@ int main(int argc, char** argv) {
     scroll->setMinimumSize(scroll == pages.front() ? 480 : size.width() + bar, std::min(size.height(), room));
   }
   sidebar->setCurrentRow(1);  // First item after the language heading.
+  AddSearch(side, sidebar, pages, pageTitles);
   window.resize(screen ? std::min(940, screen->availableGeometry().width() - 32) : 940, room);
   TranslateWindow(window);
   window.show();

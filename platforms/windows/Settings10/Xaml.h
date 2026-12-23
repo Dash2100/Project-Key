@@ -72,7 +72,10 @@ class XamlWindow {
   void SetTitle(const hstring& title);
   // For a box that takes Chinese. Before Windows 10 1903 no input method types into XAML in a Win32 window:
   // an edit control of Windows' own lies over the box while it has the focus.
-  void TypeNatively(TextBox box);
+  // submit answers Enter there, which the control does not pass on.
+  void TypeNatively(TextBox box, std::function<void()> submit = nullptr);
+  // Gives the focus from that control back to XAML.
+  void LeaveEdit();
   void Show();
   void Close();
   bool closed() const { return closed_; }
@@ -96,7 +99,7 @@ class XamlWindow {
   void ApplyTheme();
   void BindTitleBar();
   void PlaceEdit(HWND edit, TextBox box);
-  void OpenEdit(TextBox box);
+  void OpenEdit(TextBox box, std::function<void()> submit);
   void CloseEdit();
   bool EditKey(const MSG& message);
   void Resize(int width, int height);
@@ -108,6 +111,7 @@ class XamlWindow {
   HWND island_ = nullptr, dragBar_ = nullptr;
   HWND edit_ = nullptr;  // over edited_ (TypeNatively)
   TextBox edited_{nullptr};
+  std::function<void()> submitEdit_;
   FrameworkElement::LayoutUpdated_revoker editMoved_;
   double width_;
   bool fit_, fitted_ = false, shown_ = false, closed_ = false;

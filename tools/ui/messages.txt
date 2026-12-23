@@ -543,3 +543,4 @@ Shift 與 Caps Lock|Shift and Caps Lock|Shift と Caps Lock
 已開啟|On|オン
 未開啟|Off|オフ
 本次更新沒有可顯示的摘要。|No release notes are available for this version.|このバージョンの更新内容はありません。
+沒有符合的設定|No matching settings|一致する設定はありません

@@ -26,6 +26,18 @@
         <Thickness x:Key="NavigationViewMinimalHeaderMargin">24,24,24,16</Thickness>
         <x:Double x:Key="SettingsCardWrapThreshold">400</x:Double>
       </NavigationView.Resources>
+      <NavigationView.AutoSuggestBox>
+        <AutoSuggestBox x:Name="SearchBox" QueryIcon="Find" UpdateTextOnSelect="False" TextChanged="OnSearch" QuerySubmitted="OpenSetting">
+          <AutoSuggestBox.ItemTemplate>
+            <DataTemplate>
+              <StackPanel Padding="0,6">
+                <TextBlock Text="{Binding Title}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Page}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" />
+              </StackPanel>
+            </DataTemplate>
+          </AutoSuggestBox.ItemTemplate>
+        </AutoSuggestBox>
+      </NavigationView.AutoSuggestBox>
       <NavigationView.MenuItems>
         <NavigationViewItemHeader x:Name="Localized1" Content="語言" />
         <NavigationViewItem x:Name="Localized2" Content="中文" Tag="InputsPage" IsSelected="True">

@@ -549,6 +549,7 @@ inline constexpr const char* messages[][4] = {
     {"已開啟", "已开启", "On", "オン"},
     {"未開啟", "未开启", "Off", "オフ"},
     {"本次更新沒有可顯示的摘要。", "本次更新没有可显示的摘要。", "No release notes are available for this version.", "このバージョンの更新内容はありません。"},
+    {"沒有符合的設定", "没有符合的设置", "No matching settings", "一致する設定はありません"},
 // End generated messages
 };
 inline const char* Translate(const char* source, int index) {

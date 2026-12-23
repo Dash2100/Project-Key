@@ -110,6 +110,8 @@ FOUNDATION_EXPORT NSUserDefaults *PKDefaults(void);
 FOUNDATION_EXPORT NSBundle *_Nullable PKInputMethodBundle(void);
 // What is wrong with 自訂選字鍵 (ProjectKey::SelectionKeysError); nil when they can pick.
 FOUNDATION_EXPORT NSString *_Nullable PKSelectionKeysError(NSString *keys);
+// The settings a query means, best first, as the numbers of their lines (ProjectKey::FindSettings).
+FOUNDATION_EXPORT NSArray<NSNumber *> *PKFindSettings(NSString *query, NSString *settings);
 // The account home, even when the input method runs in its sandbox container.
 FOUNDATION_EXPORT NSString *PKAccountHome(void);
 // ~/Library/Application Support/ProjectKey: personal.txt, phrases.txt and the downloaded models.

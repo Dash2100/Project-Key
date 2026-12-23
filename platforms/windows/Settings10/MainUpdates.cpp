@@ -267,7 +267,7 @@ USHORT NativeMachine() {
 void SettingsWindow::LoadContributors() {
   fs::path folder = fs::path(AppFolder()) / L"contributors";
   std::istringstream list(ReadBytes(folder / L"people.tsv"));
-  StackPanel page = Page(L"AboutPage");
+  StackPanel page = Find<StackPanel>(L"AboutPage");
   Style caption = StyleNamed(L"Caption");
   // Groups in file order, each two to a row; a group shows once it has someone.
   std::map<std::string, Grid> grids;

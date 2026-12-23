@@ -1116,6 +1116,16 @@ inline const Row& MicrophoneChoice(const Row& row, const std::vector<std::string
   return choice;
 }
 
+// Every method and layout of a kInputMethod row, for the search (common/SettingsSearch.h): its lists show one method's.
+inline std::string LayoutNames(const Row& row) {
+  std::string names;
+  for (const InputMethod& method : *row.methods) {
+    names += std::string("\t") + method.name + '\t' + method.layoutsTitle;
+    for (const char* layout : method.shown.empty() ? method.values : method.shown) names += std::string("\t") + layout;
+  }
+  return names.substr(1);
+}
+
 inline const std::vector<const char*> kZhuyinLayouts = {"大千", "倚天", "許氏", "倚天 26 鍵", "IBM"};
 
 // Forward declaration: ShowRow checks whether MixedInput supersedes ZhuyinToEnglish.
