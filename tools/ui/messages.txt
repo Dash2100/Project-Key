@@ -544,3 +544,20 @@ Shift 與 Caps Lock|Shift and Caps Lock|Shift と Caps Lock
 未開啟|Off|オフ
 本次更新沒有可顯示的摘要。|No release notes are available for this version.|このバージョンの更新内容はありません。
 沒有符合的設定|No matching settings|一致する設定はありません
+Project Key 與所用軟體、詞庫、模型的授權條文|Licenses for Project Key and the software, dictionaries and models it uses|Project Key と使用しているソフトウェア、辞書、モデルのライセンス
+本程式|This app|このアプリ
+隨程式安裝|Installed with the app|アプリに同梱
+詞庫與模型|Dictionaries and models|辞書とモデル
+未隨程式安裝|Not installed with the app|アプリに含まれないもの
+授權條款|License|ライセンス
+著作權|Copyright|著作権
+來源|Source|出典
+檔案位置|File|ファイル
+授權條文|License text|ライセンス全文
+說明|Notes|説明
+項目|Items|項目
+複製|Copy|コピー
+返回|Back|戻る
+無法讀取授權內容|Unable to read the licenses|ライセンスを読み込めません
+檔案可能已損壞，請重新安裝 Project Key|The file may be damaged. Reinstall Project Key.|ファイルが壊れている可能性があります。Project Key を再インストールしてください
+在 GitHub 查看原始檔案|View the original file on GitHub|GitHub で元のファイルを見る

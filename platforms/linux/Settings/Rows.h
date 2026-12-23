@@ -42,6 +42,7 @@ constexpr char kReleases[] = "https://api.github.com/repos/KoukeNeko/Project-Key
 constexpr char kAllReleases[] = "https://api.github.com/repos/KoukeNeko/Project-Key/releases?per_page=100";
 constexpr char kSponsorUrl[] = "https://buymeacoffee.com/doeshing";
 constexpr char kPrivacyUrl[] = "https://github.com/KoukeNeko/Project-Key/blob/main/PRIVACY.md";
+constexpr char kNoticesUrl[] = "https://github.com/KoukeNeko/Project-Key/blob/main/THIRD_PARTY_NOTICES.md";
 constexpr char kRepository[] = "https://github.com/KoukeNeko/Project-Key";
 constexpr char kReleasesPage[] = "https://github.com/KoukeNeko/Project-Key/releases";
 

@@ -355,12 +355,17 @@ public sealed partial class MainWindow : Window {
   }
 
   private void OnPage(NavigationView sender, NavigationViewSelectionChangedEventArgs args) {
-    if (args.SelectedItem is not NavigationViewItem item || item.Tag is not string target) return;
+    if (args.SelectedItem is NavigationViewItem item) ShowPage(item);
+  }
+
+  private void ShowPage(NavigationViewItem item) {
+    string target = (string)item.Tag;
+    showSubpage = null;
     StopKeyRecording();
     if (PageHost == null) return;
     foreach (StackPanel panel in PageHost.Children.OfType<StackPanel>())
       panel.Visibility = panel.Name == target ? Visibility.Visible : Visibility.Collapsed;
-    sender.Header = item.Content;
+    Pages.Header = item.Content;
     PageScroll.ChangeView(null, 0, null, true);
     if (target == nameof(StatsPage)) LoadStats();
   }

@@ -24,7 +24,7 @@ public sealed partial class MainWindow {
 
   // Before InterfaceLanguage.Bind translates the text.
   private void ListSettings() {
-    foreach (StackPanel page in PageHost.Children.OfType<StackPanel>()) {
+    foreach (StackPanel page in PageHost.Children.OfType<StackPanel>().Where(page => page != LicensesPage)) {
       NavigationViewItem item = Pages.MenuItems.OfType<NavigationViewItem>().First(i => (string)i.Tag == page.Name);
       string group = "";
       void Add(Panel panel) {
@@ -80,6 +80,7 @@ public sealed partial class MainWindow {
     if (found?.Setting is not { } setting) return;
     sender.IsSuggestionListOpen = false;
     Pages.SelectedItem = setting.Item;
+    if (showSubpage != null) ShowPage(setting.Item);  // from 關於's own sub page, still selected
     // Once the page is laid out.
     DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, async () => {
       SettingsCard card = setting.Card;

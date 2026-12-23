@@ -21,6 +21,7 @@ using namespace ProjectKey::SettingsRows;
 class QApplication;
 class QListWidget;
 class QScrollArea;
+class QStackedWidget;
 
 // QtShared.cpp
 QString Text(const QVariant& value);
@@ -57,6 +58,10 @@ QWidget* AddOnRow(QNetworkAccessManager& network, const AddOn& addOn, std::funct
 
 // QtLearning.cpp
 void ShowLearningRecords(QWidget* parent);
+
+// QtLicenses.cpp
+// 授權's page, over the one the stack shows.
+void OpenLicenses(QStackedWidget* stack);
 
 // QtSearch.cpp
 // Puts the search over sidebar, which lists the pages. Call it once they are filled and before TranslateWindow.

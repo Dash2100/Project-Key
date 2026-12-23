@@ -85,7 +85,8 @@ public sealed partial class MainWindow {
     Translated67.Header = tr("版本");
     SponsorCard.Header = tr("贊助 Project Key");
     PrivacyPolicyCard.Header = tr("隱私權政策");
-    Translated68.Header = tr("授權");
+    LicensesCard.Header = tr("授權");
+    LicensesCard.Description = tr("Project Key 與所用軟體、詞庫、模型的授權條文");
     Translated69.Header = tr("引擎與詞庫");
     Translated70.Text = tr("貢獻者");
     Translated71.Text = tr("程式碼貢獻");
@@ -111,7 +112,7 @@ public sealed partial class MainWindow {
     Localized13.Content = tr("打字統計");
     Localized14.Content = tr("系統");
     Localized15.Content = tr("更新");
-    Localized16.Content = tr("關於");
+    AboutItem.Content = tr("關於");
     DiagnosticsButton.Content = tr("自我診斷");
     InterfaceCard.Header = tr("介面語言");
     InterfaceCard.Description = tr("設定、選單和提示的顯示語言，不影響輸入方式。");
@@ -336,7 +337,8 @@ public sealed partial class MainWindow {
     AutomationProperties.SetName(InputMethod, tr("繁體中文輸入方式"));
     AutomationProperties.SetName(SimplifiedInputMethod, tr("簡體中文輸入方式"));
     Title = tr("Project Key 設定");
-    if (Pages.SelectedItem is NavigationViewItem selected) Pages.Header = selected.Content;
+    if (showSubpage != null) showSubpage();
+    else if (Pages.SelectedItem is NavigationViewItem selected) Pages.Header = selected.Content;
     SearchBox.PlaceholderText = tr("搜尋");
     AutomationProperties.SetName(SearchBox, tr("搜尋"));
     ShowFound();

@@ -548,6 +548,8 @@ struct SettingsForm: View {
     }
   }
   @State private var page = Page.inputs
+  @State private var licenses: LicensePage?  // the sub page open over 關於
+  @State private var licenseLeft: String?  // the row that opened the one just left, to scroll back to
 
   private struct SearchableSetting: Identifiable {
     let page: Page
@@ -655,7 +657,7 @@ struct SettingsForm: View {
     add(.about, "GitHub", "專案資訊")
     add(.about, "贊助 Project Key", "專案資訊")
     add(.about, "隱私權政策", "專案資訊")
-    add(.about, "授權", "專案資訊\tMITNC-1.0")
+    add(.about, "授權", "專案資訊\tProject Key 與所用軟體、詞庫、模型的授權條文")
     add(.about, "引擎與詞庫", "專案資訊")
     add(.about, "恢復原廠設定", "重設\t無法刪除資料")
     // End generated settings
@@ -669,6 +671,8 @@ struct SettingsForm: View {
 
   private func openSetting(_ setting: SearchableSetting) {
     page = setting.page
+    licenses = nil
+    licenseLeft = nil
     openedSetting = setting.title
     openings += 1
   }
@@ -897,7 +901,12 @@ struct SettingsForm: View {
           .onSubmit { if let first = found.first { openSetting(first) } }
         // The results stand in for the pages while there is text.
         if query.allSatisfy(\.isWhitespace) {
-          List(selection: Binding<Page?>(get: { page }, set: { if let chosen = $0 { page = chosen } })) {
+          List(selection: Binding<Page?>(get: { page }, set: { chosen in
+            guard let chosen else { return }
+            page = chosen
+            licenses = nil
+            licenseLeft = nil
+          })) {
             // The pages fall in groups, set apart as System Settings sets its own.
             ForEach(Page.runs.indices, id: \.self) { index in
               let run = Page.runs[index]
@@ -921,9 +930,24 @@ struct SettingsForm: View {
       .modifier(FixedSidebar())
     } detail: {
       ScrollViewReader { rows in
-        Form { pageContent(page) }
+        Form {
+          if let licenses {
+            LicensesForm(page: licenses) { next in
+              if next == nil { licenseLeft = "授權" } else if case .item(let item) = licenses { licenseLeft = item.name } else { licenseLeft = nil }
+              self.licenses = next
+            }
+          } else {
+            pageContent(page)
+          }
+        }
           .formStyle(.grouped)
+          .id(licenses)  // each sub page from its top
           .environment(\.openedSetting, openedSetting)
+          .task(id: licenses) {
+            guard let licenseLeft else { return }
+            try? await Task.sleep(nanoseconds: 100_000_000)  // the page is laid out by then
+            rows.scrollTo(licenseLeft, anchor: .center)
+          }
           .task(id: openings) {
             guard let title = openedSetting else { return }
             try? await Task.sleep(nanoseconds: 100_000_000)  // the page is laid out by then
@@ -932,7 +956,7 @@ struct SettingsForm: View {
             if !Task.isCancelled { openedSetting = nil }
           }
       }
-      .navigationTitle(ui(page.rawValue))
+      .navigationTitle(detailTitle)
     }
     .frame(width: min(940, (NSScreen.main?.visibleFrame.width ?? 972) - 32),
            height: min(740, (NSScreen.main?.visibleFrame.height ?? 788) - 48))
@@ -947,6 +971,14 @@ struct SettingsForm: View {
         await blackBear.check()
         await qwen.check()
       }
+    }
+  }
+
+  private var detailTitle: String {
+    switch licenses {
+    case .list: return ui("授權")
+    case .item(let item): return item.name
+    case nil: return ui(page.rawValue)
     }
   }
 
@@ -1685,7 +1717,13 @@ struct SettingsForm: View {
       } label: {
         SettingTitle("隱私權政策")
       }
-      LabeledContent { Text("MITNC-1.0") } label: { SettingTitle("授權") }
+      LicenseRow(license: "MITNC-1.0") {
+        licenseLeft = nil
+        licenses = .list
+      } label: {
+        SettingTitle("授權")
+        Text(ui("Project Key 與所用軟體、詞庫、模型的授權條文"))
+      }
       LabeledContent {
         Link("McBopomofo", destination: URL(string: "https://github.com/openvanilla/McBopomofo")!)
       } label: {
@@ -3589,5 +3627,22 @@ private let interfaceMessages: [String: [String]] = [
   "未開啟": ["未开启", "Off", "オフ"],
   "本次更新沒有可顯示的摘要。": ["本次更新没有可显示的摘要。", "No release notes are available for this version.", "このバージョンの更新内容はありません。"],
   "沒有符合的設定": ["没有符合的设置", "No matching settings", "一致する設定はありません"],
+  "Project Key 與所用軟體、詞庫、模型的授權條文": ["Project Key 与所用软件、词库、模型的许可条文", "Licenses for Project Key and the software, dictionaries and models it uses", "Project Key と使用しているソフトウェア、辞書、モデルのライセンス"],
+  "本程式": ["本程序", "This app", "このアプリ"],
+  "隨程式安裝": ["随程序安装", "Installed with the app", "アプリに同梱"],
+  "詞庫與模型": ["词库与模型", "Dictionaries and models", "辞書とモデル"],
+  "未隨程式安裝": ["未随程序安装", "Not installed with the app", "アプリに含まれないもの"],
+  "授權條款": ["许可条款", "License", "ライセンス"],
+  "著作權": ["著作权", "Copyright", "著作権"],
+  "來源": ["来源", "Source", "出典"],
+  "檔案位置": ["文件位置", "File", "ファイル"],
+  "授權條文": ["许可条文", "License text", "ライセンス全文"],
+  "說明": ["说明", "Notes", "説明"],
+  "項目": ["项目", "Items", "項目"],
+  "複製": ["复制", "Copy", "コピー"],
+  "返回": ["返回", "Back", "戻る"],
+  "無法讀取授權內容": ["无法读取许可内容", "Unable to read the licenses", "ライセンスを読み込めません"],
+  "檔案可能已損壞，請重新安裝 Project Key": ["文件可能已损坏，请重新安装 Project Key", "The file may be damaged. Reinstall Project Key.", "ファイルが壊れている可能性があります。Project Key を再インストールしてください"],
+  "在 GitHub 查看原始檔案": ["在 GitHub 查看原始文件", "View the original file on GitHub", "GitHub で元のファイルを見る"],
 // End generated messages
 ]

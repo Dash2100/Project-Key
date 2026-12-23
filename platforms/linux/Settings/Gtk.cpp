@@ -85,6 +85,10 @@ void RefreshEnabled(Gated* gated) {
 
 }  // namespace
 
+void ShowSettings(GtkWidget* widget) {
+  adw_navigation_view_pop_to_tag(ADW_NAVIGATION_VIEW(gtk_widget_get_ancestor(widget, ADW_TYPE_NAVIGATION_VIEW)), "settings");
+}
+
 // After a download or removal on widget's row: its window's rows again, as some show only with both speech models (ShowRow).
 void RefreshEnabledAround(GtkWidget* widget) {
   for (; widget; widget = gtk_widget_get_parent(widget)) {
@@ -685,7 +689,10 @@ class SettingsWindow {
 
     GtkWidget* split = adw_navigation_split_view_new();
     adw_navigation_split_view_set_sidebar(ADW_NAVIGATION_SPLIT_VIEW(split), adw_navigation_page_new(sidebar, "Project Key 設定"));
-    adw_navigation_split_view_set_content(ADW_NAVIGATION_SPLIT_VIEW(split), content);
+    GtkWidget* pages = adw_navigation_view_new();  // 授權's go over the settings
+    adw_navigation_page_set_tag(content, "settings");
+    adw_navigation_view_add(ADW_NAVIGATION_VIEW(pages), content);
+    adw_navigation_split_view_set_content(ADW_NAVIGATION_SPLIT_VIEW(split), adw_navigation_page_new(pages, "Project Key 設定"));
     adw_navigation_split_view_set_min_sidebar_width(ADW_NAVIGATION_SPLIT_VIEW(split), 200);
     adw_navigation_split_view_set_max_sidebar_width(ADW_NAVIGATION_SPLIT_VIEW(split), 200);
     GtkWidget* window = adw_application_window_new(app);
@@ -1025,7 +1032,7 @@ class SettingsWindow {
              OpenRow("歡迎視窗", open, const_cast<char*>("--welcome")),
              OpenRow("更新摘要", open, const_cast<char*>("--whats-new")),
              OpenRow("自我診斷", G_CALLBACK(ShowDiagnostics)),
-             InfoRow("授權", &value, "MITNC-1.0"),
+             LicensesRow(),
              LinkRow("GitHub", kRepository, "KoukeNeko/Project-Key"),
              LinkRow("贊助 Project Key", kSponsorUrl, "Buy Me a Coffee"),
              LinkRow("隱私權政策", kPrivacyUrl, "PRIVACY.md"),
@@ -1145,6 +1152,9 @@ class SettingsWindow {
                      })),
                      nullptr);
     gtk_list_box_select_row(GTK_LIST_BOX(list), gtk_list_box_get_row_at_index(GTK_LIST_BOX(list), 0));
+    // Back from 授權's pages, by a click on the page already selected too. After the first selection, as the
+    // stack is not in the window yet then.
+    for (const char* signal : {"row-selected", "row-activated"}) g_signal_connect_swapped(list, signal, G_CALLBACK(ShowSettings), stack);
     GtkWidget* scroll = gtk_scrolled_window_new();
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), list);

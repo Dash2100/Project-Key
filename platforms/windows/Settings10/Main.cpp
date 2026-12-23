@@ -61,6 +61,14 @@ constexpr wchar_t kMarkup[] = LR"(
       <Style x:Key="Panel" TargetType="StackPanel">
         <Setter Property="Background" Value="{ThemeResource SystemControlBackgroundListLowBrush}" />
       </Style>
+      <!-- Such a row that opens something. -->
+      <Style x:Key="RowButton" TargetType="Button">
+        <Setter Property="Background" Value="{ThemeResource SystemControlBackgroundListLowBrush}" />
+        <Setter Property="Padding" Value="16,8" />
+        <Setter Property="MinHeight" Value="60" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      </Style>
       <!-- A bare swatch; the ring BindSwatches draws around it marks the chosen one. -->
       <Style x:Key="Swatch" TargetType="ToggleButton">
         <Setter Property="UseSystemFocusVisuals" Value="True" />
@@ -146,6 +154,7 @@ constexpr wchar_t kMarkup[] = LR"(
       <StackPanel x:Name="StatsPage" Spacing="12" Visibility="Collapsed" />
       <StackPanel x:Name="UpdatesPage" Spacing="12" Visibility="Collapsed" />
       <StackPanel x:Name="AboutPage" Spacing="12" Visibility="Collapsed" />
+      <StackPanel x:Name="LicensesPage" Spacing="12" Visibility="Collapsed" />
     </Grid>
   </ScrollViewer>
 </NavigationView>)";
@@ -242,7 +251,8 @@ SettingsWindow::SettingsWindow(const wchar_t* editFile) : XamlWindow(kSettingsCl
       if (auto header = item.try_as<NavigationViewItemHeader>()) header.Content(box_value(Tr(source)));
       else item.as<NavigationViewItem>().Content(box_value(Tr(source)));
     }
-    if (auto selected = pages.SelectedItem().try_as<NavigationViewItem>()) pages.Header(selected.Content());
+    if (auto show = showSubpage_) show();  // a copy, as it sets itself
+    else if (auto selected = pages.SelectedItem().try_as<NavigationViewItem>()) pages.Header(selected.Content());
   });
   // The pane as the Settings app of Windows 10 draws it: rows 48 high where the template fixes 40, and the
   // group names in the normal weight, not semibold. Template parts of the system's NavigationView.
@@ -261,18 +271,12 @@ SettingsWindow::SettingsWindow(const wchar_t* editFile) : XamlWindow(kSettingsCl
     });
   }
 
-  pages.SelectionChanged([this](NavigationView const& sender, NavigationViewSelectionChangedEventArgs const& args) {
-    auto item = args.SelectedItem().try_as<NavigationViewItem>();
-    if (!item) return;
-    StopKeyRecording();
-    hstring target = unbox_value<hstring>(item.Tag());
-    for (const UIElement& child : Find<Grid>(L"PageHost").Children()) {
-      auto page = child.as<StackPanel>();
-      page.Visibility(page.Name() == target ? Visibility::Visible : Visibility::Collapsed);
-    }
-    sender.Header(item.Content());
-    Find<ScrollViewer>(L"PageScroll").ChangeView(nullptr, Windows::Foundation::IReference<double>(0.0), nullptr, true);
-    if (target == L"StatsPage") LoadStats();
+  pages.SelectionChanged([this](auto&&, NavigationViewSelectionChangedEventArgs const& args) {
+    if (auto item = args.SelectedItem().try_as<NavigationViewItem>()) ShowPage(item);
+  });
+  // The pane's 關於 leads back from its sub pages too, where it is already selected.
+  pages.ItemInvoked([this](NavigationView const& sender, auto&&) {
+    if (auto item = sender.SelectedItem().try_as<NavigationViewItem>(); item && showSubpage_) ShowPage(item);
   });
 
   version_ = [] {
@@ -305,6 +309,19 @@ SettingsWindow::SettingsWindow(const wchar_t* editFile) : XamlWindow(kSettingsCl
 
 Style SettingsWindow::Resource(const wchar_t* key) const {
   return Find<NavigationView>(L"Pages").Resources().Lookup(box_value(key)).as<Style>();
+}
+
+void SettingsWindow::ShowPage(NavigationViewItem item) {
+  StopKeyRecording();
+  showSubpage_ = nullptr;
+  hstring target = unbox_value<hstring>(item.Tag());
+  for (const UIElement& child : Find<Grid>(L"PageHost").Children()) {
+    auto page = child.as<StackPanel>();
+    page.Visibility(page.Name() == target ? Visibility::Visible : Visibility::Collapsed);
+  }
+  Find<NavigationView>(L"Pages").Header(item.Content());
+  Find<ScrollViewer>(L"PageScroll").ChangeView(nullptr, Windows::Foundation::IReference<double>(0.0), nullptr, true);
+  if (target == L"StatsPage") LoadStats();
 }
 
 StackPanel SettingsWindow::BeginPage(const wchar_t* item) {
@@ -427,6 +444,7 @@ void SettingsWindow::OpenSetting(size_t index) {
   const Setting& setting = settings_[index];
   search_.IsSuggestionListOpen(false);
   Find<NavigationView>(L"Pages").SelectedItem(setting.item);
+  if (showSubpage_) ShowPage(setting.item);  // from 關於's own sub page, still selected
   // Once the page is laid out.
   Windows::System::DispatcherQueue::GetForCurrentThread().TryEnqueue(Windows::System::DispatcherQueuePriority::Low, [this, card = setting.card] {
     if (closed()) return;
@@ -1230,7 +1248,10 @@ void SettingsWindow::BuildAbout() {
   AddCard(page, "GitHub", nullptr, link(L"KoukeNeko/Project-Key", L"https://github.com/KoukeNeko/Project-Key"));
   AddCard(page, "贊助 Project Key", nullptr, link(L"Buy Me a Coffee", L"https://buymeacoffee.com/doeshing"));
   AddCard(page, "隱私權政策", nullptr, link(L"PRIVACY.md", L"https://github.com/KoukeNeko/Project-Key/blob/main/PRIVACY.md"));
-  AddCard(page, "授權", nullptr, Text(L"MITNC-1.0"));
+  HyperlinkButton licenses;
+  licenses.Content(Text(L"MITNC-1.0"));
+  licenses.Click([this, licenses](auto&&, auto&&) { OpenLicenses(licenses); });
+  AddCard(page, "授權", "Project Key 與所用軟體、詞庫、模型的授權條文", licenses);
   AddCard(page, "引擎與詞庫", nullptr, link(L"McBopomofo", L"https://github.com/openvanilla/McBopomofo"));
   LoadContributors();
   Group(page, "重設");

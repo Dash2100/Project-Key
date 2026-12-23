@@ -77,7 +77,7 @@ def row_of(i):
         return [line, *(f'Text("{name}")' for name in layouts)]
     if line.strip().startswith("SettingTitle("):
         return [lines[k] for k in block(next(k for k in range(i, 0, -1)
-                                             if re.match(r"\s*(Toggle|Picker|LabeledContent)\b", lines[k]) and indent(lines[k]) < indent(line)))]
+                                             if re.match(r"\s*(Toggle|Picker|LabeledContent|LicenseRow)\b", lines[k]) and indent(lines[k]) < indent(line)))]
     if line.endswith("{"):
         return [lines[k] for k in block(i)]
     if line.endswith(","):  # a call over several lines

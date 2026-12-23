@@ -593,6 +593,23 @@ internal static class InterfaceLanguage {
     ["未開啟"] = new[] { "未开启", "Off", "オフ" },
     ["本次更新沒有可顯示的摘要。"] = new[] { "本次更新没有可显示的摘要。", "No release notes are available for this version.", "このバージョンの更新内容はありません。" },
     ["沒有符合的設定"] = new[] { "没有符合的设置", "No matching settings", "一致する設定はありません" },
+    ["Project Key 與所用軟體、詞庫、模型的授權條文"] = new[] { "Project Key 与所用软件、词库、模型的许可条文", "Licenses for Project Key and the software, dictionaries and models it uses", "Project Key と使用しているソフトウェア、辞書、モデルのライセンス" },
+    ["本程式"] = new[] { "本程序", "This app", "このアプリ" },
+    ["隨程式安裝"] = new[] { "随程序安装", "Installed with the app", "アプリに同梱" },
+    ["詞庫與模型"] = new[] { "词库与模型", "Dictionaries and models", "辞書とモデル" },
+    ["未隨程式安裝"] = new[] { "未随程序安装", "Not installed with the app", "アプリに含まれないもの" },
+    ["授權條款"] = new[] { "许可条款", "License", "ライセンス" },
+    ["著作權"] = new[] { "著作权", "Copyright", "著作権" },
+    ["來源"] = new[] { "来源", "Source", "出典" },
+    ["檔案位置"] = new[] { "文件位置", "File", "ファイル" },
+    ["授權條文"] = new[] { "许可条文", "License text", "ライセンス全文" },
+    ["說明"] = new[] { "说明", "Notes", "説明" },
+    ["項目"] = new[] { "项目", "Items", "項目" },
+    ["複製"] = new[] { "复制", "Copy", "コピー" },
+    ["返回"] = new[] { "返回", "Back", "戻る" },
+    ["無法讀取授權內容"] = new[] { "无法读取许可内容", "Unable to read the licenses", "ライセンスを読み込めません" },
+    ["檔案可能已損壞，請重新安裝 Project Key"] = new[] { "文件可能已损坏，请重新安装 Project Key", "The file may be damaged. Reinstall Project Key.", "ファイルが壊れている可能性があります。Project Key を再インストールしてください" },
+    ["在 GitHub 查看原始檔案"] = new[] { "在 GitHub 查看原始文件", "View the original file on GitHub", "GitHub で元のファイルを見る" },
 // End generated messages
   };
 }
