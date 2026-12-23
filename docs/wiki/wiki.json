@@ -1,0 +1,12 @@
+{
+  "commit": "5d0ae515395d7fd9208f617134d5b905febc59a8",
+  "pages": [
+    ["overview", ["build"]],
+    ["engine", ["controller", "candidates", "zhuyin", "pinyin", "japanese", "mixed-input"]],
+    ["conversion", ["lexicon", "decoder", "sentence-model", "personalization", "training"]],
+    ["speech", []],
+    ["platforms", ["macos", "windows", "windows-settings", "linux", "ios", "settings"]],
+    ["quality", ["testing", "benchmark"]],
+    ["release", []]
+  ]
+}

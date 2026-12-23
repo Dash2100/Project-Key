@@ -1,0 +1,150 @@
+# Windows 文字服務與伺服器
+
+Windows 版分成兩個主要部分：載入每個應用程式的 TSF 文字服務 `ProjectKey.dll`，以及每位使用者一個的伺服器行程 `ProjectKeyServer.exe`。前者只轉送按鍵與改寫文件，後者持有引擎、模型與學習資料，並繪製候選視窗。設定程式與安裝流程見 [Windows 設定程式與安裝](windows-settings.md)。
+
+## 行程分工
+
+TSF 會把文字服務載入到使用者打字的每個行程，而且應用程式關閉前不會換成新版。因此 DLL 刻意做得很少：它回報按鍵與游標位置、執行伺服器回覆的動作，其餘判斷都在伺服器。更新伺服器後，選字、排序與視窗外觀在所有已開啟的應用程式同時生效，不必重新啟動它們。
+
+```mermaid
+flowchart TD
+  A["應用程式"] -->|"TSF 按鍵事件"| B["TextService（ProjectKey.dll）"]
+  B --> C["EngineClient"]
+  C -->|"具名管道"| D["ProjectKeyServer.exe"]
+  D --> E["Controller 與引擎"]
+  D --> F["Panels 執行緒"]
+  F --> G["候選視窗與模式標記"]
+  E -->|"回覆動作"| C
+  B -->|"edit session"| A
+```
+
+| 部分 | 職責 |
+|---|---|
+| `Sources/TextService` | TSF 介面、組字區改寫、語言列按鈕、管道用戶端 |
+| `Sources/Server` | 連線、共用引擎、語音輸入、候選視窗與螢幕鍵盤 |
+| `Sources/Common` | 協定、版面量測、登錄檔與路徑、語音鍵比對 |
+| `compat`、`Tests` | 編譯相容標頭與測試 |
+
+DLL 匯出 COM 的註冊函式。註冊時寫入 `HKLM` 的 `InprocServer32`、zh-TW 語言設定檔，並登記鍵盤、顯示屬性、沉浸式介面、系統匣與 UI 元素等類別，讓市集應用程式與開始功能表也能使用。
+
+來源：[platforms/windows/Sources/TextService/TextService.h:1-36]() [platforms/windows/Sources/TextService/Dll.cpp:75-132]() [platforms/windows/Sources/Server/Server.cpp:1-4]() [platforms/windows/Sources/Server/CandidateWindow.h:1-5]()
+
+## 文字服務的生命週期
+
+`TextService` 每個 UI 執行緒一個。`ActivateEx` 掛上按鍵、焦點與組字等事件接收器，建立語言列按鈕、接收點擊用的隱藏訊息視窗與候選清單 UI 元素，再送出一次 `kState` 請求；這次請求同時啟動伺服器並取得目前的中／英狀態。`Deactivate` 依相反方向解除。
+
+焦點改變時，服務先以 `kDeactivate` 讓組字中的內容送出，再以 `kShowMode` 要求顯示模式標記。應用程式自行結束組字時，服務送出 `kReset`，使伺服器端的組字狀態與文件一致。
+
+系統的「開啟／關閉輸入法」compartment 也與中／英模式同步，因此 Ctrl+Space 切換的是同一個狀態。輸入欄停用鍵盤時，按鍵直接交回應用程式。
+
+來源：[platforms/windows/Sources/TextService/TextService.cpp:202-369]() [platforms/windows/Sources/TextService/TextService.cpp:373-450]() [platforms/windows/Sources/TextService/TextService.cpp:1788-1826]()
+
+## 一次按鍵的流程
+
+TSF 先以測試階段詢問輸入法是否要處理按鍵，再送出正式的按下事件；也有應用程式（例如 Chromium）直接呼叫後者。服務因此在測試階段就送出請求並保留回覆，正式階段沿用同一份，確保每個按鍵只讓引擎處理一次。
+
+```mermaid
+sequenceDiagram
+  participant A as 應用程式
+  participant T as TextService
+  participant S as 伺服器
+  participant P as 候選視窗執行緒
+  A->>T: 按鍵
+  T->>S: kKeyDown（按鍵、修飾鍵、游標前文字）
+  S->>S: Controller 處理按鍵
+  S-->>T: 動作清單與模式狀態
+  T->>A: 在 edit session 改寫文件
+  T->>S: kPlace（螢幕座標）
+  S->>P: 顯示或移動視窗
+  T->>S: kRefine（需要延後重排時）
+  S-->>T: 更新後的動作
+```
+
+`kKeyDown` 會附上游標前最多 64 個字元，供引擎計算上下文；前文如何影響排序見 [注音引擎](zhuyin.md) 與 [句子模型](sentence-model.md)。回覆中的動作依序套用：先改寫文件，再依新的游標位置放置視窗，所以座標取自應用程式完成排版之後。
+
+句子模型的重排不與按鍵一起等待。伺服器回報還有重排工作時，DLL 以視窗訊息排程 `kRefine`；使用者若已先打了後續按鍵，這些按鍵優先處理。
+
+`EditSession` 會先要求同步執行，遭拒時再改為非同步。取得錨點時依序嘗試游標、游標前一字、上次的錨點、GUI 游標與輸入欄位，因為不少應用程式無法回報所有位置。
+
+來源：[platforms/windows/Sources/TextService/TextService.cpp:512-555]() [platforms/windows/Sources/TextService/TextService.cpp:784-946]() [platforms/windows/Sources/TextService/TextService.cpp:1149-1198]() [platforms/windows/Sources/TextService/TextService.cpp:1277-1380]() [platforms/windows/Sources/TextService/TextService.cpp:1632-1738]()
+
+## 管道協定
+
+管道名稱為 `\\.\pipe\ProjectKey-<使用者 SID>`，採訊息模式。數值為 little-endian，字串為帶長度的 UTF-8。`Reader` 在資料不足時設為失敗並回傳空值，呼叫端以 `ok()` 檢查，截斷的訊息不會讀到範圍外。
+
+目前版本是 5，仍接受版本 4。應用程式可能長時間使用舊 DLL，所以伺服器以收到的訊息版本回覆；從版本 5 起，新增內容只能是接在末端的欄位或新動作，每個動作帶有長度，舊的一方可略過不認得的部分。
+
+| 請求類別 | 請求 |
+|---|---|
+| 按鍵 | `kKeyDown`、`kShift`、`kCapsLock`、`kOtherModifier` |
+| 狀態 | `kState`、`kToggleMode`、`kToggleSimplified`、`kToggleFullWidth`、`kShowMode` |
+| 組字生命週期 | `kDeactivate`、`kReset`、`kRefine`、`kReview`、`kFinishReview` |
+| 視窗 | `kPlace`、`kHideWindows`、`kClickCandidate`、`kToggleGrid`、`kScrollCandidates` |
+| 語音 | `kDictationKey`、`kDictated` |
+| 設定 | `kShowSettings`、`kClearChoices`、`kReloadModels`、`kOpen` |
+
+回覆是一串動作，種類包括插入文字、設定組字區、顯示或隱藏面板與提示、模式標記、提示音及語音狀態，外加中／英等目前狀態。
+
+來源：[platforms/windows/Sources/Common/Protocol.h:18-115]() [platforms/windows/Sources/Common/Protocol.h:117-177]() [platforms/windows/Sources/Common/Protocol.h:296-503]() [platforms/windows/Sources/Common/Win.h:40-43]()
+
+## 連線、逾時與安全性
+
+`EngineClient` 在應用程式的執行緒上執行，伺服器停滯時不能讓應用程式一起停住，因此每個階段都有上限：
+
+| 情況 | 上限 |
+|---|---|
+| 管道忙碌 | 500 毫秒 |
+| 等待回覆 | 2 秒 |
+| 伺服器已逾時過 | 500 毫秒 |
+| 等待伺服器啟動 | 3 秒 |
+| 啟動失敗後再次啟動 | 60 秒 |
+
+連線中斷時會重新連線一次，但逾時的請求不會重送，否則伺服器可能已處理該按鍵而造成重複輸入。只有一般權限、非沙盒的行程會啟動伺服器，提升權限或 AppContainer 內的應用程式只連到既有的伺服器。
+
+兩端互相限制信任範圍。用戶端以只供識別的等級連線，並確認管道另一端的執行檔就是安裝目錄裡的 `ProjectKeyServer.exe`。伺服器端的管道只接受本機連線，權限開放給使用者本人、SYSTEM 與 AppContainer，並標示低完整性，讓沙盒應用程式也能打字；沙盒應用程式不能建立管道執行個體。
+
+個人化學習只對一般應用程式啟用，沙盒應用程式與已知的密碼管理程式除外，語音輸入也拒絕來自沙盒的請求。清除選字紀錄與重新載入模型只接受設定程式送出的請求。學習資料的內容見 [個人化學習](personalization.md)。
+
+來源：[platforms/windows/Sources/TextService/EngineClient.cpp:11-186]() [platforms/windows/Sources/Server/Server.cpp:480-560]() [platforms/windows/Sources/Server/Server.cpp:644-666]() [platforms/windows/Sources/Server/Server.cpp:824-843]()
+
+## 伺服器行程
+
+`wWinMain` 以 mutex 確保每位使用者只有一個伺服器，接著載入模型、啟動視窗執行緒、開啟使用者資料，再進入接受管道連線的迴圈。每條連線由一個執行緒處理，並擁有自己的 `Controller`；引擎與模型由所有連線共用，以 `gLock` 保護。`Controller` 的行為見 [按鍵控制器](controller.md)。
+
+`Controller` 要求的動作由 `Recorder` 收集成回覆。顯示面板的動作會先留在伺服器，等 DLL 送來 `kPlace` 告知座標後才交給視窗執行緒，伺服器會先確認請求所附的視窗屬於管道另一端的行程。
+
+設定存於 `HKCU\Software\ProjectKey`，`RegistrySettings` 快取數值並以登錄檔變更通知更新，因此設定程式寫入後不需要重新啟動。使用者資料位於 `%LOCALAPPDATA%\Project Key\`，可用 `PROJECTKEY_DATA_DIR` 改到其他位置；學習檔以目前帳戶的 DPAPI 加密。
+
+語音輸入由一個工作執行緒負責，不佔用連線執行緒。它可持有兩個語音模型，閒置五分鐘，或載入時可用記憶體低於 2 GB，便卸載未使用的一個。詳見 [語音輸入](speech.md)。
+
+伺服器若繼承了應用程式的 MSIX 套件身分，會以沒有套件身分的方式重新啟動自己，避免登錄檔與檔案寫入被導向該套件的虛擬化位置。
+
+來源：[core/engine/model/LearningFile.h:60-85]() [platforms/windows/Sources/Server/Server.cpp:58-238]() [platforms/windows/Sources/Server/Server.cpp:311-478]() [platforms/windows/Sources/Server/Server.cpp:544-822]() [platforms/windows/Sources/Server/Server.cpp:879-1015]() [platforms/windows/Sources/Common/Process.h:14-67]()
+
+## 候選視窗
+
+`Panels` 在自己的執行緒建立候選視窗、提示、校對列與模式標記，連線執行緒以佇列交付內容。只有目前顯示面板的連線可以單獨移動或隱藏它，背景應用程式的排版變化不會影響使用中的視窗。
+
+視窗以 Direct2D 與 DirectWrite 繪製，並依系統版本選擇外觀：Windows 11 使用系統圓角與背景材質，Windows 10 另有對應的邊角與 Acrylic 處理。選取的候選字會通知螢幕閱讀程式。內容與排列規則屬於共用引擎，見 [候選視窗](candidates.md)。
+
+開始功能表與搜尋的顯示層級高於一般桌面視窗，伺服器的視窗會被蓋住。在這些介面中，DLL 建立屬於該應用程式的視窗，再用 DWM 縮圖即時映出伺服器的視窗，並跟著它移動。模式標記的映像不接受點擊。
+
+全螢幕遊戲與觸控式鍵盤等自行繪製候選字的應用程式，則透過 `CandidateList` 這個 TSF UI 元素取得清單，不顯示伺服器的視窗。
+
+來源：[platforms/windows/Sources/Server/Panels.cpp:28-341]() [platforms/windows/Sources/Server/CandidateWindow.cpp:136-225]() [platforms/windows/Sources/Server/CandidateWindow.cpp:525-715]() [platforms/windows/Sources/TextService/Mirror.cpp:42-147]() [platforms/windows/Sources/TextService/CandidateList.h:1-55]()
+
+## 建置與測試
+
+`build.ps1` 取得固定版本的 McBopomofo，編譯 DLL、伺服器、安裝程式 stub 與兩個設定程式，產生詞庫後執行測試。提供 llama.cpp 時才加入語音輸入。
+
+| 測試 | 範圍 |
+|---|---|
+| `ComposerTest`、`ControllerTest` | 共用引擎與控制器 |
+| `ProtocolTest` | 協定往返與各種長度的截斷訊息 |
+| `EngineClientTest` | 回覆延遲、重新連線與按鍵不重送 |
+| `LearningFileTest`、`LayerStreamTest`、`UpgradesTest` | 學習檔的讀寫與加密、句子模型逐層載入、排序與學習規則 |
+| `ServerTest.ps1`、`TypingTest.ps1`、`BrowserTest.ps1` | 對實際伺服器與應用程式的操作 |
+
+最後一列的 PowerShell 測試不在 `build.ps1` 的自動測試清單內。各平台測試的整體安排見 [測試](testing.md)。
+
+來源：[platforms/windows/build.ps1:1-146]() [platforms/windows/build.ps1:194-326]() [platforms/windows/Tests/EngineClientTest.cpp:1-5]() [platforms/windows/Tests/ProtocolTest.cpp]() [platforms/windows/Tests/ServerTest.ps1]()
