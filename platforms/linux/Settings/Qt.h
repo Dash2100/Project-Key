@@ -19,6 +19,8 @@
 using namespace ProjectKey::SettingsRows;
 
 class QApplication;
+class QListWidget;
+class QScrollArea;
 
 // QtShared.cpp
 QString Text(const QVariant& value);
@@ -55,6 +57,12 @@ QWidget* AddOnRow(QNetworkAccessManager& network, const AddOn& addOn, std::funct
 
 // QtLearning.cpp
 void ShowLearningRecords(QWidget* parent);
+
+// QtSearch.cpp
+// Puts the search over sidebar, which lists the pages. Call it once they are filled and before TranslateWindow.
+void AddSearch(QVBoxLayout* side, QListWidget* sidebar, const std::vector<QScrollArea*>& pages, const std::vector<const char*>& pageTitles);
+// The results again, once the window shows other settings or another language.
+void RefreshSearch(QWidget& window);
 
 // QtWelcome.cpp: each runs until its window closes.
 int Welcome(QApplication& app, QDBusInterface& controller);

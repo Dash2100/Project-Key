@@ -113,8 +113,8 @@ public sealed partial class MainWindow {
     Localized15.Content = tr("更新");
     Localized16.Content = tr("關於");
     DiagnosticsButton.Content = tr("自我診斷");
-    Localized17.Header = tr("介面語言");
-    Localized17.Description = tr("設定、選單和提示的顯示語言，不影響輸入方式。");
+    InterfaceCard.Header = tr("介面語言");
+    InterfaceCard.Description = tr("設定、選單和提示的顯示語言，不影響輸入方式。");
     Localized19.Text = tr("應用程式");
     ModePerAppCard.Header = tr("記住各 App 的輸入狀態");
     ModePerAppCard.Description = tr("切回 App 時恢復輸入語言、繁簡及全半形狀態");
@@ -130,8 +130,8 @@ public sealed partial class MainWindow {
     Juche.OffContent = tr("關閉");
     Juche.OnContent = tr("開啟");
     Localized33.Text = tr("中文鍵盤");
-    Localized34.Header = tr("繁體中文");
-    Localized35.Header = tr("簡體中文");
+    TraditionalCard.Header = tr("繁體中文");
+    SimplifiedCard.Header = tr("簡體中文");
     Localized36.Text = tr("注音");
     BoBanCard.Header = tr("ㄅ半模式");
     BoBanCard.Description = tr("輸入聲調後用方向鍵選字，空白鍵翻頁");
@@ -254,7 +254,7 @@ public sealed partial class MainWindow {
     RowWidthCard.Header = tr("候選列寬度");
     Localized124.Text = tr("顏色與效果");
     Localized125.Header = tr("外觀");
-    Localized126.Header = tr("主題色");
+    ThemeColorCard.Header = tr("主題色");
     Localized127.Description = tr("切換語言、全半形或繁簡時，在游標旁顯示目前的模式");
     Localized127.Header = tr("顯示切換提示");
     ShowModeBadge.OffContent = tr("關閉");
@@ -337,5 +337,8 @@ public sealed partial class MainWindow {
     AutomationProperties.SetName(SimplifiedInputMethod, tr("簡體中文輸入方式"));
     Title = tr("Project Key 設定");
     if (Pages.SelectedItem is NavigationViewItem selected) Pages.Header = selected.Content;
+    SearchBox.PlaceholderText = tr("搜尋");
+    AutomationProperties.SetName(SearchBox, tr("搜尋"));
+    ShowFound();
   }
 }

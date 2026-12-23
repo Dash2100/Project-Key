@@ -11,6 +11,8 @@ internal static class InterfaceLanguage {
   private const string Path = @"Software\ProjectKey";
   internal static Func<string, string> Text { get; private set; } = text => text;
   private static event Action<int>? Changed;
+  internal static readonly string[] Names = ["跟隨系統", "繁體中文", "简体中文", "English", "日本語"];
+
   internal static void Bind(Window owner, ComboBox picker, Action<Func<string, string>> apply) {
     using var key = Registry.CurrentUser.CreateSubKey(Path);
     int selected = key.GetValue("InterfaceLanguage") is int value && value is >= 0 and <= 4 ? value : 0;
@@ -26,7 +28,7 @@ internal static class InterfaceLanguage {
       Text = Tr;
       apply(Tr);
     }
-    foreach (string label in new[] { "跟隨系統", "繁體中文", "简体中文", "English", "日本語" })
+    foreach (string label in Names)
       picker.Items.Add(new ComboBoxItem { Content = label });
     void Receive(int index) {
       selected = index;
@@ -590,6 +592,7 @@ internal static class InterfaceLanguage {
     ["已開啟"] = new[] { "已开启", "On", "オン" },
     ["未開啟"] = new[] { "未开启", "Off", "オフ" },
     ["本次更新沒有可顯示的摘要。"] = new[] { "本次更新没有可显示的摘要。", "No release notes are available for this version.", "このバージョンの更新内容はありません。" },
+    ["沒有符合的設定"] = new[] { "没有符合的设置", "No matching settings", "一致する設定はありません" },
 // End generated messages
   };
 }

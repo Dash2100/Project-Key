@@ -5,6 +5,7 @@
 #include <map>
 #include <string>
 #include "Rows.h"
+#include "common/SettingsSearch.h"
 #include "Diagnostics.h"
 
 using namespace ProjectKey::SettingsRows;
@@ -379,5 +380,77 @@ int main() {
 
     WhatsNewDigest firstSeen = BuildWhatsNewDigest(sample, "", "0.21.2", "Linux");
     assert(firstSeen.releaseCount == 1 && firstSeen.versionBadge == "v0.21.2");
+  }
+  {
+    // The settings search, over this window's own rows.
+    std::string list;
+    std::vector<std::string> titles;
+    for (const Group& group : Groups()) {
+      for (const Row& row : group.rows) {
+        if (row.kind == Row::kHeading) continue;
+        titles.push_back(row.title);
+        // Broken within, as 切換提示色's in the GTK window: still one setting.
+        list += ProjectKey::SettingLine({row.title, group.title, std::string(row.detail ? row.detail : "") + "\n" + OptionNames(row),
+                                         row.methods ? LayoutNames(row) : ""});
+      }
+    }
+    auto find = [&](const char* query) {
+      std::vector<std::string> found;
+      for (size_t line : ProjectKey::FindSettings(query, list)) found.push_back(titles.at(line));
+      return found;
+    };
+    auto first = [&](const char* query, const char* title) {
+      auto found = find(query);
+      if (!found.empty() && found[0] == title) return;
+      fprintf(stderr, "%s: %s, not %s\n", query, found.empty() ? "nothing" : found[0].c_str(), title);
+      assert(false);
+    };
+    // As typed: the title itself before one that has it, before a detail.
+    first("選字鍵", "選字鍵");
+    first("  ｆｕｌｌ　WIDTH ", "Shift+Space 切換全形");  // width, case, spacing
+    first("shift space", "Shift+Space 切換全形");
+    first("深色", "外觀");  // an option
+    first("石墨", "主題色");
+    first("許氏", "輸入方式");
+    first("鍵盤排列", "輸入方式");
+    // Any interface language, whichever shows, and so also what the others call it.
+    first("选字键", "選字鍵");
+    first("dark", "外觀");
+    first("模糊音", "近似音");
+    first("全型", "Shift+Space 切換全形");
+    first("カンジ", "日文自訂詞");  // か-ん-じ in its detail
+    // Loosely: left out, wrong, swapped.
+    first("選鍵", "選字鍵");
+    first("選自鍵", "選字鍵");
+    first("近音", "近似音");
+    first("單按 shfit", "單按 Shift 切換語言");
+    first("candidte layout", "候選字排列");
+    // What each region calls it (SettingsSearchTerms.h), and the way it is asked.
+    first("字典", "自訂詞");
+    first("皮膚", "外觀");
+    first("皮肤设置", "外觀");
+    first("候选词个数", "每列欄數");
+    first("词典", "自訂詞");
+    first("how to change the theme", "主題色");
+    first("dark mode", "外觀");
+    first("turn off emojis", "表情符號表");
+    first("user dictionary", "自訂詞");
+    first("ダークモード", "外觀");
+    first("単語登録", "自訂詞");
+    first("候補の色", "主題色");
+    // A setting renamed leaves its terms behind.
+    for (const auto& term : ProjectKey::SettingsSearch::kTerms) {
+      auto name = ProjectKey::SettingsSearch::Fold(term.title).text;
+      bool named = std::any_of(std::begin(Interface::messages), std::end(Interface::messages), [&](const auto& message) {
+        return ProjectKey::SettingsSearch::Fold(message[0]).text.find(name) != name.npos;
+      });
+      if (!named) fprintf(stderr, "no setting is called %s\n", term.title);
+      assert(named);
+    }
+    // Every word has to match, and a loose match shows only where nothing has the words as typed.
+    assert(find("深色 注音二式").empty());
+    for (const std::string& title : find("選字鍵")) assert(title.find("選字鍵") != std::string::npos);
+    // Nothing to look for, or nothing like it.
+    for (const char* query : {"", " ／ ", "藍牙", "zzzz"}) assert(find(query).empty());
   }
 }

@@ -69,6 +69,12 @@ GtkWidget* AddOnRow(const AddOn& addOn);
 // GtkLearning.cpp
 void ShowLearningRecords(GtkWidget* parent);
 
+// GtkSearch.cpp
+// Puts the search in sidebar, over scroll with the list of the stack's pages. Call it before TranslateWidgets.
+void AddSearch(AdwToolbarView* sidebar, GtkWidget* scroll, GtkListBox* pages, GtkStack* stack);
+// The results again, once widget's window shows other settings or another language.
+void RefreshSearch(GtkWidget* widget);
+
 // GtkWelcome.cpp
 void ActivateWelcome(GtkApplication* app);
 void ActivateWhatsNew(GtkApplication* app);

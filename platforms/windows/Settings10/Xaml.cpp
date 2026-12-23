@@ -287,14 +287,18 @@ void XamlWindow::Resize(int width, int height) {
 
 Style XamlWindow::StyleNamed(const wchar_t* key) const { return root.Resources().Lookup(box_value(key)).as<Style>(); }
 
-void XamlWindow::TypeNatively(TextBox box) {
+void XamlWindow::TypeNatively(TextBox box, std::function<void()> submit) {
   if (WindowsBuild() >= 18362) return;
-  box.GotFocus([this](const IInspectable& sender, auto&&) {
+  box.GotFocus([this, submit](const IInspectable& sender, auto&&) {
     // Once XAML is done moving the focus, which may only pass through the box.
-    Windows::System::DispatcherQueue::GetForCurrentThread().TryEnqueue([this, box = sender.as<TextBox>()] {
-      if (!closed_ && !edit_ && box.FocusState() != FocusState::Unfocused && GetForegroundWindow() == hwnd) OpenEdit(box);
+    Windows::System::DispatcherQueue::GetForCurrentThread().TryEnqueue([this, submit, box = sender.as<TextBox>()] {
+      if (!closed_ && !edit_ && box.FocusState() != FocusState::Unfocused && GetForegroundWindow() == hwnd) OpenEdit(box, submit);
     });
   });
+}
+
+void XamlWindow::LeaveEdit() {
+  if (edit_) SetFocus(island_);
 }
 
 void XamlWindow::PlaceEdit(HWND edit, TextBox box) {
@@ -307,7 +311,7 @@ void XamlWindow::PlaceEdit(HWND edit, TextBox box) {
   SetWindowPos(edit, nullptr, left, top, right - left, bottom - top, SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
-void XamlWindow::OpenEdit(TextBox box) {
+void XamlWindow::OpenEdit(TextBox box, std::function<void()> submit) {
   DWORD style = box.AcceptsReturn() ? ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | WS_VSCROLL : ES_AUTOHSCROLL;
   HWND edit = CreateWindowExW(WS_EX_LAYERED, L"EDIT", L"", WS_CHILD | style, 0, 0, 0, 0, hwnd, nullptr, GetModuleHandleW(nullptr), nullptr);
   if (!edit) return;
@@ -331,6 +335,7 @@ void XamlWindow::OpenEdit(TextBox box) {
   SetWindowTextW(edit, text.c_str());
   edit_ = edit;
   edited_ = box;
+  submitEdit_ = submit;
   // The box moves when what is around it changes size, as a dialog does with its search results.
   editMoved_ = box.LayoutUpdated(auto_revoke, [this](auto&&, auto&&) {
     if (edit_) PlaceEdit(edit_, edited_);
@@ -370,6 +375,10 @@ bool XamlWindow::EditKey(const MSG& message) {
     auto direction = GetKeyState(VK_SHIFT) < 0 ? Input::FocusNavigationDirection::Previous : Input::FocusNavigationDirection::Next;
     SetFocus(island_);
     Input::FocusManager::TryMoveFocus(direction);
+    return true;
+  }
+  if (message.wParam == VK_RETURN && submitEdit_) {
+    submitEdit_();
     return true;
   }
   if (message.wParam == VK_ESCAPE) {
@@ -577,7 +586,7 @@ int RunWindows() {
 }
 
 void BindLanguagePicker(XamlWindow& window, ComboBox picker) {
-  for (const wchar_t* name : {L"", L"繁體中文", L"简体中文", L"English", L"日本語"}) picker.Items().Append(box_value(name));
+  for (const char* name : kLanguageNames) picker.Items().Append(box_value(to_hstring(name)));
   picker.SelectedIndex(InterfaceSelection());
   window.Localize([picker] {
     picker.Items().SetAt(0, box_value(Tr("跟隨系統")));

@@ -75,6 +75,7 @@ void RefreshEnabled(Gated* gated) {
       }
     }
   }
+  if (!gated->rows.empty()) RefreshSearch(gated->rows.front().second);
 }
 
 }  // namespace
@@ -809,7 +810,10 @@ class SettingsWindow {
         break;
       case Row::kChoice: widget = choiceRow(section, row); break;
       case Row::kInputMethod: return addInputMethod(section, row);
-      case Row::kThemeColor: widget = ThemeColorRow(row, text(row.key), text(CustomColorKey(row).c_str())); break;
+      case Row::kThemeColor:
+        widget = ThemeColorRow(row, text(row.key), text(CustomColorKey(row).c_str()));
+        g_object_set_data_full(G_OBJECT(widget), "search-options", g_strdup(OptionNames(row).c_str()), g_free);
+        break;
       case Row::kSelectionKeys: widget = selectionKeysRow(row); break;
       case Row::kKey:
       case Row::kShortcut:
@@ -907,6 +911,7 @@ class SettingsWindow {
     gtk_box_append(GTK_BOX(selectors), widget);
     gtk_box_append(GTK_BOX(selectors), layout);
     g_object_bind_property(section.toggle, "active", selectors, "visible", G_BINDING_SYNC_CREATE);
+    g_object_set_data_full(G_OBJECT(section.keyboard), "search-options", g_strdup(LayoutNames(row).c_str()), g_free);
     adw_action_row_add_suffix(ADW_ACTION_ROW(section.keyboard), selectors);
     adw_action_row_add_suffix(ADW_ACTION_ROW(section.keyboard), section.toggle);
     section.add(section.keyboard);
@@ -994,6 +999,7 @@ class SettingsWindow {
     adw_preferences_page_add(ADW_PREFERENCES_PAGE(updatesPage), ADW_PREFERENCES_GROUP(historyGroup));
 
     updateState->statusRow = ADW_ACTION_ROW(statusRow);
+    g_object_set_data(G_OBJECT(statusRow), "not-setting", GINT_TO_POINTER(1));  // for the search
     updateState->actionsBox = actionsBox;
     updateState->topGroup = ADW_PREFERENCES_GROUP(updateTopGroup);
     updateState->historyGroup = ADW_PREFERENCES_GROUP(historyGroup);
@@ -1141,7 +1147,7 @@ class SettingsWindow {
     GtkWidget* sidebarBar = adw_header_bar_new();
     adw_header_bar_set_title_widget(ADW_HEADER_BAR(sidebarBar), adw_window_title_new("Project Key 設定", ""));
     adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(view), sidebarBar);
-    adw_toolbar_view_set_content(ADW_TOOLBAR_VIEW(view), scroll);
+    AddSearch(ADW_TOOLBAR_VIEW(view), scroll, GTK_LIST_BOX(list), GTK_STACK(stack));
     return view;
   }
 

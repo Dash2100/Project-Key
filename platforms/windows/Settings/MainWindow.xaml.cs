@@ -27,6 +27,7 @@ public sealed partial class MainWindow : Window {
 
   public MainWindow() {
     InitializeComponent();
+    ListSettings();
     OpenRequestedEditor();
     InterfaceLanguage.Bind(this, InterfacePicker, ShowLanguage);
     LoadContributors();
@@ -151,6 +152,7 @@ public sealed partial class MainWindow : Window {
       string source = limit == 0 ? "不限" : $"{limit} 個音節";
       var item = new ComboBoxItem { Content = InterfaceLanguage.Text(source) };
       CompositionLimit.Items.Add(item);
+      AddOptions(CompositionLimitCard, [source]);
       languageRefresh.Add(() => item.Content = InterfaceLanguage.Text(source));
     }
     Bind(CompositionLimit, "CompositionLimit", 0, limits);
@@ -333,6 +335,8 @@ public sealed partial class MainWindow : Window {
     languageRefresh.Add(() => system.Content = InterfaceLanguage.Text("跟隨系統"));
     MicrophoneChoice.Items.Add(system);
     foreach (string name in names) MicrophoneChoice.Items.Add(name);
+    AddOptions(MicrophoneCard, names.Prepend("跟隨系統"));
+    ShowFound();
     MicrophoneChoice.SelectedIndex = names.IndexOf(saved) + 1;  // 跟隨系統 when nothing is saved
     MicrophoneChoice.SelectionChanged += (_, _) => {
       if (restoring || MicrophoneChoice.SelectedIndex < 0) return;

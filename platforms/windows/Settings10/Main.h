@@ -59,9 +59,18 @@ class SettingsWindow : public XamlWindow {
   void BuildAbout();
   void BindAvailability();
 
-  StackPanel Page(const wchar_t* name) const { return Find<StackPanel>(name); }
+  // The search over the pages.
+  void BindSearch();
+  void ShowFound();
+  // Options of a card whose control has no Tag for them (AddCard), untranslated.
+  void AddOptions(const Card& card, const std::vector<std::string>& options);
+  void OpenSetting(size_t setting);
+
+  // The page of a pane's entry, to which the search counts the cards added until the next call.
+  StackPanel BeginPage(const wchar_t* item);
   Style Resource(const wchar_t* key) const;
   void Group(StackPanel page, const char* title);
+  // A string in the control's Tag is what else the search finds the card by, separated by tabs.
   Card AddCard(Panel parent, const char* header, const char* description, const UIElement& control = nullptr);
   // An 開啟/關閉 switch.
   ToggleSwitch Toggle();
@@ -96,7 +105,20 @@ class SettingsWindow : public XamlWindow {
   fire_and_forget InstallUpdate(ReleaseFile zip);
 
   fire_and_forget Restore();
-  fire_and_forget ListMicrophones(ComboBox picker);
+  fire_and_forget ListMicrophones(ComboBox picker, Card card);
+
+  struct Setting {
+    const char* title;
+    NavigationViewItem item{nullptr};
+    Card card;
+    std::vector<std::string> texts;  // SettingLine's
+  };
+  std::vector<Setting> settings_;
+  // Where AddCard is, while the pages are built: the pane's entry and its name, and the last heading.
+  const std::pair<const wchar_t*, const char*>* page_ = nullptr;
+  const char* group_ = "";
+  AutoSuggestBox search_{nullptr};
+  std::vector<std::pair<hstring, size_t>> found_;  // the results as listed, and their settings
 
   // Puts each bound control back to its default once the settings are gone, without writing it.
   std::vector<std::function<void()>> showDefaults_;

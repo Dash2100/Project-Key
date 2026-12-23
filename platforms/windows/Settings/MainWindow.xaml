@@ -26,6 +26,18 @@
         <Thickness x:Key="NavigationViewMinimalHeaderMargin">24,24,24,16</Thickness>
         <x:Double x:Key="SettingsCardWrapThreshold">400</x:Double>
       </NavigationView.Resources>
+      <NavigationView.AutoSuggestBox>
+        <AutoSuggestBox x:Name="SearchBox" QueryIcon="Find" UpdateTextOnSelect="False" TextChanged="OnSearch" GotFocus="OnSearchFocus" QuerySubmitted="OpenSetting">
+          <AutoSuggestBox.ItemTemplate>
+            <DataTemplate>
+              <StackPanel Padding="0,6">
+                <TextBlock Text="{Binding Title}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Page}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" />
+              </StackPanel>
+            </DataTemplate>
+          </AutoSuggestBox.ItemTemplate>
+        </AutoSuggestBox>
+      </NavigationView.AutoSuggestBox>
       <NavigationView.MenuItems>
         <NavigationViewItemHeader x:Name="Localized1" Content="語言" />
         <NavigationViewItem x:Name="Localized2" Content="中文" Tag="InputsPage" IsSelected="True">
@@ -71,7 +83,7 @@
       <ScrollViewer x:Name="PageScroll">
       <Grid x:Name="PageHost" Padding="24,0,24,24">
         <StackPanel x:Name="GeneralPage" Spacing="4" Visibility="Collapsed">
-          <tk:SettingsCard x:Name="Localized17" Header="介面語言" Description="設定、選單和提示的顯示語言，不影響輸入方式。">
+          <tk:SettingsCard x:Name="InterfaceCard" Header="介面語言" Description="設定、選單和提示的顯示語言，不影響輸入方式。">
             <ComboBox x:Name="InterfacePicker" />
           </tk:SettingsCard>
           <TextBlock x:Name="Localized19" Margin="0,0,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="應用程式" />
@@ -88,7 +100,7 @@
         </StackPanel>
         <StackPanel x:Name="InputsPage" Spacing="4">
           <TextBlock x:Name="Localized33" Margin="0,0,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="中文鍵盤" />
-          <tk:SettingsCard x:Name="Localized34" Header="繁體中文">
+          <tk:SettingsCard x:Name="TraditionalCard" Header="繁體中文">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <StackPanel x:Name="Selectors" Orientation="Horizontal" Spacing="8">
                 <ComboBox x:Name="InputMethod" AutomationProperties.Name="繁體中文輸入方式" MinWidth="128" />
@@ -97,7 +109,7 @@
               <ToggleSwitch x:Name="TraditionalChinese" AutomationProperties.Name="繁體中文" OffContent="" OnContent="" MinWidth="0" />
             </StackPanel>
           </tk:SettingsCard>
-          <tk:SettingsCard x:Name="Localized35" Header="簡體中文" ToolTipService.ToolTip="與繁體中文都開啟時預設輸出簡體，可用選單或快捷鍵切回繁體">
+          <tk:SettingsCard x:Name="SimplifiedCard" Header="簡體中文" ToolTipService.ToolTip="與繁體中文都開啟時預設輸出簡體，可用選單或快捷鍵切回繁體">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <StackPanel x:Name="SimplifiedSelectors" Orientation="Horizontal" Spacing="8">
                 <ComboBox x:Name="SimplifiedInputMethod" AutomationProperties.Name="簡體中文輸入方式" MinWidth="128" />
@@ -318,7 +330,7 @@
             </ComboBox>
           </tk:SettingsCard>
           <!-- The swatches, filled by MainWindow (BindThemeColor), and the chosen one's name under them. -->
-          <tk:SettingsCard x:Name="Localized126" Header="主題色">
+          <tk:SettingsCard x:Name="ThemeColorCard" Header="主題色">
             <StackPanel Spacing="2">
               <StackPanel x:Name="ThemeColors" Orientation="Horizontal" Spacing="2">
                 <StackPanel.Resources>

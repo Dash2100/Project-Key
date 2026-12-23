@@ -382,9 +382,13 @@ class SettingsWindow {
     auto* split = new QHBoxLayout;
     layout->addLayout(split);
     sidebar = new QListWidget;
-    sidebar->setFixedWidth(180);
     sidebar->setIconSize(QSize(16, 16));
-    split->addWidget(sidebar);
+    auto* sidePane = new QWidget;
+    sidePane->setFixedWidth(180);
+    side = new QVBoxLayout(sidePane);
+    side->setContentsMargins(0, 0, 0, 0);
+    side->addWidget(sidebar, 1);
+    split->addWidget(sidePane);
     stack = new QStackedWidget;
     split->addWidget(stack);
     QObject::connect(sidebar, &QListWidget::currentItemChanged, [this](QListWidgetItem* item) {
@@ -397,6 +401,7 @@ class SettingsWindow {
     addAbout();
     addContributors();
     fitPages();
+    AddSearch(side, sidebar, pages, pageTitles);
   }
 
   void show() {
@@ -464,6 +469,7 @@ class SettingsWindow {
     scroll->setWidget(content);
     stack->addWidget(scroll);
     pages.push_back(scroll);
+    pageTitles.push_back(title);
     return column;
   }
 
@@ -492,6 +498,7 @@ class SettingsWindow {
       }
       if (label) label->setEnabled(on);
     }
+    RefreshSearch(window);
   }
 
   void refreshSaved() {
@@ -667,6 +674,7 @@ class SettingsWindow {
     line->addWidget(method);
     line->addWidget(layout);
     section.form->addRow(line);
+    language->setProperty("searchOptions", QString::fromStdString(LayoutNames(row)));
     method->setAccessibleName(row.title);
     auto show = [&methods, method, layout, language](size_t chosen, size_t selected) {
       const InputMethod& shown = methods[chosen];
@@ -752,6 +760,7 @@ class SettingsWindow {
 
   void addThemeColor(QFormLayout* form, const Row& row) {
     auto* field = new ThemeColorField(controller, row);
+    field->setProperty("searchOptions", QString::fromStdString(OptionNames(row)));
     field->show(config);
     field->setEnabled(available);
     showConfig.push_back([field](const QVariantMap& config) { field->show(config); });
@@ -1001,9 +1010,11 @@ class SettingsWindow {
   const QVariantMap config = ReadConfig(controller);  // as the window opened
   const bool available = !config.isEmpty();
   QWidget window;
+  QVBoxLayout* side;  // the search and the sidebar
   QListWidget* sidebar;
   QStackedWidget* stack;
   std::vector<QScrollArea*> pages;
+  std::vector<const char*> pageTitles;
   // Each setting's control shows the config again, after 恢復原廠設定.
   std::vector<std::function<void(const QVariantMap&)>> showConfig;
   QNetworkAccessManager network;

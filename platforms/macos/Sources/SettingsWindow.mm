@@ -10,6 +10,7 @@
 #include "common/LearningFile.h"
 #include "common/InterfaceMessages.h"
 #include "common/Settings.h"
+#include "common/SettingsSearch.h"
 
 void PKCheckRelease(void (^completion)(NSString *, NSString *, NSNumber *)) {
   PKProbe(completion);
@@ -414,6 +415,12 @@ void PKRestoreSettings(void) {
 NSString *PKSelectionKeysError(NSString *keys) {
   std::string error = ProjectKey::SelectionKeysError(keys.UTF8String);
   return error.empty() ? nil : @(error.c_str());
+}
+
+NSArray<NSNumber *> *PKFindSettings(NSString *query, NSString *settings) {
+  NSMutableArray<NSNumber *> *lines = [NSMutableArray array];
+  for (size_t line : ProjectKey::FindSettings(query.UTF8String, settings.UTF8String)) [lines addObject:@(line)];
+  return lines;
 }
 
 BOOL PKRemoveUserWords(void) {

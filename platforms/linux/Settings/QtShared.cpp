@@ -3,6 +3,7 @@
 #include <QDBusVariant>
 #include <QFileSystemWatcher>
 #include <QPushButton>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
 #include <QSignalBlocker>
@@ -87,6 +88,11 @@ void TranslateWindow(QWidget& window) {
       if (!item->data(Qt::UserRole+1).isValid()) item->setData(Qt::UserRole+1,item->text());
       item->setText(translate(item->data(Qt::UserRole+1).toString()));
     }
+  }
+  if (auto* search = window.findChild<QLineEdit*>("search")) {
+    search->setPlaceholderText(Interface::Tr("搜尋"));
+    search->setAccessibleName(Interface::Tr("搜尋"));
+    RefreshSearch(window);
   }
 }
 

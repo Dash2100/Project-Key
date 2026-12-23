@@ -122,6 +122,7 @@ void RefreshLanguage(GtkDropDown* picker) {
   }
   if (auto* stack = GTK_STACK(g_object_get_data(G_OBJECT(root), "settings-stack")))
     g_object_notify(G_OBJECT(stack), "visible-child-name");
+  RefreshSearch(root);
   g_object_set_data(G_OBJECT(picker), "refreshing", GINT_TO_POINTER(1));
   const char* system[] = {Interface::Tr("跟隨系統"), nullptr};
   gtk_string_list_splice(GTK_STRING_LIST(gtk_drop_down_get_model(picker)), 0, 1, system);
