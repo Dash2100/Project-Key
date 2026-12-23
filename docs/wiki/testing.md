@@ -79,7 +79,7 @@
 
 | 工具 | 內容 | CI |
 |---|---|---|
-| `tools/check-dictionary.py` | 發行詞典的排序、單字讀音、常用字與常用詞 | 是 |
+| `tools/check-dictionary.py` | 發行詞典的排序、單字讀音、常用字、常用詞與標點順序 | 是 |
 | `tools/settings-rules.py --check` | 產生的設定規則與各平台預設值 | 是 |
 | `tools/settings-search.py --check` | macOS 設定視窗的搜尋清單是否過期 | 是 |
 | `tools/test-contributors.py` | 貢獻者名單的完整性判斷與機器人帳號處理 | 否 |
