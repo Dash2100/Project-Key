@@ -1901,15 +1901,20 @@ class InputColumns : public QWidget {
   }
 };
 
-// The search over the sidebar, whose results stand in for the pages while it has text. It lists what the
-// pages' forms have, so it is added once they are filled, before TranslateWindow changes their text.
-void AddSearch(QVBoxLayout* side, QListWidget* sidebar, const std::vector<QScrollArea*>& pages, const std::vector<const char*>& pageTitles) {
+// The settings the search finds, and FindSettings's list of them.
+struct SearchedSettings {
   struct Setting {
     QString title;
     int page;
     QWidget* control;
   };
   std::vector<Setting> settings;
+  std::string lines;
+};
+
+// What the pages' forms have, once they are filled and before TranslateWindow changes their text.
+SearchedSettings ListSettings(const std::vector<QScrollArea*>& pages, const std::vector<const char*>& pageTitles) {
+  std::vector<SearchedSettings::Setting> settings;
   QStringList lines;
   for (size_t page = 0; page < pages.size(); page++) {
     for (auto* form : pages[page]->widget()->findChildren<QFormLayout*>()) {
@@ -1942,6 +1947,30 @@ void AddSearch(QVBoxLayout* side, QListWidget* sidebar, const std::vector<QScrol
       }
     }
   }
+  return {settings, lines.join('\n').toStdString()};
+}
+
+// Goes to a setting's page and marks the setting there for a moment.
+void OpenSetting(QListWidget* sidebar, const std::vector<QScrollArea*>& pages, const SearchedSettings::Setting& setting) {
+  for (int i = 0; i < sidebar->count(); i++) {
+    QVariant page = sidebar->item(i)->data(Qt::UserRole);
+    if (page.isValid() && page.toInt() == setting.page) sidebar->setCurrentRow(i);
+  }
+  // Once the page is laid out.
+  QTimer::singleShot(0, setting.control, [scroll = pages[setting.page], control = setting.control] {
+    scroll->ensureWidgetVisible(control, 0, scroll->height() / 3);
+    control->setFocus(Qt::TabFocusReason);
+    // Not every style shows the focus, and a disabled control takes none.
+    auto* mark = new QRubberBand(QRubberBand::Rectangle, control->parentWidget());
+    mark->setGeometry(control->geometry().adjusted(-3, -3, 3, 3));
+    mark->show();
+    QTimer::singleShot(1500, mark, &QObject::deleteLater);
+  });
+}
+
+// The search over the sidebar, whose results stand in for the pages while it has text.
+void AddSearch(QVBoxLayout* side, QListWidget* sidebar, const std::vector<QScrollArea*>& pages, const std::vector<const char*>& pageTitles) {
+  const SearchedSettings searched = ListSettings(pages, pageTitles);
   auto* search = new QLineEdit;
   search->setObjectName("search");
   search->setClearButtonEnabled(true);
@@ -1954,10 +1983,10 @@ void AddSearch(QVBoxLayout* side, QListWidget* sidebar, const std::vector<QScrol
   side->insertWidget(0, search);
   side->addWidget(results, 1);
   side->addWidget(none, 1);
-  QObject::connect(search, &QLineEdit::textChanged, results, [=, list = lines.join('\n').toStdString()](const QString& query) {
+  QObject::connect(search, &QLineEdit::textChanged, results, [=](const QString& query) {
     results->clear();
-    for (size_t found : ProjectKey::FindSettings(query.toStdString(), list)) {
-      const Setting& setting = settings[found];
+    for (size_t found : ProjectKey::FindSettings(query.toStdString(), searched.lines)) {
+      const SearchedSettings::Setting& setting = searched.settings[found];
       if (setting.control->isHidden()) continue;  // it applies only with another setting on
       auto* item = new QListWidgetItem(
           QString("%1\n%2").arg(Interface::Tr(setting.title.toUtf8().constData()), Interface::Tr(pageTitles[setting.page])), results);
@@ -1969,21 +1998,7 @@ void AddSearch(QVBoxLayout* side, QListWidget* sidebar, const std::vector<QScrol
     none->setVisible(searching && !results->count());
   });
   auto open = [=](QListWidgetItem* item) {
-    const Setting& setting = settings[item->data(Qt::UserRole).toInt()];
-    for (int i = 0; i < sidebar->count(); i++) {
-      QVariant page = sidebar->item(i)->data(Qt::UserRole);
-      if (page.isValid() && page.toInt() == setting.page) sidebar->setCurrentRow(i);
-    }
-    // Once the page is laid out.
-    QTimer::singleShot(0, setting.control, [scroll = pages[setting.page], control = setting.control] {
-      scroll->ensureWidgetVisible(control, 0, scroll->height() / 3);
-      control->setFocus(Qt::TabFocusReason);
-      // Not every style shows the focus, and a disabled control takes none.
-      auto* mark = new QRubberBand(QRubberBand::Rectangle, control->parentWidget());
-      mark->setGeometry(control->geometry().adjusted(-3, -3, 3, 3));
-      mark->show();
-      QTimer::singleShot(1500, mark, &QObject::deleteLater);
-    });
+    OpenSetting(sidebar, pages, searched.settings[item->data(Qt::UserRole).toInt()]);
   };
   QObject::connect(results, &QListWidget::itemClicked, open);
   QObject::connect(results, &QListWidget::itemActivated, open);

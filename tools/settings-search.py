@@ -48,6 +48,21 @@ def said(row):
 # 輸入方式's names, which the keyboards' rows take from a table.
 layouts = dict.fromkeys(re.findall(STRING, source.split("private static let inputMethods = [")[1].split("\n  ]\n")[0]))
 
+def row_of(i):
+    """The lines of the row whose title is on line `i`."""
+    line = lines[i]
+    if "keyboard(" in line:
+        return [line, *(f'Text("{name}")' for name in layouts)]
+    if line.strip().startswith("SettingTitle("):
+        return [lines[k] for k in block(next(k for k in range(i, 0, -1)
+                                             if re.match(r"\s*(Toggle|Picker|LabeledContent)\b", lines[k]) and indent(lines[k]) < indent(line)))]
+    if line.endswith("{"):
+        return [lines[k] for k in block(i)]
+    if line.endswith(","):  # a call over several lines
+        return lines[i:next(k for k in range(i, len(lines)) if lines[k].endswith(")")) + 1]
+    return [line]
+
+
 settings = []
 
 
@@ -66,17 +81,7 @@ def walk(span, page, group="", conditions=()):
             inside.append((indent(line), group, (*conditions, condition[1])))
         elif (title := TITLE.search(line)):
             title = next(t for t in title.groups() if t)
-            row = [line]
-            if line.strip().startswith("SettingTitle("):
-                start = next(k for k in range(i, 0, -1) if re.match(r"\s*(Toggle|Picker|LabeledContent)\b", lines[k]) and indent(lines[k]) < indent(line))
-                row = [lines[k] for k in block(start)]
-            elif line.endswith("{"):
-                row = [lines[k] for k in block(i)]
-            elif line.endswith(","):  # a call over several lines
-                row = lines[i:next(k for k in range(i, len(lines)) if lines[k].endswith(")")) + 1]
-            if "keyboard(" in line:
-                row = [line, *(f'Text("{name}")' for name in layouts)]
-            text = [s for s in said(row) if s != title]
+            text = [s for s in said(row_of(i)) if s != title]
             settings.append((page, title, "\\t".join([group, *text]), conditions))
         elif line.strip() == "TypingStatsView()":
             walk(declared("private struct TypingStatsView"), page)

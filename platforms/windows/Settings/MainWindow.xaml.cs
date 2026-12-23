@@ -200,8 +200,8 @@ public sealed partial class MainWindow : Window {
       Juche.OffContent = tr("關閉");
       Juche.OnContent = tr("開啟");
       Localized33.Text = tr("中文鍵盤");
-      Localized34.Header = tr("繁體中文");
-      Localized35.Header = tr("簡體中文");
+      TraditionalCard.Header = tr("繁體中文");
+      SimplifiedCard.Header = tr("簡體中文");
       Localized36.Text = tr("注音");
       BoBanCard.Header = tr("ㄅ半模式");
       BoBanCard.Description = tr("輸入聲調後用方向鍵選字，空白鍵翻頁");
@@ -721,7 +721,7 @@ public sealed partial class MainWindow : Window {
           if (child is Panel inner) Add(inner);
           else if (child is TextBlock heading) group = heading.Text;
           else if (child is SettingsCard { Header: string title } card && card != Update) {
-            IEnumerable<string> options = card == Localized34 || card == Localized35
+            IEnumerable<string> options = card == TraditionalCard || card == SimplifiedCard
               ? InputMethods.SelectMany(method => method.Layouts.Prepend(method.LayoutsTitle).Prepend(method.Name))
               : card.Content is ComboBox box
                 ? box.Items.Select(option => (option is ComboBoxItem { Content: string text } ? text : option as string) ?? "")
@@ -770,7 +770,7 @@ public sealed partial class MainWindow : Window {
     });
   }
 
-  // The settings a query means, best first, as their lines' numbers: "3,7" (core/engine/common/SettingsSearch.h).
+  // The settings a query means, best first, as their lines' numbers: "3,7" (Settings/SettingsSearch.cpp).
   [DllImport("ProjectKeyStats.dll", ExactSpelling = true)]
   [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
   [return: MarshalAs(UnmanagedType.LPUTF8Str)]

@@ -307,7 +307,7 @@ Style SettingsWindow::Resource(const wchar_t* key) const {
   return Find<NavigationView>(L"Pages").Resources().Lookup(box_value(key)).as<Style>();
 }
 
-StackPanel SettingsWindow::Page(const wchar_t* item) {
+StackPanel SettingsWindow::BeginPage(const wchar_t* item) {
   page_ = std::find_if(std::begin(kNavigation), std::end(kNavigation), [&](const auto& entry) { return std::wstring_view(entry.first) == item; });
   group_ = "";
   return Find<StackPanel>(unbox_value<hstring>(Find<NavigationViewItem>(item).Tag()).c_str());
@@ -691,7 +691,7 @@ void SettingsWindow::BindSwatches(StackPanel panel, TextBlock nameText, bool bad
 }
 
 void SettingsWindow::BuildInputs() {
-  StackPanel page = Page(L"InputsItem");
+  StackPanel page = BeginPage(L"InputsItem");
   Group(page, "中文鍵盤");
   auto row = [](std::initializer_list<UIElement> children) {
     StackPanel panel;
@@ -777,7 +777,7 @@ void SettingsWindow::BuildInputs() {
 }
 
 void SettingsWindow::BuildEnglish() {
-  StackPanel page = Page(L"EnglishItem");
+  StackPanel page = BeginPage(L"EnglishItem");
   Group(page, "英文設定");
   auto englishMode = Toggle(), capsLockToggle = Toggle(), englishPhraseFirst = Toggle();
   AddCard(page, "啟用", "關閉後，切換語言時會略過英文", englishMode);
@@ -789,7 +789,7 @@ void SettingsWindow::BuildEnglish() {
 }
 
 void SettingsWindow::BuildJapanese() {
-  StackPanel page = Page(L"JapaneseItem");
+  StackPanel page = BeginPage(L"JapaneseItem");
   Group(page, "日文設定");
   japanese_ = Combo({"關閉", "羅馬字（shi：し）", "注音（ㄒㄧ：し）", "JIS かな（d：し）"});
   auto japanese = japanese_;
@@ -803,7 +803,7 @@ void SettingsWindow::BuildJapanese() {
 }
 
 void SettingsWindow::BuildGeneral() {
-  StackPanel page = Page(L"GeneralItem");
+  StackPanel page = BeginPage(L"GeneralItem");
   ComboBox interfacePicker;
   interfacePicker.MinWidth(280);
   AddCard(page, "介面語言", "設定、選單和提示的顯示語言，不影響輸入方式。", interfacePicker);
@@ -821,7 +821,7 @@ void SettingsWindow::BuildGeneral() {
 }
 
 void SettingsWindow::BuildMode() {
-  StackPanel page = Page(L"ModeItem");
+  StackPanel page = BeginPage(L"ModeItem");
   Group(page, "切換語言");
   auto shiftToggle = Toggle();
   cards_[L"ShiftToggle"] = AddCard(page, "單按 Shift 切換語言", "單按回到上次使用的語言，連按可輪流切換已啟用的語言", shiftToggle);
@@ -886,7 +886,7 @@ void SettingsWindow::BuildMode() {
 void SettingsWindow::BuildVoice() {
 #ifdef PROJECTKEY_ADVANCED_MODEL
   Find<NavigationViewItem>(L"VoiceItem").Visibility(Visibility::Visible);
-  StackPanel page = Page(L"VoiceItem");
+  StackPanel page = BeginPage(L"VoiceItem");
   Group(page, "錄音");
   auto dictation = Toggle();
   ToggleButton dictationKey;
@@ -972,7 +972,7 @@ fire_and_forget SettingsWindow::ListMicrophones(ComboBox picker) {
 }
 
 void SettingsWindow::BuildWindow() {
-  StackPanel page = Page(L"WindowItem");
+  StackPanel page = BeginPage(L"WindowItem");
   Group(page, "顯示與排列");
   auto typingCandidates = Toggle();
   auto vertical = Combo({"橫式", "直式"});
@@ -1035,7 +1035,7 @@ void SettingsWindow::BuildWindow() {
 }
 
 void SettingsWindow::BuildChoose() {
-  StackPanel page = Page(L"ChooseItem");
+  StackPanel page = BeginPage(L"ChooseItem");
   Group(page, "選字行為");
   auto candidatePosition = Combo({"游標後（Windows）", "游標前（macOS）"});
   auto nextDoubtful = Toggle();
@@ -1085,7 +1085,7 @@ void SettingsWindow::BuildChoose() {
 }
 
 void SettingsWindow::BuildWords(const wchar_t* editFile) {
-  StackPanel page = Page(L"WordsItem");
+  StackPanel page = BeginPage(L"WordsItem");
   Group(page, "個人化學習");
   auto rememberChoices = Toggle();
   AddCard(page, "記住選過的字", "選過的字之後排在前面", rememberChoices);
@@ -1125,7 +1125,7 @@ void SettingsWindow::BuildWords(const wchar_t* editFile) {
 }
 
 void SettingsWindow::BuildStats() {
-  StackPanel page = Page(L"StatsItem");
+  StackPanel page = BeginPage(L"StatsItem");
   auto typingStats = Toggle();
   statsShape_ = Combo({"ANSI", "ISO", "JIS"});
   statsLegends_ = Combo({"依鍵盤外形", "美式 QWERTY", "德文 QWERTZ", "法文 AZERTY", "日文 JIS", "隱藏字母與符號"});
@@ -1160,7 +1160,7 @@ void SettingsWindow::BuildStats() {
 }
 
 void SettingsWindow::BuildUpdates() {
-  StackPanel page = Page(L"UpdatesItem");
+  StackPanel page = BeginPage(L"UpdatesItem");
   update_ = AddCard(page, nullptr, nullptr);
   updateProgress_ = ProgressBar();
   updateProgress_.Visibility(Visibility::Collapsed);
@@ -1185,7 +1185,7 @@ void SettingsWindow::BuildUpdates() {
 }
 
 void SettingsWindow::BuildAbout() {
-  StackPanel page = Page(L"AboutItem");
+  StackPanel page = BeginPage(L"AboutItem");
   Group(page, "專案資訊");
   TextBlock version;
   version.Text(version_);

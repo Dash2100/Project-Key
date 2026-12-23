@@ -100,7 +100,7 @@
         </StackPanel>
         <StackPanel x:Name="InputsPage" Spacing="4">
           <TextBlock x:Name="Localized33" Margin="0,0,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="中文鍵盤" />
-          <tk:SettingsCard x:Name="Localized34" Header="繁體中文">
+          <tk:SettingsCard x:Name="TraditionalCard" Header="繁體中文">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <StackPanel x:Name="Selectors" Orientation="Horizontal" Spacing="8">
                 <ComboBox x:Name="InputMethod" AutomationProperties.Name="繁體中文輸入方式" MinWidth="128" />
@@ -109,7 +109,7 @@
               <ToggleSwitch x:Name="TraditionalChinese" AutomationProperties.Name="繁體中文" OffContent="" OnContent="" MinWidth="0" />
             </StackPanel>
           </tk:SettingsCard>
-          <tk:SettingsCard x:Name="Localized35" Header="簡體中文" ToolTipService.ToolTip="與繁體中文都開啟時預設輸出簡體，可用選單或快捷鍵切回繁體">
+          <tk:SettingsCard x:Name="SimplifiedCard" Header="簡體中文" ToolTipService.ToolTip="與繁體中文都開啟時預設輸出簡體，可用選單或快捷鍵切回繁體">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <StackPanel x:Name="SimplifiedSelectors" Orientation="Horizontal" Spacing="8">
                 <ComboBox x:Name="SimplifiedInputMethod" AutomationProperties.Name="簡體中文輸入方式" MinWidth="128" />

@@ -64,8 +64,8 @@ class SettingsWindow : public XamlWindow {
   void ShowFound();
   void OpenSetting(size_t setting);
 
-  // The page of a pane's entry; the cards added until the next call are its settings.
-  StackPanel Page(const wchar_t* item);
+  // The page of a pane's entry, to which the search counts the cards added until the next call.
+  StackPanel BeginPage(const wchar_t* item);
   Style Resource(const wchar_t* key) const;
   void Group(StackPanel page, const char* title);
   // A string in the control's Tag is what else the search finds the card by, separated by tabs.
