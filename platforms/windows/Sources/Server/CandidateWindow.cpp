@@ -234,10 +234,10 @@ D2D1_COLOR_F Fill(int material, bool light) {
                          : D2D1::ColorF(0, 0, 0, 0);
 }
 
-// The muted text, halfway to the text color over Acrylic, where it would fade into the window behind.
-uint32_t MutedOf(int material, bool light) {
-  const Palette& colors = PaletteOf(light);
-  return material == 1 ? Mix(colors.muted, colors.text, 0.5) : colors.muted;
+// A muted or accent color for text and marks, halfway to the text color over Acrylic, where it
+// would fade into the window behind.
+uint32_t Legible(uint32_t color, int material, bool light) {
+  return material == 1 ? Mix(color, PaletteOf(light).text, 0.5) : color;
 }
 
 // Windows 10 edges its flyouts in a 1px line, which Windows 11 draws itself.
@@ -1001,7 +1001,7 @@ void CandidateWindow::drawProof(ID2D1RenderTarget* target, const PanelContent& c
   // go without moving the text.
   float lineTop = top + kProofPad;
   const Palette& colors = PaletteOf(light_);
-  const D2D1_COLOR_F mutedColor = Color(MutedOf(material_, light_));
+  const D2D1_COLOR_F mutedColor = Color(Legible(colors.muted, material_, light_));
   const D2D1_COLOR_F textColor = Color(colors.text);
   if (!c.spelling.empty()) {
     if (ID2D1SolidColorBrush* brush = solidBrush(mutedColor)) {
@@ -1011,7 +1011,7 @@ void CandidateWindow::drawProof(ID2D1RenderTarget* target, const PanelContent& c
   }
   float markTop = lineTop + kProofLine + kMarkGap;
   Metrics::Colors::Theme theme = gTheme;
-  uint32_t soft = light_ ? theme.lightAccentSoft : theme.accentSoft;
+  uint32_t soft = Legible(light_ ? theme.lightAccentSoft : theme.accentSoft, material_, light_);
   const D2D1_COLOR_F accentSoftColor = Color(soft);
   const D2D1_COLOR_F doubtMarkColor = Color(soft, kDoubtMarkAlpha);
   if (!c.keyHint.empty()) {
@@ -1116,7 +1116,7 @@ void CandidateWindow::drawCandidates(ID2D1RenderTarget* target, float top, float
   const D2D1_COLOR_F textColor = Color(colors.text);
   const D2D1_COLOR_F whiteColor = D2D1::ColorF(1, 1, 1, 1);
   const D2D1_COLOR_F onLabelColor = D2D1::ColorF(1, 1, 1, 0.72f);
-  const D2D1_COLOR_F mutedColor = Color(MutedOf(material_, light_));
+  const D2D1_COLOR_F mutedColor = Color(Legible(colors.muted, material_, light_));
   const D2D1_COLOR_F hoverColor = Color(colors.text, kHoverAlpha);
   for (size_t r = 0; r < content_->rows.size() && r < cells_.size() && r < wordLines_.size(); r++) {
     float rowTop = top + kRowTop + r * (kCellHeight + kCellGap);
@@ -1425,7 +1425,7 @@ void ModeBadge::drawMode(ID2D1RenderTarget* target, float width, wchar_t glyph, 
   SelectObject(dc, old);
   DeleteDC(dc);
 
-  uint32_t themeRgb = BadgeColorRgb(light_);
+  uint32_t themeRgb = Legible(BadgeColorRgb(light_), material_, light_);
   uint8_t tr = static_cast<uint8_t>((themeRgb >> 16) & 0xff);
   uint8_t tg = static_cast<uint8_t>((themeRgb >> 8) & 0xff);
   uint8_t tb = static_cast<uint8_t>(themeRgb & 0xff);
