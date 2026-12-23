@@ -155,6 +155,28 @@ int main() {
   assert(RemoveUserData());
   for (const auto& entry : std::filesystem::directory_iterator(UserData())) assert(entry.path().extension() != ".txt");
   assert(std::filesystem::exists(UserData() / "models"));
+  {
+    const auto tokenPath = UserData() / kClearAllTokenFile;
+    std::string token = WriteClearAllToken();
+    assert(IsLowerHexToken(token) && std::filesystem::exists(tokenPath));
+    assert(!ConsumeClearAllToken("") && !ConsumeClearAllToken(std::string(kClearAllTokenHexLen, '0')));
+    assert(std::filesystem::exists(tokenPath));
+    assert(ConsumeClearAllToken(token));
+    assert(!std::filesystem::exists(tokenPath));
+    assert(!ConsumeClearAllToken(token));
+    token = WriteClearAllToken();
+    DiscardClearAllToken();
+    assert(!std::filesystem::exists(tokenPath) && !ConsumeClearAllToken(token));
+    const auto target = UserData() / "target";
+    {
+      std::ofstream(target) << std::string(kClearAllTokenHexLen, 'a');
+    }
+    ::chmod(target.c_str(), 0600);
+    std::filesystem::create_symlink(target, tokenPath);
+    assert(!ConsumeClearAllToken(std::string(kClearAllTokenHexLen, 'a')));
+    std::filesystem::remove(tokenPath);
+    std::filesystem::remove(target);
+  }
   std::filesystem::remove_all(temp);
 
   std::map<std::string, std::string> config = {

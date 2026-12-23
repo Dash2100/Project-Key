@@ -161,7 +161,7 @@ void PKShowSettings(void) {
         return;
       }
     }
-    Post(PKClearChoicesNotification, @"all");  // the input method also forgets choices and unsaved stats
+    Post(PKClearChoicesNotification, PKWriteClearAllToken());  // the input method also forgets choices and unsaved stats
   }, [[PKInstalledModels alloc] init]);
 }
 

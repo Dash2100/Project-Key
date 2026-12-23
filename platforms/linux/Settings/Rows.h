@@ -9,10 +9,13 @@
 #include "common/PhraseHeader.h"
 #include <algorithm>
 #include <cctype>
+#include <ctime>
 #include <iterator>
 #include <memory>
 #include <sys/file.h>
+#include <sys/stat.h>
 #include <fcntl.h>
+#include <unistd.h>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -1031,6 +1034,100 @@ inline bool RemoveUserData() {
     if (error) removed = false;
   }
   return removed;
+}
+
+inline constexpr char kClearAllTokenFile[] = ".clear-stats";
+inline constexpr size_t kClearAllTokenBytes = 16;
+inline constexpr size_t kClearAllTokenHexLen = kClearAllTokenBytes * 2;
+inline constexpr time_t kClearAllTokenMaxAgeSeconds = 60;
+
+inline bool IsLowerHexToken(const std::string& token) {
+  if (token.size() != kClearAllTokenHexLen) return false;
+  for (char c : token) {
+    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+  }
+  return true;
+}
+
+inline void DiscardClearAllToken(const std::filesystem::path& data = UserData()) {
+  if (data.empty()) return;
+  ::unlink((data / kClearAllTokenFile).c_str());
+}
+
+// Single-use token in UserData() proving ClearAll came from a caller with the user's file access.
+inline std::string WriteClearAllToken(const std::filesystem::path& data = UserData()) {
+  if (data.empty()) return {};
+  std::error_code error;
+  std::filesystem::create_directories(data, error);
+  if (error) return {};
+  unsigned char randomBytes[kClearAllTokenBytes];
+  std::ifstream urandom("/dev/urandom", std::ios::binary);
+  urandom.read(reinterpret_cast<char*>(randomBytes), sizeof(randomBytes));
+  if (urandom.gcount() != static_cast<std::streamsize>(sizeof(randomBytes))) return {};
+  static constexpr char kHex[] = "0123456789abcdef";
+  std::string token;
+  token.resize(kClearAllTokenHexLen);
+  for (size_t i = 0; i < kClearAllTokenBytes; ++i) {
+    token[i * 2] = kHex[randomBytes[i] >> 4];
+    token[i * 2 + 1] = kHex[randomBytes[i] & 0x0f];
+  }
+  const std::filesystem::path path = data / kClearAllTokenFile;
+  ::unlink(path.c_str());
+  int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+  if (fd < 0) return {};
+  size_t written = 0;
+  while (written < token.size()) {
+    ssize_t n = ::write(fd, token.data() + written, token.size() - written);
+    if (n <= 0) {
+      ::close(fd);
+      ::unlink(path.c_str());
+      return {};
+    }
+    written += static_cast<size_t>(n);
+  }
+  if (::close(fd) != 0) {
+    ::unlink(path.c_str());
+    return {};
+  }
+  return token;
+}
+
+inline bool ConsumeClearAllToken(const std::string& token, const std::filesystem::path& data = UserData()) {
+  if (data.empty() || !IsLowerHexToken(token)) return false;
+  const std::filesystem::path path = data / kClearAllTokenFile;
+  int fd = ::open(path.c_str(), O_RDONLY | O_NOFOLLOW);
+  if (fd < 0) return false;
+  struct stat st;
+  if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_uid != ::getuid() || (st.st_mode & 077) != 0) {
+    ::close(fd);
+    return false;
+  }
+  time_t now = std::time(nullptr);
+  bool expired = st.st_mtime > now + 5 || now - st.st_mtime > kClearAllTokenMaxAgeSeconds;
+  char stored[kClearAllTokenHexLen + 1];
+  size_t total = 0;
+  while (total < sizeof(stored)) {
+    ssize_t n = ::read(fd, stored + total, sizeof(stored) - total);
+    if (n < 0) {
+      ::close(fd);
+      return false;
+    }
+    if (n == 0) break;
+    total += static_cast<size_t>(n);
+  }
+  ::close(fd);
+  if (expired) {
+    ::unlink(path.c_str());
+    return false;
+  }
+  if (total != kClearAllTokenHexLen) return false;
+  unsigned char diff = 0;
+  for (size_t i = 0; i < kClearAllTokenHexLen; ++i) {
+    diff |= static_cast<unsigned char>(stored[i] ^ token[i]);
+  }
+  if (diff != 0) return false;
+  ::unlink(path.c_str());
+  return true;
 }
 
 struct StatsPage {

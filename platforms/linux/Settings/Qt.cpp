@@ -977,7 +977,11 @@ class SettingsWindow {
       for (const auto& show : showConfig) show(config);
       if (question.clickedButton() != data) return;
       if (!RemoveUserData()) restore->setText(Interface::Tr("無法刪除資料"));
-      engine.call("ClearChoices");
+      std::string token = WriteClearAllToken();
+      if (token.empty() || engine.call("ClearAll", QString::fromStdString(token)).type() == QDBusMessage::ErrorMessage) {
+        DiscardClearAllToken();
+        engine.call("ClearChoices");
+      }
     });
     form->addRow(Label(row.title), restore);
   }

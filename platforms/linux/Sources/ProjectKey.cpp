@@ -1169,7 +1169,8 @@ class SettingsObject : public fcitx::dbus::ObjectVTable<SettingsObject> {
   SettingsObject(Environment& environment, Config& config, std::function<void()> reloadAdvanced, std::function<void()> refreshLanguage)
       : environment_(environment), config_(config), reloadAdvanced_(std::move(reloadAdvanced)), refreshLanguage_(std::move(refreshLanguage)) {}
   void refreshLanguage() { refreshLanguage_(); }
-  void clearChoices() { ClearChoices(environment_); }
+  void clearChoices() { ClearChoices(environment_, /*clearStats=*/false); }
+  void clearAll(const std::string& token) { ClearChoices(environment_, SettingsRows::ConsumeClearAllToken(token)); }
   void resetSettings() {
     fcitx::RawConfig defaults;
     Config().save(defaults);
@@ -1188,6 +1189,7 @@ class SettingsObject : public fcitx::dbus::ObjectVTable<SettingsObject> {
   std::function<void()> reloadAdvanced_, refreshLanguage_;
   FCITX_OBJECT_VTABLE_METHOD(refreshLanguage, "RefreshLanguage", "", "");
   FCITX_OBJECT_VTABLE_METHOD(clearChoices, "ClearChoices", "", "");
+  FCITX_OBJECT_VTABLE_METHOD(clearAll, "ClearAll", "s", "");
   FCITX_OBJECT_VTABLE_METHOD(resetSettings, "ResetSettings", "", "");
   FCITX_OBJECT_VTABLE_METHOD(reloadModels, "ReloadModels", "", "");
 };
@@ -1208,6 +1210,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
     // The installed models, or newer ones the settings windows downloaded.
     if (!UseNewestModels(environment_)) FCITX_ERROR() << "Project Key: cannot load " << PROJECTKEY_DATA_DIR << "/data.txt";
     loadUserData();
+    SettingsRows::DiscardClearAllToken();
     setUpEnvironment();
     instance_->inputContextManager().registerProperty("projectkey", &factory_);
     connectPanel();

@@ -488,8 +488,26 @@ void Restore(AdwAlertDialog*, const char* response, gpointer data) {
   bool removed = true;
   if (std::strcmp(response, "data") == 0) {
     removed = RemoveUserData();
-    g_dbus_connection_call(bus, kFcitx, "/projectkey", "org.projectkey.Engine", "ClearChoices", nullptr, nullptr,
-                           G_DBUS_CALL_FLAGS_NONE, -1, nullptr, nullptr, nullptr);
+    std::string token = WriteClearAllToken();
+    if (!token.empty()) {
+      g_dbus_connection_call(bus, kFcitx, "/projectkey", "org.projectkey.Engine", "ClearAll",
+                             g_variant_new("(s)", token.c_str()), nullptr, G_DBUS_CALL_FLAGS_NONE, -1, nullptr,
+                             +[](GObject* source, GAsyncResult* result, gpointer) {
+                               GError* error = nullptr;
+                               GVariant* reply = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), result, &error);
+                               if (reply) {
+                                 g_variant_unref(reply);
+                                 return;
+                               }
+                               g_clear_error(&error);
+                               DiscardClearAllToken();
+                               g_dbus_connection_call(G_DBUS_CONNECTION(source), kFcitx, "/projectkey", "org.projectkey.Engine",
+                                                      "ClearChoices", nullptr, nullptr, G_DBUS_CALL_FLAGS_NONE, -1, nullptr, nullptr, nullptr);
+                             }, nullptr);
+    } else {
+      g_dbus_connection_call(bus, kFcitx, "/projectkey", "org.projectkey.Engine", "ClearChoices", nullptr, nullptr,
+                             G_DBUS_CALL_FLAGS_NONE, -1, nullptr, nullptr, nullptr);
+    }
   }
   // Once the dialog, which the old window holds, is gone.
   GtkWindow* old = GTK_WINDOW(g_object_ref(gtk_widget_get_root(button)));

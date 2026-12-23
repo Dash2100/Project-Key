@@ -131,6 +131,10 @@ FOUNDATION_EXPORT NSData * _Nullable PKLearningReport(void);
 FOUNDATION_EXPORT BOOL PKForgetChoices(NSArray<NSString *> *words, NSArray<NSString *> *readings, NSArray<NSNumber *> *pinyin);
 FOUNDATION_EXPORT BOOL PKForgetTyped(NSArray<NSString *> *triples);
 FOUNDATION_EXPORT BOOL PKClearLearning(void);
+// Single-use token in PKSupportDirectory proving 一併刪除資料 came from an app with the user's file access.
+FOUNDATION_EXPORT NSString *_Nullable PKWriteClearAllToken(void);
+FOUNDATION_EXPORT BOOL PKConsumeClearAllToken(id _Nullable object);
+FOUNDATION_EXPORT void PKDiscardClearAllToken(void);
 
 // Opens the settings window, as the input menu's 設定… does (InputController.mm, launching the
 // settings app), or at the settings app's launch (SettingsApp/main.mm).
