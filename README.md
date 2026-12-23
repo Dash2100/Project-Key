@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <a href="#安裝">安裝</a> · <a href="#主要功能">主要功能</a> · <a href="#常用按鍵">常用按鍵</a> · <a href="#選字正確率">選字正確率</a> · <a href="#更新與移除">更新與移除</a> · <a href="PRIVACY.md">隱私權政策</a> · <a href="https://github.com/KoukeNeko/Project-Key/wiki">Wiki</a>
+  <a href="#安裝">安裝</a> · <a href="#主要功能">主要功能</a> · <a href="#常用按鍵">常用按鍵</a> · <a href="#選字正確率">選字正確率</a> · <a href="#更新與移除">更新與移除</a> · <a href="PRIVACY.md">隱私權政策</a> · <a href="https://koukeneko.github.io/Project-Key/wiki/">Wiki</a>
 </p>
 
 ## 安裝
@@ -61,7 +61,7 @@ curl -fsSL https://github.com/KoukeNeko/Project-Key/releases/latest/download/ins
 | openSUSE Leap 16.0 | 從原始碼建置，亦可自行下載 [`.rpm` 套件][release]（連同 `fcitx5-projectkey-data`） |
 | 其他 Debian、Ubuntu、Fedora 版本 | 從原始碼建置 |
 
-[已測試的桌面環境](docs/installation.md#linuxfcitx5) · [手動設定套件庫與桌面整合](https://github.com/KoukeNeko/Project-Key/wiki/Linux-Desktop-Guide)
+[已測試的桌面環境](docs/installation.md#linuxfcitx5) · [手動設定套件庫與桌面整合](https://koukeneko.github.io/Project-Key/wiki/linux-desktop-guide.html)
 
 </details>
 
@@ -131,7 +131,7 @@ Project Key 會根據游標前的文字與正在輸入的句子排列候選字�
 - **打字統計**　預設關閉。啟用後可查看鍵盤熱力圖、左右手負荷及最近 7 個使用日的打字統計。本機僅保存彙總數字，不記錄輸入內容或按鍵順序。
 - **語音輸入**　可下載台灣黑熊 BlackBear-ASR 或 Qwen3-ASR 0.6B 模型，在本機完成辨識。支援按住錄音與免持錄音，錄音不會上傳。
 
-[輸入方式與組字規則](https://github.com/KoukeNeko/Project-Key/wiki/Input-Methods) · [設定與隱私](https://github.com/KoukeNeko/Project-Key/wiki/Settings-and-Privacy)
+[輸入方式與組字規則](https://koukeneko.github.io/Project-Key/wiki/input-methods.html) · [設定與隱私](https://koukeneko.github.io/Project-Key/wiki/settings-and-privacy.html)
 
 ## 常用按鍵
 
@@ -152,7 +152,11 @@ Project Key 會根據游標前的文字與正在輸入的句子排列候選字�
 | 一般輸入 | `Shift+Space` | 切換全形與半形 |
 | 語音輸入已啟用 | 右 `Alt`（macOS 右 `⌥`） | 按住錄音、放開辨識，連按兩下啟動免持錄音 |
 
-[更多按鍵與操作範例](docs/input.md) · [完整按鍵表](https://github.com/KoukeNeko/Project-Key/wiki/Keybindings)
+[更多按鍵與操作範例](docs/input.md) · [完整按鍵表](https://koukeneko.github.io/Project-Key/wiki/keybindings.html)
+
+<p align="center">
+  <a href="https://koukeneko.github.io/Project-Key/wiki/"><img alt="開啟 Project Key Wiki：使用說明與開發文件" src=".github/assets/wiki-banner.png" width="780"></a>
+</p>
 
 ## 選字正確率
 
@@ -207,7 +211,7 @@ Project Key 會根據游標前的文字與正在輸入的句子排列候選字�
 
 建置腳本會下載 [指定版本](MCBOPOMOFO_COMMIT) 的小麥注音（McBopomofo）、產生詞庫並執行引擎測試。若要使用與發行版相同的選字模型，可執行 `tools/bigram-trainer/fetch-models.sh`。
 
-[各平台建置指令與工具需求](docs/installation.md#相容性與從原始碼建置) · [架構與上下文模型](https://github.com/KoukeNeko/Project-Key/wiki/Architecture-and-Models) · [評測工具](tools/fair-eval/README.md)
+[各平台建置指令與工具需求](docs/installation.md#相容性與從原始碼建置) · [架構與上下文模型](https://koukeneko.github.io/Project-Key/wiki/engine.html) · [評測工具](tools/fair-eval/README.md)
 
 ## 星星歷史紀錄
 

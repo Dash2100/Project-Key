@@ -21,6 +21,7 @@
 
 @interface PKInputController : IMKInputController
 - (BOOL)willInterceptTabWithShift:(BOOL)shift;
+- (BOOL)syncCapsLockUnlessComposing;
 - (BOOL)handleInterceptedTabWithShift:(BOOL)shift;
 - (void)toggleOnScreenKeyboard:(id)sender;
 @end
@@ -483,7 +484,7 @@ int main() {
       if ([key isEqualToString:@"o"]) assert(!PKCandidatePanel.shared.visible);
     }
     PKPanelContent *hint = PKCandidatePanel.proof.content;
-    assert(PKCandidatePanel.proof.visible && [hint.keyHint isEqualToString:@"⇥"]);
+    assert(PKCandidatePanel.proof.visible && [hint.keyHint isEqualToString:@"⇥ 轉換"]);
     assert([[hint.segments componentsJoinedByString:@""] isEqualToString:@"我好"] && [hint.replacedText isEqualToString:@"ji3cl3"]);
     assert([controller handleEvent:Key(@"\t", kVK_Tab) client:client]);
     assert([client.committed hasSuffix:@"hello "] && [client.marked isEqualToString:@"我好"]);
@@ -590,7 +591,9 @@ int main() {
     assert(![controller handleInterceptedTabWithShift:YES]);
     assert([controller handleInterceptedTabWithShift:NO]);
     assert([client.marked isEqualToString:@"我"]);
+    assert(![controller syncCapsLockUnlessComposing]);  // the light waits for the composition's end
     while (client.marked.length) [controller handleEvent:Key(@"\x1b", kVK_Escape) client:client];
+    assert([controller syncCapsLockUnlessComposing]);
     // Terminals cannot replace text before the caret: English hint/Tab intercept must stay off.
     FakeClient *terminal = [[FakeClient alloc] init];
     terminal.bundle = @"com.apple.Terminal";

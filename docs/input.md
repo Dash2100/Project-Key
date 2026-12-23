@@ -20,7 +20,7 @@
 - **打字統計（預設關閉）**：開啟後，可在設定查看鍵盤熱力圖、各鍵累計、依主鍵區實體位置估算的左右手與手指負荷，以及最近 7 個使用日的擊鍵數、送出字數和退格率。鍵盤外形可選 ANSI、ISO、JIS，鍵帽可選美式 QWERTY、德文 QWERTZ、法文 AZERTY、日文 JIS 或隱藏字母與符號。這兩項設定只影響統計顯示，切換時各鍵次數保留在原來的實體位置。統計只涵蓋輸入法收到的支援鍵位，略過修飾鍵、標記為自動重複的擊鍵及已辨識的敏感欄位。多把鍵盤合併計算，單鍵提醒預設為 5,000 萬次，可調整或關閉，無法據此判斷實際軸體壽命。統計只在本機使用者資料夾的 `typing-stats.txt` 保存彙總數字，不記錄輸入內容或按鍵順序，可隨時清除。
 - **本機語音輸入（選用）**：可於設定下載台灣黑熊 BlackBear-ASR（聽得懂臺灣國語）或 Qwen3-ASR 0.6B 模型並隨時切換，於本機 CPU 進行按住或免持語音辨識，錄音不離開電腦。預設「依輸入模式自動選擇」，開始錄音時依中文模式選用台灣黑熊，英文與日文模式選用 Qwen3-ASR。錄音中切換模式只影響下一次錄音。只安裝一個模型時，所有模式都使用它；兩個都安裝後，設定才會出現自動選擇與各語言的選單。關閉自動選擇後，可分別指定中文、英文、日文的模型。重新開啟自動選擇會停用三個選單，並保留手動設定。
 
-詳細說明見 Wiki：[輸入方式與組字規則](https://github.com/KoukeNeko/Project-Key/wiki/Input-Methods)、[設定、隱私與本機資料](https://github.com/KoukeNeko/Project-Key/wiki/Settings-and-Privacy)。
+詳細說明見 Wiki：[輸入方式與組字規則](https://koukeneko.github.io/Project-Key/wiki/input-methods.html)、[設定、隱私與本機資料](https://koukeneko.github.io/Project-Key/wiki/settings-and-privacy.html)。
 
 ## 常用按鍵
 
@@ -51,4 +51,4 @@
 | | `Shift+Space` | 切換全形與半形 |
 | | 右 `Alt`（macOS 右 `⌥`） | 按住錄音、放開辨識；連按兩下免持錄音（須開啟語音輸入並下載模型） |
 
-完整按鍵表（含 iOS、滑鼠與朗讀程式操作）見 Wiki：[完整按鍵表](https://github.com/KoukeNeko/Project-Key/wiki/Keybindings)。
+完整按鍵表（含 iOS、滑鼠與朗讀程式操作）見 Wiki：[完整按鍵表](https://koukeneko.github.io/Project-Key/wiki/keybindings.html)。

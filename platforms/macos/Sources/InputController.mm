@@ -48,6 +48,7 @@ using ProjectKey::Key;
 - (BOOL)dictate:(ProjectKey::DictationStep)step;
 - (BOOL)willInterceptTabWithShift:(BOOL)shift;
 - (BOOL)handleInterceptedTabWithShift:(BOOL)shift;
+- (BOOL)syncCapsLockUnlessComposing;
 - (void)toggleOnScreenKeyboard:(id)sender;
 - (void)handleOnScreenKeyboardTap:(const ProjectKey::OskTapResult &)tap;
 @end
@@ -423,6 +424,7 @@ bool SetCapsLock(bool on) {
 }
 
 bool gCapsLockShowsMode = false;  // the lock was last set to the mode, on for 英: a change that leaves it so is that echo
+bool gCapsLockStale = false;      // the mode was shown and the lock not yet set to it
 
 os_log_t TabLog() {
   static os_log_t log = os_log_create("org.projectkey.inputmethod.ProjectKey", "tab");
@@ -768,7 +770,7 @@ ProjectKey::Environment &SharedEnvironment() {
 // run without a bundle, leave the keyboard alone.
 void SyncCapsLock(bool leaving) {
   const ProjectKey::Environment &env = SharedEnvironment();
-  gCapsLockShowsMode = false;
+  gCapsLockShowsMode = gCapsLockStale = false;
   if (!NSBundle.mainBundle.bundleIdentifier || !ProjectKey::SwitchesMode(*env.settings, ProjectKey::Setting::kCapsLockToggle)) return;
   gCapsLockShowsMode = SetCapsLock(!leaving && ProjectKey::EnglishModeActive(env)) && !leaving;
 }
@@ -1109,7 +1111,10 @@ class ClientAdapter : public ProjectKey::Client {
 
   void showIndicator(const std::string &label) override {
     [PKModeIndicator.shared show:String(label) below:lineRect()];
-    SyncCapsLock(/*leaving=*/false);
+    // After the current action: Tab may be about to make a composition in this mode.
+    gCapsLockStale = true;
+    __weak PKInputController *owner = controller_;
+    dispatch_async(dispatch_get_main_queue(), ^{ [owner syncCapsLockUnlessComposing]; });
   }
 
   void showDictation(const ProjectKey::DictationView &view) override {
@@ -1802,12 +1807,26 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
   return _controller->scrollCandidates(static_cast<int>(rows));
 }
 
+// Setting the lock sends the app a Caps Lock key, on which Electron apps end the composition: it waits
+// for the composition's end. NO while it waits.
+- (BOOL)syncCapsLockUnlessComposing {
+  if (!gCapsLockStale) return YES;
+  if (_controller->isComposing()) {
+    gCapsLockShowsMode = false;  // a press now is the user's
+    return NO;
+  }
+  SyncCapsLock(/*leaving=*/false);
+  return YES;
+}
+
 // Runs a controller action guarded against both Objective-C and C++ exceptions. On failure, resets
 // transient controller state and returns NO so keystrokes still fall through to the client app.
 - (BOOL)runProtected:(const char *)action block:(BOOL (^)(void))block {
   @try {
     try {
-      return block();
+      BOOL handled = block();
+      [self syncCapsLockUnlessComposing];
+      return handled;
     } catch (const std::exception &error) {
       NSLog(@"Project Key: %s failed: %s", action, error.what());
     } catch (...) {

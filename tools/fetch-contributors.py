@@ -109,7 +109,8 @@ def generate(output: Path) -> None:
          "name": p.get("profileName") or p["login"]}
         for p in sidebar["contributors"]
     ]
-    if not contributors or len(contributors) != sidebar["contributorCount"]:
+    # The count can leave out a listed bot; only a shorter list means people are missing.
+    if not contributors or len(contributors) < sidebar["contributorCount"]:
         raise ValueError("incomplete GitHub sidebar")
     people: list[tuple[dict, str]] = [(p, "code") for p in contributors]
     credits = release_credits()

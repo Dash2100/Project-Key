@@ -42,7 +42,7 @@ curl -fsSL https://github.com/KoukeNeko/Project-Key/releases/latest/download/ins
 
 \* 0.12.2 起；更早的版本須自原始碼建置。sway、Hyprland、niri 等其他 Wayland 合成器與 X11 視窗管理員亦可使用，尚未逐一測試。
 
-Arch Linux 亦可下載[最新發行版](https://github.com/KoukeNeko/Project-Key/releases/latest)的 `.pkg.tar.zst`，openSUSE Leap 16.0 亦可下載其中的 `opensuse` `.rpm` 與 `fcitx5-projectkey-data` `.rpm`，以 `sudo zypper install --allow-unsigned-rpm --recommends` 一併安裝；此方式不設定輸入法框架，須另於 `~/.i18n` 加入 `export INPUT_METHOD=fcitx5`，GNOME 另加 `export GTK_IM_MODULE=fcitx`、`export QT_IM_MODULE=fcitx`、`export XMODIFIERS=@im=fcitx`，並在 `~/.config/fcitx5/config` 加入 `[Behavior/DisabledAddons]` 與 `0=ibusfrontend`（Leap 16.0 的 GNOME Shell 經 IBus 收到組字即當掉），再重新登入。手動設定 apt、dnf 或 Homebrew 請參閱 [Linux 進階安裝](https://github.com/KoukeNeko/Project-Key/wiki/Linux-Desktop-Guide)。
+Arch Linux 亦可下載[最新發行版](https://github.com/KoukeNeko/Project-Key/releases/latest)的 `.pkg.tar.zst`，openSUSE Leap 16.0 亦可下載其中的 `opensuse` `.rpm` 與 `fcitx5-projectkey-data` `.rpm`，以 `sudo zypper install --allow-unsigned-rpm --recommends` 一併安裝；此方式不設定輸入法框架，須另於 `~/.i18n` 加入 `export INPUT_METHOD=fcitx5`，GNOME 另加 `export GTK_IM_MODULE=fcitx`、`export QT_IM_MODULE=fcitx`、`export XMODIFIERS=@im=fcitx`，並在 `~/.config/fcitx5/config` 加入 `[Behavior/DisabledAddons]` 與 `0=ibusfrontend`（Leap 16.0 的 GNOME Shell 經 IBus 收到組字即當掉），再重新登入。手動設定 apt、dnf 或 Homebrew 請參閱 [Linux 進階安裝](https://koukeneko.github.io/Project-Key/wiki/linux-desktop-guide.html)。
 
 #### Gentoo（Portage）
 
@@ -94,10 +94,10 @@ tests/corpus/       評測語料
 distribution/       發行說明
 ```
 
-更多技術細節請見 **[Project Key Wiki](https://github.com/KoukeNeko/Project-Key/wiki)**：
-- [輸入方式與組字規則](https://github.com/KoukeNeko/Project-Key/wiki/Input-Methods)
-- [完整按鍵表](https://github.com/KoukeNeko/Project-Key/wiki/Keybindings)
-- [設定、隱私與本機資料](https://github.com/KoukeNeko/Project-Key/wiki/Settings-and-Privacy)
-- [架構與上下文模型](https://github.com/KoukeNeko/Project-Key/wiki/Architecture-and-Models)
-- [Linux 桌面整合與進階安裝](https://github.com/KoukeNeko/Project-Key/wiki/Linux-Desktop-Guide)
-- [macOS 與 Windows 平台細節](https://github.com/KoukeNeko/Project-Key/wiki/Windows-and-macOS-Notes)
+更多技術細節請見 **[Project Key Wiki](https://koukeneko.github.io/Project-Key/wiki/)**：
+- [輸入方式與組字規則](https://koukeneko.github.io/Project-Key/wiki/input-methods.html)
+- [完整按鍵表](https://koukeneko.github.io/Project-Key/wiki/keybindings.html)
+- [設定、隱私與本機資料](https://koukeneko.github.io/Project-Key/wiki/settings-and-privacy.html)
+- [架構與上下文模型](https://koukeneko.github.io/Project-Key/wiki/engine.html)
+- [Linux 桌面整合與進階安裝](https://koukeneko.github.io/Project-Key/wiki/linux-desktop-guide.html)
+- [macOS 與 Windows 平台細節](https://koukeneko.github.io/Project-Key/wiki/platforms.html)
