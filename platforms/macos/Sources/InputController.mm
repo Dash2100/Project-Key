@@ -899,7 +899,7 @@ class ClientAdapter : public ProjectKey::Client {
     tracker_ = {};
     markedText_ = nil;
     markedLength_ = 0;
-    lastLine_ = NSZeroRect;
+    lastLine_ = sampledLine_ = NSZeroRect;
     previousCharacter_ = 0;
     panelCaret_ = 0;
     deferredPanel_.reset();
@@ -1021,7 +1021,7 @@ class ClientAdapter : public ProjectKey::Client {
     } else {
       line = waitForLayout ? NSZeroRect : lineRect(&textSize);
     }
-    confirmLayout_ = waitForLayout || placeholder;
+    confirmLayout_ = waitForLayout || placeholder || choosing;
     // Electron/Qt apps (e.g. LINE) may finish laying out the marked text only after keyDown returns.
     // Coalesce rapid edits and never move another client's shared windows.
     NSUInteger revision = ++revision_;
@@ -1047,11 +1047,15 @@ class ClientAdapter : public ProjectKey::Client {
       NSRect sample = queryLineRect(nullptr, true);
       if (revision != revision_ || controller_ != gFocused) return;
       lastLine_ = previous;
-      if (deferredPanel_ || !NSEqualRects(sample, previous)) {
+      // A repeating key cancels the second check, so a sample the last key also got confirms the move.
+      const bool repeated = NSEqualRects(sample, sampledLine_);
+      sampledLine_ = sample;
+      if (!deferredPanel_ && NSEqualRects(sample, previous)) return;
+      if (deferredPanel_ || !repeated) {
         deferredRetried_ = true;
         scheduleAnchorRefresh(revision);
+        return;
       }
-      return;
     }
     if (deferredPanel_) {
       CGFloat textSize = 0;
@@ -1313,6 +1317,7 @@ class ClientAdapter : public ProjectKey::Client {
   NSString *markedText_ = nil;
   NSUInteger markedLength_ = 0;
   NSRect lastLine_ = NSZeroRect;
+  NSRect sampledLine_ = NSZeroRect;  // the last first check after a key, not yet confirmed
   NSUInteger previousCharacter_ = 0;
   NSUInteger panelCaret_ = 0;
   std::optional<ProjectKey::PanelContent> deferredPanel_;

@@ -1157,6 +1157,14 @@ int main() {
       asyncRect = NSMakeRect(4, -20, 0, 20);
       assert([controller handleEvent:Key(@"", kVK_DownArrow) client:client]);
       assert(NSEqualRects(PKCandidatePanel.shared.anchorRect, settled));
+      // Nor does one that lasts until the first check after the key.
+      asyncRect = settled;
+      __block int queries = 0;
+      client.lineRectForIndex = ^NSRect(NSUInteger) { return queries++ ? settled : NSMakeRect(4, -20, 0, 20); };
+      assert([controller handleEvent:Key(@"", kVK_DownArrow) client:client]);
+      [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.25]];
+      assert(queries && NSEqualRects(PKCandidatePanel.shared.anchorRect, settled));
+      client.lineRectForIndex = ^NSRect(NSUInteger) { return asyncRect; };
       asyncRect = NSMakeRect(620, 460, 0, 20);
       for (int press = 0; press < 10 && !NSEqualRects(PKCandidatePanel.shared.anchorRect, asyncRect); ++press) {
         assert([controller handleEvent:Key(@"", kVK_DownArrow) client:client]);
