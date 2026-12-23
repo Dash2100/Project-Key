@@ -174,13 +174,12 @@ fire_and_forget DownloadRelease(std::shared_ptr<ReleasesRow> row, std::string da
 // Removes every release of it and has the server let go of it, then offers the newest again.
 fire_and_forget RemoveAddOn(std::shared_ptr<ReleasesRow> row) {
   ContentDialog dialog;
-  dialog.XamlRoot(row->slot.XamlRoot());
   dialog.Title(box_value(Tr(row->addOn->removeTitle)));
   dialog.Content(box_value(Tr(row->addOn->removeBody)));
   dialog.PrimaryButtonText(Tr("移除"));
   dialog.CloseButtonText(Tr("取消"));
   dialog.DefaultButton(ContentDialogButton::Close);
-  if (co_await dialog.ShowAsync() != ContentDialogResult::Primary) co_return;
+  if (co_await ShowDialog(dialog, row->slot) != ContentDialogResult::Primary) co_return;
   apartment_context ui;
   bool removed = false;
   file_handle lease;

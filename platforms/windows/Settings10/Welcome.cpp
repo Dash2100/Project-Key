@@ -523,6 +523,7 @@ class WelcomeWindow : public XamlWindow {
       Refresh();
     });
     Find<TextBox>(L"Try").TextChanged([this](auto&&, auto&&) { Refresh(); });
+    TypeNatively(Find<TextBox>(L"Try"));
     Find<HyperlinkButton>(L"Settings1").Click([](auto&&, auto&&) { OpenSettings(); });
     Find<HyperlinkButton>(L"Settings").Click([](auto&&, auto&&) { OpenSettings(); });
     Find<Button>(L"Done").Click([this](auto&&, auto&&) { Close(); });
@@ -858,7 +859,11 @@ bool ShouldShowWhatsNewAuto() {
   return VersionNewer(cur, seen);
 }
 
-void OpenWelcome() { (new WelcomeWindow)->Show(); }
-void OpenWhatsNew() { (new WhatsNewWindow)->Show(); }
+void OpenWelcome() {
+  if (!XamlWindow::OpenElsewhere(L" --welcome-force")) (new WelcomeWindow)->Show();
+}
+void OpenWhatsNew() {
+  if (!XamlWindow::OpenElsewhere(L" --whats-new")) (new WhatsNewWindow)->Show();
+}
 
 }  // namespace ProjectKey::Settings10

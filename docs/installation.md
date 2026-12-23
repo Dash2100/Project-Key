@@ -12,7 +12,7 @@
 brew install --cask koukeneko/tap/project-key
 ```
 
-### Windows 10 1903 以上（x64 或 ARM64）
+### Windows 10 1809 以上（x64 或 ARM64）
 
 執行[最新發行版](https://github.com/KoukeNeko/Project-Key/releases/latest)的 `ProjectKey-<版本>-windows-x64-setup.exe`（ARM64 電腦用 `arm64` 版），或以 Scoop 安裝：
 
@@ -75,7 +75,7 @@ iOS 版尚無可用版本。[原始碼建置說明](../platforms/ios/README.md)�
 | 平台 | 系統需求 | 建置指令 | 需要工具 |
 |---|---|---|---|
 | **macOS** | macOS 13+（Apple 晶片） | `platforms/macos/build.sh`，再 `platforms/macos/install.sh` | Xcode / Command Line Tools、CMake |
-| **Windows** | Windows 10 1903 以上（x64 / ARM64） | `platforms\windows\build.ps1`，再 `platforms\windows\install.ps1` | Visual Studio 2026、.NET 10 SDK、uv |
+| **Windows** | Windows 10 1809 以上（x64 / ARM64） | `platforms\windows\build.ps1`，再 `platforms\windows\install.ps1` | Visual Studio 2026、.NET 10 SDK、uv |
 | **Linux** | Fcitx5（見上方表格） | `platforms/linux/build.sh`，再 `sudo cmake --install platforms/linux/build` | CMake、Ninja、Fcitx5／Qt／GTK 開發檔 |
 | **iOS（開發中）** | iOS 17+（大千與拼音） | `platforms/ios/build.sh` | Xcode、XcodeGen |
 
