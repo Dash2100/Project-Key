@@ -152,13 +152,15 @@ void Controller::makeComposer() {
   japanese_ = japanese;
   dropMandarin();
   if (japanese_) {  // its lexicon's words by themselves: the other models are Mandarin's, but for the user
-    // model, whose kana readings never meet Zhuyin's.
+    // model and choices, whose kana readings never meet Zhuyin's.
     // On the layout's keys, which trackZhuyin keeps for Tab to make 中 of.
+    if (env_.userModel && !env_.japaneseUserModel) env_.japaneseUserModel = NewUserModel();
     composer_ = std::make_unique<JapaneseComposer>(env_.japanese, env_.lm, env_.japaneseBigram,
-                                                   spec_.rememberChoices && personal_ ? env_.userModel : nullptr,
+                                                   spec_.rememberChoices && personal_ ? env_.japaneseUserModel : nullptr,
                                                    japanese_, KeyboardLayout(spec_.keyboardLayout));
     japaneseComposer()->setTraditional(spec_.japaneseTraditional);
     if (env_.japaneseSentences) composer_->setSentenceModel(env_.japaneseSentences);
+    if (spec_.rememberChoices && personal_) composer_->setUserChoices(env_.userChoices);
     return;
   }
   composer_ = makeMandarin();

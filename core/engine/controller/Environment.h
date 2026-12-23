@@ -69,6 +69,8 @@ struct Environment {
   std::shared_ptr<const SentenceModel> sentences;  // reranks whole sentences (Composer::setSentenceModel)
   unsigned models = 0;  // counts UseNewestModels loads; controllers make a new composer when it changes
   std::shared_ptr<McBopomofo::UserOverrideModel> userModel;  // replaced by value to clear it
+  // 日's, made beside userModel: forgetting a pick clears it whole, which Zhuyin's must outlive.
+  std::shared_ptr<McBopomofo::UserOverrideModel> japaneseUserModel;
   // What the user typed, learned while choices are remembered (Setting::kRememberChoices) and
   // saved to personalPath after a commit, at most every kPersonalSaveSeconds and when a controller
   // deactivates; with an empty path it lives in memory only.
@@ -275,6 +277,8 @@ inline std::string ModeLabel(const Environment& env) {
 
 // Forgets what the user chose and typed, in memory and in the saved file.
 void ClearChoices(Environment& env);
+// Empties the short-term models beside choices.txt, which may hold a choice deleted from it.
+void ClearRecentChoices(Environment& env);
 // Forgets only romanized/pinyin selection memory without affecting Zhuyin's.
 void ClearPinyinChoices(Environment& env);
 // pinyin-choices.txt, beside Environment::userChoicesPath.

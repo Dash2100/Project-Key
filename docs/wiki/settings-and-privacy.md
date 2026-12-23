@@ -210,7 +210,7 @@ macOS 與 Windows 可用環境變數 `PROJECTKEY_DATA_DIR` 指定其他資料夾
 |---|---|---|
 | `phrases.txt`、`exclude-phrases.txt` | 中文自訂詞、排除詞 | 是 |
 | `japanese-phrases.txt`、`japanese-exclude-phrases.txt` | 日文自訂詞、排除詞 | 是 |
-| `choices.txt`、`pinyin-choices.txt` | 注音與拼音的選字紀錄 | 是 |
+| `choices.txt`、`pinyin-choices.txt` | 注音與日文、拼音的選字紀錄 | 是 |
 | `personal.txt` | 三字片段的次數 | 是 |
 | `typing-stats.txt` | 打字統計 | 是 |
 | `models/` | 下載的選字模型。macOS 只會留下舊版的資料夾，不再載入 | 否 |
