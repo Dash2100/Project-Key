@@ -668,6 +668,7 @@ public sealed partial class MainWindow : Window {
     MicrophoneChoice.Items.Add(system);
     foreach (string name in names) MicrophoneChoice.Items.Add(name);
     AddOptions(MicrophoneCard, names.Prepend("跟隨系統"));
+    ShowFound();
     MicrophoneChoice.SelectedIndex = names.IndexOf(saved) + 1;  // 跟隨系統 when nothing is saved
     MicrophoneChoice.SelectionChanged += (_, _) => {
       if (restoring || MicrophoneChoice.SelectedIndex < 0) return;
@@ -722,7 +723,7 @@ public sealed partial class MainWindow : Window {
           else if (child is TextBlock heading) group = heading.Text;
           else if (child is SettingsCard { Header: string title } card && card != Update) {
             settings.Add(new Setting(title, item, card, [title, (string)item.Content, group, card.Description as string ?? ""]));
-            if (card.Content is ComboBox box) AddOptions(card, box.Items.Select(option => (option as ComboBoxItem)?.Content as string ?? ""));
+            if (card.Content is ComboBox box) AddOptions(card, box.Items.Select(option => (option is ComboBoxItem entry ? entry.Content : option) as string ?? ""));
           }
         }
       }
@@ -764,6 +765,7 @@ public sealed partial class MainWindow : Window {
   }
 
   private void OpenSetting(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args) {
+    if (args.ChosenSuggestion == null) ShowFound();
     var found = args.ChosenSuggestion as Found ?? (sender.ItemsSource as List<Found>)?.FirstOrDefault();
     if (found?.Setting is not { } setting) return;
     sender.IsSuggestionListOpen = false;

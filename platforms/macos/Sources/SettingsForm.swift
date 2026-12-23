@@ -943,6 +943,7 @@ struct SettingsForm: View {
     }
     .task {
       if blackBear.supported {
+        microphones.refresh()  // for the search, before their page shows
         await blackBear.check()
         await qwen.check()
       }

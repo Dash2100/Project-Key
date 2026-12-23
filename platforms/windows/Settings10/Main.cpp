@@ -971,6 +971,7 @@ fire_and_forget SettingsWindow::ListMicrophones(ComboBox picker, Card card) {
     picker.Items().Append(box_value(hstring(name)));
     AddOptions(card, {to_string(name)});
   }
+  if (search_) ShowFound();  // not while the window is still being built
   // 跟隨系統 when nothing is saved; a saved one is listed.
   picker.SelectedIndex(saved.empty() ? 0 : static_cast<int>(std::find(names.begin(), names.end(), saved) - names.begin()) + 1);
   Localize([this, system, picker] {
