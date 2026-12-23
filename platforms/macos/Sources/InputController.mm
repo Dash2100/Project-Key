@@ -1048,7 +1048,7 @@ class ClientAdapter : public ProjectKey::Client {
       if (revision != revision_ || controller_ != gFocused) return;
       lastLine_ = previous;
       // A repeating key cancels the second check, so a sample the last key also got confirms the move.
-      const bool repeated = NSEqualRects(sample, sampledLine_);
+      const bool repeated = UsableLineRect(sample) && NSEqualRects(sample, sampledLine_);
       sampledLine_ = sample;
       if (!deferredPanel_ && NSEqualRects(sample, previous)) return;
       if (deferredPanel_ || !repeated) {
@@ -1057,6 +1057,7 @@ class ClientAdapter : public ProjectKey::Client {
         return;
       }
     }
+    sampledLine_ = NSZeroRect;
     if (deferredPanel_) {
       CGFloat textSize = 0;
       NSRect rect = lineRect(&textSize, true);
@@ -1086,6 +1087,7 @@ class ClientAdapter : public ProjectKey::Client {
 
   void hidePanel() override {
     ++revision_;
+    sampledLine_ = NSZeroRect;
     deferredPanel_.reset();
     deferredHint_.reset();
     deferredRetried_ = false;
@@ -1317,7 +1319,7 @@ class ClientAdapter : public ProjectKey::Client {
   NSString *markedText_ = nil;
   NSUInteger markedLength_ = 0;
   NSRect lastLine_ = NSZeroRect;
-  NSRect sampledLine_ = NSZeroRect;  // the last first check after a key, not yet confirmed
+  NSRect sampledLine_ = NSZeroRect;  // the first check after a key, until the second one
   NSUInteger previousCharacter_ = 0;
   NSUInteger panelCaret_ = 0;
   std::optional<ProjectKey::PanelContent> deferredPanel_;
