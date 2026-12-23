@@ -88,6 +88,8 @@ cp ../../core/data/english-words.txt ../../core/data/SCOWL-LICENSE.txt "$APP/Con
 cp ../../core/data/TSCharacters.txt ../../core/data/OPENCC-LICENSE.txt "$APP/Contents/Resources/"  # OpenCC's table for 簡體中文, and its license
 if [ -d ../../core/data/contributors ]; then
   cp -R ../../core/data/contributors "$APP/Contents/Resources/"
+else
+  echo "no core/data/contributors: building without the contributor list (run tools/fetch-contributors.py)"
 fi
 cp -R ../../core/data/mixed-words "$APP/Contents/Resources/"  # Taiwan mixed words & official casing
 cp ../../core/data/changelog.json "$APP/Contents/Resources/"  # Traditional Chinese changelog
