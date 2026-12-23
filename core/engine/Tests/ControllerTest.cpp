@@ -914,6 +914,28 @@ int main(int argc, char** argv) {
     input.handleKey(back);
     input.reset();
     assert(Contains(TypingStats(file.string()).report(), "Backspace  1"));
+    {
+      // 一併刪除資料 before the first save (#200): there is no file to miss, yet the counts go too.
+      fs::remove(file);
+      prefs.set(Setting::kSwitchLife, 0);
+      Environment cleared;  // its own: ClearChoices empties the learning the copies of env share
+      cleared.lm = env.lm;
+      cleared.settings = &prefs;
+      cleared.userPhrasesPath = local.userPhrasesPath;
+      Controller typing(cleared, app);
+      typing.handleKey(back);
+      typing.handleKey(back);
+      assert(cleared.typingStats && !fs::exists(file));
+      ClearChoices(cleared);
+      typing.handleKey(back);
+      typing.deactivate();
+      assert(Contains(TypingStats(file.string()).report(), "Backspace  1"));
+      // Clearing only the choices leaves the file, and the counts not yet in it.
+      typing.handleKey(back);
+      ClearChoices(cleared);
+      typing.deactivate();
+      assert(Contains(TypingStats(file.string()).report(), "Backspace  2"));
+    }
     TypingStats counts((dir / "daily").string());
     for (int i = 1; i <= 8; ++i) {
       assert(counts.press(30, 0, 20260100 + i).empty());

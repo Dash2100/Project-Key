@@ -16,6 +16,7 @@
 
 #include "common/FileReads.h"
 #include "common/PhraseFile.h"
+#include "common/TypingStats.h"
 #include "controller/LearningStore.h"
 #include "model/EnglishWords.h"
 #include "model/Models.h"
@@ -52,6 +53,8 @@ void ClearPinyinChoices(Environment& env) {
 
 void ClearChoices(Environment& env) {
   env.refines->cancelAndWait();
+  // All data was deleted, with counts not saved yet. When only the choices are cleared the file stays, and so do the counts.
+  if (env.typingStats && env.typingStats->missing()) env.typingStats.reset();
   if (env.userModel) *env.userModel = *NewUserModel();
   if (env.userChoices) {
     env.userChoices->clear();
