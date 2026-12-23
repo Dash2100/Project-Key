@@ -2724,6 +2724,14 @@ int main(int argc, char** argv) {
       Type(input, "kanji");
       assert(app.marked == first);
       EscapeAll(input, app);
+      // Turned on with the candidates already open, it still keeps nothing of that composition.
+      Type(input, "kanji ");
+      prefs.set(Setting::kJapanesePrivate, 1);
+      assert(input.handleKey(Press("2")) && app.marked == picked && input.handleKey(Special(ProjectKey::Key::kReturn)));
+      prefs.set(Setting::kJapanesePrivate, 0);
+      Type(input, "kanji");
+      assert(app.marked == first);
+      EscapeAll(input, app);
     }
     // F6 to F10 turn the whole composition into hiragana, katakana, half-width katakana, or the letters
     // typed, full- and half-width; Return sends that, Escape goes back to the words.

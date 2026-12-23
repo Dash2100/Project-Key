@@ -111,7 +111,6 @@ void Controller::setPersonalEnabled(bool enabled) {
     bool active = personal_ && !privateJapanese() && env_.settings->flag(Setting::kRememberChoices);
     auto choices = romanized() ? env_.pinyinUserChoices : env_.userChoices;
     composer_->setUserChoices(active ? choices : nullptr);
-    if (auto* kana = japaneseComposer()) kana->setLearning(active);
     if (composer_->isEmpty()) {
       composer_.reset();
       makeComposer();

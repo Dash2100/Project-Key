@@ -927,6 +927,10 @@ void Controller::pick(int index, bool moveOn) {
     if (std::string reading = japanese_ ? composer_->readingOf(*segment, candidates_[index]) : ""; !reading.empty()) {
       pickedLength = IComposer::SyllableCount(reading);
     }
+    // Asked at the pick: the settings can change while the composition is open.
+    if (auto* kana = japaneseComposer()) {
+      kana->setLearning(personal_ && !privateJapanese() && env_.settings->flag(Setting::kRememberChoices));
+    }
     composer_->choose(*segment, candidates_[index], choosesFromEnd(segment->start));
     if (activeChoices && activeChoices->version() != beforeVer) {
       if (romanized()) env_.pinyinUserChoicesDirty = true;
