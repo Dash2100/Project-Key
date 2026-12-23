@@ -15,7 +15,7 @@
 | Windows 10 | `AddCard` 建立設定時一併登記 |
 | macOS | SwiftUI 無法走訪未顯示的頁面，由 `tools/settings-search.py` 從 `SettingsForm.swift` 產生 |
 
-前四者新增設定時不需另外處理。macOS 的標題要用 `SettingTitle`，再執行 `python3 tools/settings-search.py`，CI 會以 `--check` 檢查。
+前四者新增設定時會自動列入。下拉選單以外的控制項（如色票），或之後才填入的選項，要另外登記：GTK 用 `search-options`，Qt 用 `searchOptions`，兩個 Windows 視窗用 `AddOptions`。macOS 的標題要用 `SettingTitle`，再執行 `python3 tools/settings-search.py`，CI 會以 `--check` 檢查。
 
 ## 比對
 
