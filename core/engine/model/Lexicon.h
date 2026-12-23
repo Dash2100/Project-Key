@@ -19,7 +19,7 @@
 #include "model/FlatLexicon.h"
 #include "model/JapaneseNames.h"
 #include "ParselessPhraseDB.h"
-#include "engines/pinyin/Reading.h"
+#include "model/Reading.h"
 
 namespace ProjectKey {
 

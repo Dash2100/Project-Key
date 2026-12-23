@@ -908,9 +908,9 @@ struct SettingsForm: View {
                   } icon: {
                     page.icon
                   }
-                  .tag(page as Page?)
                 }
               }
+              .tag(page as Page?)
             }
           }
         } else {
@@ -1026,683 +1026,719 @@ struct SettingsForm: View {
 
   @ViewBuilder private func pageContent(_ selected: Page) -> some View {
     switch selected {
-    case .inputs:
-      Section(ui("中文鍵盤")) {
-        keyboard("繁體中文", enabled: $traditional, layout: $keyboardLayout, locked: onlyTraditional)
-        keyboard("簡體中文", enabled: $simplified, layout: $simplifiedKeyboardLayout, locked: onlySimplified, inherit: true)
-          .help(ui("與繁體中文都開啟時預設輸出簡體，可用選單或快捷鍵切回繁體"))
+    case .inputs: inputsPage
+    case .english: englishPage
+    case .japanese: japanesePage
+    case .mode: modePage
+    case .voice: voicePage
+    case .window: windowPage
+    case .choose: choosePage
+    case .words: wordsPage
+    case .stats: statsPage
+    case .general: generalPage
+    case .updates: updatesPage
+    case .about: aboutPage
+    }
+  }
+
+  @ViewBuilder private var inputsPage: some View {
+    Section(ui("中文鍵盤")) {
+      keyboard("繁體中文", enabled: $traditional, layout: $keyboardLayout, locked: onlyTraditional)
+      keyboard("簡體中文", enabled: $simplified, layout: $simplifiedKeyboardLayout, locked: onlySimplified, inherit: true)
+        .help(ui("與繁體中文都開啟時預設輸出簡體，可用選單或快捷鍵切回繁體"))
+    }
+    ViewThatFits(in: .horizontal) {
+      HStack(alignment: .top, spacing: 16) {
+        zhuyinOptions.frame(minWidth: 280)
+        pinyinOptions.frame(minWidth: 280)
       }
-      ViewThatFits(in: .horizontal) {
-        HStack(alignment: .top, spacing: 16) {
-          zhuyinOptions.frame(minWidth: 280)
-          pinyinOptions.frame(minWidth: 280)
-        }
-        VStack(spacing: 16) {
-          zhuyinOptions
-          pinyinOptions
+      VStack(spacing: 16) {
+        zhuyinOptions
+        pinyinOptions
+      }
+    }
+    Section(ui("中文共用")) {
+      Toggle(isOn: $abbreviated) {
+        SettingTitle("簡拼", color: sentenceLabel)
+        Text(ui("ㄨㄇ 成「我們」"))
+      }
+      .disabled(!chineseSentence)
+      Toggle(isOn: $fuzzySounds) {
+        SettingTitle("近似音")
+        Text(ui("ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出"))
+      }
+      .disabled(!chinese)
+      Toggle(isOn: $mixedInput) {
+        SettingTitle("中英混打", color: sentenceLabel)
+        Text(ui("中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub"))
+      }
+      .disabled(!chineseSentence)
+      Toggle(isOn: $cjkSpacing) { SettingTitle("中英間加空格") }
+      .disabled(!chinese)
+    }
+  }
+
+  @ViewBuilder private var englishPage: some View {
+    Section(ui("英文")) {
+      Toggle(isOn: $englishMode) {
+        SettingTitle("啟用")
+        Text(ui("關閉後，切換語言時會略過英文"))
+      }
+      if englishMode {
+        Toggle(isOn: $capsLockToggle) {
+          SettingTitle("⇪ 切換英文", color: englishLabel)
+          Text(ui("切換英文與上次使用的語言。關閉 ⇧ 切換時可輪流切換所有語言"))
         }
       }
-      Section(ui("中文共用")) {
-        Toggle(isOn: $abbreviated) {
-          SettingTitle("簡拼", color: sentenceLabel)
-          Text(ui("ㄨㄇ 成「我們」"))
+      if zhuyinToEnglish || mixedInputActive {
+        Toggle(isOn: $englishPhraseFirst) {
+          SettingTitle("整段英文優先", color: phraseFirstLabel)
+          Text(ui("開頭可當注音時，「up next」列在「next」前"))
         }
-        .disabled(!chineseSentence)
-        Toggle(isOn: $fuzzySounds) {
-          SettingTitle("近似音")
-          Text(ui("ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出"))
-        }
-        .disabled(!chinese)
-        Toggle(isOn: $mixedInput) {
-          SettingTitle("中英混打", color: sentenceLabel)
-          Text(ui("中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub"))
-        }
-        .disabled(!chineseSentence)
-        Toggle(isOn: $cjkSpacing) { SettingTitle("中英間加空格") }
-        .disabled(!chinese)
       }
-    case .english:
-      Section(ui("英文")) {
-        Toggle(isOn: $englishMode) {
-          SettingTitle("啟用")
-          Text(ui("關閉後，切換語言時會略過英文"))
+    }
+  }
+
+  @ViewBuilder private var japanesePage: some View {
+    Section(ui("日文")) {
+      Picker(selection: Binding(get: { japanese }, set: { if $0 != 0 || chinese { japanese = $0 } })) {
+        Text(ui("關閉")).tag(0)
+        Text(ui("羅馬字（shi：し）")).tag(1)
+        Text(ui("注音（ㄒㄧ：し）")).tag(2)
+        Text(ui("JIS かな（d：し）")).tag(3)
+      } label: {
+        SettingTitle("日文輸入（Beta）")
+        Text(ui("多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 ⇥ 轉換"))
+      }
+      if japaneseOn {
+        Toggle(isOn: $japanesePrivate) { SettingTitle("日文隱私模式") }
+        Toggle(isOn: $japaneseTraditional) {
+          SettingTitle("日文傳統變換")
+          Text(ui("先顯示假名，按空白鍵才轉換漢字"))
         }
-        if englishMode {
-          Toggle(isOn: $capsLockToggle) {
-            SettingTitle("⇪ 切換英文", color: englishLabel)
-            Text(ui("切換英文與上次使用的語言。關閉 ⇧ 切換時可輪流切換所有語言"))
+      }
+    }
+  }
+
+  @ViewBuilder private var modePage: some View {
+    Section(ui("切換語言")) {
+      Toggle(isOn: $shiftToggle) {
+        SettingTitle("單按 ⇧ 切換語言", color: shiftLabel)
+        Text(ui("單按回到上次使用的語言，連按可輪流切換已啟用的語言"))
+      }
+      .disabled(!canShift)
+      Picker(selection: $shiftSide, label: SettingTitle("切換語言的 ⇧")) {
+        Text(ui("左右皆可")).tag(0)
+        Text(ui("左 ⇧")).tag(1)
+        Text(ui("右 ⇧")).tag(2)
+      }
+      .disabled(!canShift || !shiftToggle)
+    }
+    Section(ui("繁簡切換")) {
+      Toggle(isOn: $simplifiedToggle) {
+        SettingTitle("快捷鍵切換繁簡", color: scriptSwitchLabel)
+        Text(ui("繁體中文與簡體中文都啟用時可用"))
+      }
+      .disabled(!canSwitchScript)
+      HotkeyRecorderRow(id: "simplified", title: "繁簡切換鍵", keyCode: $simplifiedKeyCode, modifiers: $simplifiedModifiers,
+                        allowLoneModifier: false, activeRecorder: $recordingTarget, labelColor: scriptKeyLabel)
+        .disabled(!canSwitchScript || !simplifiedToggle)
+    }
+    Section(ui("全半形")) {
+      Toggle(isOn: $fullWidthToggle) {
+        SettingTitle("⇧ Space 切換全形")
+        Text(ui("全形時英數與符號打成全形"))
+      }
+    }
+    Section(ui("標點符號")) {
+      Picker(selection: $controlPunctuation) {
+        Text("⇧").tag(0)
+        Text("⌃").tag(1)
+      } label: {
+        SettingTitle("標點組合鍵")
+        Text(ui("中文模式下搭配標點鍵輸入全形標點；選 ⌃ 時，⇧ 加標點鍵輸入半形"))
+      }
+      Toggle(isOn: $halfWidthPunctuation) { SettingTitle("半形標點") }
+      .disabled(!chinese)
+      Toggle(isOn: $backslashKey) { SettingTitle("\\ 鍵輸入反斜線") }
+      .disabled(!chinese)
+    }
+    Section(ui("表情符號")) {
+      Toggle(isOn: $emojiList) {
+        SettingTitle("表情符號表")
+        if emojiKeyCode == Int(kVK_ANSI_Grave) &&
+           (NSEvent.ModifierFlags(rawValue: UInt(emojiModifiers)).intersection(hotkeyModifierMask) == .shift) {
+          Text(ui("按 ~ 開啟；關閉時直接打出～"))
+        } else {
+          Text(ui("按 %s 開啟；~ 直接打出～").replacingOccurrences(of: "%s", with: formatHotkey(keyCode: emojiKeyCode, modifiers: emojiModifiers)))
+        }
+      }
+      HotkeyRecorderRow(id: "emoji", title: "表情符號表鍵", keyCode: $emojiKeyCode, modifiers: $emojiModifiers,
+                        allowLoneModifier: false, activeRecorder: $recordingTarget)
+        .disabled(!emojiList)
+    }
+    Section(ui("跨語言轉換（⇥）")) {
+      Toggle(isOn: $englishToZhuyin) {
+        SettingTitle("英文轉中文或日文", color: englishLabel)
+        Text(ui("用英文輸入 ji3，按 ⇥ 成「我」，開日文時 kitte 成「切手」"))
+      }
+      .disabled(!englishMode)
+      Toggle(isOn: $zhuyinToEnglish) {
+        SettingTitle("中文或日文轉英文", color: zhuyinToEnglishLabel)
+        Text(ui(mixedInputActive
+          ? "已開啟中英混打，中文模式會直接輸入英文；關閉後可調整此項目"
+          : "中文或日文（羅馬字）模式打的 hello 按 ⇥ 成英文，注音也列入候選"))
+      }
+      .disabled(!canZhuyinToEnglish)
+      Toggle(isOn: $tabSwitchesMode) {
+        SettingTitle("轉換後切換語言", color: tabSwitchLabel)
+      }
+      .disabled(!tabConverts)
+      Toggle(isOn: $tabIntercept) {
+        SettingTitle("防止 Electron 等 App 誤觸 ⇥")
+        Text(ui("在系統層級攔截 ⇥，避免轉換或送出時同時觸發 App 的 Tab 動作；需授予「輔助使用」權限"))
+      }
+      .onChange(of: tabIntercept) { enabled in
+        PKNotifyTabInterceptChanged()
+        if enabled {
+          tabPermissions.refresh()
+          if !tabPermissions.accessibility { tabPermissions.requestAccess() }
+        }
+      }
+      if tabIntercept {
+        LabeledContent {
+          HStack(spacing: 8) {
+            PermissionBadge(granted: tabPermissions.accessibility, known: tabPermissions.known, running: tabPermissions.inputMethodRunning)
+            if !tabPermissions.accessibility {
+              Button(ui("要求權限…")) { tabPermissions.requestAccess() }
+              Button(ui("開啟設定")) { PKOpenAccessibilitySettings() }
+            }
           }
-        }
-        if zhuyinToEnglish || mixedInputActive {
-          Toggle(isOn: $englishPhraseFirst) {
-            SettingTitle("整段英文優先", color: phraseFirstLabel)
-            Text(ui("開頭可當注音時，「up next」列在「next」前"))
-          }
-        }
-      }
-    case .japanese:
-      Section(ui("日文")) {
-        Picker(selection: Binding(get: { japanese }, set: { if $0 != 0 || chinese { japanese = $0 } })) {
-          Text(ui("關閉")).tag(0)
-          Text(ui("羅馬字（shi：し）")).tag(1)
-          Text(ui("注音（ㄒㄧ：し）")).tag(2)
-          Text(ui("JIS かな（d：し）")).tag(3)
         } label: {
-          SettingTitle("日文輸入（Beta）")
-          Text(ui("多一個「あ」模式：打羅馬字、注音或かな成假名與漢字，打錯中、日模式時按 ⇥ 轉換"))
+          SettingTitle("輔助使用權限")
+          Text(ui("僅在有組字或出現 ⇥ 轉換提示時攔截 ⇥，一般按 ⇥ 不受影響"))
         }
-        if japaneseOn {
-          Toggle(isOn: $japanesePrivate) { SettingTitle("日文隱私模式") }
-          Toggle(isOn: $japaneseTraditional) {
-            SettingTitle("日文傳統變換")
-            Text(ui("先顯示假名，按空白鍵才轉換漢字"))
-          }
-        }
-      }
-    case .mode:
-      Section(ui("切換語言")) {
-        Toggle(isOn: $shiftToggle) {
-          SettingTitle("單按 ⇧ 切換語言", color: shiftLabel)
-          Text(ui("單按回到上次使用的語言，連按可輪流切換已啟用的語言"))
-        }
-        .disabled(!canShift)
-        Picker(selection: $shiftSide, label: SettingTitle("切換語言的 ⇧")) {
-          Text(ui("左右皆可")).tag(0)
-          Text(ui("左 ⇧")).tag(1)
-          Text(ui("右 ⇧")).tag(2)
-        }
-        .disabled(!canShift || !shiftToggle)
-      }
-      Section(ui("繁簡切換")) {
-        Toggle(isOn: $simplifiedToggle) {
-          SettingTitle("快捷鍵切換繁簡", color: scriptSwitchLabel)
-          Text(ui("繁體中文與簡體中文都啟用時可用"))
-        }
-        .disabled(!canSwitchScript)
-        HotkeyRecorderRow(id: "simplified", title: "繁簡切換鍵", keyCode: $simplifiedKeyCode, modifiers: $simplifiedModifiers,
-                          allowLoneModifier: false, activeRecorder: $recordingTarget, labelColor: scriptKeyLabel)
-          .disabled(!canSwitchScript || !simplifiedToggle)
-      }
-      Section(ui("全半形")) {
-        Toggle(isOn: $fullWidthToggle) {
-          SettingTitle("⇧ Space 切換全形")
-          Text(ui("全形時英數與符號打成全形"))
-        }
-      }
-      Section(ui("標點符號")) {
-        Picker(selection: $controlPunctuation) {
-          Text("⇧").tag(0)
-          Text("⌃").tag(1)
-        } label: {
-          SettingTitle("標點組合鍵")
-          Text(ui("中文模式下搭配標點鍵輸入全形標點；選 ⌃ 時，⇧ 加標點鍵輸入半形"))
-        }
-        Toggle(isOn: $halfWidthPunctuation) { SettingTitle("半形標點") }
-        .disabled(!chinese)
-        Toggle(isOn: $backslashKey) { SettingTitle("\\ 鍵輸入反斜線") }
-        .disabled(!chinese)
-      }
-      Section(ui("表情符號")) {
-        Toggle(isOn: $emojiList) {
-          SettingTitle("表情符號表")
-          if emojiKeyCode == Int(kVK_ANSI_Grave) &&
-             (NSEvent.ModifierFlags(rawValue: UInt(emojiModifiers)).intersection(hotkeyModifierMask) == .shift) {
-            Text(ui("按 ~ 開啟；關閉時直接打出～"))
-          } else {
-            Text(ui("按 %s 開啟；~ 直接打出～").replacingOccurrences(of: "%s", with: formatHotkey(keyCode: emojiKeyCode, modifiers: emojiModifiers)))
-          }
-        }
-        HotkeyRecorderRow(id: "emoji", title: "表情符號表鍵", keyCode: $emojiKeyCode, modifiers: $emojiModifiers,
-                          allowLoneModifier: false, activeRecorder: $recordingTarget)
-          .disabled(!emojiList)
-      }
-      Section(ui("跨語言轉換（⇥）")) {
-        Toggle(isOn: $englishToZhuyin) {
-          SettingTitle("英文轉中文或日文", color: englishLabel)
-          Text(ui("用英文輸入 ji3，按 ⇥ 成「我」，開日文時 kitte 成「切手」"))
-        }
-        .disabled(!englishMode)
-        Toggle(isOn: $zhuyinToEnglish) {
-          SettingTitle("中文或日文轉英文", color: zhuyinToEnglishLabel)
-          Text(ui(mixedInputActive
-            ? "已開啟中英混打，中文模式會直接輸入英文；關閉後可調整此項目"
-            : "中文或日文（羅馬字）模式打的 hello 按 ⇥ 成英文，注音也列入候選"))
-        }
-        .disabled(!canZhuyinToEnglish)
-        Toggle(isOn: $tabSwitchesMode) {
-          SettingTitle("轉換後切換語言", color: tabSwitchLabel)
-        }
-        .disabled(!tabConverts)
-        Toggle(isOn: $tabIntercept) {
-          SettingTitle("防止 Electron 等 App 誤觸 ⇥")
-          Text(ui("在系統層級攔截 ⇥，避免轉換或送出時同時觸發 App 的 Tab 動作；需授予「輔助使用」權限"))
-        }
-        .onChange(of: tabIntercept) { enabled in
-          PKNotifyTabInterceptChanged()
-          if enabled {
-            tabPermissions.refresh()
-            if !tabPermissions.accessibility { tabPermissions.requestAccess() }
-          }
-        }
-        if tabIntercept {
+        if !tabPermissions.accessibility {
           LabeledContent {
             HStack(spacing: 8) {
-              PermissionBadge(granted: tabPermissions.accessibility, known: tabPermissions.known, running: tabPermissions.inputMethodRunning)
-              if !tabPermissions.accessibility {
-                Button(ui("要求權限…")) { tabPermissions.requestAccess() }
-                Button(ui("開啟設定")) { PKOpenAccessibilitySettings() }
-              }
-            }
-          } label: {
-            SettingTitle("輔助使用權限")
-            Text(ui("僅在有組字或出現 ⇥ 轉換提示時攔截 ⇥，一般按 ⇥ 不受影響"))
-          }
-          if !tabPermissions.accessibility {
-            LabeledContent {
-              HStack(spacing: 8) {
-                if let appURL = PKInputMethodBundleURL() {
-                  DraggableAppChip(url: appURL).fixedSize()
-                  if tabPermissions.requiresManualOverrideAdd {
-                    CopyPathButton(url: appURL)
-                  }
+              if let appURL = PKInputMethodBundleURL() {
+                DraggableAppChip(url: appURL).fixedSize()
+                if tabPermissions.requiresManualOverrideAdd {
+                  CopyPathButton(url: appURL)
                 }
-                Button(ui("在 Finder 顯示")) { PKRevealInputMethodInFinder() }
               }
-            } label: {
-              SettingTitle("快速加入")
-              if tabPermissions.requiresManualOverrideAdd {
-                Text(ui("macOS 27.3 不支援直接拖進清單；請先在系統設定按「+」，再把右側圖示拖進選檔視窗，或按 ⌘⇧G 貼上路徑"))
-              } else {
-                Text(ui("若清單中找不到 Project Key，可直接將右側圖示拖進系統設定清單，或在 Finder 顯示"))
-              }
+              Button(ui("在 Finder 顯示")) { PKRevealInputMethodInFinder() }
+            }
+          } label: {
+            SettingTitle("快速加入")
+            if tabPermissions.requiresManualOverrideAdd {
+              Text(ui("macOS 27.3 不支援直接拖進清單；請先在系統設定按「+」，再把右側圖示拖進選檔視窗，或按 ⌘⇧G 貼上路徑"))
+            } else {
+              Text(ui("若清單中找不到 Project Key，可直接將右側圖示拖進系統設定清單，或在 Finder 顯示"))
             }
           }
         }
       }
-      .onAppear { tabPermissions.refresh() }
-      .task(id: tabIntercept) {
-        guard tabIntercept else { return }
-        tabPermissions.refresh()
-        while !Task.isCancelled && !tabPermissions.accessibility {
-          try? await Task.sleep(nanoseconds: 1_500_000_000)
-          if tabPermissions.isWindowVisible { tabPermissions.refresh() }
-        }
+    }
+    .onAppear { tabPermissions.refresh() }
+    .task(id: tabIntercept) {
+      guard tabIntercept else { return }
+      tabPermissions.refresh()
+      while !Task.isCancelled && !tabPermissions.accessibility {
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        if tabPermissions.isWindowVisible { tabPermissions.refresh() }
       }
-    case .voice:
-      Section(ui("錄音")) {
-        Toggle(isOn: $dictation) {
-          SettingTitle("語音輸入（Beta）")
-          Text(ui("按住語音輸入鍵說話，放開後輸入；連按兩下則持續錄音"))
-        }
-        .onChange(of: dictation) { _ in blackBear.reloadChosen() }
-        HotkeyRecorderRow(id: "dictation", title: "語音輸入鍵", detail: "開啟語音輸入時只用來錄音，App 收不到",
-                          keyCode: $dictationKeyCode, modifiers: $dictationModifiers,
-                          allowLoneModifier: true, activeRecorder: $recordingTarget)
-          .disabled(!dictation)
-        Picker(selection: $microphone) {
-          Text(ui("跟隨系統")).tag("")
-          ForEach(microphones.names(keeping: microphone), id: \.self) { name in
-            Text(name).tag(name)
-          }
-        } label: {
-          SettingTitle("麥克風")
-        }
+    }
+  }
+
+  @ViewBuilder private var voicePage: some View {
+    Section(ui("錄音")) {
+      Toggle(isOn: $dictation) {
+        SettingTitle("語音輸入（Beta）")
+        Text(ui("按住語音輸入鍵說話，放開後輸入；連按兩下則持續錄音"))
+      }
+      .onChange(of: dictation) { _ in blackBear.reloadChosen() }
+      HotkeyRecorderRow(id: "dictation", title: "語音輸入鍵", detail: "開啟語音輸入時只用來錄音，App 收不到",
+                        keyCode: $dictationKeyCode, modifiers: $dictationModifiers,
+                        allowLoneModifier: true, activeRecorder: $recordingTarget)
         .disabled(!dictation)
-        .onAppear { microphones.refresh() }
+      Picker(selection: $microphone) {
+        Text(ui("跟隨系統")).tag("")
+        ForEach(microphones.names(keeping: microphone), id: \.self) { name in
+          Text(name).tag(name)
+        }
+      } label: {
+        SettingTitle("麥克風")
       }
-      Section(ui("辨識模型")) {
-        // With one downloaded every mode uses it (ResolveSpeechModel), so there is a choice only with both.
-        if blackBear.hasInstalledVersion && qwen.hasInstalledVersion {
-          Toggle(isOn: $automaticSpeech) {
-            SettingTitle("依輸入模式自動選擇")
-            Text(ui("自動選擇時，中文用台灣黑熊，英文與日文用 Qwen3-ASR。"))
+      .disabled(!dictation)
+      .onAppear { microphones.refresh() }
+    }
+    Section(ui("辨識模型")) {
+      // With one downloaded every mode uses it (ResolveSpeechModel), so there is a choice only with both.
+      if blackBear.hasInstalledVersion && qwen.hasInstalledVersion {
+        Toggle(isOn: $automaticSpeech) {
+          SettingTitle("依輸入模式自動選擇")
+          Text(ui("自動選擇時，中文用台灣黑熊，英文與日文用 Qwen3-ASR。"))
+        }
+        speechPicker("中文", $speechChinese)
+        speechPicker("英文", $speechEnglish)
+        speechPicker("日文", $speechJapanese)
+      }
+      SpeechModelRow(updater: blackBear, title: "台灣黑熊 BlackBear-ASR", detail: "OpenFormosa 開發，聽得懂臺灣國語；約 1.5 GB",
+                     removeTitle: "移除台灣黑熊？")
+      SpeechModelRow(updater: qwen, title: "Qwen3-ASR 0.6B", detail: "約 1 GB", removeTitle: "移除 Qwen3-ASR？")
+    }
+  }
+
+  @ViewBuilder private var windowPage: some View {
+    Section(ui("顯示與排列")) {
+      Toggle(isOn: $typingCandidates) {
+        SettingTitle("輸入時顯示候選字", color: sentenceLabel)
+        Text(ui("關閉後可按 ↓ 選字，整句預覽仍依下方設定顯示"))
+      }
+      .disabled(!sentenceInput)
+      Picker(selection: $vertical, label: SettingTitle("候選字排列")) {
+        Text(ui("橫式")).tag(0)
+        Text(ui("直式")).tag(1)
+      }
+      .help(ui("直式一行一個候選字，↑↓ 選字，←→ 換頁"))
+      Picker(selection: $gridColumns, label: SettingTitle("每列欄數")) {
+        ForEach(0..<4) { Text("\($0 + 6)").tag($0) }
+      }
+      Picker(selection: $rowWidth) {
+        Text(ui("自動")).tag(0)
+        Text(ui("固定")).tag(1)
+      } label: {
+        SettingTitle("候選列寬度")
+        Text(ui("自動隨候選字長短排列；固定時每格等寬"))
+      }
+      .disabled(vertical != 0)
+    }
+    Section(ui("顏色與效果")) {
+      Picker(selection: Binding(get: { candidateSize > 0 }, set: { candidateSize = $0 ? 100 : 0 }), label: SettingTitle("大小")) {
+        Text(ui("自動")).tag(false)
+        Text(ui("自訂")).tag(true)
+      }
+      if candidateSize > 0 {
+        LabeledContent {
+          HStack {
+            Slider(value: Binding(get: { Double(candidateSize) }, set: { candidateSize = Int($0) }), in: 70...150, step: 10)
+            Text("\(candidateSize)%").monospacedDigit().frame(width: 44, alignment: .trailing)
           }
-          speechPicker("中文", $speechChinese)
-          speechPicker("英文", $speechEnglish)
-          speechPicker("日文", $speechJapanese)
-        }
-        SpeechModelRow(updater: blackBear, title: "台灣黑熊 BlackBear-ASR", detail: "OpenFormosa 開發，聽得懂臺灣國語；約 1.5 GB",
-                       removeTitle: "移除台灣黑熊？")
-        SpeechModelRow(updater: qwen, title: "Qwen3-ASR 0.6B", detail: "約 1 GB", removeTitle: "移除 Qwen3-ASR？")
-      }
-    case .window:
-      Section(ui("顯示與排列")) {
-        Toggle(isOn: $typingCandidates) {
-          SettingTitle("輸入時顯示候選字", color: sentenceLabel)
-          Text(ui("關閉後可按 ↓ 選字，整句預覽仍依下方設定顯示"))
-        }
-        .disabled(!sentenceInput)
-        Picker(selection: $vertical, label: SettingTitle("候選字排列")) {
-          Text(ui("橫式")).tag(0)
-          Text(ui("直式")).tag(1)
-        }
-        .help(ui("直式一行一個候選字，↑↓ 選字，←→ 換頁"))
-        Picker(selection: $gridColumns, label: SettingTitle("每列欄數")) {
-          ForEach(0..<4) { Text("\($0 + 6)").tag($0) }
-        }
-        Picker(selection: $rowWidth) {
-          Text(ui("自動")).tag(0)
-          Text(ui("固定")).tag(1)
         } label: {
-          SettingTitle("候選列寬度")
-          Text(ui("自動隨候選字長短排列；固定時每格等寬"))
+          SettingTitle("比例")
         }
-        .disabled(vertical != 0)
       }
-      Section(ui("顏色與效果")) {
-        Picker(selection: Binding(get: { candidateSize > 0 }, set: { candidateSize = $0 ? 100 : 0 }), label: SettingTitle("大小")) {
-          Text(ui("自動")).tag(false)
-          Text(ui("自訂")).tag(true)
-        }
-        if candidateSize > 0 {
-          LabeledContent {
-            HStack {
-              Slider(value: Binding(get: { Double(candidateSize) }, set: { candidateSize = Int($0) }), in: 70...150, step: 10)
-              Text("\(candidateSize)%").monospacedDigit().frame(width: 44, alignment: .trailing)
+      Picker(selection: $appearance, label: SettingTitle("外觀")) {
+        Text(ui("自動")).tag(3)
+        Text(ui("淺色")).tag(2)
+        Text(ui("深色")).tag(0)
+        if PKGlassAvailable() { Text("Liquid Glass").tag(1) }
+      }
+      ThemeColors(title: "主題色", choiceKey: PKThemeColorKey, customKey: PKCustomThemeColorKey)
+      Toggle(isOn: $showModeBadge) {
+        SettingTitle("顯示切換提示")
+        Text(ui("切換語言、全半形或繁簡時，在游標旁顯示目前的模式"))
+      }
+      ThemeColors(title: "切換提示色", detail: "切換語言或全形時的浮動提示顏色", choiceKey: PKBadgeColorKey, customKey: PKCustomBadgeColorKey, badge: true)
+        .disabled(!showModeBadge)
+      Toggle(isOn: $showWidthFill) {
+        SettingTitle("顯示全半形底色")
+        Text(ui("關閉後，浮動提示只顯示語言圖示，仍可切換全半形"))
+      }
+      .disabled(!fullWidthToggle || !showModeBadge)
+    }
+    Section(ui("整句預覽")) {
+      Picker(selection: $proofPreview) {
+        Text(ui("永遠")).tag(0)
+        Text(ui("有可疑字時")).tag(1)
+        Text(ui("關閉")).tag(2)
+      } label: {
+        SettingTitle("輸入時")
+        Text(ui("候選視窗上方列出整句，標出可疑字"))
+      }
+      .disabled(inputWindow || !doubtfulInput)
+      Picker(selection: $choosingProof, label: SettingTitle("選字時")) {
+        Text(ui("永遠")).tag(0)
+        Text(ui("有可疑字時")).tag(1)
+        Text(ui("關閉")).tag(2)
+      }
+      .disabled(inputWindow || !doubtfulInput)
+      Toggle(isOn: $inputWindow) {
+        SettingTitle("獨立輸入視窗")
+        Text(ui("整句只顯示在候選視窗，App 內先放一個空白"))
+      }
+    }
+  }
+
+  @ViewBuilder private var choosePage: some View {
+    Section(ui("選字行為")) {
+      Picker(selection: $candidatePosition) {
+        Text(ui("游標後（Windows）")).tag(0)
+        Text(ui("游標前（macOS）")).tag(1)
+      } label: {
+        SettingTitle("選字起點")
+        Text(ui("開啟選字時，先選游標前或游標後的詞"))
+      }
+      .disabled(!sentenceInput)
+      Toggle(isOn: $nextDoubtful) {
+        SettingTitle("選完跳到下一個可疑處")
+        Text(ui("選字後移到下一個可能選錯的字"))
+      }
+      .disabled(!doubtfulInput)
+    }
+    Section(ui("操作方式")) {
+      Picker(selection: $selectionKeys) {
+        Text("123456789").tag(0)
+        Text("asdfghjkl").tag(1)
+        Text("asdfgzxcvb").tag(2)
+        Text(ui("自訂")).tag(3)
+      } label: {
+        SettingTitle("選字鍵")
+        Text(ui("選字時用這些鍵選取；設為字母時，選字中按這些字母不會接著打字"))
+      }
+      if selectionKeys == 3 {
+        LabeledContent {
+          TextField("", text: $selectionKeysDraft, prompt: Text("asdfghjkl"))
+            .frame(width: 140)
+            .onChange(of: selectionKeysDraft) { keys in
+              if !keys.isEmpty && PKSelectionKeysError(keys) == nil { customSelectionKeys = keys }
             }
-          } label: {
-            SettingTitle("比例")
+        } label: {
+          SettingTitle("自訂選字鍵")
+          if !selectionKeysDraft.isEmpty, let error = PKSelectionKeysError(selectionKeysDraft) {
+            Text(error).foregroundStyle(.red)
           }
         }
-        Picker(selection: $appearance, label: SettingTitle("外觀")) {
-          Text(ui("自動")).tag(3)
-          Text(ui("淺色")).tag(2)
-          Text(ui("深色")).tag(0)
-          if PKGlassAvailable() { Text("Liquid Glass").tag(1) }
-        }
-        ThemeColors(title: "主題色", choiceKey: PKThemeColorKey, customKey: PKCustomThemeColorKey)
-        Toggle(isOn: $showModeBadge) {
-          SettingTitle("顯示切換提示")
-          Text(ui("切換語言、全半形或繁簡時，在游標旁顯示目前的模式"))
-        }
-        ThemeColors(title: "切換提示色", detail: "切換語言或全形時的浮動提示顏色", choiceKey: PKBadgeColorKey, customKey: PKCustomBadgeColorKey, badge: true)
-          .disabled(!showModeBadge)
-        Toggle(isOn: $showWidthFill) {
-          SettingTitle("顯示全半形底色")
-          Text(ui("關閉後，浮動提示只顯示語言圖示，仍可切換全半形"))
-        }
-        .disabled(!fullWidthToggle || !showModeBadge)
       }
-      Section(ui("整句預覽")) {
-        Picker(selection: $proofPreview) {
-          Text(ui("永遠")).tag(0)
-          Text(ui("有可疑字時")).tag(1)
-          Text(ui("關閉")).tag(2)
-        } label: {
-          SettingTitle("輸入時")
-          Text(ui("候選視窗上方列出整句，標出可疑字"))
-        }
-        .disabled(inputWindow || !doubtfulInput)
-        Picker(selection: $choosingProof, label: SettingTitle("選字時")) {
-          Text(ui("永遠")).tag(0)
-          Text(ui("有可疑字時")).tag(1)
-          Text(ui("關閉")).tag(2)
-        }
-        .disabled(inputWindow || !doubtfulInput)
-        Toggle(isOn: $inputWindow) {
-          SettingTitle("獨立輸入視窗")
-          Text(ui("整句只顯示在候選視窗，App 內先放一個空白"))
-        }
+      Toggle(isOn: $keypadPicks) {
+        SettingTitle("數字鍵盤選字")
+        Text(ui("打字時用數字鍵盤選候選列的字"))
       }
-    case .choose:
-      Section(ui("選字行為")) {
-        Picker(selection: $candidatePosition) {
-          Text(ui("游標後（Windows）")).tag(0)
-          Text(ui("游標前（macOS）")).tag(1)
-        } label: {
-          SettingTitle("選字起點")
-          Text(ui("開啟選字時，先選游標前或游標後的詞"))
-        }
-        .disabled(!sentenceInput)
-        Toggle(isOn: $nextDoubtful) {
-          SettingTitle("選完跳到下一個可疑處")
-          Text(ui("選字後移到下一個可能選錯的字"))
-        }
-        .disabled(!doubtfulInput)
+      .disabled(!canPickByKeypad)
+      Toggle(isOn: $wheelScroll) {
+        SettingTitle("滾輪捲動候選列")
+        Text(ui("在候選視窗上捲動時逐列移動"))
       }
-      Section(ui("操作方式")) {
-        Picker(selection: $selectionKeys) {
-          Text("123456789").tag(0)
-          Text("asdfghjkl").tag(1)
-          Text("asdfgzxcvb").tag(2)
-          Text(ui("自訂")).tag(3)
-        } label: {
-          SettingTitle("選字鍵")
-          Text(ui("選字時用這些鍵選取；設為字母時，選字中按這些字母不會接著打字"))
-        }
-        if selectionKeys == 3 {
-          LabeledContent {
-            TextField("", text: $selectionKeysDraft, prompt: Text("asdfghjkl"))
-              .frame(width: 140)
-              .onChange(of: selectionKeysDraft) { keys in
-                if !keys.isEmpty && PKSelectionKeysError(keys) == nil { customSelectionKeys = keys }
-              }
-          } label: {
-            SettingTitle("自訂選字鍵")
-            if !selectionKeysDraft.isEmpty, let error = PKSelectionKeysError(selectionKeysDraft) {
-              Text(error).foregroundStyle(.red)
-            }
+    }
+    Section(ui("組字與送出")) {
+      Picker(selection: $spaceAction) {
+        Text(ui("選字")).tag(0)
+        Text(ui("輸入空白")).tag(1)
+        Text(ui("送出整句")).tag(2)
+        Text(ui("無動作")).tag(3)
+      } label: {
+        SettingTitle("空白鍵", color: sentenceLabel)
+        Text(ui("組字時按空白鍵的動作；注音還沒打完時一律當作一聲，選「無動作」時按 ↓ 選字"))
+      }
+      .disabled(!zhuyinSentence)
+      Picker(selection: $returnAction) {
+        Text(ui("原樣送出")).tag(0)
+        Text(ui("送出整句")).tag(1)
+      } label: {
+        SettingTitle("Enter 鍵", color: sentenceLabel)
+        Text(ui("組字時按 Enter 的動作；送出整句會把沒加聲調的音節也換成字"))
+      }
+      .disabled(!sentenceInput)
+      Picker(selection: $addWordCursor) {
+        Text(ui("移到選取尾端")).tag(0)
+        Text(ui("移到句尾")).tag(1)
+        Text(ui("停在原地")).tag(2)
+      } label: {
+        SettingTitle("加詞後游標", color: sentenceLabel)
+        Text(ui("組字時用 ⇧+方向鍵加入自訂詞後的游標位置"))
+      }
+      .disabled(!sentenceInput)
+    }
+  }
+
+  @ViewBuilder private var wordsPage: some View {
+    Section(ui("個人化學習")) {
+      Toggle(isOn: $rememberChoices) {
+        SettingTitle("記住選過的字")
+        Text(ui("選過的字之後排在前面"))
+      }
+      if storageUnavailable {
+        Button(ui("授權存取鑰匙圈…")) {
+          authorizingStorage = true
+          PKRequestStorage(true) { ready in
+            storageUnavailable = !ready
+            authorizingStorage = false
           }
-        }
-        Toggle(isOn: $keypadPicks) {
-          SettingTitle("數字鍵盤選字")
-          Text(ui("打字時用數字鍵盤選候選列的字"))
-        }
-        .disabled(!canPickByKeypad)
-        Toggle(isOn: $wheelScroll) {
-          SettingTitle("滾輪捲動候選列")
-          Text(ui("在候選視窗上捲動時逐列移動"))
-        }
+        }.disabled(authorizingStorage)
       }
-      Section(ui("組字與送出")) {
-        Picker(selection: $spaceAction) {
-          Text(ui("選字")).tag(0)
-          Text(ui("輸入空白")).tag(1)
-          Text(ui("送出整句")).tag(2)
-          Text(ui("無動作")).tag(3)
-        } label: {
-          SettingTitle("空白鍵", color: sentenceLabel)
-          Text(ui("組字時按空白鍵的動作；注音還沒打完時一律當作一聲，選「無動作」時按 ↓ 選字"))
-        }
-        .disabled(!zhuyinSentence)
-        Picker(selection: $returnAction) {
-          Text(ui("原樣送出")).tag(0)
-          Text(ui("送出整句")).tag(1)
-        } label: {
-          SettingTitle("Enter 鍵", color: sentenceLabel)
-          Text(ui("組字時按 Enter 的動作；送出整句會把沒加聲調的音節也換成字"))
-        }
-        .disabled(!sentenceInput)
-        Picker(selection: $addWordCursor) {
-          Text(ui("移到選取尾端")).tag(0)
-          Text(ui("移到句尾")).tag(1)
-          Text(ui("停在原地")).tag(2)
-        } label: {
-          SettingTitle("加詞後游標", color: sentenceLabel)
-          Text(ui("組字時用 ⇧+方向鍵加入自訂詞後的游標位置"))
-        }
-        .disabled(!sentenceInput)
+      LabeledContent {
+        Button(ui("管理…")) { managingLearning = true }
+      } label: {
+        SettingTitle("學習紀錄")
       }
-    case .words:
-      Section(ui("個人化學習")) {
-        Toggle(isOn: $rememberChoices) {
-          SettingTitle("記住選過的字")
-          Text(ui("選過的字之後排在前面"))
-        }
-        if storageUnavailable {
-          Button(ui("授權存取鑰匙圈…")) {
-            authorizingStorage = true
-            PKRequestStorage(true) { ready in
-              storageUnavailable = !ready
-              authorizingStorage = false
-            }
-          }.disabled(authorizingStorage)
+      .onAppear { storageUnavailable = PKStorageUnavailable() }
+      .onReceive(NotificationCenter.default.publisher(for: Notification.Name("PKStorageFinished"))) { _ in
+        storageUnavailable = PKStorageUnavailable()
+      }
+      .sheet(isPresented: $managingLearning) { LearningRecordsView() }
+    }
+    Section(ui("中文詞庫")) {
+      LabeledContent {
+        Button(ui("編輯…")) { PKEditUserPhrases() }
+      } label: {
+        SettingTitle("自訂詞")
+        Text(ui("每行一個詞，可只寫詞或附注音／拼音，如 小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ"))
+      }
+      LabeledContent {
+        Button(ui("編輯…")) { PKEditExcludedPhrases() }
+      } label: {
+        SettingTitle("排除詞")
+        Text(ui("選字時按 ⌦ 也會加入"))
+      }
+    }
+    if japanese != 0 {
+      Section(ui("日文詞庫")) {
+        LabeledContent {
+          Button(ui("編輯…")) { PKEditJapanesePhrases() }
+        } label: {
+          SettingTitle("日文自訂詞")
+          Text(ui("每行一個詞和讀音，如 漢字 か-ん-じ"))
         }
         LabeledContent {
-          Button(ui("管理…")) { managingLearning = true }
+          Button(ui("編輯…")) { PKEditJapaneseExcludedPhrases() }
         } label: {
-          SettingTitle("學習紀錄")
-        }
-        .onAppear { storageUnavailable = PKStorageUnavailable() }
-        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("PKStorageFinished"))) { _ in
-          storageUnavailable = PKStorageUnavailable()
-        }
-        .sheet(isPresented: $managingLearning) { LearningRecordsView() }
-      }
-      Section(ui("中文詞庫")) {
-        LabeledContent {
-          Button(ui("編輯…")) { PKEditUserPhrases() }
-        } label: {
-          SettingTitle("自訂詞")
-          Text(ui("每行一個詞，可只寫詞或附注音／拼音，如 小鍵 ㄒㄧㄠˇ-ㄐㄧㄢˋ"))
-        }
-        LabeledContent {
-          Button(ui("編輯…")) { PKEditExcludedPhrases() }
-        } label: {
-          SettingTitle("排除詞")
+          SettingTitle("日文排除詞")
           Text(ui("選字時按 ⌦ 也會加入"))
         }
       }
-      if japanese != 0 {
-        Section(ui("日文詞庫")) {
-          LabeledContent {
-            Button(ui("編輯…")) { PKEditJapanesePhrases() }
-          } label: {
-            SettingTitle("日文自訂詞")
-            Text(ui("每行一個詞和讀音，如 漢字 か-ん-じ"))
-          }
-          LabeledContent {
-            Button(ui("編輯…")) { PKEditJapaneseExcludedPhrases() }
-          } label: {
-            SettingTitle("日文排除詞")
-            Text(ui("選字時按 ⌦ 也會加入"))
-          }
-        }
+    }
+    Section(ui("資料位置")) {
+      LabeledContent {
+        Button(ui("顯示")) { PKShowDataFolder() }
+      } label: {
+        SettingTitle("資料夾")
+        Text(ui("自訂詞、排除詞與選字紀錄存放處"))
       }
-      Section(ui("資料位置")) {
-        LabeledContent {
-          Button(ui("顯示")) { PKShowDataFolder() }
-        } label: {
-          SettingTitle("資料夾")
-          Text(ui("自訂詞、排除詞與選字紀錄存放處"))
-        }
+    }
+  }
+
+  @ViewBuilder private var statsPage: some View {
+    TypingStatsView()
+  }
+
+  @ViewBuilder private var generalPage: some View {
+    Section {
+      InterfacePicker(language: $interfaceLanguage)
+      Text(ui("設定、選單和提示的顯示語言，不影響輸入方式。")).font(.caption).foregroundStyle(.secondary)
+    }
+    Section(ui("應用程式")) {
+      Toggle(isOn: $modePerApp) {
+        SettingTitle("記住各 App 的輸入狀態")
+        Text(ui("切回 App 時恢復輸入語言、繁簡及全半形狀態"))
       }
-    case .stats:
-      TypingStatsView()
-    case .general:
-      Section {
-        InterfacePicker(language: $interfaceLanguage)
-        Text(ui("設定、選單和提示的顯示語言，不影響輸入方式。")).font(.caption).foregroundStyle(.secondary)
+      .disabled(!canRemember)
+      Toggle(isOn: $showModeOnFocus) {
+        SettingTitle("聚焦時顯示輸入模式")
+        Text(ui("切換視窗或點入輸入框時，顯示目前的輸入模式"))
       }
-      Section(ui("應用程式")) {
-        Toggle(isOn: $modePerApp) {
-          SettingTitle("記住各 App 的輸入狀態")
-          Text(ui("切回 App 時恢復輸入語言、繁簡及全半形狀態"))
-        }
-        .disabled(!canRemember)
-        Toggle(isOn: $showModeOnFocus) {
-          SettingTitle("聚焦時顯示輸入模式")
-          Text(ui("切換視窗或點入輸入框時，顯示目前的輸入模式"))
-        }
-        .disabled(!showModeBadge)
+      .disabled(!showModeBadge)
+    }
+    Section(ui("日期")) {
+      Toggle(isOn: $juche) {
+        SettingTitle("主體紀元")
+        Text(ui("今天、今年等日期也列出北韓紀年，如 主體115年"))
       }
-      Section(ui("日期")) {
-        Toggle(isOn: $juche) {
-          SettingTitle("主體紀元")
-          Text(ui("今天、今年等日期也列出北韓紀年，如 主體115年"))
-        }
-      }
-    case .updates:
-      Section {
-        VStack(alignment: .leading, spacing: 10) {
-          HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-              switch update {
-              case .checking:
-                Text(ui("正在檢查更新…")).font(.headline)
-                Text(ui("目前版本 v") + currentVersion).font(.caption).foregroundStyle(.secondary)
-              case .current:
-                Text(ui("已是最新版本 v") + currentVersion).font(.headline)
-                Text(ui("目前沒有可用的更新")).font(.caption).foregroundStyle(.secondary)
-              case .installable(let version, _):
-                Text(ui("有新版本可更新 v") + version).font(.headline)
-                Text(ui("目前版本 v") + currentVersion + " · " + ui(isHomebrewCaskInstalled() ? "由 Homebrew 管理" : "直接安裝（pkg／zip）"))
-                  .font(.caption).foregroundStyle(.secondary)
-              case .installing(let fraction):
-                Text(ui(fraction < 1 ? "正在下載更新…" : "正在開啟安裝程式…")).font(.headline)
-                Text(fraction < 1 ? ui("進度 ") + "\(Int(fraction * 100))%" : ui("驗證 SHA-256")).font(.caption).foregroundStyle(.secondary)
-              case .installerOpened:
-                Text(ui("請在安裝程式中完成更新")).font(.headline)
-              case .installFailed:
-                Text(ui("無法完成更新")).font(.headline)
-                Text(ui("請重試，或前往下載頁手動安裝")).font(.caption).foregroundStyle(.secondary)
-              case .failed:
-                Text(ui("無法檢查更新")).font(.headline)
-                Text(ui("無法連線至更新伺服器或達到查詢上限")).font(.caption).foregroundStyle(.secondary)
-              }
-            }
-            Spacer()
+    }
+  }
+
+  @ViewBuilder private var updatesPage: some View {
+    Section {
+      VStack(alignment: .leading, spacing: 10) {
+        HStack(alignment: .center, spacing: 12) {
+          VStack(alignment: .leading, spacing: 2) {
             switch update {
             case .checking:
-              ProgressView().controlSize(.small)
+              Text(ui("正在檢查更新…")).font(.headline)
+              Text(ui("目前版本 v") + currentVersion).font(.caption).foregroundStyle(.secondary)
             case .current:
-              Button(ui("檢查更新")) { Task { await runUpdateCheck() } }
-            case .installable(let version, let file):
-              if isHomebrewCaskInstalled() {
-                Button(ui(copiedBrewCommand ? "已複製 brew 指令" : "複製 brew 指令")) {
-                  NSPasteboard.general.clearContents()
-                  NSPasteboard.general.setString("brew upgrade --cask project-key", forType: .string)
-                  copiedBrewCommand = true
-                }
-              }
-              Button(ui("更新到 ") + version) {
-                update = .installing(0)
-                Task { update = await installUpdate(file, progress: { update = .installing($0) }) ? .installerOpened : .installFailed }
-              }
-              .buttonStyle(.borderedProminent)
-            case .installing, .installerOpened:
-              EmptyView()
-            case .installFailed, .failed:
-              Button(ui("重試")) { Task { await runUpdateCheck() } }
-              Link(ui("下載頁"), destination: URL(string: "https://github.com/KoukeNeko/Project-Key/releases")!)
+              Text(ui("已是最新版本 v") + currentVersion).font(.headline)
+              Text(ui("目前沒有可用的更新")).font(.caption).foregroundStyle(.secondary)
+            case .installable(let version, _):
+              Text(ui("有新版本可更新 v") + version).font(.headline)
+              Text(ui("目前版本 v") + currentVersion + " · " + ui(isHomebrewCaskInstalled() ? "由 Homebrew 管理" : "直接安裝（pkg／zip）"))
+                .font(.caption).foregroundStyle(.secondary)
+            case .installing(let fraction):
+              Text(ui(fraction < 1 ? "正在下載更新…" : "正在開啟安裝程式…")).font(.headline)
+              Text(fraction < 1 ? ui("進度 ") + "\(Int(fraction * 100))%" : ui("驗證 SHA-256")).font(.caption).foregroundStyle(.secondary)
+            case .installerOpened:
+              Text(ui("請在安裝程式中完成更新")).font(.headline)
+            case .installFailed:
+              Text(ui("無法完成更新")).font(.headline)
+              Text(ui("請重試，或前往下載頁手動安裝")).font(.caption).foregroundStyle(.secondary)
+            case .failed:
+              Text(ui("無法檢查更新")).font(.headline)
+              Text(ui("無法連線至更新伺服器或達到查詢上限")).font(.caption).foregroundStyle(.secondary)
             }
           }
-          if case .installing(let fraction) = update {
-            if fraction < 1 {
-              ProgressView(value: fraction)
-            } else {
-              ProgressView().progressViewStyle(.linear)
-            }
-          }
-          if let newer = newerReleaseNotes {
-            Divider()
-            VStack(alignment: .leading, spacing: 6) {
-              Text("v\(newer.version) " + ui("新版有什麼")).font(.subheadline.bold())
-              ReleaseNotesBody(release: newer)
-            }
-          }
-        }
-      }
-      Section(ui("更新設定")) {
-        Toggle(isOn: $checkForUpdates) {
-          SettingTitle("自動檢查更新")
-          Text(ui("每日在背景檢查新版本，有更新時於輸入法選單提示"))
-        }
-        LabeledContent { Text(ui(bundledModelStatus(models))) } label: { SettingTitle("選字模型") }
-      }
-      if !releases.isEmpty {
-        Section(ui("歷史更新紀錄")) {
-          ForEach(releases) { release in
-            DisclosureGroup {
-              ReleaseNotesBody(release: release)
-                .padding(.top, 4)
-            } label: {
-              VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                  Text("v\(release.version)").font(.body.monospaced().bold())
-                  if release.version == currentVersion {
-                    Text(ui("目前版本")).font(.caption2.bold())
-                      .padding(.horizontal, 6).padding(.vertical, 1)
-                      .background(Color.accentColor.opacity(0.16), in: Capsule())
-                      .foregroundStyle(Color.accentColor)
-                  }
-                  if !release.date.isEmpty {
-                    Text(release.date).font(.caption).foregroundStyle(.secondary)
-                  }
-                }
-                if !release.summary.isEmpty {
-                  Text(release.summary).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                }
+          Spacer()
+          switch update {
+          case .checking:
+            ProgressView().controlSize(.small)
+          case .current:
+            Button(ui("檢查更新")) { Task { await runUpdateCheck() } }
+          case .installable(let version, let file):
+            if isHomebrewCaskInstalled() {
+              Button(ui(copiedBrewCommand ? "已複製 brew 指令" : "複製 brew 指令")) {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString("brew upgrade --cask project-key", forType: .string)
+                copiedBrewCommand = true
               }
             }
-          }
-          .disclosureGroupStyle(ReleaseDisclosureStyle())
-        }
-      }
-    case .about:
-      Section(ui("專案資訊")) {
-        LabeledContent { Text(currentVersion) } label: { SettingTitle("版本") }
-        diagnosticButton
-        LabeledContent {
-          Button(ui("開啟")) { WelcomeWindow.show(models: models) }
-        } label: {
-          SettingTitle("歡迎視窗")
-        }
-        LabeledContent {
-          Button(ui("開啟")) { WhatsNewWindow.show() }
-        } label: {
-          SettingTitle("更新摘要")
-        }
-        LabeledContent {
-          Link("KoukeNeko/Project-Key", destination: URL(string: "https://github.com/KoukeNeko/Project-Key")!)
-        } label: {
-          SettingTitle("GitHub")
-        }
-        LabeledContent {
-          Link("Buy Me a Coffee", destination: URL(string: "https://buymeacoffee.com/doeshing")!)
-        } label: {
-          SettingTitle("贊助 Project Key")
-        }
-        LabeledContent {
-          Link("PRIVACY.md", destination: URL(string: "https://github.com/KoukeNeko/Project-Key/blob/main/PRIVACY.md")!)
-        } label: {
-          SettingTitle("隱私權政策")
-        }
-        LabeledContent { Text("MITNC-1.0") } label: { SettingTitle("授權") }
-        LabeledContent {
-          Link("McBopomofo", destination: URL(string: "https://github.com/openvanilla/McBopomofo")!)
-        } label: {
-          SettingTitle("引擎與詞庫")
-        }
-      }
-      if !Contributor.all.isEmpty {
-        Section(ui("貢獻者")) {
-          VStack(alignment: .leading, spacing: 14) {
-            ForEach([("程式碼貢獻", "code"), ("額外協助", "extra"), ("問題回報與建議", "issue")], id: \.1) { title, role in
-              let group = Contributor.all.filter { $0.role == role }
-              if !group.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                  Text(ui(title))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                  LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                    ForEach(group) { person in
-                      Link(destination: person.profile) {
-                        HStack(spacing: 10) {
-                          Image(nsImage: person.photo).resizable().scaledToFill()
-                            .frame(width: 32, height: 32).clipShape(Circle())
-                          Text(person.name)
-                        }
-                      }.frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                  }
-                }
-              }
+            Button(ui("更新到 ") + version) {
+              update = .installing(0)
+              Task { update = await installUpdate(file, progress: { update = .installing($0) }) ? .installerOpened : .installFailed }
             }
+            .buttonStyle(.borderedProminent)
+          case .installing, .installerOpened:
+            EmptyView()
+          case .installFailed, .failed:
+            Button(ui("重試")) { Task { await runUpdateCheck() } }
+            Link(ui("下載頁"), destination: URL(string: "https://github.com/KoukeNeko/Project-Key/releases")!)
           }
         }
-      }
-      Section(ui("重設")) {
-        LabeledContent {
-          if removeFailed {
-            Text(ui("無法刪除資料"))
+        if case .installing(let fraction) = update {
+          if fraction < 1 {
+            ProgressView(value: fraction)
           } else {
-            Button(ui("恢復…")) { restoring = true }
+            ProgressView().progressViewStyle(.linear)
           }
-        } label: {
-          SettingTitle("恢復原廠設定")
         }
-        .alert(ui("恢復原廠設定？"), isPresented: $restoring) {
-          Button(ui("恢復設定")) { PKRestoreSettings() }
-          Button(ui("一併刪除資料"), role: .destructive) {
-            PKRestoreSettings()
-            removeFailed = !PKRemoveUserWords()
-            clearChoices()  // personal.txt, and the choices the input method holds in memory
+        if let newer = newerReleaseNotes {
+          Divider()
+          VStack(alignment: .leading, spacing: 6) {
+            Text("v\(newer.version) " + ui("新版有什麼")).font(.subheadline.bold())
+            ReleaseNotesBody(release: newer)
           }
-          Button(ui("取消"), role: .cancel) {}
-        } message: {
-          Text(ui("設定將改回預設值。「一併刪除資料」另刪除自訂詞、排除詞、選字紀錄與打字統計，無法復原；下載的語音模型保留。"))
         }
+      }
+    }
+    Section(ui("更新設定")) {
+      Toggle(isOn: $checkForUpdates) {
+        SettingTitle("自動檢查更新")
+        Text(ui("每日在背景檢查新版本，有更新時於輸入法選單提示"))
+      }
+      LabeledContent { Text(ui(bundledModelStatus(models))) } label: { SettingTitle("選字模型") }
+    }
+    if !releases.isEmpty {
+      Section(ui("歷史更新紀錄")) {
+        ForEach(releases) { release in
+          DisclosureGroup {
+            ReleaseNotesBody(release: release)
+              .padding(.top, 4)
+          } label: {
+            VStack(alignment: .leading, spacing: 2) {
+              HStack(spacing: 6) {
+                Text("v\(release.version)").font(.body.monospaced().bold())
+                if release.version == currentVersion {
+                  Text(ui("目前版本")).font(.caption2.bold())
+                    .padding(.horizontal, 6).padding(.vertical, 1)
+                    .background(Color.accentColor.opacity(0.16), in: Capsule())
+                    .foregroundStyle(Color.accentColor)
+                }
+                if !release.date.isEmpty {
+                  Text(release.date).font(.caption).foregroundStyle(.secondary)
+                }
+              }
+              if !release.summary.isEmpty {
+                Text(release.summary).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+              }
+            }
+          }
+        }
+        .disclosureGroupStyle(ReleaseDisclosureStyle())
+      }
+    }
+  }
+
+  @ViewBuilder private var aboutPage: some View {
+    Section(ui("專案資訊")) {
+      LabeledContent { Text(currentVersion) } label: { SettingTitle("版本") }
+      diagnosticButton
+      LabeledContent {
+        Button(ui("開啟")) { WelcomeWindow.show(models: models) }
+      } label: {
+        SettingTitle("歡迎視窗")
+      }
+      LabeledContent {
+        Button(ui("開啟")) { WhatsNewWindow.show() }
+      } label: {
+        SettingTitle("更新摘要")
+      }
+      LabeledContent {
+        Link("KoukeNeko/Project-Key", destination: URL(string: "https://github.com/KoukeNeko/Project-Key")!)
+      } label: {
+        SettingTitle("GitHub")
+      }
+      LabeledContent {
+        Link("Buy Me a Coffee", destination: URL(string: "https://buymeacoffee.com/doeshing")!)
+      } label: {
+        SettingTitle("贊助 Project Key")
+      }
+      LabeledContent {
+        Link("PRIVACY.md", destination: URL(string: "https://github.com/KoukeNeko/Project-Key/blob/main/PRIVACY.md")!)
+      } label: {
+        SettingTitle("隱私權政策")
+      }
+      LabeledContent { Text("MITNC-1.0") } label: { SettingTitle("授權") }
+      LabeledContent {
+        Link("McBopomofo", destination: URL(string: "https://github.com/openvanilla/McBopomofo")!)
+      } label: {
+        SettingTitle("引擎與詞庫")
+      }
+    }
+    if !Contributor.all.isEmpty {
+      Section(ui("貢獻者")) {
+        VStack(alignment: .leading, spacing: 14) {
+          ForEach([("程式碼貢獻", "code"), ("額外協助", "extra"), ("問題回報與建議", "issue")], id: \.1) { title, role in
+            let group = Contributor.all.filter { $0.role == role }
+            if !group.isEmpty {
+              VStack(alignment: .leading, spacing: 8) {
+                Text(ui(title))
+                  .font(.subheadline)
+                  .foregroundStyle(.secondary)
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                  ForEach(group) { person in
+                    Link(destination: person.profile) {
+                      HStack(spacing: 10) {
+                        Image(nsImage: person.photo).resizable().scaledToFill()
+                          .frame(width: 32, height: 32).clipShape(Circle())
+                        Text(person.name)
+                      }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    Section(ui("重設")) {
+      LabeledContent {
+        if removeFailed {
+          Text(ui("無法刪除資料"))
+        } else {
+          Button(ui("恢復…")) { restoring = true }
+        }
+      } label: {
+        SettingTitle("恢復原廠設定")
+      }
+      .alert(ui("恢復原廠設定？"), isPresented: $restoring) {
+        Button(ui("恢復設定")) { PKRestoreSettings() }
+        Button(ui("一併刪除資料"), role: .destructive) {
+          PKRestoreSettings()
+          removeFailed = !PKRemoveUserWords()
+          clearChoices()  // personal.txt, and the choices the input method holds in memory
+        }
+        Button(ui("取消"), role: .cancel) {}
+      } message: {
+        Text(ui("設定將改回預設值。「一併刪除資料」另刪除自訂詞、排除詞、選字紀錄與打字統計，無法復原；下載的語音模型保留。"))
       }
     }
   }

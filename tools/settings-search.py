@@ -112,10 +112,9 @@ def walk(span, page, group="", conditions=()):
             walk(declared(f"private var {line.strip()}:"), page)
 
 
-content = declared("@ViewBuilder private func pageContent")
-cases = [i for i in content if re.match(r"    case \.(\w+):", lines[i])]
-for first, after in zip(cases, [*cases[1:], content[-1]]):
-    walk(range(first, after + 1), lines[first].strip()[6:-1])
+for i in declared("@ViewBuilder private func pageContent"):
+    if (case := re.match(r"    case \.(\w+): (\w+)$", lines[i])):
+        walk(declared(f"@ViewBuilder private var {case[2]}:"), case[1])
 
 titles = [(page, title) for page, title, *_ in settings]
 if len(set(titles)) != len(titles):

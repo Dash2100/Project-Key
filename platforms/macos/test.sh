@@ -8,17 +8,7 @@ xcrun swiftc Sources/Storage.swift Tests/StorageTest.swift -o "$BUILD/StorageTes
 "$BUILD/StorageTest"
 
 # ControllerTest tests 日 only with japanese.txt beside the dictionary it is given, as the app finds them.
-if [ -f "$TRAINED/japanese.txt" ]; then
-  ln -sf "$PWD/../../core/data/japanese-context.bin" "$MCB/Source/Data/japanese-context.bin"
-  ln -sf "$PWD/../../core/data/japanese-sentence.bin" "$MCB/Source/Data/japanese-sentence.bin"
-  ln -sf "$PWD/../../core/data/JAPANESE-SENTENCE-NOTICE.txt" "$MCB/Source/Data/JAPANESE-SENTENCE-NOTICE.txt"
-  ln -sf "$PWD/../../core/data/jmnedict.tsv" "$MCB/Source/Data/jmnedict.tsv"
-  ln -sf "$PWD/../../core/data/JMNEDICT-NOTICE.txt" "$MCB/Source/Data/JMNEDICT-NOTICE.txt"
-  ln -sf "$PWD/../../core/data/japanese-postal.txt" "$MCB/Source/Data/japanese-postal.txt"
-  for file in japanese.txt japanese-bigram.bin japanese-readings.tsv; do ln -sf "$PWD/$TRAINED/$file" "$MCB/Source/Data/$file"; done
-else
-  echo "no $TRAINED/japanese.txt: testing without 日"
-fi
+../../tools/link-test-data.sh "$MCB/Source/Data"
 # shellcheck disable=SC2086
 for test in ComposerTest ControllerTest; do
   c++ $CXXFLAGS $ENGINE "$CORE/Tests/$test.cpp" $LIBS -framework Accelerate -o "$BUILD/$test"

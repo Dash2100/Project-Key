@@ -5,7 +5,7 @@
 #include <fstream>
 #include <sstream>
 
-#include "engines/pinyin/Reading.h"
+#include "model/Reading.h"
 #include "common/Utf8.h"
 
 namespace ProjectKey {

@@ -10,7 +10,7 @@
 #include <string_view>
 #include <vector>
 
-#include "engines/pinyin/Reading.h"
+#include "model/Reading.h"
 
 namespace ProjectKey {
 

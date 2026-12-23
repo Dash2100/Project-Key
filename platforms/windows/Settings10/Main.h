@@ -91,10 +91,12 @@ class SettingsWindow : public XamlWindow {
   // MainReports.cpp.
   void LoadStats();
   fire_and_forget ClearStats();
-  fire_and_forget ManageLearning();
   std::wstring DiagnosticsReport();
   fire_and_forget ShowDiagnostics();
   fire_and_forget OpenUserFile(Button button, const wchar_t* name, std::string_view header, const char* title);
+
+  // MainLearning.cpp.
+  fire_and_forget ManageLearning();
 
   // MainUpdates.cpp.
   void LoadContributors();

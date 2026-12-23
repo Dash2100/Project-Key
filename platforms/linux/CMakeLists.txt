@@ -44,11 +44,14 @@ target_compile_options(McBopomofoLMLib PRIVATE "SHELL:-include iterator")
 
 # What it learns, which the settings windows also list and delete (core/engine/model/LearningRecords.h).
 pkg_check_modules(STORAGE REQUIRED IMPORTED_TARGET libsecret-1 libcrypto)
-add_library(learning STATIC Sources/Storage.cpp "${CORE}/model/PersonalModel.cpp" "${CORE}/model/UserChoices.cpp" "${CORE}/model/LearningRecords.cpp")
+set(LEARNING_SOURCES "${CORE}/model/PersonalModel.cpp" "${CORE}/model/UserChoices.cpp" "${CORE}/model/LearningRecords.cpp")
+add_library(learning STATIC Sources/Storage.cpp ${LEARNING_SOURCES})
 target_link_libraries(learning PRIVATE PkgConfig::STORAGE)
 target_include_directories(learning PUBLIC "${CORE}" PRIVATE "${MCBOPOMOFO}/Source/Engine")  # CharModel.h includes MemoryMappedFile.h
 # The engine shared with macOS, Windows and iOS.
-add_library(engine STATIC "${CORE}/model/Lexicon.cpp" "${CORE}/model/LatticeDecoder.cpp" "${CORE}/model/CharModel.cpp" "${CORE}/engines/Composer.cpp" "${CORE}/engines/GridComposer.cpp" "${CORE}/engines/zhuyin/ZhuyinComposer.cpp" "${CORE}/engines/pinyin/Reading.cpp" "${CORE}/engines/pinyin/PinyinIndex.cpp" "${CORE}/engines/pinyin/PinyinComposer.cpp" "${CORE}/engines/japanese/JapaneseComposer.cpp" "${CORE}/model/Bigram.cpp" "${CORE}/model/SentenceModel.cpp" "${CORE}/model/MixedWords.cpp" "${CORE}/model/EnglishWords.cpp" "${CORE}/controller/Controller.cpp" "${CORE}/controller/Environment.cpp" "${CORE}/controller/DictationController.cpp" "${CORE}/controller/ModeSwitch.cpp" "${CORE}/controller/CandidateGrid.cpp" "${CORE}/controller/Display.cpp" "${CORE}/common/Settings.cpp" "${CORE}/model/InputMacro.cpp")
+file(GLOB_RECURSE ENGINE_SOURCES CONFIGURE_DEPENDS "${CORE}/common/*.cpp" "${CORE}/controller/*.cpp" "${CORE}/engines/*.cpp" "${CORE}/model/*.cpp")
+list(REMOVE_ITEM ENGINE_SOURCES ${LEARNING_SOURCES})
+add_library(engine STATIC ${ENGINE_SOURCES})
 target_include_directories(engine PUBLIC "${CORE}" "${MCBOPOMOFO}/Source/Engine")
 find_package(Threads REQUIRED)  # SentenceModel's matrix products
 target_link_libraries(engine PUBLIC learning McBopomofoLMLib MandarinLib gramambular2_lib Threads::Threads)
@@ -83,7 +86,6 @@ foreach(test ComposerTest ControllerTest JapaneseEval RefineReplay)
   add_executable(${test} "${CORE}/Tests/${test}.cpp")
   target_link_libraries(${test} engine)
 endforeach()
-# Includes SentenceModel.cpp whole to test its thread pool, so it does not link the engine.
 add_executable(PoolStressTest "${CORE}/Tests/PoolStressTest.cpp")
 target_include_directories(PoolStressTest PRIVATE "${CORE}")
 target_link_libraries(PoolStressTest engine Threads::Threads)
@@ -124,7 +126,8 @@ set_target_properties(projectkey PROPERTIES PREFIX "")
 
 # The settings window, opened from the Fcitx5 menu or the app launcher through the
 # projectkey-settings script: Qt on KDE, GTK (libadwaita) on GNOME when it is built.
-add_executable(projectkey-settings-qt Settings/Qt.cpp)
+file(GLOB SETTINGS_QT CONFIGURE_DEPENDS Settings/Qt*.cpp)
+add_executable(projectkey-settings-qt ${SETTINGS_QT})
 # Fcitx5's key names, for the key the 語音輸入鍵 row records.
 target_link_libraries(projectkey-settings-qt PRIVATE learning Qt${PROJECTKEY_QT}::Widgets Qt${PROJECTKEY_QT}::DBus Qt${PROJECTKEY_QT}::Network Fcitx5::Utils)
 target_include_directories(projectkey-settings-qt PRIVATE "${CORE}")  # Models.h
@@ -132,7 +135,8 @@ target_compile_definitions(projectkey-settings-qt PRIVATE PROJECTKEY_VERSION="${
 # libadwaita 1.5 for its dialogs; older ones (Ubuntu 22.04's 1.1) get the Qt window.
 pkg_check_modules(ADWAITA IMPORTED_TARGET libadwaita-1>=1.5 libsoup-3.0 json-glib-1.0)
 if(ADWAITA_FOUND)
-  add_executable(projectkey-settings-gtk Settings/Gtk.cpp)
+  file(GLOB SETTINGS_GTK CONFIGURE_DEPENDS Settings/Gtk*.cpp)
+  add_executable(projectkey-settings-gtk ${SETTINGS_GTK})
   target_link_libraries(projectkey-settings-gtk PRIVATE learning PkgConfig::ADWAITA)
   target_include_directories(projectkey-settings-gtk PRIVATE "${CORE}")  # Models.h
   target_compile_definitions(projectkey-settings-gtk PRIVATE PROJECTKEY_VERSION="${PROJECT_VERSION}" PROJECTKEY_DATA_DIR="${DATA_DIR}")

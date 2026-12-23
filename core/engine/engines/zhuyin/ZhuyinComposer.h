@@ -1,6 +1,7 @@
 // Pure Zhuyin (Bopomofo) composition engine: BopomofoReadingBuffer + ReadingGrid +
 // toneless/abbreviated/fuzzy lookup feeding the shared LatticeDecoder.
-// Zero dependencies on pinyin/ or japanese/.
+// Zero dependencies on pinyin/ or japanese/. ZhuyinComposer.cpp has the composition; MixedInput.cpp the
+// English and numbers among it.
 #pragma once
 
 #include <cstddef>
@@ -197,6 +198,10 @@ class ZhuyinComposer final : public GridComposer {
   void addNumberEdges(KeyRun& run) const;
   void addMixedWordEdges(KeyRun& run) const;
   void addEnglishEdges(KeyRun& run) const;
+  bool hyphenatedEnglish(const std::string& word, bool live) const;
+  void addInitialsEdge(KeyRun& run, size_t i) const;
+  void addPunctuatedEdge(KeyRun& run, size_t i, size_t j, const std::string& typed, char cap) const;
+  void addWordEdge(KeyRun& run, size_t i, size_t j, const std::string& typed, char cap) const;
   std::vector<Edge> bestPath(const KeyRun& run) const;
   void insertPath(const KeyRun& run, const std::vector<Edge>& bestEdges);
   void offerRunnerUps(const KeyRun& run, const std::vector<Edge>& bestEdges, bool hasMixedEdge);

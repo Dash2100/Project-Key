@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cctype>
-#include <chrono>
 #include <cmath>
 #include <limits>
 #include <sstream>
@@ -30,10 +29,6 @@ constexpr size_t kMaxWalkWordsPerSpan = 60;  // match LatticeDecoder's kProposal
 constexpr size_t kMaxCandidateWordsPerSpan = 200;
 constexpr char kLiteralPrefix[] = "_literal_";
 constexpr char kSeparator = '-';
-
-double Now() {
-  return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
-}
 
 bool IsToneDigit(char c) { return c >= '1' && c <= '5'; }
 
@@ -1051,95 +1046,35 @@ std::vector<PinyinComposer::CandidateInfo> PinyinComposer::gatherCandidates(cons
     found.swap(reordered);
   };
 
+  // Every span from the segment's start or, with fromEnd, to its end: with that end the same, the wider one is longer.
+  const size_t localStart = segAtomStart - runStart, localEnd = segAtomEnd - runStart;
+  std::vector<HarvestedSpan> spans;
   if (!fromEnd) {
-    size_t localStart = segAtomStart - runStart;
-    size_t localEnd = segAtomEnd - runStart;
-    auto spans = index->harvestFrom(dag, localStart, runKeys.size(), fuzzy_, kMaxCandidateWordsPerSpan, *lm_, userChoices_.get());
-
-    // Find the winning span matching [localStart, localEnd) and segment.reading.
-    const HarvestedSpan* winningSpan = nullptr;
-    for (const HarvestedSpan& sp : spans) {
-      if (sp.to == localEnd && sp.canonicalReading == segment.reading) {
-        winningSpan = &sp;
-        break;
+    spans = index->harvestFrom(dag, localStart, runKeys.size(), fuzzy_, kMaxCandidateWordsPerSpan, *lm_, userChoices_.get());
+  } else {
+    for (size_t from = 0; from < localEnd; from++) {
+      for (HarvestedSpan& sp : index->harvestFrom(dag, from, localEnd, fuzzy_, kMaxCandidateWordsPerSpan, *lm_, userChoices_.get())) {
+        if (sp.to == localEnd) spans.push_back(std::move(sp));
       }
     }
-
-    // A split more of a guess than the segment's own (hua n… for huan, its n completed as any syllable)
-    // waits until the segment's own words are offered.
-    auto moreGuessed = [&](const HarvestedSpan* sp) { return winningSpan && sp->splitPenalty < winningSpan->splitPenalty; };
-
-    // 1. Lead with engine's predicted word (#1) unless overridden.
-    std::optional<std::string> leadWord;
-    if (!segment.chosen && !segment.text.empty() && winningSpan) {
-      for (const MatchedWord& mw : winningSpan->words) {
-        if (mw.word == segment.text) {
-          leadWord = mw.word;
-          std::vector<size_t> absEnds;
-          for (size_t e : winningSpan->syllableEnds) absEnds.push_back(runStart + e);
-          found.push_back({segAtomStart, segAtomEnd, mw.word, winningSpan->canonicalReading, mw.tonedReading,
-                           winningSpan->syllableLetters, absEnds, false, mw.isFuzzy});
-          break;
-        }
-      }
-    }
-
-    // 2. Extending longer spans (to > localEnd), longest atom span first, then highest top score.
-    std::vector<const HarvestedSpan*> longer, sameAlt, shorter;
-    for (const HarvestedSpan& sp : spans) {
-      if (&sp == winningSpan) continue;
-      if (sp.to > localEnd) longer.push_back(&sp);
-      else if (sp.to == localEnd) sameAlt.push_back(&sp);
-      else shorter.push_back(&sp);
-    }
-    auto bySpanThenScore = [](const HarvestedSpan* a, const HarvestedSpan* b) {
-      if (a->to != b->to) return a->to > b->to;
-      double sa = a->words.empty() ? -1e9 : a->words[0].score + a->splitPenalty;
-      double sb = b->words.empty() ? -1e9 : b->words[0].score + b->splitPenalty;
-      return sa > sb;
-    };
-    std::stable_sort(longer.begin(), longer.end(), bySpanThenScore);
-    std::stable_sort(sameAlt.begin(), sameAlt.end(), bySpanThenScore);
-    std::stable_sort(shorter.begin(), shorter.end(), bySpanThenScore);
-
-    for (const HarvestedSpan* sp : longer) emitSpanWords(*sp, nullptr, false);
-    // 3. Alternative syllable splits covering the exact same atom span (e.g. 西安 for xian, 餘額 for yue, 反感 for fangan, 幫手 for bangs).
-    for (const HarvestedSpan* sp : sameAlt) {
-      if (!moreGuessed(sp)) emitSpanWords(*sp, nullptr, false);
-    }
-    // 4. Remaining words of the winning segment (contextual order).
-    if (winningSpan) {
-      emitSpanWords(*winningSpan, leadWord ? &*leadWord : nullptr, true);
-    }
-    for (const HarvestedSpan* sp : sameAlt) {
-      if (moreGuessed(sp)) emitSpanWords(*sp, nullptr, false);
-    }
-    // 5. Shorter spans (e.g. 這 from 這是).
-    for (const HarvestedSpan* sp : shorter) {
-      emitSpanWords(*sp, nullptr, false);
-    }
-    promoteSentenceAlts();
-    return found;
   }
+  auto width = [](const HarvestedSpan& sp) { return sp.to - sp.from; };
+  const size_t segmentWidth = localEnd - localStart;
 
-  // fromEnd == true: harvest all spans ending at segAtomEnd.
-  size_t localSegStart = segAtomStart - runStart;
-  size_t localSegEnd = segAtomEnd - runStart;
-  std::vector<HarvestedSpan> endingHere;
-  for (size_t lp = 0; lp < localSegEnd; lp++) {
-    auto harvested = index->harvestFrom(dag, lp, localSegEnd, fuzzy_, kMaxCandidateWordsPerSpan, *lm_, userChoices_.get());
-    for (HarvestedSpan& sp : harvested) {
-      if (sp.to == localSegEnd) endingHere.push_back(std::move(sp));
-    }
-  }
+  // Find the winning span matching [localStart, localEnd) and segment.reading.
   const HarvestedSpan* winningSpan = nullptr;
-  for (const HarvestedSpan& sp : endingHere) {
-    if (sp.from == localSegStart && sp.canonicalReading == segment.reading) {
+  for (const HarvestedSpan& sp : spans) {
+    if (width(sp) == segmentWidth && sp.canonicalReading == segment.reading) {
       winningSpan = &sp;
       break;
     }
   }
 
+  // A split more of a guess than the segment's own (hua n… for huan, its n completed as any syllable)
+  // waits until the segment's own words are offered.
+  auto moreGuessed = [&](const HarvestedSpan* sp) { return winningSpan && sp->splitPenalty < winningSpan->splitPenalty; };
+
+  // 1. Lead with engine's predicted word (#1) unless overridden.
   std::optional<std::string> leadWord;
   if (!segment.chosen && !segment.text.empty() && winningSpan) {
     for (const MatchedWord& mw : winningSpan->words) {
@@ -1154,37 +1089,36 @@ std::vector<PinyinComposer::CandidateInfo> PinyinComposer::gatherCandidates(cons
     }
   }
 
-  auto moreGuessed = [&](const HarvestedSpan* sp) { return winningSpan && sp->splitPenalty < winningSpan->splitPenalty; };
+  // 2. Longer spans, longest atom span first, then highest top score.
   std::vector<const HarvestedSpan*> longer, sameAlt, shorter;
-  for (const HarvestedSpan& sp : endingHere) {
+  for (const HarvestedSpan& sp : spans) {
     if (&sp == winningSpan) continue;
-    if (sp.from < localSegStart) longer.push_back(&sp);
-    else if (sp.from == localSegStart) sameAlt.push_back(&sp);
+    if (width(sp) > segmentWidth) longer.push_back(&sp);
+    else if (width(sp) == segmentWidth) sameAlt.push_back(&sp);
     else shorter.push_back(&sp);
   }
-  auto byStartAsc = [](const HarvestedSpan* a, const HarvestedSpan* b) {
-    if (a->from != b->from) return a->from < b->from;
+  auto bySpanThenScore = [&](const HarvestedSpan* a, const HarvestedSpan* b) {
+    if (width(*a) != width(*b)) return width(*a) > width(*b);
     double sa = a->words.empty() ? -1e9 : a->words[0].score + a->splitPenalty;
     double sb = b->words.empty() ? -1e9 : b->words[0].score + b->splitPenalty;
     return sa > sb;
   };
-  std::stable_sort(longer.begin(), longer.end(), byStartAsc);
-  std::stable_sort(sameAlt.begin(), sameAlt.end(), byStartAsc);
-  std::stable_sort(shorter.begin(), shorter.end(), byStartAsc);
+  std::stable_sort(longer.begin(), longer.end(), bySpanThenScore);
+  std::stable_sort(sameAlt.begin(), sameAlt.end(), bySpanThenScore);
+  std::stable_sort(shorter.begin(), shorter.end(), bySpanThenScore);
 
   for (const HarvestedSpan* sp : longer) emitSpanWords(*sp, nullptr, false);
+  // 3. Alternative syllable splits covering the exact same atom span (e.g. 西安 for xian, 餘額 for yue, 反感 for fangan, 幫手 for bangs).
   for (const HarvestedSpan* sp : sameAlt) {
     if (!moreGuessed(sp)) emitSpanWords(*sp, nullptr, false);
   }
-  if (winningSpan) {
-    emitSpanWords(*winningSpan, leadWord ? &*leadWord : nullptr, true);
-  }
+  // 4. Remaining words of the winning segment (contextual order).
+  if (winningSpan) emitSpanWords(*winningSpan, leadWord ? &*leadWord : nullptr, true);
   for (const HarvestedSpan* sp : sameAlt) {
     if (moreGuessed(sp)) emitSpanWords(*sp, nullptr, false);
   }
-  for (const HarvestedSpan* sp : shorter) {
-    emitSpanWords(*sp, nullptr, false);
-  }
+  // 5. Shorter spans (e.g. 這 from 這是).
+  for (const HarvestedSpan* sp : shorter) emitSpanWords(*sp, nullptr, false);
   promoteSentenceAlts();
   return found;
 }
@@ -1335,7 +1269,7 @@ bool PinyinComposer::choose(const Segment& segment, const std::string& value, bo
     }
 
     if (userModel_) {
-      userModel_->observe(LatticeDecoder::UserKey(previousReading, previousValue, learnReading), value, Now());
+      userModel_->observe(LatticeDecoder::UserKey(previousReading, previousValue, learnReading), value, LatticeDecoder::Now());
     }
     if (userChoices_) {
       size_t sylLen = std::max<size_t>(1, cand.syllableEnds.size());

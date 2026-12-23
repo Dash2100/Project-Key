@@ -19,25 +19,10 @@ namespace ProjectKey {
 namespace {
 
 // An edit session that runs a function; it keeps the text service alive until it ran.
-class EditSession : public ITfEditSession {
+class EditSession : public ComObject<ITfEditSession> {
  public:
   EditSession(IUnknown* owner, std::function<void(TfEditCookie)> body) : owner_(owner), body_(std::move(body)) {
     owner_->AddRef();
-  }
-  STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override {
-    if (riid == IID_IUnknown || riid == IID_ITfEditSession) {
-      *ppv = static_cast<ITfEditSession*>(this);
-      AddRef();
-      return S_OK;
-    }
-    *ppv = nullptr;
-    return E_NOINTERFACE;
-  }
-  STDMETHODIMP_(ULONG) AddRef() override { return InterlockedIncrement(&refs_); }
-  STDMETHODIMP_(ULONG) Release() override {
-    LONG refs = InterlockedDecrement(&refs_);
-    if (!refs) delete this;
-    return refs;
   }
   STDMETHODIMP DoEditSession(TfEditCookie cookie) override {
     body_(cookie);
@@ -46,7 +31,6 @@ class EditSession : public ITfEditSession {
 
  private:
   ~EditSession() { owner_->Release(); }
-  LONG refs_ = 1;
   IUnknown* owner_;
   std::function<void(TfEditCookie)> body_;
 };
@@ -794,128 +778,108 @@ bool TextService::checkReview(ITfContext* context, const std::string* replacemen
   return ok;
 }
 
-void TextService::keyDown(ITfContext* context, WPARAM wParam, LPARAM lParam, BOOL* eaten, bool testing) {
-  if (wParam == kDummyMenuCancelVk) return;
-  if (!context || keyboardDisabled(context)) {
-    finishReview();
-    return;
+// Applies the reply that took a key; one TSF only tests is kept for OnKeyDown, which changes the document.
+bool TextService::takeReply(const KeyPress& press, std::optional<Protocol::Reply> reply, BOOL* eaten) {
+  if (!reply || !reply->handled) return false;
+  *eaten = TRUE;
+  if (press.testing) {
+    pending_ = std::move(reply);
+    pendingKey_ = press.wParam;
+  } else {
+    apply(press.context, *reply);
   }
-  bool repeat = (lParam & (1 << 30)) != 0;
-  UINT vk = ResolveEventVk(wParam, lParam);
-  if (!repeat) refreshDictationConfig();
-  if (reviewWindow_ && (!reviewEnabled_ || wParam == VK_CAPITAL || (wParam == VK_CONTROL && !reviewing_) ||
-                        wParam == VK_MENU || wParam == VK_LWIN || wParam == VK_RWIN)) finishReview();
-  if (!keyHook_ && !IsSettingsRecording()) {
-    if (dictationEnabled_) {
-      if (repeat && dictationHeld_ && MatchesDictationUp(dictationHeldVk_, vk)) {
-        *eaten = TRUE;
-        return;
-      }
-      if (!repeat && matchesDictationDown(vk)) {
-        std::optional<Protocol::Reply> reply = engine_.send({Protocol::Request::kDictationKey, {}, true});
-        if (reply && reply->handled) {
-          dictationHeld_ = true;
-          dictationHeldVk_ = vk;
-          *eaten = TRUE;
-          if (testing) {
-            pending_ = std::move(reply);
-            pendingKey_ = wParam;
-          } else {
-            apply(context, *reply);
-          }
-          return;
-        }
-      }
-    }
+  return true;
+}
+
+bool TextService::takeDictationKey(const KeyPress& press, BOOL* eaten) {
+  if (keyHook_ || IsSettingsRecording() || !dictationEnabled_) return false;
+  if (press.repeat && dictationHeld_ && MatchesDictationUp(dictationHeldVk_, press.vk)) {
+    *eaten = TRUE;
+    return true;
   }
-  if (!repeat && MatchesShortcut(simplifiedBinding_, vk, CurrentModifierKeys())) {
-    std::optional<Protocol::Reply> reply = engine_.send({Protocol::Request::kToggleSimplified, {}, true});
-    if (reply && reply->handled) {
-      *eaten = TRUE;
-      if (testing) {
-        pending_ = std::move(reply);  // applied in OnKeyDown, as for any key
-        pendingKey_ = wParam;
-      } else {
-        apply(context, *reply);
-      }
-      return;
-    }
+  if (press.repeat || !matchesDictationDown(press.vk)) return false;
+  std::optional<Protocol::Reply> reply = engine_.send({Protocol::Request::kDictationKey, {}, true});
+  if (reply && reply->handled) {
+    dictationHeld_ = true;
+    dictationHeldVk_ = press.vk;
   }
-  switch (wParam) {
+  return takeReply(press, std::move(reply), eaten);
+}
+
+// Shift, Caps Lock and the other modifiers, which the app gets too.
+bool TextService::takeModifier(const KeyPress& press) {
+  const bool repeat = press.repeat;
+  switch (press.wParam) {
     case VK_SHIFT:
       if (!repeat) {
         const auto mods = CurrentModifierKeys();
         if (mods.lctrl || mods.rctrl || mods.lalt || mods.ralt || mods.win)
           engine_.send({Protocol::Request::kOtherModifier});
         else
-          request(context, {Protocol::Request::kShift, ShiftEvent(wParam, lParam), true});
+          request(press.context, {Protocol::Request::kShift, ShiftEvent(press.wParam, press.lParam), true});
       }
-      return;
+      return true;
     case VK_CAPITAL:
       if (capsLockEchoes_ > 0) {  // sent by syncCapsLock, not pressed
         if (!repeat) capsLockEchoes_--;
-        return;
+        return true;
       }
       if (!repeat) {
         capsLockPressed_ = true;
         KeyEvent k;
         k.capsLock = (GetKeyState(VK_CAPITAL) & 1) != 0;
-        request(context, {Protocol::Request::kCapsLock, k});
+        request(press.context, {Protocol::Request::kCapsLock, k});
         capsLockPressed_ = false;
       }
-      return;
+      return true;
     case VK_MENU:
     case VK_CONTROL:
     case VK_LWIN:
     case VK_RWIN:
       if (!repeat) engine_.send({Protocol::Request::kOtherModifier});
-      return;
+      return true;
   }
-  Protocol::Message message{Protocol::Request::kKeyDown, keyEvent(wParam, lParam)};
-  if (reviewWindow_) {
-    const auto& key = message.key;
-    bool shortcut = key.key == Key::kBackspace && key.shift;
-    bool navigation = key.key == Key::kEscape || key.key == Key::kReturn ||
-                      key.key == Key::kLeft || key.key == Key::kRight || key.key == Key::kUp || key.key == Key::kDown ||
-                      (key.key == Key::kCharacter && key.characters.size() == 1 &&
-                       key.characters[0] >= '1' && key.characters[0] <= '6');
-    bool switchWord = reviewing_ && key.control && !key.shift && (key.key == Key::kLeft || key.key == Key::kRight);
-    bool reviewKey = !key.control && (shortcut || (reviewing_ && navigation));
-    if (!key.alt && !key.win && (switchWord || reviewKey) && checkReview(context)) {
-      if (shortcut && repeat && reviewing_) {
-        *eaten = TRUE;  // holding the shortcut must not delete the original
-        return;
-      }
-      if (testing && !(shortcut && repeat)) {
-        // Let OnKeyDown revalidate and dispatch once, just as in a direct
-        // Chromium key event. A probe alone must not select, cancel or learn.
-        testedDown_ = 0;
+  return false;
+}
+
+// A key for the sentence just sent, while it can be corrected; any other key ends that.
+bool TextService::takeReviewKey(const KeyPress& press, const KeyEvent& key, BOOL* eaten) {
+  const bool repeat = press.repeat, testing = press.testing;
+  bool shortcut = key.key == Key::kBackspace && key.shift;
+  bool navigation = key.key == Key::kEscape || key.key == Key::kReturn ||
+                    key.key == Key::kLeft || key.key == Key::kRight || key.key == Key::kUp || key.key == Key::kDown ||
+                    (key.key == Key::kCharacter && key.characters.size() == 1 &&
+                     key.characters[0] >= '1' && key.characters[0] <= '6');
+  bool switchWord = reviewing_ && key.control && !key.shift && (key.key == Key::kLeft || key.key == Key::kRight);
+  bool reviewKey = !key.control && (shortcut || (reviewing_ && navigation));
+  if (!key.alt && !key.win && (switchWord || reviewKey) && checkReview(press.context)) {
+    if (shortcut && repeat && reviewing_) {
+      *eaten = TRUE;  // holding the shortcut must not delete the original
+      return true;
+    }
+    if (testing && !(shortcut && repeat)) {
+      // Let OnKeyDown revalidate and dispatch once, just as in a direct
+      // Chromium key event. A probe alone must not select, cancel or learn.
+      testedDown_ = 0;
+      *eaten = TRUE;
+      return true;
+    }
+    if (!testing && !(shortcut && repeat)) {
+      auto result = engine_.send({Protocol::Request::kReview, key});
+      if (result && result->handled) {
         *eaten = TRUE;
-        return;
-      }
-      if (!testing && !(shortcut && repeat)) {
-        auto result = engine_.send({Protocol::Request::kReview, key});
-        if (result && result->handled) {
-          *eaten = TRUE;
-          reviewing_ = true;
-          apply(context, *result, true);
-          return;
-        }
+        reviewing_ = true;
+        apply(press.context, *result, true);
+        return true;
       }
     }
-    finishReview();
   }
-  message.reviewable = reviewEnabled_ && composition_ && compositionContext_ == context &&
-      (wParam == VK_RETURN || wParam == VK_TAB) && clickWindow_ && reviewableField(context);
-  // In 英, Tab may turn the Zhuyin just typed into a composition; the engine checks it is still there.
-  // Apps reached through the IMM32 compatibility layer expose no text, so there Tab stays a Tab.
-  // In 中, the key that may start a composition sends the text before the caret too: the
-  // composition is ranked after the Han characters there, as on macOS and Linux.
-  bool typing = !message.key.characters.empty() && !message.key.control && !message.key.alt && !message.key.win;
-  bool reconvert = wParam == VK_BACK && message.key.shift && !message.key.control && !message.key.alt && !message.key.win;
-  if ((englishMode_ && (wParam == VK_TAB || message.key.characters == "@" || message.key.characters == "/")) || (!englishMode_ && !composition_ && (typing || reconvert))) {
-    message.context = textBeforeCaret(context);
-  }
+  finishReview();
+  return false;
+}
+
+// What Enter, Tab and the other keys took, for RefineTrace.py: only with TraceRefine on.
+std::optional<Protocol::Reply> TextService::sendKey(const Protocol::Message& message, WPARAM wParam) {
   using Clock = std::chrono::steady_clock;
   const auto start = traceRefine_ ? Clock::now() : Clock::time_point{};
   const DWORD posted = traceRefine_ ? static_cast<DWORD>(GetMessageTime()) : 0;
@@ -930,6 +894,39 @@ void TextService::keyDown(ITfContext* context, WPARAM wParam, LPARAM lParam, BOO
                   static_cast<long long>(elapsed), overlap);
     OutputDebugStringA(line);
   }
+  return reply;
+}
+
+void TextService::keyDown(ITfContext* context, WPARAM wParam, LPARAM lParam, BOOL* eaten, bool testing) {
+  if (wParam == kDummyMenuCancelVk) return;
+  if (!context || keyboardDisabled(context)) {
+    finishReview();
+    return;
+  }
+  const bool repeat = (lParam & (1 << 30)) != 0;
+  const UINT vk = ResolveEventVk(wParam, lParam);
+  const KeyPress press{context, wParam, lParam, vk, repeat, testing};
+  if (!repeat) refreshDictationConfig();
+  if (reviewWindow_ && (!reviewEnabled_ || wParam == VK_CAPITAL || (wParam == VK_CONTROL && !reviewing_) ||
+                        wParam == VK_MENU || wParam == VK_LWIN || wParam == VK_RWIN)) finishReview();
+  if (takeDictationKey(press, eaten)) return;
+  if (!repeat && MatchesShortcut(simplifiedBinding_, vk, CurrentModifierKeys()) &&
+      takeReply(press, engine_.send({Protocol::Request::kToggleSimplified, {}, true}), eaten)) return;
+  if (takeModifier(press)) return;
+  Protocol::Message message{Protocol::Request::kKeyDown, keyEvent(wParam, lParam)};
+  if (reviewWindow_ && takeReviewKey(press, message.key, eaten)) return;
+  message.reviewable = reviewEnabled_ && composition_ && compositionContext_ == context &&
+      (wParam == VK_RETURN || wParam == VK_TAB) && clickWindow_ && reviewableField(context);
+  // In 英, Tab may turn the Zhuyin just typed into a composition; the engine checks it is still there.
+  // Apps reached through the IMM32 compatibility layer expose no text, so there Tab stays a Tab.
+  // In 中, the key that may start a composition sends the text before the caret too: the
+  // composition is ranked after the Han characters there, as on macOS and Linux.
+  bool typing = !message.key.characters.empty() && !message.key.control && !message.key.alt && !message.key.win;
+  bool reconvert = wParam == VK_BACK && message.key.shift && !message.key.control && !message.key.alt && !message.key.win;
+  if ((englishMode_ && (wParam == VK_TAB || message.key.characters == "@" || message.key.characters == "/")) || (!englishMode_ && !composition_ && (typing || reconvert))) {
+    message.context = textBeforeCaret(context);
+  }
+  std::optional<Protocol::Reply> reply = sendKey(message, wParam);
   if (!reply) return;
   // In 英, the preview offers to turn Zhuyin into a composition, which needs the
   // text before the caret; documents of apps reached through the IMM32

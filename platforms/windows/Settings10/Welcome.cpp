@@ -690,8 +690,7 @@ class WhatsNewWindow : public XamlWindow {
 
   void LoadChangelog() {
     std::wstring current = CurrentVersionString(), lastSeen = ReadText(kLastSeenKey);
-    fs::path path = fs::path(AppFolder()) / L"changelog.json";
-    std::ifstream in(path, std::ios::binary);
+    std::ifstream in(fs::path(AppFolder()) / L"changelog.json", std::ios::binary);
     std::ostringstream buf;
     buf << in.rdbuf();
     std::string bytes = buf.str();
@@ -703,7 +702,15 @@ class WhatsNewWindow : public XamlWindow {
       Find<StackPanel>(L"DetailsBox").Visibility(Visibility::Collapsed);
       return;
     }
-    JsonArray rels = root.GetNamedArray(L"releases");
+    std::vector<JsonObject> included = ReleasesSince(root.GetNamedArray(L"releases"), lastSeen, current);
+    if (included.empty()) return;
+    ShowHeading(included, lastSeen);
+    ShowHighlights(CollectSections(included));
+    ShowDetails();
+  }
+
+  // The releases since the version last seen, at most five; without one, the current release.
+  static std::vector<JsonObject> ReleasesSince(const JsonArray& rels, const std::wstring& lastSeen, const std::wstring& current) {
     std::vector<JsonObject> included;
     const size_t limit = lastSeen.empty() ? 1 : 5;
     for (uint32_t i = 0; i < rels.Size(); ++i) {
@@ -716,8 +723,10 @@ class WhatsNewWindow : public XamlWindow {
       if (included.size() >= limit) break;
     }
     if (included.empty() && rels.Size() > 0) included.push_back(rels.GetObjectAt(0));
-    if (included.empty()) return;
+    return included;
+  }
 
+  void ShowHeading(const std::vector<JsonObject>& included, const std::wstring& lastSeen) {
     JsonObject newest = included.front();
     std::wstring newVer = newest.GetNamedString(L"version", L"").c_str();
     std::wstring fromVer = (!lastSeen.empty() && VersionNewer(newVer, lastSeen)) ? (L"v" + lastSeen) : L"";
@@ -735,9 +744,11 @@ class WhatsNewWindow : public XamlWindow {
     Find<TextBlock>(L"Summary").Visibility(summary.empty() ? Visibility::Collapsed : Visibility::Visible);
     url_ = newest.GetNamedString(L"url", L"").c_str();
     if (url_.rfind(L"https://", 0) == 0) Find<HyperlinkButton>(L"GitHubLink").Visibility(Visibility::Visible);
+  }
 
+  // Fills sections_ with every entry, and returns the ones for this platform that lead: features, then fixes.
+  std::vector<Entry> CollectSections(const std::vector<JsonObject>& included) {
     std::vector<Entry> features, fixes;
-    int localCount = 0, totalCount = 0;
     for (const auto& r : included) {
       std::wstring rv = r.GetNamedString(L"version", L"").c_str();
       if (!r.HasKey(L"sections")) continue;
@@ -758,8 +769,6 @@ class WhatsNewWindow : public XamlWindow {
             Entry e = SplitEntry(raw, local, isFix);
             if (isHeadline || outSec.items.empty()) {
               outSec.items.push_back(e);
-              totalCount++;
-              if (local) localCount++;
               if (local && !isMaint && !e.title.empty()) {
                 if (!isFix) features.push_back(e); else fixes.push_back(e);
               }
@@ -769,36 +778,45 @@ class WhatsNewWindow : public XamlWindow {
         if (!outSec.items.empty()) sections_.push_back(std::move(outSec));
       }
     }
+    features.insert(features.end(), fixes.begin(), fixes.end());
+    return features;
+  }
 
+  void ShowHighlights(const std::vector<Entry>& entries) {
     auto hl = Find<StackPanel>(L"Highlights");
-    int shown = 0;
-    for (const auto& list : {features, fixes}) {
-      for (const auto& e : list) {
-        if (shown++ >= 3) break;
-        StackPanel item;
-        item.Spacing(2);
-        TextBlock t;
-        t.Text(e.title);
-        t.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
-        t.TextWrapping(TextWrapping::Wrap);
-        item.Children().Append(t);
-        if (!e.detail.empty()) {
-          TextBlock d = Text(hstring(e.detail), StyleNamed(L"Secondary"));
-          d.TextWrapping(TextWrapping::Wrap);
-          item.Children().Append(d);
-        }
-        hl.Children().Append(item);
+    for (size_t i = 0; i < entries.size() && i < 3; i++) {
+      const Entry& e = entries[i];
+      StackPanel item;
+      item.Spacing(2);
+      TextBlock t;
+      t.Text(e.title);
+      t.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
+      t.TextWrapping(TextWrapping::Wrap);
+      item.Children().Append(t);
+      if (!e.detail.empty()) {
+        TextBlock d = Text(hstring(e.detail), StyleNamed(L"Secondary"));
+        d.TextWrapping(TextWrapping::Wrap);
+        item.Children().Append(d);
       }
+      hl.Children().Append(item);
+    }
+  }
+
+  void ShowDetails() {
+    size_t localCount = 0, totalCount = 0;
+    for (const Section& section : sections_) {
+      totalCount += section.items.size();
+      localCount += std::count_if(section.items.begin(), section.items.end(), [](const Entry& e) { return e.local; });
     }
     if (totalCount == 0) {
       Find<StackPanel>(L"DetailsBox").Visibility(Visibility::Collapsed);
-    } else {
-      std::wstring label = std::wstring(Tr("查看完整修正與改進").c_str()) + L"（" + std::to_wstring(localCount) + L" / " + std::to_wstring(totalCount) + L"）";
-      Find<HyperlinkButton>(L"DetailsToggle").Content(box_value(label));
-      Find<ToggleButton>(L"FilterLocal").Content(box_value(std::wstring(Tr("共通與本機").c_str()) + L" " + std::to_wstring(localCount)));
-      Find<ToggleButton>(L"FilterAll").Content(box_value(std::wstring(Tr("全部平台").c_str()) + L" " + std::to_wstring(totalCount)));
-      PopulateDetails();
+      return;
     }
+    std::wstring label = std::wstring(Tr("查看完整修正與改進").c_str()) + L"（" + std::to_wstring(localCount) + L" / " + std::to_wstring(totalCount) + L"）";
+    Find<HyperlinkButton>(L"DetailsToggle").Content(box_value(label));
+    Find<ToggleButton>(L"FilterLocal").Content(box_value(std::wstring(Tr("共通與本機").c_str()) + L" " + std::to_wstring(localCount)));
+    Find<ToggleButton>(L"FilterAll").Content(box_value(std::wstring(Tr("全部平台").c_str()) + L" " + std::to_wstring(totalCount)));
+    PopulateDetails();
   }
 
   void PopulateDetails() {

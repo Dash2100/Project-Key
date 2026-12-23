@@ -20,7 +20,7 @@
 #include "model/SentenceModel.h"
 #include "model/UserChoices.h"
 #include "UserOverrideModel.h"
-#include "engines/pinyin/Reading.h"
+#include "model/Reading.h"
 
 namespace ProjectKey {
 

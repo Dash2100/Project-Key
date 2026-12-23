@@ -5,7 +5,7 @@
 #include <cstring>
 #include <sstream>
 #include "model/LearningRecords.h"
-#include "model/LearningFile.h"
+#include "common/LearningFile.h"
 
 namespace LearningRecords = ProjectKey::LearningRecords;
 
