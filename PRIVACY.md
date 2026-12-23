@@ -1,6 +1,6 @@
 # Project Key 隱私權政策
 
-最後更新日期：2026 年 12 月 20 日
+最後更新日期：2026 年 12 月 23 日
 
 ## 一、適用範圍
 
@@ -76,4 +76,4 @@ Project Key 在自動或手動檢查更新、下載安裝檔、選字模型或�
 
 ## 八、聯絡方式
 
-如對本政策或 Project Key 的資料處理方式有疑問，請透過 [GitHub Issues](https://github.com/KoukeNeko/Project-Key/issues) 聯絡專案維護者。該管道的內容公開可見，請勿提交個人資料、密碼或其他機密資訊。附上診斷報告、螢幕截圖或操作步驟前，請先移除其中的敏感內容。
+如對本政策或 Project Key 的資料處理方式有疑問，請透過 [GitHub Issues](https://github.com/KoukeNeko/Project-Key/issues) 聯絡專案維護者。安全漏洞請依[安全性政策](SECURITY.md)私下回報。GitHub Issues 的內容公開可見，請勿提交個人資料、密碼或其他機密資訊。附上診斷報告、螢幕截圖或操作步驟前，請先移除其中的敏感內容。
