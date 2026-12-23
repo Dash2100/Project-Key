@@ -2698,6 +2698,33 @@ int main(int argc, char** argv) {
     client.committed.clear();
     assert(typed("kanji") == second);
     ClearChoices(env);
+    {
+      // 日 alone and private, turned on in a field already there: neither the first key nor the first composition is
+      // kept, though the lexicon is read only once the composition begins.
+      Environment fresh = env;
+      fresh.japanese.reset();
+      fresh.japaneseBigram.reset();
+      fresh.japaneseSentences.reset();
+      fresh.typingStats.reset();
+      fresh.japaneseMode = fresh.englishMode = false;
+      fresh.userPhrasesPath = (TestRoot() / "private-japanese" / "phrases.txt").string();
+      MemorySettings prefs;
+      fresh.settings = &prefs;
+      FakeClient app;
+      Controller input(fresh, app);
+      for (Setting on : {Setting::kJapanese, Setting::kJapanesePrivate, Setting::kTypingStats}) prefs.set(on, 1);
+      prefs.set(Setting::kTraditionalChinese, 0);
+      auto key = Press("k");
+      key.physicalKey = 37;
+      assert(input.handleKey(key) && !fresh.typingStats);
+      Type(input, "anji ");
+      std::string first = input.candidates()[0], picked = input.candidates()[1];
+      assert(input.handleKey(Press("2")) && input.handleKey(Special(ProjectKey::Key::kReturn)) && app.committed == picked);
+      prefs.set(Setting::kJapanesePrivate, 0);
+      Type(input, "kanji");
+      assert(app.marked == first);
+      EscapeAll(input, app);
+    }
     // F6 to F10 turn the whole composition into hiragana, katakana, half-width katakana, or the letters
     // typed, full- and half-width; Return sends that, Escape goes back to the words.
     auto converted = [&](const std::string& keys, ProjectKey::Key key) {

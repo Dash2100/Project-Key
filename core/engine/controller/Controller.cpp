@@ -95,7 +95,7 @@ Controller::Controller(Environment& environment, Client& client, bool personal)
 Controller::~Controller() { env_.refines->drop(refineGeneration_); }
 
 bool Controller::privateJapanese() const {
-  return JapaneseModeActive(env_) && env_.settings->flag(Setting::kJapanesePrivate);
+  return JapaneseModeChosen(env_) && env_.settings->flag(Setting::kJapanesePrivate);
 }
 
 void Controller::setPersonalEnabled(bool enabled) {
