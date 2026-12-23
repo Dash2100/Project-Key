@@ -95,6 +95,7 @@ class XamlWindow {
   LRESULT Handle(UINT message, WPARAM wParam, LPARAM lParam);
   void ApplyTheme();
   void BindTitleBar();
+  void PlaceEdit(HWND edit, TextBox box);
   void OpenEdit(TextBox box);
   void CloseEdit();
   bool EditKey(const MSG& message);
@@ -107,6 +108,7 @@ class XamlWindow {
   HWND island_ = nullptr, dragBar_ = nullptr;
   HWND edit_ = nullptr;  // over edited_ (TypeNatively)
   TextBox edited_{nullptr};
+  FrameworkElement::LayoutUpdated_revoker editMoved_;
   double width_;
   bool fit_, fitted_ = false, shown_ = false, closed_ = false;
   std::vector<std::function<void()>> localized_;

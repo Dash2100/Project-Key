@@ -297,20 +297,24 @@ void XamlWindow::TypeNatively(TextBox box) {
   });
 }
 
-void XamlWindow::OpenEdit(TextBox box) {
+void XamlWindow::PlaceEdit(HWND edit, TextBox box) {
   double scale = Scale();
   auto bounds = box.TransformToVisual(root).TransformBounds({0, 0, static_cast<float>(box.ActualWidth()), static_cast<float>(box.ActualHeight())});
   Thickness border = box.BorderThickness(), padding = box.Padding();
   auto pixels = [scale](double dips) { return static_cast<int>(std::lround(dips * scale)); };
   int left = pixels(bounds.X + border.Left + padding.Left), top = pixels(bounds.Y + border.Top + padding.Top);
   int right = pixels(bounds.X + bounds.Width - border.Right), bottom = pixels(bounds.Y + bounds.Height - border.Bottom);
+  SetWindowPos(edit, nullptr, left, top, right - left, bottom - top, SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+void XamlWindow::OpenEdit(TextBox box) {
   DWORD style = box.AcceptsReturn() ? ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | WS_VSCROLL : ES_AUTOHSCROLL;
-  HWND edit = CreateWindowExW(WS_EX_LAYERED, L"EDIT", L"", WS_CHILD | style, left, top, right - left, bottom - top, hwnd, nullptr,
-                              GetModuleHandleW(nullptr), nullptr);
+  HWND edit = CreateWindowExW(WS_EX_LAYERED, L"EDIT", L"", WS_CHILD | style, 0, 0, 0, 0, hwnd, nullptr, GetModuleHandleW(nullptr), nullptr);
   if (!edit) return;
+  PlaceEdit(edit, box);
   SetLayeredWindowAttributes(edit, 0, 255, LWA_ALPHA);  // drawn apart from the island, which would show through
-  HFONT font = CreateFontW(-pixels(box.FontSize()), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                           CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+  HFONT font = CreateFontW(-static_cast<int>(std::lround(box.FontSize() * Scale())), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                           DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
   SendMessageW(edit, WM_SETFONT, reinterpret_cast<WPARAM>(font), FALSE);
   SendMessageW(edit, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);
   SendMessageW(edit, EM_SETLIMITTEXT, 0, 0);
@@ -327,6 +331,10 @@ void XamlWindow::OpenEdit(TextBox box) {
   SetWindowTextW(edit, text.c_str());
   edit_ = edit;
   edited_ = box;
+  // The box moves when what is around it changes size, as a dialog does with its search results.
+  editMoved_ = box.LayoutUpdated(auto_revoke, [this](auto&&, auto&&) {
+    if (edit_) PlaceEdit(edit_, edited_);
+  });
   // The box around it looks as it does with the focus.
   COLORREF paper = GetSysColor(COLOR_WINDOW);
   box.Background(Media::SolidColorBrush({255, GetRValue(paper), GetGValue(paper), GetBValue(paper)}));
