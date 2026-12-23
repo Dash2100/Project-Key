@@ -237,15 +237,18 @@ std::vector<ChangelogRelease> ParseChangelogReleases(const JsonObject& root) {
   return list;
 }
 
-fire_and_forget LoadPicture(PersonPicture picture, fs::path file) {
+fire_and_forget LoadPicture(Border picture, fs::path file) {
   try {
     auto stored = co_await Windows::Storage::StorageFile::GetFileFromPathAsync(file.wstring());
     auto stream = co_await stored.OpenReadAsync();
     Media::Imaging::BitmapImage image;
     co_await image.SetSourceAsync(stream);
-    picture.ProfilePicture(image);
+    Media::ImageBrush brush;
+    brush.ImageSource(image);
+    picture.Background(brush);
+    picture.Child(nullptr);
   } catch (const hresult_error&) {
-    // The initials stay.
+    // The initial stays.
   }
 }
 
@@ -299,10 +302,16 @@ void SettingsWindow::LoadContributors() {
     StackPanel content;
     content.Orientation(Orientation::Horizontal);
     content.Spacing(10);
-    PersonPicture person;
+    // Not PersonPicture, which Windows 10 1809 gives only to packaged apps.
+    Border person;
     person.Width(32);
     person.Height(32);
-    person.DisplayName(name);
+    person.CornerRadius({16, 16, 16, 16});
+    person.Background(Media::SolidColorBrush(Windows::UI::Color{0x33, 0x80, 0x80, 0x80}));
+    TextBlock initial = Text(hstring(name.substr(0, 1)));
+    initial.HorizontalAlignment(HorizontalAlignment::Center);
+    initial.VerticalAlignment(VerticalAlignment::Center);
+    person.Child(initial);
     LoadPicture(person, folder / picture);
     content.Children().Append(person);
     TextBlock label = Text(hstring(name));

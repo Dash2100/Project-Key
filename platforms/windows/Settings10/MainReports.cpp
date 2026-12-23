@@ -198,13 +198,12 @@ void SettingsWindow::LoadStats() {
 
 fire_and_forget SettingsWindow::ClearStats() {
   ContentDialog dialog;
-  dialog.XamlRoot(root.XamlRoot());
   dialog.Title(box_value(Tr("清除所有打字統計？")));
   dialog.Content(box_value(Tr("此操作無法復原。")));
   dialog.PrimaryButtonText(Tr("清除"));
   dialog.CloseButtonText(Tr("取消"));
   dialog.DefaultButton(ContentDialogButton::Close);
-  if (co_await dialog.ShowAsync() != ContentDialogResult::Primary) co_return;
+  if (co_await ShowDialog(dialog, root) != ContentDialogResult::Primary) co_return;
   std::error_code error;
   fs::remove(UserData() / L"typing-stats.txt", error);
   if (error) {
@@ -425,6 +424,7 @@ fire_and_forget SettingsWindow::ManageLearning() {
     });
   });
   search.TextChanged([fill](auto&&, auto&&) { fill(); });
+  TypeNatively(search);
   tabs.SelectionChanged([fill](auto&&, auto&&) { fill(); });
 
   StackPanel content;
@@ -437,12 +437,11 @@ fire_and_forget SettingsWindow::ManageLearning() {
   reload();
   fill();
   ContentDialog dialog;
-  dialog.XamlRoot(root.XamlRoot());
   dialog.Title(box_value(Tr("學習紀錄")));
   dialog.Content(content);
   dialog.CloseButtonText(Tr("完成"));
   dialog.DefaultButton(ContentDialogButton::Close);
-  co_await dialog.ShowAsync();
+  co_await ShowDialog(dialog, root);
   retry.Click(retryToken);
 }
 
@@ -526,7 +525,6 @@ fire_and_forget SettingsWindow::ShowDiagnostics() {
   content.Children().Append(Text(Tr("僅在本機產生。分享前請確認內容。")));
   content.Children().Append(preview);
   ContentDialog dialog;
-  dialog.XamlRoot(root.XamlRoot());
   dialog.Title(box_value(Tr("自我診斷")));
   dialog.Content(content);
   dialog.PrimaryButtonText(Tr("複製診斷資訊"));
@@ -537,7 +535,7 @@ fire_and_forget SettingsWindow::ShowDiagnostics() {
     args.Cancel(true);
     dialog.PrimaryButtonText(Tr(CopyText(owner, report) ? "已複製" : "無法複製"));
   });
-  co_await dialog.ShowAsync();
+  co_await ShowDialog(dialog, root);
 }
 
 fire_and_forget SettingsWindow::OpenUserFile(Button button, const wchar_t* name, std::string_view header, const char* title) {
@@ -545,12 +543,11 @@ fire_and_forget SettingsWindow::OpenUserFile(Button button, const wchar_t* name,
   std::string original;
   while (!LearningFile::Read(path, original, true, LearningFile::Format::Phrases)) {
     ContentDialog error;
-    error.XamlRoot(button.XamlRoot());
     error.Title(box_value(Tr(title)));
     error.Content(box_value(Tr(LearningFile::lastFailure ? LearningFile::lastFailure : "無法開啟")));
     error.PrimaryButtonText(Tr("重試"));
     error.CloseButtonText(Tr("取消"));
-    if (co_await error.ShowAsync() != ContentDialogResult::Primary) co_return;
+    if (co_await ShowDialog(error, button) != ContentDialogResult::Primary) co_return;
   }
   TextBox editor;
   editor.AcceptsReturn(true);
@@ -559,8 +556,8 @@ fire_and_forget SettingsWindow::OpenUserFile(Button button, const wchar_t* name,
   editor.IsSpellCheckEnabled(false);
   editor.IsTextPredictionEnabled(false);
   editor.Text(to_hstring(original.empty() ? std::string(header) : original));
+  TypeNatively(editor);
   ContentDialog dialog;
-  dialog.XamlRoot(root.XamlRoot());
   dialog.Title(box_value(Tr(title)));
   TextBlock warning = StatText(L"");
   warning.Visibility(Visibility::Collapsed);
@@ -587,7 +584,7 @@ fire_and_forget SettingsWindow::OpenUserFile(Button button, const wchar_t* name,
       sender.PrimaryButtonText(Tr("重試"));
     }
   });
-  co_await dialog.ShowAsync();
+  co_await ShowDialog(dialog, root);
 }
 
 }  // namespace ProjectKey::Settings10

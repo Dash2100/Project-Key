@@ -1,6 +1,6 @@
 // The Windows 10 settings app: the setup, welcome and settings windows of Settings\ (WinUI 3, for
 // Windows 11) drawn with the system's own XAML, hosted in Win32 windows (XAML Islands, Windows 10
-// 1903 and later), so they look as Windows 10 does and need neither .NET nor the Windows App
+// 1809 and later), so they look as Windows 10 does and need neither .NET nor the Windows App
 // Runtime. This header has what the windows share.
 #pragma once
 
@@ -14,6 +14,7 @@
 #include <winrt/Windows.UI.h>
 #include <winrt/Windows.UI.Input.h>
 #include <winrt/Windows.UI.Text.h>
+#include <winrt/Windows.UI.ViewManagement.h>
 #include <winrt/Windows.UI.Xaml.h>
 #include <winrt/Windows.UI.Xaml.Automation.h>
 #include <winrt/Windows.UI.Xaml.Controls.h>
@@ -69,6 +70,9 @@ class XamlWindow {
   // Runs apply now and again whenever the interface language changes.
   void Localize(std::function<void()> apply);
   void SetTitle(const hstring& title);
+  // For a box that takes Chinese. Before Windows 10 1903 no input method types into XAML in a Win32 window:
+  // an edit control of Windows' own lies over the box while it has the focus.
+  void TypeNatively(TextBox box);
   void Show();
   void Close();
   bool closed() const { return closed_; }
@@ -80,6 +84,9 @@ class XamlWindow {
 
   // For the message loop.
   static bool PreTranslate(MSG* message);
+  // Before Windows 10 1903 a thread has XAML in one window only: true when one is open and another was
+  // left to the installed settings app, started with `option`.
+  static bool OpenElsewhere(const wchar_t* option);
   static void RelocalizeAll();
 
  private:
@@ -88,6 +95,9 @@ class XamlWindow {
   LRESULT Handle(UINT message, WPARAM wParam, LPARAM lParam);
   void ApplyTheme();
   void BindTitleBar();
+  void OpenEdit(TextBox box);
+  void CloseEdit();
+  bool EditKey(const MSG& message);
   void Resize(int width, int height);
   void Fit();
   void Center();
@@ -95,6 +105,8 @@ class XamlWindow {
 
   Hosting::DesktopWindowXamlSource source_;
   HWND island_ = nullptr, dragBar_ = nullptr;
+  HWND edit_ = nullptr;  // over edited_ (TypeNatively)
+  TextBox edited_{nullptr};
   double width_;
   bool fit_, fitted_ = false, shown_ = false, closed_ = false;
   std::vector<std::function<void()>> localized_;
@@ -119,6 +131,8 @@ IAsyncAction SendToServer(Request request);
 
 // This program's folder, with a trailing backslash; the installed text service is one folder up.
 std::wstring AppFolder();
+// Where install.ps1 puts Project Key.
+std::filesystem::path InstallFolder();
 // PROJECTKEY_DATA_DIR, or %LOCALAPPDATA%\Project Key, as for the engine server.
 std::filesystem::path UserData();
 
@@ -127,6 +141,9 @@ bool Open(const std::wstring& target);
 bool CopyText(HWND owner, const std::wstring& text);
 
 TextBlock Text(const hstring& text, const Style& style = nullptr);
+
+// Shows the dialog in the window `owner` is in.
+Windows::Foundation::IAsyncOperation<ContentDialogResult> ShowDialog(ContentDialog dialog, UIElement owner);
 
 // A file's version (VS_FIXEDFILEINFO), major, minor and patch.
 using Version = std::array<WORD, 3>;
