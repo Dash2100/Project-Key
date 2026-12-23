@@ -352,9 +352,9 @@ class Dictation {
     }
     reload(on);
   }
+#ifdef PROJECTKEY_ADVANCED_MODEL
   // From the microphone the settings app chose (its 麥克風), or the default; false when it cannot be opened.
   bool record(int model) {
-#ifdef PROJECTKEY_ADVANCED_MODEL
     std::lock_guard lock(microphoneLock_);
     // Both encoders take 16 kHz. Record immediately while the worker warms a cold model.
     if (model < 0 || !microphone_.start(kSpeechSampleRate, RegistryText("Microphone"))) return false;
@@ -362,10 +362,8 @@ class Dictation {
     warm_ = model;
     wake_.notify_one();
     return true;
-#else
-    return false;
-#endif
   }
+#endif
   std::vector<float> stop() {
 #ifdef PROJECTKEY_ADVANCED_MODEL
     std::lock_guard lock(microphoneLock_);
@@ -588,10 +586,14 @@ class Connection {
   bool dictate(DictationStep step) {
     switch (step) {
       case DictationStep::kRecord:
+#ifdef PROJECTKEY_ADVANCED_MODEL
         recordingModel_ = Dictation::Shared().selected();
         recording_ = Dictation::Shared().record(recordingModel_.model);
         if (recording_) dictatingConnection_ = connection_;
         return recording_;
+#else
+        return false;
+#endif
       case DictationStep::kTranscribe:
         recording_ = false;
         dictatingConnection_ = connection_;

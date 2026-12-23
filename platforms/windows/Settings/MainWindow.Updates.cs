@@ -5,6 +5,7 @@ using System.IO;
 using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -68,7 +69,7 @@ public sealed partial class MainWindow {
 
   // Checks GitHub releases directly (with User-Agent: ProjectKey) for both the latest release
   // and Traditional Chinese release notes. Non-Scoop users update via install.ps1 -Zip -Digest -Update.
-  private async void CheckForUpdate() {
+  private async Task CheckForUpdate() {
     Update.Header = InterfaceLanguage.Text("正在檢查更新…");
     Update.Description = InterfaceLanguage.Text("目前版本 v") + $"{Version.Text}";
     Update.Content = new TextBlock { Text = InterfaceLanguage.Text("檢查中…") };
@@ -85,18 +86,18 @@ public sealed partial class MainWindow {
         Update.Header = InterfaceLanguage.Text("已是最新版本 v") + $"{Version.Text}";
         Update.Description = InterfaceLanguage.Text("目前沒有可用的更新");
         var recheck = new Button { Content = InterfaceLanguage.Text("檢查更新") };
-        recheck.Click += (_, _) => CheckForUpdate();
+        recheck.Click += async (_, _) => await CheckForUpdate();
         Update.Content = recheck;
         return;
       }
       OfferUpdate(newest, latest, history);
     } catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException
-                                    or KeyNotFoundException or ArgumentException or FormatException) {
+                                    or KeyNotFoundException or ArgumentException or FormatException or RegexMatchTimeoutException) {
       Update.Header = InterfaceLanguage.Text("無法檢查更新");
       Update.Description = InterfaceLanguage.Text("無法連線至更新伺服器或達到查詢上限");
       var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
       var retry = new Button { Content = InterfaceLanguage.Text("重試") };
-      retry.Click += (_, _) => CheckForUpdate();
+      retry.Click += async (_, _) => await CheckForUpdate();
       actions.Children.Add(retry);
       actions.Children.Add(new HyperlinkButton {
         Content = InterfaceLanguage.Text("下載頁"),
@@ -167,7 +168,7 @@ public sealed partial class MainWindow {
       });
     } else {
       var button = new Button { Content = InterfaceLanguage.Text("更新到 ") + latest };
-      button.Click += (_, _) => InstallUpdate(zip);
+      button.Click += async (_, _) => await InstallUpdate(zip);
       actions.Children.Add(button);
     }
     Update.Content = actions;
@@ -198,7 +199,7 @@ public sealed partial class MainWindow {
   // zip where only administrators can write, checks its SHA-256 again and installs from there, so
   // nothing in the user's writable %TEMP% runs elevated. It stops this window and the engine server,
   // installs, and starts both again.
-  private async void InstallUpdate(ModelsFile zip) {
+  private async Task InstallUpdate(ModelsFile zip) {
     var status = new TextBlock { Text = InterfaceLanguage.Text("下載中 0%") };
     Update.Header = InterfaceLanguage.Text("正在更新…");
     Update.Description = InterfaceLanguage.Text("正在下載更新檔案…");
@@ -227,7 +228,8 @@ public sealed partial class MainWindow {
                                           "-Zip", Path.Combine(UpdateFolder, zip.Name), "-Digest", zip.Digest, "-Update" }) {
         start.ArgumentList.Add(argument);
       }
-      using Process install = Process.Start(start)!;
+      // No shell: each argument is passed on its own, to the installed script.
+      using Process install = Process.Start(start)!;  // nosemgrep
       await install.WaitForExitAsync();
       // Still running: install.ps1 stopped before it replaced anything, as when the administrator prompt is declined.
       UpdateProgress.Visibility = Visibility.Collapsed;

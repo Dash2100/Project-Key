@@ -257,6 +257,7 @@ public sealed partial class MainWindow {
       case 0x6D: return "Num -";
       case 0x6E: return "Num .";
       case 0x6F: return "Num /";
+      default: break;  // named by the keyboard layout
     }
     uint ch = MapVirtualKeyW((uint)vk, 2);  // MAPVK_VK_TO_CHAR
     char c = (char)(ch & 0x7FFF);

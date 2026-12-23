@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -61,8 +62,12 @@ public sealed partial class MainWindow {
     return newest;
   }
 
+  // What a release is named after its prefix, and its folder: YYYY-MM-DD.
+  private static bool IsReleaseDate(string name) =>
+      DateOnly.TryParseExact(name, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
+
   private static bool IsModelPartial(string dir) =>
-      System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(dir), @"^\d{4}-\d{2}-\d{2}\.partial$");
+      Path.GetExtension(dir) == ".partial" && IsReleaseDate(Path.GetFileNameWithoutExtension(dir));
 
   private static bool HasPartialDownload(string folder) {
     try {
@@ -100,7 +105,7 @@ public sealed partial class MainWindow {
     AddOnShown?.Invoke();
     if (AddOnVersion(addOn) == "" && !HasPartialDownload(addOn.Folder)) return shown;
     var remove = new Button { Content = InterfaceLanguage.Text("移除") };
-    remove.Click += (_, _) => RemoveAddOn(card, addOn);
+    remove.Click += async (_, _) => await RemoveAddOn(card, addOn);
     var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
     row.Children.Add(shown);
     row.Children.Add(remove);
@@ -108,7 +113,7 @@ public sealed partial class MainWindow {
   }
 
   // Removes every one of it downloaded and has the server drop it, then offers the newest again.
-  private static async void RemoveAddOn(CommunityToolkit.WinUI.Controls.SettingsCard card, AddOn addOn) {
+  private static async Task RemoveAddOn(CommunityToolkit.WinUI.Controls.SettingsCard card, AddOn addOn) {
     var dialog = new ContentDialog {
       XamlRoot = card.XamlRoot,
       Title = InterfaceLanguage.Text(addOn.RemoveTitle),
@@ -138,7 +143,7 @@ public sealed partial class MainWindow {
       card.Content = WithRemove(card, addOn, new TextBlock { Text = InterfaceLanguage.Text("無法移除") });
       return;
     }
-    CheckForReleases(AddOnReleases(card, addOn));
+    await CheckForReleases(AddOnReleases(card, addOn));
   }
 
   private static void ShowRetry(Releases release, bool checking) {
@@ -146,14 +151,20 @@ public sealed partial class MainWindow {
     var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
     if (checking) panel.Children.Add(release.Installed());
     var retry = new Button { Content = InterfaceLanguage.Text(checking ? "檢查失敗，重試" : "下載失敗，重試") };
-    retry.Click += (_, _) => CheckForReleases(release);
+    retry.Click += async (_, _) => await CheckForReleases(release);
     panel.Children.Add(retry);
     release.Card.Content = release.Around(panel);
   }
 
+  // Starts what nothing waits for. A failure it does not handle surfaces as an event handler's would.
+  internal static void Start(Func<Task> work) {
+    Action run = async () => await work();
+    run();
+  }
+
   // The newest such release, offered when newer than the one in use, or with download downloaded at
   // once. GitHub gives each file's SHA-256.
-  internal static async void CheckForReleases(Releases releasesOf, bool download = false) {
+  internal static async Task CheckForReleases(Releases releasesOf, bool download = false) {
     releasesOf.Card.Content = releasesOf.Around(releasesOf.Installed());
       // shortcut: add-on releases are found only within the newest 100, GitHub's page limit; page through once one falls further back.
     try {
@@ -167,7 +178,7 @@ public sealed partial class MainWindow {
         string tag = release.GetProperty("tag_name").GetString()!;
         if (!tag.StartsWith(releasesOf.Prefix) || release.GetProperty("draft").GetBoolean() || string.CompareOrdinal(tag, newestTag) <= 0) continue;
         // The metadata is fetched: the date and file names become paths, so they must stay inside the folder.
-        if (!System.Text.RegularExpressions.Regex.IsMatch(tag[releasesOf.Prefix.Length..], @"^\d{4}-\d{2}-\d{2}$")) continue;
+        if (!IsReleaseDate(tag[releasesOf.Prefix.Length..])) continue;
         var files = new List<ModelsFile>();
         foreach (JsonElement asset in release.GetProperty("assets").EnumerateArray()) {
           if (asset.TryGetProperty("digest", out JsonElement digest) && digest.ValueKind == JsonValueKind.String) {
@@ -185,12 +196,12 @@ public sealed partial class MainWindow {
       if (date == "") { ShowRetry(releasesOf, true); return; }
       if (string.CompareOrdinal(date, releasesOf.InUse()) <= 0) return;
       if (download) {
-        DownloadRelease(releasesOf, date, newestFiles);
+        await DownloadRelease(releasesOf, date, newestFiles);
         return;
       }
       string action = InterfaceLanguage.Text(HasPartialDownload(releasesOf.Folder) ? "重新下載" : "下載");
       var button = new Button { Content = $"{action} {date}（{newestFiles.Sum(file => file.Size) / 1_000_000} MB）" };
-      button.Click += (_, _) => DownloadRelease(releasesOf, date, newestFiles);
+      button.Click += async (_, _) => await DownloadRelease(releasesOf, date, newestFiles);
       releasesOf.Card.Content = releasesOf.Around(button);
     } catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException
                                     or KeyNotFoundException or InvalidOperationException) {
@@ -203,7 +214,7 @@ public sealed partial class MainWindow {
     return new FileStream(root + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
   }
 
-  private static async void DownloadRelease(Releases releasesOf, string date, List<ModelsFile> files) {
+  private static async Task DownloadRelease(Releases releasesOf, string date, List<ModelsFile> files) {
     var status = new TextBlock { Text = InterfaceLanguage.Text("下載中 0%") };
     releasesOf.Card.Content = status;
     long total = Math.Max(1, files.Sum(file => file.Size));  // a file without a size must not divide by zero

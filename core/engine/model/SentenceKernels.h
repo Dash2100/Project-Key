@@ -4,9 +4,9 @@
 #pragma once
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdint>
-#include <cstring>
 #include <vector>
 
 #if defined(__APPLE__) && !defined(PK_NO_ACCELERATE)
@@ -77,25 +77,19 @@ float HalfToFloat(uint16_t h) {
   } else {
     bits = sign | (exponent + 127 - 15) << 23 | mantissa << 13;
   }
-  float f;
-  std::memcpy(&f, &bits, sizeof f);
-  return f;
+  return std::bit_cast<float>(bits);
 }
 
 // The nearest half, ties to even as F16C and NEON round (Fabian Giesen's float_to_half_fast3_rtne).
 uint16_t FloatToHalf(float f) {
-  uint32_t bits;
-  std::memcpy(&bits, &f, sizeof bits);
+  uint32_t bits = std::bit_cast<uint32_t>(f);
   const uint32_t sign = bits & 0x80000000u;
   bits ^= sign;
   uint16_t half;
   if (bits >= 0x47800000u) {  // 65536 and up: infinity, or NaN
     half = bits > 0x7f800000u ? 0x7e00 : 0x7c00;
   } else if (bits < 0x38800000u) {  // under 2^-14: adding 0.5 rounds it to a subnormal half
-    float sum;
-    std::memcpy(&sum, &bits, sizeof sum);
-    sum += 0.5f;
-    std::memcpy(&bits, &sum, sizeof bits);
+    bits = std::bit_cast<uint32_t>(std::bit_cast<float>(bits) + 0.5f);
     half = static_cast<uint16_t>(bits - 0x3f000000u);
   } else {
     const uint32_t odd = (bits >> 13) & 1;

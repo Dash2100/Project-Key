@@ -96,7 +96,7 @@ public sealed partial class WelcomeWindow : Window {
     };
     SyncDirectionUI();
     Refresh();
-    MainWindow.CheckForReleases(MainWindow.ModelsReleases(Models), download: true);
+    MainWindow.Start(() => MainWindow.CheckForReleases(MainWindow.ModelsReleases(Models), download: true));
   }
 
   private static int ReadReg(string name, int fallback) {

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace ProjectKey.Settings;
 
@@ -49,12 +50,14 @@ internal static class Changelog {
     return list;
   }
 
+  private static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(1);
+
   private static string CleanMarkdownInline(string input) {
-    string text = System.Text.RegularExpressions.Regex.Replace(input, @"\[`[0-9a-f]{7,40}`\]\([^)]+\)", "");
-    text = System.Text.RegularExpressions.Regex.Replace(text, @"\[([^\]]+)\]\([^)]+\)", "$1");
-    text = text.Replace("**", "").Replace("`", "");
-    text = System.Text.RegularExpressions.Regex.Replace(text, @"(\s*·\s*)+$", "");
-    return text.Trim();
+    string text = Regex.Replace(input, @"\[`[0-9a-f]{7,40}`\]\([^)]+\)", "", RegexOptions.None, MatchTimeout);
+    text = Regex.Replace(text, @"\[([^\]]+)\]\([^)]+\)", "$1", RegexOptions.None, MatchTimeout);
+    text = text.Replace("**", "").Replace("`", "").Trim();
+    while (text.EndsWith('·')) text = text[..^1].TrimEnd();  // left where commit links were
+    return text;
   }
 
   // A GitHub release's 繁體中文 notes; null without them.

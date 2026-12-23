@@ -41,12 +41,12 @@ public sealed partial class MainWindow : Window {
     BindSettings();
     // The text service's version (ProjectKey.rc); build.ps1 puts this app in Settings\ beside it.
     Version.Text = FileVersionInfo.GetVersionInfo(Path.Combine(AppContext.BaseDirectory, "..", "ProjectKey.dll")).ProductVersion ?? "";
-    CheckForReleases(ModelsReleases(Models));
+    Start(() => CheckForReleases(ModelsReleases(Models)));
 #if ADVANCED_MODEL
     BindSpeech();
 #endif
     PopulateReleaseHistory(Changelog.Bundled());
-    CheckForUpdate();
+    Start(CheckForUpdate);
 
     Activated += (_, args) => {
       if (args.WindowActivationState == WindowActivationState.Deactivated) StopKeyRecording();
@@ -308,9 +308,9 @@ public sealed partial class MainWindow : Window {
       SpeechChinese.SelectedIndex = 0;
       SpeechEnglish.SelectedIndex = SpeechJapanese.SelectedIndex = 1;
     });
-    CheckForReleases(AddOnReleases(BlackBearSpeech, BlackBearModel));
-    CheckForReleases(AddOnReleases(QwenSpeech, QwenModel));
-    ListMicrophones();
+    Start(() => CheckForReleases(AddOnReleases(BlackBearSpeech, BlackBearModel)));
+    Start(() => CheckForReleases(AddOnReleases(QwenSpeech, QwenModel)));
+    Start(ListMicrophones);
     showDefaults.Add(() => MicrophoneChoice.SelectedIndex = 0);
   }
 #endif
@@ -318,7 +318,7 @@ public sealed partial class MainWindow : Window {
   // 麥克風: 跟隨系統, saved as no value, then the microphones by the name the server opens them by
   // (their endpoints' friendly names, core/engine/speech/Microphone.h), and the saved one while it is
   // unplugged.
-  private async void ListMicrophones() {
+  private async Task ListMicrophones() {
     string saved;
     using (RegistryKey? key = Registry.CurrentUser.OpenSubKey(Key)) saved = key?.GetValue("Microphone") as string ?? "";
     var names = new List<string>();
