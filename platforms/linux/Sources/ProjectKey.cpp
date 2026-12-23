@@ -94,6 +94,7 @@ constexpr bool kDictates = true;
 #else
 constexpr bool kDictates = false;
 #endif
+constexpr uint64_t kFocusCaretUs = 300000;  // how long after taking the focus an app's caret is still waited for
 constexpr uint64_t kDictationTickUs = 33000;  // the bars move about 30 times a second
 
 enum class ProofMode { Always, WhenDoubtful, Off };
@@ -481,7 +482,22 @@ class Session : public fcitx::InputContextProperty, public Client {
   bool ownPanel() const { return panel_.shows(ic_); }
   // The app moved the caret, as it does after each preedit change.
   void caretMoved() {
-    if (ownPanel()) panel_.follow(ic_, panelAnchor());
+    if (!ownPanel()) return;
+    panel_.follow(ic_, panelAnchor());
+    if (!waitingBadge_.empty() && knowsCaret()) {
+      std::string label = std::exchange(waitingBadge_, {});
+      if (fcitx::now(CLOCK_MONOTONIC) < waitingUntil_) panel_.showBadge(ic_, label, ic_.cursorRect());
+    }
+  }
+  // The field took the focus: its badge waits for the caret where the app may tell an old one.
+  void focused() {
+    focusing_ = true;
+    controller.showMode();
+    focusing_ = false;
+  }
+  void focusLeft() {
+    leftCaret_ = ic_.cursorRect();
+    waitingBadge_.clear();
   }
   void insertText(const std::string& text) override {
     clearPreedit();
@@ -683,7 +699,14 @@ class Session : public fcitx::InputContextProperty, public Client {
     SyncCapsLock(environment_, /*leaving=*/false);
     // The tray's icon shows the mode too (Fcitx5's, drawn from the subMode label).
     ic_.updateUserInterface(fcitx::UserInterfaceComponent::StatusArea);
+    waitingBadge_.clear();
     if (ownPanel()) {
+      if (focusing_ && panel_.repeatsOldCaret(ic_) && !knowsCaret()) {
+        panel_.hideBadge();  // the one of the field left
+        waitingBadge_ = label;
+        waitingUntil_ = fcitx::now(CLOCK_MONOTONIC) + kFocusCaretUs;
+        return;
+      }
       panel_.showBadge(ic_, label, ic_.cursorRect());
       return;
     }
@@ -752,6 +775,10 @@ class Session : public fcitx::InputContextProperty, public Client {
     return characters + static_cast<int>(units);
   }
 
+  // The app told a caret since the focus last left. The same one again may be old or right, which
+  // cannot be told apart, so it does not count.
+  bool knowsCaret() const { return ic_.cursorRect() != fcitx::Rect() && ic_.cursorRect() != leftCaret_; }
+
   fcitx::Rect panelAnchor() {
     auto rect = ic_.cursorRect();
     if (!tracking_) return rect;
@@ -771,6 +798,10 @@ class Session : public fcitx::InputContextProperty, public Client {
   bool tracking_ = false;
   std::optional<fcitx::Rect> frozenAnchor_;
   uint32_t frozenCaret_ = 0;
+  bool focusing_ = false;
+  fcitx::Rect leftCaret_;     // as the focus last left
+  std::string waitingBadge_;  // shows once the app tells a new caret, until waitingUntil_
+  uint64_t waitingUntil_ = 0;
 
   // A row of the expanded grid as text, its columns lined up as the candidate
   // window's: each cell is a label slot (a digit on the selected row, a figure
@@ -1465,6 +1496,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
     if (event.type() == fcitx::EventType::InputContextFocusOut || event.type() == fcitx::EventType::InputContextReset) {
       session->controller.reset();
       session->clearPreedit();
+      if (event.type() == fcitx::EventType::InputContextFocusOut) session->focusLeft();
     } else {
       session->controller.deactivate();
       SyncCapsLock(environment_, /*leaving=*/true);
@@ -1476,7 +1508,8 @@ class Engine : public fcitx::InputMethodEngineV2 {
     Session* session = event.inputContext()->propertyFor(&factory_);
     Active active(session);
     session->controller.setApp(event.inputContext()->program());  // empty when the frontend cannot tell, as for some Wayland apps
-    session->controller.showMode();
+    if (event.type() == fcitx::EventType::InputContextFocusIn) session->focused();
+    else session->controller.showMode();
     if (keyboardVisible_) panel_.showKeyboard(*event.inputContext());
     if (unfocusedDictation_) {
       session->controller.insertDictation(*unfocusedDictation_);

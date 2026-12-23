@@ -113,6 +113,9 @@ class Screen {
   // Whether the compositor moves popups across the caret itself (Wayland),
   // rather than Panel placing windows in screen coordinates.
   virtual bool compositorPlaces() const { return false; }
+  // Whether an app here may tell an old caret as it takes the focus: Chromium on X11 tells
+  // where its caret is only with a key, and its toolkit repeats the last one until then.
+  virtual bool repeatsOldCaret() const { return false; }
   // Subsurfaces need their parent mapped first and committed last. Independent
   // blur popups need the opposite order to stay behind the candidate content.
   virtual bool synchronizedBackdrops(const fcitx::InputContext&) const { return false; }

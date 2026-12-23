@@ -48,6 +48,11 @@ class Panel {
   bool ok() const { return screen_ != nullptr; }
   // Whether the windows can go at ic's caret; Fcitx5's panel stands in where not.
   bool shows(const fcitx::InputContext& ic) const { return screenFor(ic) != nullptr; }
+  // Whether the caret ic has as it takes the focus may be an old one (Screen::repeatsOldCaret).
+  bool repeatsOldCaret(const fcitx::InputContext& ic) const {
+    const Screen* screen = screenFor(ic);
+    return screen && screen->repeatsOldCaret();
+  }
   // What keeps the windows from showing as they should, for the install check.
   std::vector<std::string> problems() const;
   // Grid columns a candidate takes, measured as the window draws it.

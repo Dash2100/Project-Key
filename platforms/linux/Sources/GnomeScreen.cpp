@@ -100,6 +100,7 @@ class GnomeScreen final : public Screen {
     return fcitx::Rect(left, top, left + static_cast<int>(std::lround(anchor.width() / unit * s)),
                        top + static_cast<int>(std::lround(anchor.height() / unit * s)));
   }
+  bool repeatsOldCaret() const override { return geometry_.x11StageWidth > 0; }
   int width() const override { return static_cast<int>(std::lround(geometry_.areaWidth * geometry_.scale)); }
   int height() const override { return static_cast<int>(std::lround(geometry_.areaHeight * geometry_.scale)); }
   float scale() const override { return static_cast<float>(geometry_.scale); }
