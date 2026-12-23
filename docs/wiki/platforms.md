@@ -17,9 +17,9 @@ flowchart TD
   E --> H["showPanel：候選字"]
 ```
 
-`Client` 的核心方法必須實作，提示視窗與語音輸入則有不做任何事的預設版本，因此功能較少的平台可以省略。游標位置與長度以 UTF-16 單位表示。引擎不處理的按鍵由平台層決定去向：桌面平台讓按鍵回到應用程式，iOS 則由鍵盤自行寫入。
+`Client` 的核心方法必須實作，提示視窗與語音輸入則有不做任何事的預設版本，因此功能較少的平台可以省略。游標位置與長度以 UTF-16 單位表示。引擎不處理的按鍵由平台層決定去向：桌面平台讓按鍵回到應用程式，iOS 則由鍵盤自行寫入。`knowsTextBeforeCaret()` 與 `hasSelection()` 說明平台能否讀到游標前的文字、文件中是否有選取範圍，引擎據此判斷能否改寫已送出的內容。
 
-來源：[core/engine/common/Client.h:58-120]() [platforms/ios/Keyboard/KeyboardViewController.mm:1159-1177]()
+來源：[core/engine/common/Client.h:58-122]() [platforms/ios/Keyboard/KeyboardViewController.mm:1189-1209]()
 
 ## 行程模型
 
@@ -32,7 +32,7 @@ flowchart TD
 
 Windows 是唯一把引擎與應用程式端程式碼分到兩個行程的平台。TSF 將文字服務載入每個應用程式，若引擎也在其中，每個應用程式都會各有一份詞庫與模型。改由單一伺服器持有 `Environment` 後，文字服務只轉送按鍵並套用回覆。
 
-來源：[platforms/macos/Sources/InputController.mm:1486-1491]() [platforms/windows/Sources/Server/Server.cpp:544-560]() [platforms/linux/Sources/ProjectKey.cpp:1129-1138]() [platforms/ios/Keyboard/KeyboardViewController.mm:726-731]()
+來源：[platforms/macos/Sources/InputController.mm:1490-1496]() [platforms/windows/Sources/Server/Server.cpp:543-555]() [platforms/linux/Sources/ProjectKey.cpp:1185-1194]() [platforms/ios/Keyboard/KeyboardViewController.mm:755-761]()
 
 ## Windows 的跨行程往返
 
@@ -54,7 +54,7 @@ sequenceDiagram
 
 所有請求在同一把鎖 `gLock` 下存取共用環境。管道名稱含使用者 SID，只有系統帳戶、該使用者與應用程式容器可以連線，並拒絕遠端用戶端。文字服務連線後也會核對伺服器執行檔的路徑。協定從版本 5 起只在訊息尾端增加欄位，更新後仍載入舊版文字服務的應用程式可以繼續使用新伺服器。細節見 [Windows 文字服務與伺服器](windows.md)。
 
-來源：[platforms/windows/Sources/Common/Protocol.h:18-75]() [platforms/windows/Sources/Server/Server.cpp:151-200]() [platforms/windows/Sources/Server/Server.cpp:829-843]() [platforms/windows/Sources/TextService/EngineClient.cpp:86-96]()
+來源：[platforms/windows/Sources/Common/Protocol.h:18-75]() [platforms/windows/Sources/Server/Server.cpp:152-201]() [platforms/windows/Sources/Server/Server.cpp:880-894]() [platforms/windows/Sources/TextService/EngineClient.cpp:86-96]()
 
 ## 文字與候選字的輸出
 
@@ -69,20 +69,22 @@ Linux 需要依桌面環境選擇視窗的放置方式：X11 使用自行定位�
 
 應用程式回報的游標位置可能落後於剛更新的組字區。桌面平台使用共用的 `CaretTracker`，在句尾連續新增至多四個全形字時推估新位置，其他編輯則採用應用程式回報的座標。
 
-來源：[platforms/macos/Sources/InputController.mm:913-981]() [platforms/linux/Sources/ProjectKey.cpp:480-557]() [platforms/linux/Sources/Screen.h:1-7]() [platforms/ios/Keyboard/KeyboardViewController.mm:176-209]() [core/engine/common/CaretTracker.h:20-79]()
+「送出後重選注音詞」在 macOS、Linux 與 iOS 由引擎的 `InPlaceReview` 處理。它位於平台按鍵與 `Controller` 之間，確認游標前仍是剛送出的句子，再透過 `Client` 替換。Windows 的文字服務在文件中保留自己的錨點，因此不使用這個類別。
+
+來源：[platforms/macos/Sources/InputController.mm:914-982]() [platforms/linux/Sources/ProjectKey.cpp:502-580]() [platforms/linux/Sources/Screen.h:1-7]() [platforms/ios/Keyboard/KeyboardViewController.mm:178-221]() [core/engine/common/CaretTracker.h:20-79]() [core/engine/controller/InPlaceReview.h:13-101]()
 
 ## 設定介面與儲存位置
 
 | 平台 | 設定介面 | 偏好設定 | 個人詞庫與學習紀錄 |
 | --- | --- | --- | --- |
 | macOS | SwiftUI 的獨立 App | `org.projectkey.SharedSettings` 偏好設定網域 | `~/Library/Application Support/ProjectKey` |
-| Windows | Windows 11 使用 WinUI 3，之前的版本使用系統 XAML | `HKCU\Software\ProjectKey` | `%LOCALAPPDATA%\Project Key` |
+| Windows | Windows 11 使用 WinUI 3，Windows 10 1809 以上使用系統 XAML | `HKCU\Software\ProjectKey` | `%LOCALAPPDATA%\Project Key` |
 | Linux | Qt 或 GTK 視窗 | Fcitx5 的 `conf/projectkey.conf` | `$XDG_DATA_HOME/projectkey` |
 | iOS | 主程式與鍵盤內的設定頁 | App Group 的 `UserDefaults` | 鍵盤擴充容器的 Application Support |
 
-設定名稱與預設值由引擎統一定義，各平台只實作讀寫。變更生效的方式與檔案保護見[設定與儲存](settings.md)。
+設定名稱與預設值由引擎統一定義，各平台只實作讀寫。桌面設定視窗的搜尋也共用引擎的比對規則。變更生效的方式、搜尋與檔案保護見[設定與儲存](settings.md)。
 
-來源：[platforms/macos/Sources/SettingsWindow.mm:103-157]() [platforms/windows/Sources/Common/Win.h:59-80]() [platforms/windows/Sources/Server/Server.cpp:230-238]() [platforms/linux/Settings/Rows.h:76-81]() [platforms/ios/Keyboard/KeyboardViewController.mm:130-144]()
+來源：[platforms/macos/Sources/SettingsWindow.mm:105-159]() [platforms/windows/Sources/Common/Win.h:59-80]() [platforms/windows/Settings10/App.cpp:26-30]() [platforms/windows/Sources/Server/Server.cpp:231-239]() [platforms/linux/Settings/Rows.h:76-81]() [platforms/ios/Keyboard/KeyboardViewController.mm:131-145]()
 
 ## 敏感欄位的判斷
 
@@ -96,13 +98,13 @@ Linux 需要依桌面環境選擇視窗的放置方式：X11 使用自行定位�
 
 Windows 在建立連線時決定，其他兩個平台在處理按鍵時重新檢查。iOS 鍵盤沒有切換此狀態的程式碼。
 
-來源：[core/engine/controller/Controller.cpp:108-127]() [platforms/macos/Sources/InputController.mm:1394-1412]() [platforms/windows/Sources/Server/Server.cpp:487-530]() [platforms/linux/Sources/ProjectKey.cpp:1322-1324]()
+來源：[core/engine/controller/Controller.cpp:101-120]() [platforms/macos/Sources/InputController.mm:1397-1415]() [platforms/windows/Sources/Server/Server.cpp:486-529]() [platforms/linux/Sources/ProjectKey.cpp:1220-1222]()
 
 ## 整句重排的時機
 
 桌面平台先回應按鍵，再計算較慢的整句模型結果。macOS 與 Linux 將結果送回主佇列或主事件迴圈，由 `RefineCoordinator` 確認發出要求的 `Controller` 仍在且結果未過期。Windows 在回覆中設定 `refine` 旗標，文字服務套用該回覆後再以 `kRefine` 取得結果。iOS 建置腳本不加入 `sentence.bin`，中文輸入因此沒有這個階段。模型本身見[整句模型與背景重排](sentence-model.md)。
 
-來源：[platforms/macos/Sources/InputController.mm:752-759]() [platforms/linux/Sources/ProjectKey.cpp:1180-1194]() [platforms/windows/Sources/Common/Protocol.h:66-70]() [platforms/ios/build.sh:16-23]()
+來源：[platforms/macos/Sources/InputController.mm:753-760]() [platforms/linux/Sources/ProjectKey.cpp:1434-1448]() [platforms/windows/Sources/Common/Protocol.h:66-70]() [platforms/ios/build.sh:16-23]()
 
 ## 閱讀程式碼的起點
 
@@ -115,4 +117,4 @@ Windows 在建立連線時決定，其他兩個平台在處理按鍵時重新檢
 
 每個平台都有一個實作 `Client` 的類別與一個實作 `Settings` 的類別，從這兩者可以看出平台差異的範圍。Windows 的兩個類別都在 `Server.cpp`，`TextService.cpp` 不直接使用引擎。
 
-來源：[platforms/macos/Sources/InputController.mm:141-159]() [platforms/windows/Sources/Server/Server.cpp:58-62]() [platforms/linux/Sources/ProjectKey.cpp:463-472]() [platforms/ios/Keyboard/KeyboardViewController.mm:65-80]()
+來源：[platforms/macos/Sources/InputController.mm:142-160]() [platforms/windows/Sources/Server/Server.cpp:59-63]() [platforms/linux/Sources/ProjectKey.cpp:470-479]() [platforms/ios/Keyboard/KeyboardViewController.mm:66-81]()

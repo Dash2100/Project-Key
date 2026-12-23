@@ -1,7 +1,8 @@
 {
-  "commit": "5d0ae515395d7fd9208f617134d5b905febc59a8",
+  "commit": "1ffb41ffafa2d1d97309eea2d9499fef35bf8b9c",
   "pages": [
     ["overview", ["build"]],
+    ["input-methods", ["keybindings", "settings-and-privacy", "linux-desktop-guide"]],
     ["engine", ["controller", "candidates", "zhuyin", "pinyin", "japanese", "mixed-input"]],
     ["conversion", ["lexicon", "decoder", "sentence-model", "personalization", "training"]],
     ["speech", []],

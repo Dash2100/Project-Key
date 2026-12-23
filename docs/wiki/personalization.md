@@ -25,17 +25,19 @@ flowchart TD
   F --> I["下一次選字"]
 ```
 
-來源：[core/engine/controller/Environment.h:54-58]() [core/engine/model/UserChoices.h:16-30]() [core/engine/model/PersonalModel.h:1-57]() [core/engine/engines/zhuyin/ZhuyinComposer.cpp:1615-1632]()
+來源：[core/engine/controller/Environment.h:54-58]() [core/engine/model/UserChoices.h:16-30]() [core/engine/model/PersonalModel.h:1-57]() [core/engine/engines/GridComposer.cpp:89-107]()
 
 ## 記錄選字
 
-改選候選字後，注音與拼音引擎把讀音、詞、前後文和被取代的詞交給 `UserChoices::observe()`。選擇解碼器原本就採用的詞不算更正，不會記錄。日文引擎只使用短期選字紀錄。
+改選候選字後，注音與拼音引擎把讀音、詞、前後文和被取代的詞交給 `UserChoices::observe()`。注音與日文引擎共用 `GridComposer::learnChoice()`，拼音引擎依自己的音節位置記錄。選擇解碼器原本就採用的詞不算更正，不會記錄。日文引擎只使用短期選字紀錄。
 
 單字的同音字多，若全域記錄容易影響無關句子。因此單字必須有兩個漢字的前文，或位於句首且知道下一音節，才會記錄。多字詞除了特定前文，也留下較弱的全域權重。
 
 若新詞取代了之前的選擇，舊詞在同一情境中的權重減半。這讓使用者改變習慣後，排序能在幾次選字內轉換。
 
-來源：[core/engine/controller/Controller.cpp:160-171]() [core/engine/model/UserChoices.cpp:91-97]() [core/engine/model/UserChoices.cpp:233-255]() [core/engine/engines/zhuyin/ZhuyinComposer.cpp:1624-1632]()
+開啟「送出後重選注音詞」時，可重選的句子送出後先不學習，等重選結束或作廢才交給 `PersonalModel`：套用更正就學更正後的文字，否則學原文。這項更正不寫入 `UserChoices`。操作方式見[候選字、顯示與送出後重選](candidates.md)。
+
+來源：[core/engine/controller/Controller.cpp:153-164]() [core/engine/model/UserChoices.cpp:91-97]() [core/engine/model/UserChoices.cpp:233-255]() [core/engine/engines/GridComposer.cpp:89-107]() [core/engine/engines/zhuyin/ZhuyinComposer.cpp:1431-1440]() [core/engine/engines/pinyin/PinyinComposer.cpp:1254-1277]() [core/engine/controller/Controller.cpp:243-254]() [core/engine/controller/CommitReview.h:57-68]()
 
 ## 自動學習新詞
 
@@ -47,7 +49,7 @@ flowchart TD
 
 學到的詞存放在 `UserChoices` 的特殊鍵 `#` 下，不寫入使用者詞彙檔。注音引擎建立詞格時把它們加入對應讀音，因此下次可以整詞選出。
 
-來源：[core/engine/engines/zhuyin/ZhuyinComposer.cpp:1633-1657]() [core/engine/engines/pinyin/PinyinComposer.cpp:1336-1360]() [core/engine/model/UserChoices.cpp:77-89]() [core/engine/model/UserChoices.cpp:257-267]() [core/engine/engines/zhuyin/ZhuyinComposer.cpp:208-219]()
+來源：[core/engine/engines/zhuyin/ZhuyinComposer.cpp:1442-1466]() [core/engine/engines/pinyin/PinyinComposer.cpp:1279-1296]() [core/engine/model/UserChoices.cpp:77-89]() [core/engine/model/UserChoices.cpp:257-267]() [core/engine/engines/zhuyin/ZhuyinModel.h:151-162]()
 
 ## 對分數的影響
 
@@ -65,7 +67,7 @@ flowchart TD
 
 載入檔案會改變背景重排正在讀取的資料，因此先取消重排並等它停止。送出文字後學習時也會取消重排；個人統計另以互斥鎖保護，讓即將停止的工作能安全讀完。
 
-來源：[core/engine/controller/LearningStore.h:7-51]() [core/engine/controller/Controller.cpp:218-224]() [core/engine/controller/Environment.cpp:166-197]() [core/engine/model/PersonalModel.h:59-66]()
+來源：[core/engine/controller/LearningStore.h:7-51]() [core/engine/controller/Controller.cpp:212-218]() [core/engine/controller/Environment.cpp:166-197]() [core/engine/model/PersonalModel.h:59-66]()
 
 ## 檔案保護
 
@@ -73,7 +75,7 @@ flowchart TD
 
 讀取時會檢查格式並轉換舊檔。設定程式修改詞彙時，先確認磁碟內容仍是它讀到的版本，避免兩個行程互相覆蓋。
 
-來源：[core/engine/model/LearningFile.h:23-56]() [core/engine/model/LearningFile.h:91-209]()
+來源：[core/engine/common/LearningFile.h:23-56]() [core/engine/common/LearningFile.h:91-209]()
 
 ## 查看與刪除
 
@@ -83,7 +85,7 @@ flowchart TD
 
 設定介面的位置見[設定與儲存](settings.md)。
 
-來源：[core/engine/model/LearningRecords.h:1-43]() [core/engine/model/UserChoices.cpp:367-376]() [core/engine/controller/Environment.cpp:53-66]() [core/engine/controller/Controller.h:93-95]()
+來源：[core/engine/model/LearningRecords.h:1-43]() [core/engine/model/UserChoices.cpp:367-376]() [core/engine/controller/Environment.cpp:53-66]() [core/engine/controller/Controller.h:101-103]()
 
 ## 打字統計
 

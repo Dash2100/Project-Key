@@ -15,7 +15,7 @@ Project Key 是一套跨平台中文輸入法，支援注音、拼音與日文�
 | `Client::showPanel`、`hidePanel` | 引擎 → 平台 | 候選視窗的內容與收起 |
 | `Client::textBeforeCaret` | 引擎 → 平台 | 取得游標前的文字作為上下文 |
 
-來源：[core/engine/common/Client.h:1-41]() [core/engine/common/Client.h:59-120]() [core/engine/controller/Controller.h:1-38]()
+來源：[core/engine/common/Client.h:1-41]() [core/engine/common/Client.h:59-122]() [core/engine/controller/Controller.h:1-38]()
 
 ## 系統全貌
 
@@ -48,25 +48,25 @@ flowchart TD
 
 macOS、Linux 與 iOS 的前端在自己的行程內建立 `Controller`。Windows 的文字服務是載入每個應用程式的 DLL，詞庫與模型則由每位使用者一個的伺服器行程持有，兩者以 named pipe 溝通，應用程式因此不必各自載入一份模型。
 
-來源：[platforms/macos/Sources/InputController.mm:1488]() [platforms/windows/Sources/Server/Server.cpp:556]() [platforms/ios/Keyboard/KeyboardViewController.mm:730]() [platforms/linux/Sources/ProjectKey.cpp:805-811]() [platforms/windows/README.md:7-13]()
+來源：[platforms/macos/Sources/InputController.mm:1492]() [platforms/windows/Sources/Server/Server.cpp:550]() [platforms/ios/Keyboard/KeyboardViewController.mm:759]() [platforms/linux/Sources/ProjectKey.cpp:856-867]() [platforms/windows/README.md:7-13]()
 
 ## 引擎內部的分工
 
-`Controller` 處理按鍵規則與候選視窗的狀態，實際的組字交給 `IComposer` 的實作。注音、拼音與日文各有一個 composer，共用同一組介面，所以 `Controller` 不需要知道目前是哪一種讀音系統。
+`Controller` 處理按鍵規則與候選視窗的狀態，實際的組字交給 `IComposer` 的實作。注音、拼音與日文各有一個 composer，共用同一組介面，所以 `Controller` 的多數流程不需要知道目前是哪一種讀音系統。
 
-`Environment` 保存整個輸入法共用的狀態：詞庫、雙字組與字元模型、整句模型、使用者詞彙、選字紀錄、設定，以及中、英、日模式。模式放在這裡而不是放在 `Controller`，因此所有輸入工作階段共用同一個中英開關。日文詞庫在第一次切到日文模式時才讀取，沒有使用日文時不占用記憶體。
+`Environment` 保存整個輸入法共用的狀態：詞庫、雙字組與字元模型、整句模型、使用者詞彙、選字紀錄、設定，以及中、英、日模式。模式放在這裡而不是放在 `Controller`，因此所有輸入工作階段共用同一個中英開關。日文詞庫在第一次需要時才讀取，沒有啟用日文時不占用記憶體。
 
 整句重排是可延後的工作。前端可以先顯示按鍵結果，再由 `refine()` 在背景重排，結果經 `RefineCoordinator` 送回。會改變模型或學習資料的操作，必須先停止正在執行的重排。
 
 | 位置 | 職責 | 相關頁面 |
 |---|---|---|
-| `core/engine/controller` | 按鍵、模式、候選視窗、背景重排的排程 | [控制器與按鍵處理](controller.md) |
+| `core/engine/controller` | 按鍵、模式、候選視窗、送出後重選、背景重排的排程 | [控制器與按鍵處理](controller.md) |
 | `core/engine/engines` | 各讀音系統的組字 | [核心引擎架構](engine.md) |
 | `core/engine/model` | 詞庫、解碼器、統計模型、學習紀錄 | [整句選字流程](conversion.md) |
 | `core/engine/speech` | 麥克風與語音辨識 | [語音輸入](speech.md) |
-| `core/engine/common` | 前端與引擎共用的型別、設定與更新檢查 | [設定與儲存](settings.md) |
+| `core/engine/common` | 前端與引擎共用的型別、設定、設定搜尋與更新檢查 | [設定與儲存](settings.md) |
 
-來源：[core/engine/engines/IComposer.h:1-102]() [core/engine/controller/Environment.h:65-157]() [core/engine/controller/Controller.h:106-138]()
+來源：[core/engine/engines/IComposer.h:1-110]() [core/engine/controller/Environment.h:65-157]() [core/engine/controller/Controller.h:114-147]()
 
 ## 儲存庫配置
 
@@ -78,12 +78,13 @@ macOS、Linux 與 iOS 的前端在自己的行程內建立 `Controller`。Window
 | `tools` | 訓練、下載、檢查、評測與產生程式碼的工具 |
 | `tests` | 凍結的評測集與回放紀錄 |
 | `distribution` | 發行說明與測試版說明 |
-| `docs` | 使用說明、評測結果與效能紀錄 |
+| `docs` | 使用說明、設定搜尋說明、評測結果、效能紀錄與這份 wiki |
+| `AGENTS.md`、`SECURITY.md` | 程式碼審查規則（含核心各層的依賴方向）與安全規則 |
 | `MCBOPOMOFO_COMMIT`、`LLAMA_RELEASE` | 外部原始碼的固定版本 |
 
 中文詞庫、雙字組、字元與整句模型不在儲存庫內，建置前由 `fetch-models.sh` 從模型發行版下載，並核對 SHA-256。
 
-來源：[core/engine]() [core/data]() [tools/bigram-trainer/fetch-models.sh:1-40]() [MCBOPOMOFO_COMMIT]() [LLAMA_RELEASE]()
+來源：[core/engine]() [core/data]() [tools/bigram-trainer/fetch-models.sh:1-40]() [MCBOPOMOFO_COMMIT]() [LLAMA_RELEASE]() [AGENTS.md:8-16]() [SECURITY.md]()
 
 ## 外部元件
 
@@ -91,7 +92,7 @@ macOS、Linux 與 iOS 的前端在自己的行程內建立 `Controller`。Window
 - **llama.cpp**：只供語音輸入使用。建置時沒有提供 `PROJECTKEY_LLAMA`，輸入法照常可用，但沒有語音功能。macOS 與 Linux 的語音模型在獨立的輔助程式內執行，不占用輸入法行程的記憶體。
 - **Sparkle**：macOS 用來檢查並驗證更新來源，不負責自動安裝。
 
-來源：[platforms/linux/CMakeLists.txt:45-80]() [platforms/macos/build.sh:39-66]() [platforms/macos/Sources/Updater/Info.plist:10-16]()
+來源：[platforms/linux/CMakeLists.txt:51-83]() [platforms/macos/build.sh:39-66]() [platforms/macos/Sources/Updater/Info.plist:10-16]()
 
 ## 閱讀順序
 

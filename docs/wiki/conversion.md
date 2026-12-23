@@ -22,23 +22,25 @@ flowchart TD
 
 `GridComposer::gridLattice()` 把詞格轉成解碼器的輸入 `Lattice`。它保留每個節點的起點、長度、讀音、是否為標點，以及使用者是否已指定該節點的詞。解碼器只認得 `Lattice`，因此不需要知道讀音來自哪一種輸入法。
 
-來源：[core/engine/engines/GridComposer.cpp:90-120]() [core/engine/model/LatticeDecoder.h:46-92]()
+來源：[core/engine/engines/GridComposer.cpp:142-172]() [core/engine/model/LatticeDecoder.h:47-86]()
 
 ## 各階段的責任
 
 | 階段 | 主要程式 | 輸入 | 輸出 |
 |---|---|---|---|
 | 詞庫 | `Lexicon` | 讀音 | 候選詞與 log10 分數 |
-| 解碼 | `LatticeDecoder` | 詞格、前文、個人紀錄 | 分段、每段的詞 |
-| 重排 | `SentenceModel` | 幾條完整的候選句 | 每句的模型分數 |
+| 解碼 | `LatticeDecoder`、`Walk` | 詞格、前文、個人紀錄 | 分段、每段的詞 |
+| 重排 | `Rerank`、`SentenceModel` | 幾條完整的候選句 | 每句的模型分數 |
 | 排程 | `RefineCoordinator` | 一次重排工作 | 完成後送回的結果 |
 | 學習 | `UserChoices`、`PersonalModel` | 使用者的選字與送出的文字 | 下次解碼的加分 |
 
-詞庫回答「這個讀音有哪些詞」，不看前後文。上下文由 n-gram、個人模型與整句模型處理，並且都在解碼器內合成一個分數。這個分界讓詞庫查詢可以依讀音快取，也讓不支援整句模型的環境仍有完整的選字結果。
+解碼器的入口是 `LatticeDecoder::decode()`。它把 Viterbi 搜尋交給內部類別 `Walk`（`LatticeWalk.cpp`），整句模型的路徑比較交給 `Rerank`（`SentenceRerank.cpp`）。
+
+詞庫回答「這個讀音有哪些詞」，不看前後文。上下文由 n-gram、個人模型與整句模型處理，並且都在解碼器內合成一個分數；日文另外在引擎內重排。這個分界讓詞庫查詢可以依讀音快取，也讓不支援整句模型的環境仍有完整的選字結果。
 
 相關頁面：[詞庫](lexicon.md)、[格狀解碼器與 n-gram](decoder.md)、[整句模型與背景重排](sentence-model.md)、[個人化與學習紀錄](personalization.md)。
 
-來源：[core/engine/model/Lexicon.cpp:858-947]() [core/engine/model/LatticeDecoder.h:131-156]() [core/engine/controller/RefineCoordinator.h:43-65]()
+來源：[core/engine/model/Lexicon.cpp:858-947]() [core/engine/model/LatticeDecoder.h:136-165]() [core/engine/model/LatticeDecoder.cpp:153-201]() [core/engine/controller/RefineCoordinator.h:43-65]()
 
 ## 先顯示，再重排
 
@@ -62,15 +64,19 @@ sequenceDiagram
   C-->>F: 句子有變才更新
 ```
 
-只打字、刪除或移動游標的按鍵不等候背景重排。會送出文字的按鍵則短暫等候，避免送出的句子與重排後的結果不同。等待上限與平台差異見[整句模型與背景重排](sentence-model.md)。
+只打字、刪除或移動游標的按鍵不等候背景重排。會送出文字的按鍵則短暫等候，避免送出的句子與重排後的結果不同；用 `↓` 或句尾的 `→` 開啟候選時也先等候，讓清單對應重排後的分段。等待上限與平台差異見[整句模型與背景重排](sentence-model.md)。
 
-來源：[core/engine/controller/Controller.h:106-125]() [core/engine/controller/Controller.cpp:494-570]()
+注音簡拼的最後一個音節還沒打完時，讀音格中已有一個猜測的字。前端在呼叫 `setDeferredRerank()` 之前設定好 `post`，重排便包含這個音節；在按鍵執行緒上重排的前端則等音節結束。
+
+組字中的數字不在整句模型的字表內。`UnreadToken()` 把一串數字換成句子結束與開始的記號，與訓練文字的斷句方式一致；夾在兩個數字之間的小數點算在同一串。其他不認得的字仍是未知字元。
+
+來源：[core/engine/controller/Controller.h:114-134]() [core/engine/controller/Controller.cpp:495-577]() [core/engine/controller/ComposingKeys.cpp:168-175]() [core/engine/controller/ComposingKeys.cpp:243-250]() [core/engine/model/SentenceRerank.cpp:42-51]()
 
 ## 三種引擎的差異
 
 ### 注音
 
-`ZhuyinComposer` 在建立節點時加入模糊音、未標聲調的讀音，以及從使用者選字學到的新詞。解碼與重排都交給 `LatticeDecoder`，而重排可以包成工作在背景執行。
+`ZhuyinComposer` 透過 `ZhuyinModel` 查詞，建立節點時就加入近似音、未標聲調的讀音，以及從使用者選字學到的新詞。中英混打的英文與數字也是詞格中的節點。解碼與重排都交給 `LatticeDecoder`，而重排可以包成工作在背景執行。
 
 ### 拼音
 
@@ -82,7 +88,7 @@ sequenceDiagram
 
 各引擎的按鍵規則見[注音引擎](zhuyin.md)、[拼音引擎](pinyin.md)與[日文引擎](japanese.md)。
 
-來源：[core/engine/engines/zhuyin/ZhuyinComposer.cpp:168-359]() [core/engine/engines/pinyin/PinyinComposer.cpp:619-626]() [core/engine/engines/japanese/JapaneseComposer.cpp:989-1073]() [core/engine/controller/Controller.cpp:494-506]()
+來源：[core/engine/engines/zhuyin/ZhuyinModel.h:111-210]() [core/engine/engines/zhuyin/ZhuyinComposer.cpp:779-798]() [core/engine/engines/pinyin/PinyinComposer.cpp:614-621]() [core/engine/engines/japanese/JapaneseComposer.cpp:940-1024]() [core/engine/controller/Controller.cpp:501-513]()
 
 ## 使用者選字的優先權
 
@@ -90,12 +96,12 @@ sequenceDiagram
 
 手動選字有兩個後續作用：
 
-- 短期選字紀錄以前一詞與目前讀音為鍵，之後遇到相同組合時直接採用該詞。這份紀錄只在記憶體中，隨時間衰減。
+- 短期選字紀錄以前一詞與目前讀音為鍵，之後遇到相同組合時直接採用該詞；未標聲調的單字只加分，不強制採用。這份紀錄只在記憶體中，隨時間衰減。
 - `UserChoices` 記下讀音、詞與前文，供之後的組字加分，並存成檔案。
 
 使用者詞彙檔中的詞不靠學習取得優先權，而是由詞庫直接加入候選，並在解碼器的排序中排在一般詞之前。
 
-來源：[core/engine/engines/GridComposer.cpp:99-116]() [core/engine/model/LatticeDecoder.cpp:451-501]() [core/engine/controller/Environment.h:54-58]() [core/engine/model/LatticeDecoder.cpp:1546-1661]()
+來源：[core/engine/engines/GridComposer.cpp:151-168]() [core/engine/model/LatticeWalk.cpp:234-269]() [core/engine/model/LatticeWalk.cpp:480-499]() [core/engine/controller/Environment.h:54-58]() [core/engine/model/SentenceRerank.cpp:290-316]() [core/engine/model/LatticeDecoder.cpp:47-55]()
 
 ## 缺少模型時的行為
 
@@ -110,4 +116,4 @@ sequenceDiagram
 
 選字品質的量測方式見[選字評測](benchmark.md)。
 
-來源：[core/engine/model/LatticeDecoder.cpp:230-239]() [core/engine/model/LatticeDecoder.cpp:764-787]() [core/engine/model/CharModel.cpp:152-172]()
+來源：[core/engine/model/LatticeDecoder.cpp:143-152]() [core/engine/model/LatticeDecoder.cpp:179-191]() [core/engine/model/CharModel.cpp:152-172]()

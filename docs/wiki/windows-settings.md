@@ -8,14 +8,26 @@ Windows 有兩個設定程式：Windows 11 使用 WinUI 3，Windows 10 使用 XA
 
 | 項目 | `Settings` | `Settings10` |
 |---|---|---|
-| 系統 | Windows 11（組建 22000 以上） | Windows 10 1903（組建 18362）以上 |
+| 系統 | Windows 11（組建 22000 以上） | Windows 10 1809（組建 17763）以上 |
 | 技術 | C#、.NET 10、WinUI 3 | C++/WinRT、XAML Islands |
 | 執行階段 | 不隨附 Windows App Runtime，使用系統已安裝的版本 | 不需要 .NET 或 App Runtime |
 | 引擎程式碼 | 經 `ProjectKeyStats.dll` 以 P/Invoke 呼叫 | 直接連結 |
 
-保留兩份介面程式碼的代價，是設定項目與更新規則都需要在兩邊一致。能共用的部分改由引擎的 C++ 提供，例如打字統計、學習紀錄與自訂選字鍵的檢查；設定項目之間的停用條件則由 `tools/settings-rules.py` 產生。跨平台的設定模型見 [設定](settings.md)。
+保留兩份介面程式碼的代價，是設定項目與更新規則都需要在兩邊一致。能共用的部分改由引擎的 C++ 提供，例如打字統計、學習紀錄、自訂選字鍵的檢查與設定搜尋；設定項目之間的停用條件則由 `tools/settings-rules.py` 產生。跨平台的設定模型見 [設定](settings.md)。
 
-來源：[platforms/windows/Sources/Common/Win.h:59-80]() [platforms/windows/Settings/ProjectKeySettings.csproj]() [platforms/windows/Settings10/App.cpp:1-59]() [platforms/windows/Settings10/Xaml.h:1-4]() [platforms/windows/Settings/TypingReport.cpp:1-20]()
+來源：[platforms/windows/Sources/Common/Win.h:59-80]() [platforms/windows/Settings/ProjectKeySettings.csproj]() [platforms/windows/Settings10/App.cpp:1-59]() [platforms/windows/Settings10/Xaml.h:1-4]() [platforms/windows/Settings/TypingReport.cpp:1-20]() [platforms/windows/build.ps1:265-269]()
+
+### Windows 10 1809 的處理
+
+組建 18362 以前的 XAML Islands 有幾項限制，`Settings10` 在 `Xaml.cpp` 集中處理：
+
+| 限制 | 做法 |
+|---|---|
+| 輸入法無法在 XAML 文字方塊中輸入 | `TypeNatively()` 在取得焦點時，於方塊上覆蓋系統的 `EDIT` 控制項，失去焦點後把文字寫回 |
+| 一個執行緒只能有一個 XAML 視窗 | `OpenElsewhere()` 以另一個行程開啟第二個視窗 |
+| 對話框沒有 `XamlRoot` | `ShowDialog()` 把對話框放進視窗內容中顯示 |
+
+來源：[platforms/windows/Settings10/Xaml.h:73-92]() [platforms/windows/Settings10/Xaml.cpp:290-369]() [platforms/windows/Settings10/Xaml.cpp:474-478]() [platforms/windows/Settings10/Xaml.cpp:793-805]()
 
 ## 設定頁與儲存
 
@@ -35,17 +47,27 @@ flowchart TD
 
 設定沒有「套用」按鈕。`Bind` 把控制項接到登錄檔數值，變更時立即寫入，伺服器收到通知後更新快取。需要伺服器立刻動作的事項才經由具名管道送出，例如清除選字紀錄與重新載入模型；等待時間以兩秒為限。
 
+兩個程式都依職責拆分主視窗的程式碼。`Settings` 的 `MainWindow` 分成 `Hotkeys`、`Search`、`Models`、`Updates`、`Learning`、`Stats` 等部分類別檔案；`Settings10` 對應為 `Main.cpp`、`MainKeys.cpp`、`MainUpdates.cpp`、`MainLearning.cpp`、`MainReports.cpp` 與 `Releases.cpp`。
+
 錄製快捷鍵時，設定視窗會加上 `ProjectKeyRecordingKey` 視窗屬性。文字服務看到這個屬性便讓按鍵直接通過，避免想錄製的按鍵先被輸入法處理。
 
-來源：[platforms/windows/Settings/MainWindow.xaml:29-70]() [platforms/windows/Settings/MainWindow.xaml.cs:982-990]() [platforms/windows/Settings/MainWindow.xaml.cs:1046-1194]() [platforms/windows/Settings/MainWindow.xaml.cs:1539-1564]() [platforms/windows/Settings/MainWindow.xaml.cs:2469-2499]() [platforms/windows/Settings10/Main.cpp:364-395]() [platforms/windows/Settings10/Main.h:42-117]()
+來源：[platforms/windows/Settings/MainWindow.xaml:41-82]() [platforms/windows/Settings/MainWindow.xaml.cs:372-380]() [platforms/windows/Settings/MainWindow.Hotkeys.cs:25-173]() [platforms/windows/Settings/MainWindow.xaml.cs:382-407]() [platforms/windows/Settings/MainWindow.xaml.cs:504-534]() [platforms/windows/Settings10/Main.cpp:479-510]() [platforms/windows/Settings10/Main.h:43-143]()
+
+## 設定搜尋
+
+導覽窗格頂端的搜尋方塊列出符合的設定與所在頁面。比對規則在引擎的 `FindSettings()`，兩個程式只提供設定清單：`Settings` 在翻譯介面前走訪各頁的 `SettingsCard`，經 `ProjectKeyStats.dll` 呼叫；`Settings10` 在 `AddCard()` 建立設定時登記，並直接呼叫。
+
+下拉選單的選項會一併列入。色票、鍵盤排列與麥克風等無法從控制項直接取得的選項，以 `AddOptions()` 補上。目前隱藏的設定不顯示，停用的設定仍會列出。選取結果後，視窗切換到該頁、捲到該設定並標示 1.5 秒；直接按 Enter 則開啟第一筆。規則本身見 [設定](settings.md)。
+
+來源：[platforms/windows/Settings/MainWindow.Search.cs:13-99]() [platforms/windows/Settings/SettingsSearch.cpp:1-10]() [platforms/windows/Settings10/Main.cpp:347-446]()
 
 ## 模型下載與更新
 
-模型與程式分開發布。設定程式從 GitHub 的發行版清單尋找日期較新的模型，並檢查檔名與雜湊值。下載時先寫入 `.partial` 檔，通過 SHA-256 檢查後才改名；`models-version.txt` 最後寫入，因此中斷的下載不會被當成完整版本。完成後送出 `kReloadModels`，伺服器改用新模型。語音模型採相同流程，並可單獨移除。
+模型與程式分開發布。設定程式從 GitHub 的發行版清單尋找日期較新的模型，並檢查檔名與雜湊值。檔案先下載到名稱以 `.partial` 結尾的資料夾，全部通過 SHA-256 檢查後才改名；`models-version.txt` 在改名前最後寫入，因此中斷的下載不會被當成完整版本。完成後送出 `kReloadModels`，伺服器改用新模型。語音模型採相同流程，並可單獨移除。
 
 程式更新使用已安裝的 `install.ps1`，以 `-Zip`、`-Digest` 與 `-Update` 執行。偵測到 Scoop 安裝時改為提供 `scoop update` 指令。`Settings10` 在 `Releases.cpp` 與 `MainUpdates.cpp` 實作同一套規則。模型的版本選擇見 [詞庫](lexicon.md) 與 [發行流程](release.md)。
 
-來源：[platforms/windows/Settings/MainWindow.xaml.cs:992-1030]() [platforms/windows/Settings/MainWindow.xaml.cs:1378-1537]() [platforms/windows/Settings/MainWindow.xaml.cs:1866-1869]() [platforms/windows/Settings/MainWindow.xaml.cs:2012-2172]() [platforms/windows/Settings10/Releases.cpp:28-172]() [platforms/windows/Settings10/MainUpdates.cpp:456-497]()
+來源：[platforms/windows/Settings/MainWindow.Models.cs:17-45]() [platforms/windows/Settings/MainWindow.Models.cs:165-280]() [platforms/windows/Settings/MainWindow.Updates.cs:16-19]() [platforms/windows/Settings/MainWindow.Updates.cs:133-246]() [platforms/windows/Settings10/Releases.cpp:28-172]() [platforms/windows/Settings10/MainUpdates.cpp:465-506]()
 
 ## 安裝程式
 
@@ -68,9 +90,9 @@ sequenceDiagram
   S->>S: 加入鍵盤，首次安裝時下載模型
 ```
 
-安裝視窗依目前狀態提供安裝、更新、重新安裝或移除，執行期間不允許關閉。使用者在權限提示按下取消時，指令碼傳回 1223，視窗據此說明未取得權限，並提供重試。
+安裝視窗依目前狀態提供安裝、更新、重新安裝或移除，執行期間不允許關閉。使用者在權限提示按下取消時，指令碼傳回 1223，視窗據此說明未取得權限，並提供重試。安裝完成後，`Settings10` 以已安裝的程式另開行程顯示更新摘要或歡迎視窗；無法啟動時保留安裝視窗並提供重試。
 
-來源：[platforms/windows/Sources/Setup/Setup.cpp:1-96]() [.github/workflows/release.yml:176-184]() [platforms/windows/Settings/SetupWindow.xaml.cs:17-144]() [platforms/windows/Settings10/Setup.cpp:125-220]()
+來源：[platforms/windows/Sources/Setup/Setup.cpp:1-96]() [.github/workflows/release.yml:176-184]() [platforms/windows/Settings/SetupWindow.xaml.cs:17-144]() [platforms/windows/Settings10/Setup.cpp:115-236]() [platforms/windows/Settings10/Setup.cpp:321-325]()
 
 ## 安裝指令碼
 
@@ -101,7 +123,7 @@ sequenceDiagram
 
 沒有參數時開啟主視窗；已有設定視窗時，則把既有視窗帶到前景。
 
-來源：[platforms/windows/Settings/App.xaml.cs:21-74]() [platforms/windows/Settings/WelcomeWindow.xaml.cs:16-150]() [platforms/windows/Settings/WelcomeWindow.xaml.cs:359-414]() [platforms/windows/Settings/WhatsNewWindow.xaml.cs:65-79]() [platforms/windows/Settings10/Welcome.cpp:829-859]()
+來源：[platforms/windows/Settings/App.xaml.cs:21-74]() [platforms/windows/Settings/WelcomeWindow.xaml.cs:16-150]() [platforms/windows/Settings/WelcomeWindow.xaml.cs:359-414]() [platforms/windows/Settings/WhatsNewWindow.xaml.cs:64-78]() [platforms/windows/Settings10/Welcome.cpp:848-878]()
 
 ## 移除與還原
 
@@ -109,4 +131,4 @@ sequenceDiagram
 
 「恢復原廠設定」則屬於設定程式：它刪除登錄檔設定並通知伺服器，另可一併刪除自訂詞、選字紀錄與打字統計；已下載的模型保留。
 
-來源：[platforms/windows/uninstall.ps1:1-42]() [platforms/windows/Settings/MainWindow.xaml.cs:1830-1861]() [platforms/windows/Settings10/Main.cpp:1197-1226]()
+來源：[platforms/windows/uninstall.ps1:1-42]() [platforms/windows/Settings/MainWindow.xaml.cs:452-483]() [platforms/windows/Settings10/Main.cpp:1334-1362]()

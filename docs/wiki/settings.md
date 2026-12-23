@@ -18,6 +18,8 @@ flowchart TD
 
 設定值都是整數，開關以 0 與 1 表示。自訂選字鍵是文字，因此另有 `customSelectionKeys()`；內容必須是九個不重複的英文字母或數字，不符合時改用數字鍵。
 
+一項設定的定義與使用分開。以 `BackslashKey`（「\ 鍵輸入反斜線」）為例，名稱與預設值 0 在 `Settings.cpp`，按鍵行為在 `ComposingKeys.cpp`：中文模式下，關閉時 `\` 鍵輸入「、」，開啟時輸入反斜線。各桌面設定介面只負責顯示開關，並在沒有啟用中文時停用它；iOS 的設定表單沒有這一項。
+
 少數預設值依平台慣例而不同：
 
 | 設定 | Windows | macOS | Linux |
@@ -28,22 +30,50 @@ flowchart TD
 
 macOS 另將 `CandidatePosition` 的預設值改為 1；iOS 固定使用 1，並預設開啟 `Abbreviated`。
 
-來源：[core/engine/common/Settings.h:112-156]() [core/engine/common/Settings.cpp:7-83]() [platforms/macos/Sources/SettingsWindow.mm:521-552]() [platforms/ios/Keyboard/KeyboardViewController.mm:65-76]()
+來源：[core/engine/common/Settings.h:114-158]() [core/engine/common/Settings.cpp:7-85]() [platforms/macos/Sources/SettingsWindow.mm:529-560]() [core/engine/controller/ComposingKeys.cpp:300-315]() [platforms/ios/Keyboard/KeyboardViewController.mm:66-77]()
 
 ## 設定介面的一致性
 
-各平台使用自己的介面技術，但下列兩類內容由工具產生，避免分別維護：
+各平台使用自己的介面技術，但下列三類內容由工具產生，避免分別維護：
 
 | 工具 | 來源 | 產出 |
 | --- | --- | --- |
 | `tools/settings-rules.py` | `RULES` | 設定之間的顯示條件，寫入 macOS、Linux 與兩套 Windows 設定介面 |
+| `tools/settings-search.py` | `SettingsForm.swift` 的設定列 | macOS 設定搜尋所用的清單 |
 | `tools/ui/generate.py` | `messages.txt` | 繁體中文、簡體中文、英文與日文介面文字 |
 
-例如 `canOmitTones` 表示有注音整句輸入且未開啟簡拼，四個介面取得相同的判斷式。CI 執行 `settings-rules.py --check`，除了確認產出內容，也比對 Windows 與 iOS 介面的預設值是否與 `Settings.cpp` 一致。
+例如 `canOmitTones` 表示有注音整句輸入且未開啟簡拼，四個介面取得相同的判斷式。CI 執行 `settings-rules.py --check`，除了確認產出內容，也比對 Windows 與 iOS 介面的預設值是否與 `Settings.cpp` 一致；`settings-search.py --check` 確認 macOS 清單沒有過期。
 
-簡體中文由 `uconv` 轉換後再套用用語對照。產生器會拒絕空白譯文與 `%s` 數量不一致的項目。
+簡體中文由 `uconv` 轉換後再依序套用用語對照。產生器會拒絕空白譯文與 `%s` 數量不一致的項目。
 
-來源：[tools/settings-rules.py:9-48]() [tools/settings-rules.py:90-131]() [tools/ui/generate.py:1-10]() [tools/ui/generate.py:55-70]() [.github/workflows/ci.yml:108]()
+來源：[tools/settings-rules.py:9-48]() [tools/settings-rules.py:90-131]() [tools/ui/generate.py:1-10]() [tools/ui/generate.py:37-71]() [tools/settings-search.py:1-20]() [.github/workflows/ci.yml:120-121]()
+
+## 設定搜尋
+
+macOS、兩套 Windows 與兩套 Linux 設定視窗都可搜尋設定。視窗把每項設定寫成一行，依序是標題、頁面、群組、說明與選項，以 tab 分隔，內容使用繁體中文原文；`FindSettings()` 傳回符合的行號，最相符的在前。視窗再略去目前隱藏的設定並顯示結果。
+
+```mermaid
+flowchart TD
+  A["設定視窗的設定清單"] --> C["FindSettings()"]
+  B["查詢文字"] --> C
+  D["介面文字的四種語言"] --> C
+  E["SettingsSearchTerms.h 的各地說法"] --> C
+  C --> F{"有逐字符合的設定"}
+  F -->|"有"| G["只列逐字符合"]
+  F -->|"沒有"| H["列出近似符合"]
+```
+
+比對規則集中在 `SettingsSearch.h`：
+
+- 先統一全形與半形、大小寫、平假名與片假名及常見異體字，並略去空白與標點。
+- 每段文字都以繁體中文、簡體中文、英文與日文比對，與目前的介面語言無關。
+- 查詢依空白、標點、「的」與「の」拆詞，每個詞都必須出現在同一項設定中。
+- 標題的分數高於各地說法，各地說法高於頁面、群組、說明與選項。
+- 近似符合以編輯距離計算，容許的差異依詞長增加，純數字不容許差異。
+
+GTK、Qt 與 WinUI 3 視窗在翻譯介面前走訪元件取得清單，Windows 10 視窗在建立設定時登記，macOS 使用產生的清單。`SettingsSearchTerms.h` 以標題中的一段文字對應設定，說法只供搜尋，不顯示在介面；`RowsTest` 會檢查每一列都對得到現有的介面文字。
+
+來源：[core/engine/common/SettingsSearch.h:26-58]() [core/engine/common/SettingsSearch.h:72-137]() [core/engine/common/SettingsSearch.h:149-252]() [core/engine/common/SettingsSearchTerms.h:1-15]() [platforms/linux/Settings/GtkSearch.cpp:22-77]() [platforms/macos/Sources/SettingsForm.swift:552-569]() [platforms/linux/Settings/RowsTest.cpp:441-449]()
 
 ## 偏好設定的位置
 
@@ -58,7 +88,7 @@ macOS 的輸入法與設定 App 位於不同沙盒，因此使用共用網域。
 
 Linux 的介面語言獨立保存在 `$XDG_CONFIG_HOME/projectkey/interface-language`。寫入時先建立暫存檔再改名，其他視窗不會讀到一半的內容。
 
-來源：[platforms/windows/Sources/Server/Server.cpp:58-123]() [platforms/macos/Sources/SettingsWindow.mm:103-125]() [platforms/linux/Sources/ProjectKey.cpp:362-374]() [platforms/linux/Settings/Messages.h:11-37]() [platforms/ios/project.yml:13-14]()
+來源：[platforms/windows/Sources/Server/Server.cpp:59-124]() [platforms/macos/Sources/SettingsWindow.mm:105-127]() [platforms/linux/Sources/ProjectKey.cpp:369-381]() [platforms/linux/Settings/Messages.h:11-37]() [platforms/ios/project.yml:13-14]()
 
 ## 設定變更的生效方式
 
@@ -73,7 +103,7 @@ Linux 的介面語言獨立保存在 `$XDG_CONFIG_HOME/projectkey/interface-lang
 
 需要立即處理的動作另有通知。Windows 使用具名管道，macOS 使用分散式通知，Linux 使用 `/projectkey` D-Bus 物件的 `ClearChoices`、`ResetSettings`、`ReloadModels` 與 `RefreshLanguage`。
 
-來源：[platforms/windows/Sources/Server/Server.cpp:85-141]() [platforms/macos/Sources/InputController.mm:141-159]() [platforms/windows/Sources/Server/Server.cpp:644-652]() [platforms/macos/Sources/SettingsWindow.h:94-105]() [platforms/linux/Settings/Qt.cpp:205-219]() [platforms/linux/Sources/ProjectKey.cpp:1098-1127]() [platforms/linux/Sources/ProjectKey.cpp:1477-1487]() [core/engine/controller/Controller.cpp:134-174]()
+來源：[platforms/windows/Sources/Server/Server.cpp:86-142]() [platforms/macos/Sources/InputController.mm:142-160]() [platforms/windows/Sources/Server/Server.cpp:682-690]() [platforms/macos/Sources/SettingsWindow.h:95-106]() [platforms/linux/Settings/QtShared.cpp:18-32]() [platforms/linux/Sources/ProjectKey.cpp:1154-1183]() [platforms/linux/Sources/ProjectKey.cpp:1377-1387]() [core/engine/controller/Controller.cpp:127-167]()
 
 ## 個人資料檔案
 
@@ -96,7 +126,7 @@ Windows 與 macOS 可用 `PROJECTKEY_DATA_DIR` 改變資料夾。
 
 打字統計預設關閉，介面只接受實體鍵位置與字數，不保存文字或按鍵順序。學習方式見[個人化與學習紀錄](personalization.md)。
 
-來源：[platforms/windows/Sources/Server/Server.cpp:230-238]() [platforms/macos/Sources/SettingsWindow.mm:151-157]() [platforms/linux/Settings/Rows.h:76-81]() [core/engine/model/LearningFile.h:139-150]() [core/engine/common/TypingStats.h:17-56]()
+來源：[platforms/windows/Sources/Server/Server.cpp:231-239]() [platforms/macos/Sources/SettingsWindow.mm:153-159]() [platforms/linux/Settings/Rows.h:76-81]() [core/engine/common/LearningFile.h:139-150]() [core/engine/common/TypingStats.h:17-56]()
 
 ## 加密與金鑰
 
@@ -111,7 +141,7 @@ Windows 與 macOS 可用 `PROJECTKEY_DATA_DIR` 改變資料夾。
 
 macOS 的檔案讀寫不會呼叫鑰匙圈或等待授權視窗；金鑰由背景工作預先取得，打字不會因密碼提示停住。若資料夾中已有加密檔但找不到金鑰，程式不會建立新金鑰，以免舊檔永久無法讀取。
 
-來源：[core/engine/model/LearningFile.h:24-35]() [core/engine/model/LearningFile.h:69-87]() [platforms/macos/Sources/Storage.swift:31-98]() [platforms/macos/Sources/SettingsWindow.mm:202-227]() [platforms/linux/Sources/Storage.cpp:12-76]() [PRIVACY.md:39-53]()
+來源：[core/engine/common/LearningFile.h:24-35]() [core/engine/common/LearningFile.h:69-87]() [platforms/macos/Sources/Storage.swift:31-98]() [platforms/macos/Sources/SettingsWindow.mm:204-229]() [platforms/linux/Sources/Storage.cpp:12-76]() [PRIVACY.md:39-53]()
 
 ## 寫入、遷移與衝突
 
@@ -131,7 +161,7 @@ flowchart TD
 
 詞彙編輯視窗可能與輸入法同時修改檔案。`UpdatePhrases()` 在跨行程鎖定下比較開啟時的內容，檔案已改變時回報衝突，不直接覆寫。
 
-來源：[core/engine/model/LearningFile.h:91-136]() [core/engine/model/LearningFile.h:152-184]() [core/engine/model/LearningFile.h:195-209]() [core/engine/common/PrivateFile.h:18-75]()
+來源：[core/engine/common/LearningFile.h:91-136]() [core/engine/common/LearningFile.h:152-184]() [core/engine/common/LearningFile.h:195-209]() [core/engine/common/PrivateFile.h:18-75]()
 
 ## 檔案變更的偵測
 
@@ -139,4 +169,4 @@ flowchart TD
 
 學習紀錄的連續寫入至少間隔五秒，停用輸入或明確刪除時會立即寫入。若寫入前發現檔案已由其他程式變更，引擎改為載入新內容，不以記憶體中的舊資料覆蓋。
 
-來源：[core/engine/controller/Environment.cpp:144-176]() [core/engine/controller/Environment.cpp:199-222]() [core/engine/controller/LearningStore.h:7-51]() [core/engine/controller/Controller.cpp:149-157]()
+來源：[core/engine/controller/Environment.cpp:144-176]() [core/engine/controller/Environment.cpp:199-222]() [core/engine/controller/LearningStore.h:7-51]() [core/engine/controller/Controller.cpp:142-150]()

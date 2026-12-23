@@ -29,19 +29,21 @@ flowchart TD
 
 `CMakeLists.txt` 建置附加元件、設定程式、測試與扁平詞庫。提供 llama.cpp 原始碼時才建置語音支援；系統具備 libadwaita 1.5、libsoup 3 與 json-glib 時才建置 GTK 視窗。
 
-來源：[platforms/linux/Sources/ProjectKey.cpp:2-7]() [platforms/linux/CMakeLists.txt:45-142]() [platforms/linux/projectkey-addon.conf.in]()
+來源：[platforms/linux/Sources/ProjectKey.cpp:2-7]() [platforms/linux/CMakeLists.txt:45-146]() [platforms/linux/projectkey-addon.conf.in]()
 
 ## 附加元件
 
-`Engine` 是 Fcitx5 建立的輸入法物件，持有各輸入欄共用的模型、設定與候選視窗。每個輸入欄有一個 `Session`，內含自己的 `Controller`，並把控制器要求的動作轉成 Fcitx5 的提交、組字區與面板操作。按鍵邏輯與其他平台相同，見 [按鍵控制器](controller.md)。
+`Engine` 是 Fcitx5 建立的輸入法物件，持有各輸入欄共用的模型、設定與候選視窗。每個輸入欄有一個 `Session`，內含自己的 `Controller`，並把控制器要求的動作轉成 Fcitx5 的提交、組字區與面板操作。按鍵與點選先經過 `InPlaceReview`，它處理送出後重選注音詞，其餘交給 `Controller`。按鍵邏輯與其他平台相同，見 [按鍵控制器](controller.md) 與 [候選字](candidates.md)。
 
-`keyEvent` 先判斷輸入欄是否為密碼或敏感欄位；這些欄位停用個人化學習。之後處理語音鍵與修飾鍵，再把按鍵交給 `Controller`。句子模型的重排延後執行：按鍵先完成，背景結果透過 Fcitx5 的主迴圈送回。
+重選需要應用程式提供游標前的文字（Fcitx5 的 `SurroundingText`）。引擎以 UTF-16 單位表示要取代的長度，Fcitx5 以字元計算，`Session` 在刪除前換算，避免 BMP 以外的字多刪。
+
+`keyEvent` 先判斷輸入欄是否為密碼或敏感欄位；這些欄位停用個人化學習。之後處理語音鍵與修飾鍵，再把按鍵交給 `InPlaceReview`。句子模型的重排延後執行：按鍵先完成，背景結果透過 Fcitx5 的主迴圈送回。
 
 Fcitx5 會在輸入法之前處理左 Shift 等切換鍵，因此附加元件在更早的事件階段監看 Shift 與設定為語音鍵的 Alt。Project Key 使用中時，Shift 只用於它自己的模式切換或語音輸入。
 
 語音輸入在獨立的 `projectkey-speech` 行程執行，錄音留在 Fcitx5，兩者以管線溝通。約 1 GB 的語音模型不會進入 Fcitx5 的記憶體，關閉語音輸入後也能完整歸還系統。詳見 [語音輸入](speech.md)。
 
-來源：[platforms/linux/Sources/ProjectKey.cpp:463-811]() [platforms/linux/Sources/ProjectKey.cpp:851-1096]() [platforms/linux/Sources/ProjectKey.cpp:1135-1316]() [platforms/linux/Sources/ProjectKey.cpp:1318-1430]() [platforms/linux/CMakeLists.txt:75-80]()
+來源：[platforms/linux/Sources/ProjectKey.cpp:472-867]() [platforms/linux/Sources/ProjectKey.cpp:907-1152]() [platforms/linux/Sources/ProjectKey.cpp:1185-1332]() [platforms/linux/Sources/ProjectKey.cpp:1427-1449]() [platforms/linux/Sources/ProjectKey.cpp:1514-1546]() [core/engine/controller/InPlaceReview.h:13-94]() [platforms/linux/CMakeLists.txt:78-83]()
 
 ## 候選視窗與顯示後端
 
@@ -71,7 +73,18 @@ flowchart TD
 
 Wayland 後端沿用 Fcitx5 的連線，因為 popup 必須屬於 Fcitx5 綁定的輸入法物件。各合成器的行為不同：部分 Smithay 合成器只讓最新的 popup 跟著游標，KWin 則只保留最新的輸入面板，所以視窗在顯示時會重新建立對應的物件。模糊背景由合成器決定，後端查詢其支援情況，不支援時以一般底色顯示。
 
-來源：[platforms/linux/Sources/Screen.h:1-133]() [platforms/linux/Sources/Panel.cpp:258-373]() [platforms/linux/Sources/X11Screen.cpp:91-156]() [platforms/linux/Sources/WaylandScreen.cpp:1-8]() [platforms/linux/Sources/WaylandScreen.cpp:149-240]() [platforms/linux/Sources/WaylandScreen.cpp:626-682]() [platforms/linux/Sources/ProjectKey.cpp:542-660]()
+來源：[platforms/linux/Sources/Screen.h:1-136]() [platforms/linux/Sources/Panel.cpp:258-373]() [platforms/linux/Sources/X11Screen.cpp:91-157]() [platforms/linux/Sources/WaylandScreen.cpp:1-8]() [platforms/linux/Sources/WaylandScreen.cpp:149-240]() [platforms/linux/Sources/WaylandScreen.cpp:626-682]() [platforms/linux/Sources/ProjectKey.cpp:565-683]()
+
+### 取得焦點時的模式標記
+
+輸入欄取得焦點時，模式標記顯示在游標旁。X11 上的 Chromium 只在按鍵時回報游標位置，取得焦點時可能重複送出先前的位置。因此 `Screen::repeatsOldCaret()` 為真時，`Session` 會比較游標位置與焦點離開該欄位時記下的位置：
+
+- 位置不同，表示應用程式已回報新位置，立即顯示標記。
+- 位置相同或尚無位置，先隱藏前一個欄位的標記，等待新位置。300 毫秒內收到就顯示，逾時則不顯示。
+
+X11 後端一律視為可能重複，GNOME 後端只在焦點視窗為 X11 視窗時如此。切換模式等其他時機不等待，標記直接顯示。
+
+來源：[platforms/linux/Sources/ProjectKey.cpp:482-501]() [platforms/linux/Sources/ProjectKey.cpp:698-714]() [platforms/linux/Sources/ProjectKey.cpp:778-780]() [platforms/linux/Sources/Screen.h:113-118]() [platforms/linux/Sources/X11Screen.cpp:103-106]() [platforms/linux/Sources/GnomeScreen.cpp:103]()
 
 ## GNOME Shell 擴充功能
 
@@ -83,13 +96,26 @@ GNOME 的 Mutter 不提供輸入法 popup，Wayland 用戶端也無法自行決�
 
 GNOME 42 至 44 無法載入 ES 模組，CMake 依建置環境的 GLib 版本改寫成舊式擴充功能。
 
-來源：[platforms/linux/Sources/GnomeScreen.cpp:33-112]() [platforms/linux/Sources/GnomeScreen.cpp:160-282]() [platforms/linux/gnome-shell/project-key@koukeneko.github.io/extension.js:22-199]() [platforms/linux/gnome-shell/project-key@koukeneko.github.io/extension.js:262-296]() [platforms/linux/CMakeLists.txt:170-192]()
+來源：[platforms/linux/Sources/GnomeScreen.cpp:33-113]() [platforms/linux/Sources/GnomeScreen.cpp:161-283]() [platforms/linux/gnome-shell/project-key@koukeneko.github.io/extension.js:22-199]() [platforms/linux/gnome-shell/project-key@koukeneko.github.io/extension.js:262-296]() [platforms/linux/CMakeLists.txt:174-196]()
 
 ## 設定程式
 
 設定存於 Fcitx5 的 `conf/projectkey.conf`，由附加元件擁有。兩個設定程式都透過 Fcitx5 控制器的 `GetConfig` 與 `SetConfig` 讀寫，每次只送出變更的項目，不直接改寫檔案；Fcitx5 沒有回應時，控制項恢復原值並顯示錯誤。
 
 `projectkey-settings` 指令碼依 `XDG_CURRENT_DESKTOP` 選擇程式：KDE 與 LXQt 使用 Qt，其他桌面優先使用 GTK（libadwaita），未建置時改用 Qt。設定列、選項與說明集中定義於 `Rows.h`，兩個視窗只負責以各自的元件呈現；`RowsTest` 檢查這份定義。整體設定模型見 [設定](settings.md)。
+
+兩個程式以相同方式分檔，CMake 收錄所有 `Gtk*.cpp` 與 `Qt*.cpp`：
+
+| 檔案 | 內容 |
+|---|---|
+| `Gtk.cpp`、`Qt.cpp` | 設定頁面與 `main` |
+| `GtkShared.cpp`、`QtShared.cpp` | 透過 D-Bus 讀寫設定、介面翻譯 |
+| `GtkSearch.cpp`、`QtSearch.cpp` | 設定搜尋 |
+| `GtkLearning.cpp`、`QtLearning.cpp` | 學習紀錄的檢視與刪除 |
+| `GtkUpdates.cpp`、`QtUpdates.cpp` | 程式更新、選字模型與語音模型下載 |
+| `GtkWelcome.cpp`、`QtWelcome.cpp` | 歡迎視窗與更新後的新功能視窗 |
+
+側邊欄頂端的搜尋在介面翻譯之前走訪現有元件，列出每項設定的標題、頁面、群組、說明與選項，再由共用的 `FindSettings` 決定結果與順序。目前隱藏的設定不列入結果。選取結果後切換到該頁、捲動至該設定並短暫標示。
 
 不屬於設定值的操作經由附加元件的 D-Bus 物件 `/projectkey` 執行：
 
@@ -102,7 +128,7 @@ GNOME 42 至 44 無法載入 ES 模組，CMake 依建置環境的 GLib 版本改
 
 設定程式也提供模型下載、歡迎視窗、新功能與學習紀錄的檢視。模型下載到使用者資料目錄的 `models`，引擎使用其中與隨附模型裡最新的一份。
 
-來源：[platforms/linux/projectkey-settings]() [platforms/linux/Settings/Rows.h:1-42]() [platforms/linux/Settings/Rows.h:76-105]() [platforms/linux/Settings/Gtk.cpp:40-89]() [platforms/linux/Settings/Qt.cpp:200-222]() [platforms/linux/Sources/ProjectKey.cpp:1098-1127]()
+來源：[platforms/linux/projectkey-settings]() [platforms/linux/Settings/Rows.h:1-42]() [platforms/linux/Settings/Rows.h:76-105]() [platforms/linux/Settings/GtkShared.cpp:11-60]() [platforms/linux/Settings/QtShared.cpp:13-37]() [platforms/linux/Settings/Gtk.h:17-83]() [platforms/linux/Settings/GtkSearch.cpp:21-128]() [platforms/linux/Settings/QtSearch.cpp:28-60]() [platforms/linux/CMakeLists.txt:127-146]() [platforms/linux/Sources/ProjectKey.cpp:1154-1183]()
 
 ## 學習資料的加密
 
@@ -110,7 +136,7 @@ GNOME 42 至 44 無法載入 ES 模組，CMake 依建置環境的 GLib 版本改
 
 金鑰服務無法使用時，附加元件以桌面通知告知。學習資料的內容與保存規則見 [個人化學習](personalization.md)。
 
-來源：[platforms/linux/Sources/Storage.cpp:12-76]() [platforms/linux/Sources/ProjectKey.cpp:1153-1173]() [platforms/linux/test-storage.sh]()
+來源：[platforms/linux/Sources/Storage.cpp:12-76]() [platforms/linux/Sources/ProjectKey.cpp:1404-1424]() [platforms/linux/test-storage.sh]()
 
 ## 安裝與套件
 
@@ -123,18 +149,18 @@ GNOME 42 至 44 無法載入 ES 模組，CMake 依建置環境的 GLib 版本改
 | 其他 apt、dnf 與 openSUSE 系統 | 從原始碼建置 deb 或 rpm |
 | Arch Linux、Gentoo | 建置各自格式的套件 |
 
-程式與資料分成兩個套件。詞庫與模型超過 100 MB 且較少變動，因此附在 GitHub 發行版，不放進套件庫；安裝前核對 GPG 簽章，發行版沒有簽章時改從原始碼建置。
+程式與資料分成兩個套件。詞庫與模型超過 100 MB 且較少變動，因此附在 GitHub 發行版，不放進套件庫；安裝前核對 GPG 簽章，發行版沒有簽章時改從原始碼建置。原始碼不含貢獻者名單，因此從原始碼建置時另外下載發行版附的 `contributors.tar.gz`；下載失敗只略過名單，不中斷安裝。
 
 套件安裝後，指令碼設定使用者環境：把 Fcitx5 設為輸入法框架、在 KDE 設定虛擬鍵盤、建立自動啟動項目、將 Project Key 加入 Fcitx5 的輸入法清單，最後透過 D-Bus 重新啟動 Fcitx5，並在 GNOME 啟用擴充功能。使用 D-Bus 重新啟動可讓 Fcitx5 留在原本的工作階段，不隨終端機一起結束。
 
 `uninstall.sh` 移除套件、套件庫設定與 GNOME 的啟用項目，保留使用者詞彙、選字紀錄、設定，以及 Fcitx5 作為輸入法框架的設定。套件的產生與發布見 [發行流程](release.md)。
 
-來源：[platforms/linux/install.sh:86-160]() [platforms/linux/install.sh:290-328]() [platforms/linux/install.sh:353-506]() [platforms/linux/uninstall.sh:1-99]() [platforms/linux/debian/control]() [platforms/linux/publish-repos.sh:1-42]()
+來源：[platforms/linux/install.sh:86-155]() [platforms/linux/install.sh:295-333]() [platforms/linux/install.sh:358-511]() [platforms/linux/uninstall.sh:1-99]() [platforms/linux/debian/control]() [platforms/linux/publish-repos.sh:1-42]()
 
 ## 建置與測試
 
-`build.sh` 取得固定版本的 McBopomofo 後以 CMake 與 Ninja 建置，並配合 Fcitx5 所用的 C++ 標準函式庫，因為兩者不同時 Fcitx5 無法載入附加元件。`test.sh` 先建置，再執行引擎、控制器、扁平詞庫、設定列、語音鍵與執行緒池測試，最後以範例檔檢查安裝指令碼對 Fcitx5 設定檔的修改。加密與 Gentoo 安裝各有獨立的測試指令碼，不包含在 `test.sh` 中。
+`build.sh` 取得固定版本的 McBopomofo 後以 CMake 與 Ninja 建置，並配合 Fcitx5 所用的 C++ 標準函式庫，因為兩者不同時 Fcitx5 無法載入附加元件。`test.sh` 先建置，再執行引擎、控制器、扁平詞庫、設定列與設定搜尋、語音鍵與執行緒池測試，最後以範例檔檢查安裝指令碼對 Fcitx5 設定檔的修改。加密與 Gentoo 安裝各有獨立的測試指令碼，不包含在 `test.sh` 中。
 
 已安裝的環境可從 Fcitx5 選單執行「檢查 Project Key 安裝」，由 `checkInstall` 以通知回報詞庫、字型、設定程式與候選視窗後端的問題。
 
-來源：[platforms/linux/build.sh]() [platforms/linux/test.sh]() [platforms/linux/test-gentoo.sh:1-11]() [platforms/linux/Sources/ProjectKey.cpp:1645-1677]() [platforms/linux/Sources/Panel.cpp:318-334]()
+來源：[platforms/linux/build.sh]() [platforms/linux/test.sh]() [platforms/linux/test-gentoo.sh:1-11]() [platforms/linux/Sources/ProjectKey.cpp:1733-1765]() [platforms/linux/Sources/Panel.cpp:318-334]()
