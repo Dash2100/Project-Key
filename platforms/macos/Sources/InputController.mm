@@ -899,7 +899,7 @@ class ClientAdapter : public ProjectKey::Client {
     tracker_ = {};
     markedText_ = nil;
     markedLength_ = 0;
-    lastLine_ = NSZeroRect;
+    lastLine_ = sampledLine_ = NSZeroRect;
     previousCharacter_ = 0;
     panelCaret_ = 0;
     deferredPanel_.reset();
@@ -1010,16 +1010,18 @@ class ClientAdapter : public ProjectKey::Client {
                              SharedEnvironment().settings->flag(ProjectKey::Setting::kInputWindow);
     const bool waitForLayout = opening && panelCaret_ == 0 &&
                                (placeholder || !SharedEnvironment().settings->flag(ProjectKey::Setting::kTypingCandidates));
-    // VS Code's terminal can move its hidden text field during every keyDown.
-    // Update the content immediately at the last confirmed placeholder position.
+    // VS Code's terminal can move its hidden text field during every keyDown, and in Teams and LINE the
+    // list jumped to the screen's corner at index zero (#163). Update the content immediately at the
+    // last confirmed position.
+    const bool choosing = markedLength_ && !opening && panelCaret_ == 0 && !panel.rows.empty() && panel.selectedRow >= 0;
     NSRect line;
-    if (placeholder && !opening && UsableLineRect(lastLine_)) {
+    if (((placeholder && !opening) || choosing) && UsableLineRect(lastLine_)) {
       line = lastLine_;
-      textSize = PKCandidatePanel.proof.content.textSize;
+      textSize = (PKCandidatePanel.proof.visible ? PKCandidatePanel.proof : PKCandidatePanel.shared).content.textSize;
     } else {
       line = waitForLayout ? NSZeroRect : lineRect(&textSize);
     }
-    confirmLayout_ = waitForLayout || placeholder;
+    confirmLayout_ = waitForLayout || placeholder || choosing;
     // Electron/Qt apps (e.g. LINE) may finish laying out the marked text only after keyDown returns.
     // Coalesce rapid edits and never move another client's shared windows.
     NSUInteger revision = ++revision_;
@@ -1045,11 +1047,14 @@ class ClientAdapter : public ProjectKey::Client {
       NSRect sample = queryLineRect(nullptr, true);
       if (revision != revision_ || controller_ != gFocused) return;
       lastLine_ = previous;
-      if (deferredPanel_ || !NSEqualRects(sample, previous)) {
-        deferredRetried_ = true;
-        scheduleAnchorRefresh(revision);
-      }
-      return;
+      deferredRetried_ = true;
+      scheduleAnchorRefresh(revision);
+      // A repeating key cancels the second check, so a sample the last key also got moves the panel now.
+      const bool repeated = UsableLineRect(sample) && NSEqualRects(sample, sampledLine_);
+      sampledLine_ = sample;
+      if (deferredPanel_ || !repeated) return;
+    } else {
+      sampledLine_ = NSZeroRect;
     }
     if (deferredPanel_) {
       CGFloat textSize = 0;
@@ -1080,6 +1085,7 @@ class ClientAdapter : public ProjectKey::Client {
 
   void hidePanel() override {
     ++revision_;
+    sampledLine_ = NSZeroRect;
     deferredPanel_.reset();
     deferredHint_.reset();
     deferredRetried_ = false;
@@ -1311,6 +1317,7 @@ class ClientAdapter : public ProjectKey::Client {
   NSString *markedText_ = nil;
   NSUInteger markedLength_ = 0;
   NSRect lastLine_ = NSZeroRect;
+  NSRect sampledLine_ = NSZeroRect;  // the first check after a key, until the second one
   NSUInteger previousCharacter_ = 0;
   NSUInteger panelCaret_ = 0;
   std::optional<ProjectKey::PanelContent> deferredPanel_;
