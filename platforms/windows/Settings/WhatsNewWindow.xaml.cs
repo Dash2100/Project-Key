@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Text.Json;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -134,63 +133,23 @@ public sealed partial class WhatsNewWindow : Window {
     return new Entry(raw, "", local, isFix);
   }
 
-  private void LoadDigest(string lastSeen, string current) {
-    string path = Path.Combine(AppContext.BaseDirectory, "changelog.json");
-    var included = new List<(string Version, string Date, string Summary, string Url, List<(string Title, List<string> Items)> Secs)>();
-    try {
-      if (File.Exists(path)) {
-        using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(path));
-        if (doc.RootElement.TryGetProperty("releases", out JsonElement rels) && rels.ValueKind == JsonValueKind.Array) {
-          int limit = string.IsNullOrEmpty(lastSeen) ? 1 : 5;
-          foreach (JsonElement r in rels.EnumerateArray()) {
-            string ver = r.TryGetProperty("version", out JsonElement ve) ? ve.GetString() ?? "" : "";
-            if (string.IsNullOrEmpty(ver)) continue;
-            if (!string.IsNullOrEmpty(current) && IsNewer(ver, current)) continue;
-            if (!string.IsNullOrEmpty(lastSeen) && !IsNewer(ver, lastSeen)) break;
-            string date = r.TryGetProperty("date", out JsonElement de) ? de.GetString() ?? "" : "";
-            string summary = r.TryGetProperty("summary", out JsonElement se) ? se.GetString() ?? "" : "";
-            string url = r.TryGetProperty("url", out JsonElement ue) ? ue.GetString() ?? "" : "";
-            var secs = new List<(string, List<string>)>();
-            if (r.TryGetProperty("sections", out JsonElement sArr) && sArr.ValueKind == JsonValueKind.Array) {
-              foreach (JsonElement s in sArr.EnumerateArray()) {
-                string st = s.TryGetProperty("title", out JsonElement te) ? te.GetString() ?? "" : "";
-                var items = new List<string>();
-                if (s.TryGetProperty("items", out JsonElement iArr) && iArr.ValueKind == JsonValueKind.Array) {
-                  foreach (JsonElement it in iArr.EnumerateArray()) {
-                    if (it.GetString() is string str && !string.IsNullOrEmpty(str)) items.Add(str);
-                  }
-                }
-                if (items.Count > 0) secs.Add((st, items));
-              }
-            }
-            included.Add((ver, date, summary, url, secs));
-            if (included.Count >= limit) break;
-          }
-          if (included.Count == 0 && rels.GetArrayLength() > 0) {
-            JsonElement first = rels[0];
-            string ver = first.TryGetProperty("version", out JsonElement ve) ? ve.GetString() ?? "" : "";
-            string date = first.TryGetProperty("date", out JsonElement de) ? de.GetString() ?? "" : "";
-            string summary = first.TryGetProperty("summary", out JsonElement se) ? se.GetString() ?? "" : "";
-            string url = first.TryGetProperty("url", out JsonElement ue) ? ue.GetString() ?? "" : "";
-            var secs = new List<(string, List<string>)>();
-            if (first.TryGetProperty("sections", out JsonElement sArr) && sArr.ValueKind == JsonValueKind.Array) {
-              foreach (JsonElement s in sArr.EnumerateArray()) {
-                string st = s.TryGetProperty("title", out JsonElement te) ? te.GetString() ?? "" : "";
-                var items = new List<string>();
-                if (s.TryGetProperty("items", out JsonElement iArr) && iArr.ValueKind == JsonValueKind.Array) {
-                  foreach (JsonElement it in iArr.EnumerateArray()) {
-                    if (it.GetString() is string str && !string.IsNullOrEmpty(str)) items.Add(str);
-                  }
-                }
-                if (items.Count > 0) secs.Add((st, items));
-              }
-            }
-            if (!string.IsNullOrEmpty(ver)) included.Add((ver, date, summary, url, secs));
-          }
-        }
-      }
-    } catch (Exception ex) when (ex is IOException or JsonException) { }
+  // The releases since the version last seen, at most five; without one, the current release.
+  private static List<ChangelogRelease> ReleasesSince(string lastSeen, string current) {
+    List<ChangelogRelease> releases = Changelog.Bundled();
+    var included = new List<ChangelogRelease>();
+    int limit = string.IsNullOrEmpty(lastSeen) ? 1 : 5;
+    foreach (ChangelogRelease release in releases) {
+      if (!string.IsNullOrEmpty(current) && IsNewer(release.Version, current)) continue;
+      if (!string.IsNullOrEmpty(lastSeen) && !IsNewer(release.Version, lastSeen)) break;
+      included.Add(release);
+      if (included.Count >= limit) break;
+    }
+    if (included.Count == 0 && releases.Count > 0) included.Add(releases[0]);
+    return included;
+  }
 
+  private void LoadDigest(string lastSeen, string current) {
+    List<ChangelogRelease> included = ReleasesSince(lastSeen, current);
     if (included.Count == 0) {
       VersionBadge.Text = string.IsNullOrEmpty(current) ? "" : $"v{current}";
       Summary.Visibility = Visibility.Collapsed;
@@ -199,7 +158,13 @@ public sealed partial class WhatsNewWindow : Window {
       return;
     }
 
-    var newest = included[0];
+    ShowHeading(included, lastSeen);
+    ShowHighlights(CollectSections(included));
+    ShowDetails(included[0].Url);
+  }
+
+  private void ShowHeading(List<ChangelogRelease> included, string lastSeen) {
+    ChangelogRelease newest = included[0];
     string fromVer = !string.IsNullOrEmpty(lastSeen) && IsNewer(newest.Version, lastSeen) ? $"v{lastSeen}" : "";
     VersionBadge.Text = included.Count > 1 && !string.IsNullOrEmpty(fromVer) ? $"{fromVer} → v{newest.Version}" : $"v{newest.Version}";
     var subParts = new List<string>();
@@ -211,34 +176,37 @@ public sealed partial class WhatsNewWindow : Window {
 
     Summary.Text = newest.Summary;
     Summary.Visibility = string.IsNullOrEmpty(newest.Summary) ? Visibility.Collapsed : Visibility.Visible;
+  }
 
+  // Fills sections with every entry, and returns the ones for this platform that lead: features, then fixes.
+  private IEnumerable<Entry> CollectSections(List<ChangelogRelease> included) {
     var features = new List<Entry>();
     var fixes = new List<Entry>();
-    int localCount = 0, totalCount = 0;
     foreach (var rel in included) {
-      foreach (var (secTitle, rawItems) in rel.Secs) {
-        bool isFix = secTitle.Contains("修正") || secTitle.Contains("安全");
-        bool isMaint = secTitle.Contains("維護") || secTitle.Contains("測試");
+      foreach (ChangelogSection section in rel.Sections) {
+        bool isFix = section.Title.Contains("修正") || section.Title.Contains("安全");
+        bool isMaint = section.Title.Contains("維護") || section.Title.Contains("測試");
         var entries = new List<Entry>();
-        foreach (string raw in rawItems) {
+        foreach (string raw in section.Items) {
           if (IsIssueLine(raw)) continue;
           bool isHeadline = raw.Contains(" — ") || raw.Contains("：") || raw.Contains("｜");
           bool local = IsWindowsLocal(raw);
           Entry entry = SplitEntry(raw, local, isFix);
           if (isHeadline || entries.Count == 0) {
             entries.Add(entry);
-            totalCount++;
-            if (local) localCount++;
             if (local && !isMaint && !string.IsNullOrEmpty(entry.Title)) {
               if (!isFix) features.Add(entry); else fixes.Add(entry);
             }
           }
         }
-        if (entries.Count > 0) sections.Add(new Section(included.Count > 1 ? $"v{rel.Version} · {secTitle}" : secTitle, entries));
+        if (entries.Count > 0) sections.Add(new Section(included.Count > 1 ? $"v{rel.Version} · {section.Title}" : section.Title, entries));
       }
     }
+    return features.Concat(fixes);
+  }
 
-    var highlights = features.Concat(fixes).Take(3).ToList();
+  private void ShowHighlights(IEnumerable<Entry> entries) {
+    var highlights = entries.Take(3).ToList();
     for (int i = 0; i < highlights.Count; i++) {
       Entry h = highlights[i];
       var row = new StackPanel {
@@ -258,21 +226,25 @@ public sealed partial class WhatsNewWindow : Window {
       }
       HighlightsList.Children.Add(row);
     }
+  }
 
+  private void ShowDetails(string url) {
+    int totalCount = sections.Sum(section => section.Items.Count);
+    int localCount = sections.Sum(section => section.Items.Count(entry => entry.Local));
     if (totalCount == 0) {
       DetailsExpander.Visibility = Visibility.Collapsed;
-    } else {
-      DetailsCount.Text = localCount < totalCount
-        ? ReplacePair(InterfaceLanguage.Text("本機 %s 項 · 共 %s 項"), localCount.ToString(), totalCount.ToString())
-        : InterfaceLanguage.Text("%s 項").Replace("%s", totalCount.ToString());
-      FilterLocal.Content = $"{InterfaceLanguage.Text("共通與本機")} {localCount}";
-      FilterAll.Content = $"{InterfaceLanguage.Text("全部平台")} {totalCount}";
-      if (Uri.TryCreate(newest.Url, UriKind.Absolute, out Uri? uri) && uri.Scheme == Uri.UriSchemeHttps) {
-        GitHubLink.NavigateUri = uri;
-        GitHubLink.Visibility = Visibility.Visible;
-      }
-      PopulateDetails();
+      return;
     }
+    DetailsCount.Text = localCount < totalCount
+      ? ReplacePair(InterfaceLanguage.Text("本機 %s 項 · 共 %s 項"), localCount.ToString(), totalCount.ToString())
+      : InterfaceLanguage.Text("%s 項").Replace("%s", totalCount.ToString());
+    FilterLocal.Content = $"{InterfaceLanguage.Text("共通與本機")} {localCount}";
+    FilterAll.Content = $"{InterfaceLanguage.Text("全部平台")} {totalCount}";
+    if (Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) && uri.Scheme == Uri.UriSchemeHttps) {
+      GitHubLink.NavigateUri = uri;
+      GitHubLink.Visibility = Visibility.Visible;
+    }
+    PopulateDetails();
   }
 
   private static string ReplacePair(string template, string a, string b) {

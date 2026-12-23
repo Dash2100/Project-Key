@@ -71,6 +71,15 @@ class CandidateWindow {
   void paint();
   void tick();
   void announceSelection();  // to screen readers, when the selected candidate changes
+  struct Placement {
+    RECT frame;
+    bool proofBelow;   // as proofBelow_
+    bool pagedColumn;  // 直式 with a page label under its column
+  };
+  Placement placeAt(const PanelContent& content, const RECT& anchor, D2D1_SIZE_F size, int extra) const;
+  void moveTo(const RECT& frame, int extra);
+  // Lays out what differs from the last content_: labels, page label, words and cells.
+  void measure(bool wordsChanged, bool cellsChanged);
   D2D1_SIZE_F fittingSize() const;
   float proofHeight() const;
   float rowHeight() const;

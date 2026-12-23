@@ -522,59 +522,41 @@ D2D1_RECT_F CandidateWindow::shownSelectionRect() const {
                      mix(pillFrom_.bottom, pillTo_.bottom));
 }
 
-void CandidateWindow::show(const PanelContent& content, const RECT& anchor, HWND owner, int appearance, int extra) {
-  if (!ensureWindow()) return;
-  bool appearanceChanged = useAppearance(appearance);
-  uint32_t currentAccent = gTheme.load().accent;
-  bool themeChanged = currentAccent != lastAccent_;
-  UINT dpi = DpiOf(owner);
-  float nextScale = dpi / 96.f;
-  bool scaleChanged = nextScale != scale_;
-  bool wasVisible = visible();
-  bool sameContent = wasVisible && content_ && SamePanelContent(*content_, content);
-  bool animating = sliding_ || resizing_ || fading_;
+CandidateWindow::Placement CandidateWindow::placeAt(const PanelContent& content, const RECT& anchor, D2D1_SIZE_F size,
+                                                    int extra) const {
+  int width = static_cast<int>(std::ceil(size.width * scale_)), height = static_cast<int>(std::ceil(size.height * scale_));
+  RECT work = WorkArea(anchor);
+  int gap = static_cast<int>(std::lround(kGapToText * scale_));
+  RECT frame;
+  frame.left = anchor.left - static_cast<int>(std::lround(kAnchorInset * scale_));
+  int needed = PlacementHeight(content.vertical, content.columns, scale_, ProofRowHeight(!content.spelling.empty()), height + extra);
+  bool proofBelow = PlaceAbove(anchor.top - gap - work.top, work.bottom - anchor.bottom - gap, needed);
+  bool column = content.vertical && !content.rows.empty();
+  bool pagedColumn = column && !content.pageLabel.empty();
+  LONG edge = proofBelow ? anchor.top - gap : anchor.bottom + gap;
+  frame.top = edge + CandidateTopOffset(proofBelow, pagedColumn, FullPageHeight(column, content.columns, scale_), height);
+  frame.left = std::max(work.left, std::min(frame.left, work.right - width));
+  frame.right = frame.left + width;
+  frame.bottom = frame.top + height;
+  return {frame, proofBelow, pagedColumn};
+}
 
-  if (sameContent && !appearanceChanged && !themeChanged && !scaleChanged && !animating) {
-    int width = static_cast<int>(std::ceil(cachedFitSize_.width * scale_));
-    int height = static_cast<int>(std::ceil(cachedFitSize_.height * scale_));
-    RECT work = WorkArea(anchor);
-    int gap = static_cast<int>(std::lround(kGapToText * scale_));
-    RECT frame;
-    frame.left = anchor.left - static_cast<int>(std::lround(kAnchorInset * scale_));
-    int needed = PlacementHeight(content.vertical, content.columns, scale_, ProofRowHeight(!content.spelling.empty()), height + extra);
-    bool nextProofBelow = PlaceAbove(anchor.top - gap - work.top, work.bottom - anchor.bottom - gap, needed);
-    bool column = content.vertical && !content.rows.empty();
-    bool pagedColumn = column && !content.pageLabel.empty();
-    LONG edge = nextProofBelow ? anchor.top - gap : anchor.bottom + gap;
-    frame.top = edge + CandidateTopOffset(nextProofBelow, pagedColumn, FullPageHeight(column, content.columns, scale_), height);
-    frame.left = std::max(work.left, std::min(frame.left, work.right - width));
-    frame.right = frame.left + width;
-    frame.bottom = frame.top + height;
-    if (nextProofBelow == proofBelow_) {
-      if (SameRect(frame, placed_) && extra == lastExtra_) return;
-      placed_ = frame;
-      lastExtra_ = extra;
-      badge_.avoid(frame);
-      SetWindowPos(hwnd_, HWND_TOPMOST, frame.left, frame.top, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE);
-      PanelHit prevHover = hover_;
-      updateHoverFromCursor();
-      if (hover_.kind != prevHover.kind || hover_.row != prevHover.row || hover_.index != prevHover.index) {
-        InvalidateRect(hwnd_, nullptr, FALSE);
-        UpdateWindow(hwnd_);
-      }
-      return;
-    }
+// The same content at another place: only the window moves.
+void CandidateWindow::moveTo(const RECT& frame, int extra) {
+  if (SameRect(frame, placed_) && extra == lastExtra_) return;
+  placed_ = frame;
+  lastExtra_ = extra;
+  badge_.avoid(frame);
+  SetWindowPos(hwnd_, HWND_TOPMOST, frame.left, frame.top, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE);
+  PanelHit prevHover = hover_;
+  updateHoverFromCursor();
+  if (hover_.kind != prevHover.kind || hover_.row != prevHover.row || hover_.index != prevHover.index) {
+    InvalidateRect(hwnd_, nullptr, FALSE);
+    UpdateWindow(hwnd_);
   }
+}
 
-  bool animate = wasVisible && content_ && !ReducesMotion();
-  D2D1_RECT_F from = shownSelectionRect();
-  bool wordsChanged = !content_ || wordLines_.size() != content.rows.size() || content_->rows != content.rows;
-  bool cellsChanged = wordsChanged || content_->vertical != content.vertical || content_->pageLabel != content.pageLabel ||
-                      content_->gridAligned != content.gridAligned || content_->columns != content.columns;
-  std::optional<PanelContent> old = content_;
-  bool oldProofBelow = proofBelow_;
-  float oldRowTop = content_ ? shownRowTop() : 0;
-  content_ = content;
+void CandidateWindow::measure(bool wordsChanged, bool cellsChanged) {
   if (cachedLabels_ != content_->labels) {
     cachedLabels_ = content_->labels;
     labelLines_.clear();
@@ -627,26 +609,48 @@ void CandidateWindow::show(const PanelContent& content, const RECT& anchor, HWND
                                           : RowCells(spans, naturalWidths, fonts_.columnWidth(), content_->gridAligned));
     }
   }
+}
+
+void CandidateWindow::show(const PanelContent& content, const RECT& anchor, HWND owner, int appearance, int extra) {
+  if (!ensureWindow()) return;
+  bool appearanceChanged = useAppearance(appearance);
+  uint32_t currentAccent = gTheme.load().accent;
+  bool themeChanged = currentAccent != lastAccent_;
+  UINT dpi = DpiOf(owner);
+  float nextScale = dpi / 96.f;
+  bool scaleChanged = nextScale != scale_;
+  bool wasVisible = visible();
+  bool sameContent = wasVisible && content_ && SamePanelContent(*content_, content);
+  bool animating = sliding_ || resizing_ || fading_;
+
+  if (sameContent && !appearanceChanged && !themeChanged && !scaleChanged && !animating) {
+    Placement place = placeAt(content, anchor, cachedFitSize_, extra);
+    if (place.proofBelow == proofBelow_) {
+      moveTo(place.frame, extra);
+      return;
+    }
+  }
+
+  bool animate = wasVisible && content_ && !ReducesMotion();
+  D2D1_RECT_F from = shownSelectionRect();
+  bool wordsChanged = !content_ || wordLines_.size() != content.rows.size() || content_->rows != content.rows;
+  bool cellsChanged = wordsChanged || content_->vertical != content.vertical || content_->pageLabel != content.pageLabel ||
+                      content_->gridAligned != content.gridAligned || content_->columns != content.columns;
+  std::optional<PanelContent> old = content_;
+  bool oldProofBelow = proofBelow_;
+  float oldRowTop = content_ ? shownRowTop() : 0;
+  content_ = content;
+  measure(wordsChanged, cellsChanged);
 
   D2D1_SIZE_F size = fittingSize();
   cachedFitSize_ = size;
   lastExtra_ = extra;
   lastAccent_ = currentAccent;
   scale_ = nextScale;
-  int width = static_cast<int>(std::ceil(size.width * scale_)), height = static_cast<int>(std::ceil(size.height * scale_));
-  RECT work = WorkArea(anchor);
-  int gap = static_cast<int>(std::lround(kGapToText * scale_));
-  RECT frame;
-  frame.left = anchor.left - static_cast<int>(std::lround(kAnchorInset * scale_));
-  int needed = PlacementHeight(content.vertical, content.columns, scale_, ProofRowHeight(!content.spelling.empty()), height + extra);
-  proofBelow_ = PlaceAbove(anchor.top - gap - work.top, work.bottom - anchor.bottom - gap, needed);
-  bool column = content.vertical && !content.rows.empty();
-  bool pagedColumn = column && !content.pageLabel.empty();
-  LONG edge = proofBelow_ ? anchor.top - gap : anchor.bottom + gap;
-  frame.top = edge + CandidateTopOffset(proofBelow_, pagedColumn, FullPageHeight(column, content.columns, scale_), height);
-  frame.left = std::max(work.left, std::min(frame.left, work.right - width));
-  frame.right = frame.left + width;
-  frame.bottom = frame.top + height;
+  Placement place = placeAt(content, anchor, size, extra);
+  const RECT& frame = place.frame;
+  int width = frame.right - frame.left, height = frame.bottom - frame.top;
+  proofBelow_ = place.proofBelow;
   placed_ = frame;
   badge_.avoid(frame);  // both sit under the caret
 
@@ -659,7 +663,7 @@ void CandidateWindow::show(const PanelContent& content, const RECT& anchor, HWND
   pillTo_ = to;
 
   RECT current = this->frame();
-  resize_ = {{frame.left, frame.top, width, height}, {current.left, current.top, current.right - current.left, current.bottom - current.top}, proofBelow_ && !pagedColumn};
+  resize_ = {{frame.left, frame.top, width, height}, {current.left, current.top, current.right - current.left, current.bottom - current.top}, proofBelow_ && !place.pagedColumn};
   resizing_ = animate && (resize_.changes() || oldRowTop != rowTop() || old->showsProof != content_->showsProof || oldProofBelow != proofBelow_);
   if (resizing_) {
     const auto start = resize_.at(0);
