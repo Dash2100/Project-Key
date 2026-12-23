@@ -147,6 +147,11 @@ fetch_source() {
   step "下載 Project Key $tag 的原始碼"
   mkdir "$src"
   curl -fsSL --retry 3 "https://github.com/$REPO/archive/refs/tags/$tag.tar.gz" | tar -xz -C "$src" --strip-components=1
+  # The settings window's contributor list, which the source leaves out; nothing else needs it.
+  if ! curl -fsSL --retry 3 -o "$work/contributors.tar.gz" "https://github.com/$REPO/releases/download/$tag/contributors.tar.gz" ||
+     ! tar -xzf "$work/contributors.tar.gz" -C "$src/core/data"; then
+    note "無法取得貢獻者名單，「關於」頁面將不顯示名單。"
+  fi
 }
 
 # The build's own errors, which debhelper follows with pages of CMake's compiler checks.

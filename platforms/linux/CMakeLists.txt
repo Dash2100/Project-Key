@@ -212,6 +212,9 @@ install(FILES ../../core/data/english-words.txt ../../core/data/SCOWL-LICENSE.tx
 # OpenCC's table for 簡體中文, and its license.
 install(DIRECTORY DESTINATION "${DATA_DIR}/contributors")
 install(DIRECTORY ../../core/data/contributors DESTINATION "${DATA_DIR}" OPTIONAL)
+if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../core/data/contributors")
+  message("no core/data/contributors: building without the contributor list (run tools/fetch-contributors.py)")
+endif()
 install(DIRECTORY ../../core/data/mixed-words DESTINATION "${DATA_DIR}")
 install(FILES ../../core/data/TSCharacters.txt ../../core/data/OPENCC-LICENSE.txt ../../core/data/changelog.json DESTINATION "${DATA_DIR}")
 # From tools/bigram-trainer when it was run: the dictionary with the words McBopomofo
