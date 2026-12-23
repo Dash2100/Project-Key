@@ -358,6 +358,16 @@ int main(int argc, char** argv) {
       assert(count(*env, "^你好") == 2 && count(*env, "^維基") == 1 && count(*env, "^盲測") == 1);
       assert(!env->personalDirty && !env->userChoicesDirty && !env->pinyinUserChoicesDirty);
     }
+    // 日 keeps one word for a place: the one picked later, the one in memory on the same day.
+    const int64_t today = UserChoices::Today();
+    for (auto [inFile, inMemory, kept] : {std::tuple{today, today - 1, "端"}, {today - 1, today, "箸"}, {today, today, "箸"}}) {
+      UserChoices file, memory;
+      for (int i = 0; i < 5; i++) file.observeKana("", "は-し", "端", inFile);
+      memory.observeKana("", "は-し", "箸", inMemory);
+      memory.observeKana("その", "は-し", "箸", inMemory);
+      file.merge(memory.entries());
+      assert(file.size() == 2 && file.kanaChoice("", "は-し") == kept && file.kanaChoice("その", "は-し") == "箸");
+    }
   }
 #ifdef __linux__
   // Force the buffered write to fail on close without filling a real disk.
@@ -2823,6 +2833,7 @@ int main(int argc, char** argv) {
       auto start = [&] {
         auto started = std::make_unique<Environment>(env);
         started->userModel = ProjectKey::NewUserModel();
+        started->japaneseUserModel.reset();
         started->pinyinUserModel.reset();
         started->pinyinUserChoices.reset();
         started->userChoices = std::make_shared<ProjectKey::UserChoices>();
@@ -2899,7 +2910,49 @@ int main(int argc, char** argv) {
         pickIn(again, "hashi", "箸");
         assert(LearningRecords::ForgetChoices(folder, LearningRecords::Choices(folder)));
         assert(typedIn(again, "hashi") == "橋");
+        // So is one made in the middle of a composition, whose own pick finds the file changed.
+        pickIn(again, "hashi", "箸");
+        Type(again, "kami");
+        assert(LearningRecords::ForgetChoices(folder, LearningRecords::Choices(folder)));
+        pickIn(again, "", "紙");
+        assert(typedIn(again, "hashi") == "橋");
+        // Forgetting in 日 leaves Zhuyin's own short-term picks.
+        const std::string you = LatticeDecoder::UserKey("", "", "ㄋㄧˇ");
+        session->userModel->observe(you, "妳", LatticeDecoder::Now());
+        pickIn(again, "hashi", "箸");
+        Type(again, "hashi ");
+        assert(again.handleKey(forget) && client.marked == "橋");
+        EscapeAll(again, client);
+        assert(session->userModel->suggest(you, LatticeDecoder::Now()).candidate == "妳");
       }
+      // After another word it comes back whatever becomes of that word: the pick can change it, and 傳統變換
+      // still shows it in kana.
+      for (int traditional : {0, 1}) {
+        settings.set(Setting::kJapaneseTraditional, traditional);
+        for (auto [keys, word] : {std::pair{"kirukami", "紙"}, {"atsuihashi", "箸"}, {"takaihashi", "箸"}}) {
+          std::filesystem::remove(folder / "choices.txt");
+          {
+            auto session = start();
+            Controller first(*session, client);
+            Type(first, keys);
+            assert(first.handleKey(Special(ProjectKey::Key::kDown)));
+            auto listed = [&] { return std::find(first.candidates().begin(), first.candidates().end(), word); };
+            for (int i = 0; i < 3 && listed() == first.candidates().end(); i++) first.handleKey(Special(ProjectKey::Key::kTab));
+            auto at = listed();
+            assert(at != first.candidates().end());
+            first.choose(static_cast<int>(at - first.candidates().begin()));
+            first.handleKey(Special(ProjectKey::Key::kReturn));
+            first.deactivate();
+            assert(HasSuffix(std::exchange(client.committed, ""), word));
+          }
+          auto session = start();
+          Controller again(*session, client);
+          Type(again, std::string(keys) + (traditional ? " " : ""));
+          assert(HasSuffix(client.marked, word));
+          EscapeAll(again, client);
+        }
+      }
+      settings.remove(Setting::kJapaneseTraditional);
     }
     // F6 to F10 turn the whole composition into hiragana, katakana, half-width katakana, or the letters
     // typed, full- and half-width; Return sends that, Escape goes back to the words.

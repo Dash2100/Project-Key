@@ -959,7 +959,7 @@ void JapaneseComposer::useLearned() {
         segmentWords_[i].insert(segmentWords_[i].begin(), word);
       }
     }
-    previous = segment.text;
+    previous = segment.reading;
   }
 }
 
