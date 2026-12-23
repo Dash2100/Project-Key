@@ -115,6 +115,8 @@ endforeach()
 add_library(projectkey MODULE Sources/ProjectKey.cpp Sources/Panel.cpp Sources/X11Screen.cpp Sources/GnomeScreen.cpp Sources/WaylandScreen.cpp
   ${WAYLAND_PROTOCOL_SOURCES})
 target_include_directories(projectkey PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+# A setting Config lacks stops the build: ConfigSettings::stored has a case for each.
+set_source_files_properties(Sources/ProjectKey.cpp PROPERTIES COMPILE_OPTIONS -Werror=switch)
 target_link_libraries(projectkey PRIVATE engine Fcitx5::Core Fcitx5::Utils Fcitx5::Module::DBus Fcitx5::Module::Wayland Fcitx5::Module::Notifications
   PkgConfig::PANEL)
 if(Fcitx5Core_VERSION VERSION_GREATER_EQUAL 5.1.11)
