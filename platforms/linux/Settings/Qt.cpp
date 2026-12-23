@@ -1127,6 +1127,11 @@ void ShowLearningRecords(QWidget* parent) {
   dialog->show();
 }
 
+// The search's results again, once the window shows other settings or another language.
+void RefreshSearch(QWidget& window) {
+  if (auto* search = window.findChild<QLineEdit*>("search")) emit search->textChanged(search->text());
+}
+
 void TranslateWindow(QWidget& window) {
   auto translate = [](QString text) {
     int start = text.indexOf("　");
@@ -1166,7 +1171,7 @@ void TranslateWindow(QWidget& window) {
   if (auto* search = window.findChild<QLineEdit*>("search")) {
     search->setPlaceholderText(Interface::Tr("搜尋"));
     search->setAccessibleName(Interface::Tr("搜尋"));
-    emit search->textChanged(search->text());  // the results again
+    RefreshSearch(window);
   }
 }
 
@@ -1915,7 +1920,7 @@ struct SearchedSettings {
 // What the pages' forms have, once they are filled and before TranslateWindow changes their text.
 SearchedSettings ListSettings(const std::vector<QScrollArea*>& pages, const std::vector<const char*>& pageTitles) {
   std::vector<SearchedSettings::Setting> settings;
-  QStringList lines;
+  std::vector<std::vector<std::string>> lines;
   for (size_t page = 0; page < pages.size(); page++) {
     for (auto* form : pages[page]->widget()->findChildren<QFormLayout*>()) {
       QString group;
@@ -1930,24 +1935,26 @@ SearchedSettings ListSettings(const std::vector<QScrollArea*>& pages, const std:
         auto* text = qobject_cast<QLabel*>(control);
         if (!label && text) {
           if (text->font().bold()) group = text->text();                  // a heading
-          else if (!lines.isEmpty()) lines.back() += "\t" + text->text();  // the note under a setting
+          else if (!lines.empty()) lines.back().push_back(text->text().toStdString());  // the note under a setting
           continue;
         }
         auto* button = qobject_cast<QAbstractButton*>(control);
         if (!label && (!button || (field->layout() && !qobject_cast<QCheckBox*>(button)))) continue;
         QString title = label ? label->text() : button->text();
         if (title.endsWith("：")) title.chop(1);
-        QStringList line{title, pageTitles[page], group};
+        std::vector<std::string> line = {title.toStdString(), pageTitles[page], group.toStdString()};
         if (auto* choice = qobject_cast<QComboBox*>(control)) {
-          for (int option = 0; option < choice->count(); option++) line << choice->itemText(option);
+          for (int option = 0; option < choice->count(); option++) line.push_back(choice->itemText(option).toStdString());
         }
-        if (QVariant more = control->property("searchOptions"); more.isValid()) line << more.toString();
-        lines << line.join('\t');
+        if (QVariant more = control->property("searchOptions"); more.isValid()) line.push_back(more.toString().toStdString());
+        lines.push_back(line);
         settings.push_back({title, static_cast<int>(page), control});
       }
     }
   }
-  return {settings, lines.join('\n').toStdString()};
+  std::string list;
+  for (const auto& line : lines) list += ProjectKey::SettingLine(line);
+  return {settings, list};
 }
 
 // Goes to a setting's page and marks the setting there for a moment.
@@ -2145,7 +2152,7 @@ int main(int argc, char** argv) {
     QWidget* detail = nullptr;
   };
   std::vector<GatedRow> gated;
-  auto refreshEnabled = [&gated, available](const QVariantMap& config) {
+  auto refreshEnabled = [&gated, &window, available](const QVariantMap& config) {
     auto value = [&config](const std::string& key) { return Text(config.value(QString::fromStdString(key))).toStdString(); };
     for (const GatedRow& each : gated) {
       bool on = RowEnabled(*each.row, value);
@@ -2170,6 +2177,7 @@ int main(int argc, char** argv) {
       }
       if (label) label->setEnabled(on);
     }
+    RefreshSearch(window);
   };
   auto refreshSaved = [&controller, &refreshEnabled] {
     QVariantMap saved = ReadConfig(controller);
@@ -2386,6 +2394,7 @@ int main(int argc, char** argv) {
         enableWith(form, row, field);
       } else if (row.kind == Row::kThemeColor) {
         auto* field = new ThemeColorField(controller, row);
+        field->setProperty("searchOptions", QString::fromStdString(OptionNames(row)));
         field->show(config);
         field->setEnabled(available);
         showConfig.push_back([field](const QVariantMap& config) { field->show(config); });

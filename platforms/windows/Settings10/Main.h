@@ -62,6 +62,8 @@ class SettingsWindow : public XamlWindow {
   // The search over the pages.
   void BindSearch();
   void ShowFound();
+  // Options of a card whose control has no Tag for them (AddCard), untranslated.
+  void AddOptions(const Card& card, const std::vector<std::string>& options);
   void OpenSetting(size_t setting);
 
   // The page of a pane's entry, to which the search counts the cards added until the next call.
@@ -101,15 +103,15 @@ class SettingsWindow : public XamlWindow {
   fire_and_forget InstallUpdate(ReleaseFile zip);
 
   fire_and_forget Restore();
-  fire_and_forget ListMicrophones(ComboBox picker);
+  fire_and_forget ListMicrophones(ComboBox picker, Card card);
 
   struct Setting {
     const char* title;
     NavigationViewItem item{nullptr};
     Card card;
+    std::vector<std::string> texts;  // SettingLine's
   };
   std::vector<Setting> settings_;
-  std::string settingLines_;  // FindSettings's list of them
   // Where AddCard is, while the pages are built: the pane's entry and its name, and the last heading.
   const std::pair<const wchar_t*, const char*>* page_ = nullptr;
   const char* group_ = "";

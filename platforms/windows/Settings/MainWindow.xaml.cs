@@ -183,8 +183,8 @@ public sealed partial class MainWindow : Window {
       Localized15.Content = tr("更新");
       Localized16.Content = tr("關於");
       DiagnosticsButton.Content = tr("自我診斷");
-      Localized17.Header = tr("介面語言");
-      Localized17.Description = tr("設定、選單和提示的顯示語言，不影響輸入方式。");
+      InterfaceCard.Header = tr("介面語言");
+      InterfaceCard.Description = tr("設定、選單和提示的顯示語言，不影響輸入方式。");
       Localized19.Text = tr("應用程式");
       ModePerAppCard.Header = tr("記住各 App 的輸入狀態");
       ModePerAppCard.Description = tr("切回 App 時恢復輸入語言、繁簡及全半形狀態");
@@ -324,7 +324,7 @@ public sealed partial class MainWindow : Window {
       RowWidthCard.Header = tr("候選列寬度");
       Localized124.Text = tr("顏色與效果");
       Localized125.Header = tr("外觀");
-      Localized126.Header = tr("主題色");
+      ThemeColorCard.Header = tr("主題色");
       Localized127.Description = tr("切換語言、全半形或繁簡時，在游標旁顯示目前的模式");
       Localized127.Header = tr("顯示切換提示");
       ShowModeBadge.OffContent = tr("關閉");
@@ -439,6 +439,7 @@ public sealed partial class MainWindow : Window {
       string source = limit == 0 ? "不限" : $"{limit} 個音節";
       var item = new ComboBoxItem { Content = InterfaceLanguage.Text(source) };
       CompositionLimit.Items.Add(item);
+      AddOptions(CompositionLimitCard, [source]);
       languageRefresh.Add(() => item.Content = InterfaceLanguage.Text(source));
     }
     Bind(CompositionLimit, "CompositionLimit", 0, limits);
@@ -666,6 +667,7 @@ public sealed partial class MainWindow : Window {
     languageRefresh.Add(() => system.Content = InterfaceLanguage.Text("跟隨系統"));
     MicrophoneChoice.Items.Add(system);
     foreach (string name in names) MicrophoneChoice.Items.Add(name);
+    AddOptions(MicrophoneCard, names.Prepend("跟隨系統"));
     MicrophoneChoice.SelectedIndex = names.IndexOf(saved) + 1;  // 跟隨系統 when nothing is saved
     MicrophoneChoice.SelectionChanged += (_, _) => {
       if (restoring || MicrophoneChoice.SelectedIndex < 0) return;
@@ -698,10 +700,9 @@ public sealed partial class MainWindow : Window {
     if (target == nameof(StatsPage)) LoadStats();
   }
 
-  // The search over the pages: the settings as the XAML names them, and FindSettings's list of them.
-  private sealed record Setting(string Title, NavigationViewItem Item, SettingsCard Card);
+  // The search over the pages: the settings, and what each says as the XAML has it, its title first.
+  private sealed record Setting(string Title, NavigationViewItem Item, SettingsCard Card, List<string> Texts);
   private readonly List<Setting> settings = new();
-  private string settingLines = "";
 
   // What a result shows, by the XAML's bindings.
   private sealed class Found(string title, string page, Setting? setting) {
@@ -712,7 +713,6 @@ public sealed partial class MainWindow : Window {
 
   // Before InterfaceLanguage.Bind translates the text.
   private void ListSettings() {
-    var lines = new StringBuilder();
     foreach (StackPanel page in PageHost.Children.OfType<StackPanel>()) {
       NavigationViewItem item = Pages.MenuItems.OfType<NavigationViewItem>().First(i => (string)i.Tag == page.Name);
       string group = "";
@@ -721,20 +721,22 @@ public sealed partial class MainWindow : Window {
           if (child is Panel inner) Add(inner);
           else if (child is TextBlock heading) group = heading.Text;
           else if (child is SettingsCard { Header: string title } card && card != Update) {
-            IEnumerable<string> options = card == TraditionalCard || card == SimplifiedCard
-              ? InputMethods.SelectMany(method => method.Layouts.Prepend(method.LayoutsTitle).Prepend(method.Name))
-              : card.Content is ComboBox box
-                ? box.Items.Select(option => (option is ComboBoxItem { Content: string text } ? text : option as string) ?? "")
-                : [];
-            lines.AppendJoin('\t', options.Prepend(card.Description as string ?? "").Prepend(group).Prepend((string)item.Content).Prepend(title)).Append('\n');
-            settings.Add(new Setting(title, item, card));
+            settings.Add(new Setting(title, item, card, [title, (string)item.Content, group, card.Description as string ?? ""]));
+            if (card.Content is ComboBox box) AddOptions(card, box.Items.Select(option => (option as ComboBoxItem)?.Content as string ?? ""));
           }
         }
       }
       Add(page);
     }
-    settingLines = lines.ToString();
+    foreach (SettingsCard card in new[] { TraditionalCard, SimplifiedCard })
+      AddOptions(card, InputMethods.SelectMany(method => method.Layouts.Prepend(method.LayoutsTitle).Prepend(method.Name)));
+    AddOptions(InterfaceCard, InterfaceLanguage.Names);
+    AddOptions(ThemeColorCard, ThemeColorChoices.Select(choice => choice.Name));
+    AddOptions(BadgeColorCard, BadgeColorChoices.Select(choice => choice.Name));
   }
+
+  // Options the XAML does not have, untranslated.
+  private void AddOptions(SettingsCard card, IEnumerable<string> options) => settings.First(setting => setting.Card == card).Texts.AddRange(options);
 
   // Not one its page leaves out for now.
   private bool Offered(Setting setting) {
@@ -745,7 +747,9 @@ public sealed partial class MainWindow : Window {
   }
 
   private void ShowFound() {
-    string numbers = FindSettings(SearchBox.Text, settingLines) ?? "";
+    // A line break within a text would make it two settings.
+    string lines = string.Concat(settings.Select(setting => string.Join('\t', setting.Texts).Replace('\n', '\t') + '\n'));
+    string numbers = FindSettings(SearchBox.Text, lines) ?? "";
     List<Found> found = numbers.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(number => settings[int.Parse(number)])
       .Where(Offered).Select(s => new Found(InterfaceLanguage.Text(s.Title), (string)s.Item.Content, s)).ToList();
     if (found.Count == 0 && !string.IsNullOrWhiteSpace(SearchBox.Text)) found.Add(new Found(InterfaceLanguage.Text("沒有符合的設定"), "", null));
@@ -753,6 +757,11 @@ public sealed partial class MainWindow : Window {
   }
 
   private void OnSearch(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args) => ShowFound();
+
+  // The settings its pages have may have changed since. Only the text box's focus: the list's own passes here too.
+  private void OnSearchFocus(object sender, RoutedEventArgs args) {
+    if (args.OriginalSource is TextBox) ShowFound();
+  }
 
   private void OpenSetting(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args) {
     var found = args.ChosenSuggestion as Found ?? (sender.ItemsSource as List<Found>)?.FirstOrDefault();
@@ -2592,6 +2601,8 @@ internal static class InterfaceLanguage {
   private const string Path = @"Software\ProjectKey";
   internal static Func<string, string> Text { get; private set; } = text => text;
   private static event Action<int>? Changed;
+  internal static readonly string[] Names = ["跟隨系統", "繁體中文", "简体中文", "English", "日本語"];
+
   internal static void Bind(Window owner, ComboBox picker, Action<Func<string, string>> apply) {
     using var key = Registry.CurrentUser.CreateSubKey(Path);
     int selected = key.GetValue("InterfaceLanguage") is int value && value is >= 0 and <= 4 ? value : 0;
@@ -2607,7 +2618,7 @@ internal static class InterfaceLanguage {
       Text = Tr;
       apply(Tr);
     }
-    foreach (string label in new[] { "跟隨系統", "繁體中文", "简体中文", "English", "日本語" })
+    foreach (string label in Names)
       picker.Items.Add(new ComboBoxItem { Content = label });
     void Receive(int index) {
       selected = index;

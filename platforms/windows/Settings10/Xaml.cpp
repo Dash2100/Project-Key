@@ -586,7 +586,7 @@ int RunWindows() {
 }
 
 void BindLanguagePicker(XamlWindow& window, ComboBox picker) {
-  for (const wchar_t* name : {L"", L"繁體中文", L"简体中文", L"English", L"日本語"}) picker.Items().Append(box_value(name));
+  for (const char* name : kLanguageNames) picker.Items().Append(box_value(to_hstring(name)));
   picker.SelectedIndex(InterfaceSelection());
   window.Localize([picker] {
     picker.Items().SetAt(0, box_value(Tr("跟隨系統")));

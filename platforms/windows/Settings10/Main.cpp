@@ -345,10 +345,8 @@ Card SettingsWindow::AddCard(Panel parent, const char* header, const char* descr
   card.grid.Children().Append(card.slot);
   parent.Children().Append(card.grid);
   if (header) {
-    settingLines_ += std::string(header) + '\t' + page_->second + '\t' + group_ + '\t' + (description ? description : "");
-    if (auto element = control.try_as<FrameworkElement>()) settingLines_ += "\t" + to_string(unbox_value_or<hstring>(element.Tag(), L""));
-    settingLines_ += '\n';
-    settings_.push_back({header, Find<NavigationViewItem>(page_->first), card});
+    settings_.push_back({header, Find<NavigationViewItem>(page_->first), card, {header, page_->second, group_, description ? description : ""}});
+    if (auto element = control.try_as<FrameworkElement>()) AddOptions(card, {to_string(unbox_value_or<hstring>(element.Tag(), L""))});
   }
   Localize([card, header, description] {
     if (header) card.header.Text(Tr(header));
@@ -357,6 +355,11 @@ Card SettingsWindow::AddCard(Panel parent, const char* header, const char* descr
     card.description.Visibility(card.description.Text().empty() ? Visibility::Collapsed : Visibility::Visible);
   });
   return card;
+}
+
+void SettingsWindow::AddOptions(const Card& card, const std::vector<std::string>& options) {
+  auto setting = std::find_if(settings_.begin(), settings_.end(), [&](const Setting& each) { return each.card.grid == card.grid; });
+  setting->texts.insert(setting->texts.end(), options.begin(), options.end());
 }
 
 void SettingsWindow::BindSearch() {
@@ -375,6 +378,10 @@ void SettingsWindow::BindSearch() {
     // The list opens by itself for what is typed in the box, not in the control over it (TypeNatively).
     // shortcut: there the arrow keys do not go on to the list; pass them from EditKey if 1809 users ask.
     if (WindowsBuild() < 18362) search_.IsSuggestionListOpen(search_.Items().Size() > 0);
+  });
+  // The settings its pages have may have changed since. Only the text box's focus: the list's own passes here too.
+  search_.GotFocus([this](auto&&, const RoutedEventArgs& args) {
+    if (args.OriginalSource().try_as<TextBox>()) ShowFound();
   });
   search_.QuerySubmitted([this, submit](auto&&, const AutoSuggestBoxQuerySubmittedEventArgs& args) {
     if (!args.ChosenSuggestion()) return submit();
@@ -400,7 +407,9 @@ void SettingsWindow::ShowFound() {
   found_.clear();
   auto listed = single_threaded_observable_vector<IInspectable>();
   std::string query = to_string(search_.Text());
-  for (size_t line : FindSettings(query, settingLines_)) {
+  std::string lines;
+  for (const Setting& setting : settings_) lines += SettingLine(setting.texts);
+  for (size_t line : FindSettings(query, lines)) {
     const Setting& setting = settings_[line];
     // Not one its page leaves out for now.
     bool offered = setting.item.Visibility() == Visibility::Visible;
@@ -806,7 +815,8 @@ void SettingsWindow::BuildGeneral() {
   StackPanel page = BeginPage(L"GeneralItem");
   ComboBox interfacePicker;
   interfacePicker.MinWidth(280);
-  AddCard(page, "介面語言", "設定、選單和提示的顯示語言，不影響輸入方式。", interfacePicker);
+  AddOptions(AddCard(page, "介面語言", "設定、選單和提示的顯示語言，不影響輸入方式。", interfacePicker),
+             {std::begin(kLanguageNames), std::end(kLanguageNames)});
   BindLanguagePicker(*this, interfacePicker);
   Group(page, "應用程式");
   auto modePerApp = Toggle(), showModeOnFocus = Toggle();
@@ -936,14 +946,14 @@ void SettingsWindow::BuildVoice() {
   blackBearRow->shown = qwenRow->shown = showChoice;
   CheckForReleases(blackBearRow);
   CheckForReleases(qwenRow);
-  ListMicrophones(microphone);
+  ListMicrophones(microphone, cards_[L"Microphone"]);
   showDefaults_.push_back([microphone] { microphone.SelectedIndex(0); });
 #endif
 }
 
 // 麥克風: 跟隨系統, saved as no value, then the microphones by the name the server opens them by
 // (their endpoints' friendly names, core/engine/speech/Microphone.h), and the saved one while it is unplugged.
-fire_and_forget SettingsWindow::ListMicrophones(ComboBox picker) {
+fire_and_forget SettingsWindow::ListMicrophones(ComboBox picker, Card card) {
   std::wstring saved = ReadText(L"Microphone");
   std::vector<std::wstring> names;
   try {
@@ -956,7 +966,11 @@ fire_and_forget SettingsWindow::ListMicrophones(ComboBox picker) {
   if (!saved.empty() && std::find(names.begin(), names.end(), saved) == names.end()) names.push_back(saved);
   ComboBoxItem system;
   picker.Items().Append(system);
-  for (const std::wstring& name : names) picker.Items().Append(box_value(hstring(name)));
+  AddOptions(card, {"跟隨系統"});
+  for (const std::wstring& name : names) {
+    picker.Items().Append(box_value(hstring(name)));
+    AddOptions(card, {to_string(name)});
+  }
   // 跟隨系統 when nothing is saved; a saved one is listed.
   picker.SelectedIndex(saved.empty() ? 0 : static_cast<int>(std::find(names.begin(), names.end(), saved) - names.begin()) + 1);
   Localize([this, system, picker] {
@@ -999,11 +1013,17 @@ void SettingsWindow::BuildWindow() {
   };
   StackPanel themeColors{nullptr}, badgeColors{nullptr};
   TextBlock themeColorName{nullptr}, badgeColorName{nullptr};
-  AddCard(page, "主題色", nullptr, swatches(themeColors, themeColorName));
+  auto names = [](std::span<const ColorChoice> choices) {
+    std::vector<std::string> names;
+    for (const ColorChoice& choice : choices) names.push_back(choice.name);
+    return names;
+  };
+  AddOptions(AddCard(page, "主題色", nullptr, swatches(themeColors, themeColorName)), names(kThemeColors));
   themeColorName.Style(StyleNamed(L"Caption"));
   auto showModeBadge = Toggle(), showWidthFill = Toggle();
   AddCard(page, "顯示切換提示", "切換語言、全半形或繁簡時，在游標旁顯示目前的模式", showModeBadge);
   cards_[L"BadgeColor"] = AddCard(page, "切換提示色", "切換語言或全形時的浮動提示顏色", swatches(badgeColors, badgeColorName));
+  AddOptions(cards_[L"BadgeColor"], names(kBadgeColors));
   badgeColorName.Style(StyleNamed(L"Caption"));
   cards_[L"ShowWidthFill"] = AddCard(page, "顯示全半形底色", "關閉後，浮動提示只顯示語言圖示，仍可切換全半形", showWidthFill);
   Group(page, "整句預覽");

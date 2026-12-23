@@ -208,6 +208,15 @@ inline void AddCalled(Match& match, std::string_view title) {
 
 }  // namespace SettingsSearch
 
+// A setting's line for FindSettings: its title, then what else it says. A line break within one of them
+// would make it two settings.
+inline std::string SettingLine(const std::vector<std::string>& texts) {
+  std::string line;
+  for (const std::string& text : texts) line += (line.empty() ? "" : "\t") + text;
+  std::replace(line.begin(), line.end(), '\n', '\t');
+  return line + '\n';
+}
+
 // The settings a query means, best first, as their lines' numbers. A line of `settings` is one setting:
 // its title, then what else it says (page, group, detail, options), separated by tabs, as the Traditional
 // Chinese the interface messages have. Every language of the interface matches, whichever one shows.

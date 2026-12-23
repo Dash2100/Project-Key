@@ -122,6 +122,7 @@ class XamlWindow {
 int RunWindows();
 
 // A picker of the interface language, shared by the windows that have one.
+inline constexpr const char* kLanguageNames[] = {"跟隨系統", "繁體中文", "简体中文", "English", "日本語"};
 void BindLanguagePicker(XamlWindow& window, ComboBox picker);
 
 // HKCU\Software\ProjectKey, as the engine server reads it (core/engine/common/Settings.cpp).

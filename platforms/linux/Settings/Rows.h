@@ -1116,6 +1116,13 @@ inline const Row& MicrophoneChoice(const Row& row, const std::vector<std::string
   return choice;
 }
 
+// A row's options, for the search (common/SettingsSearch.h), where its control does not list them.
+inline std::string OptionNames(const Row& row) {
+  std::string names;
+  for (const char* option : row.shown.empty() ? row.values : row.shown) names += (names.empty() ? "" : "\t") + std::string(option);
+  return names;
+}
+
 // Every method and layout of a kInputMethod row, for the search (common/SettingsSearch.h): its lists show one method's.
 inline std::string LayoutNames(const Row& row) {
   std::string names;

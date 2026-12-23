@@ -139,6 +139,8 @@ struct Gated {
   std::vector<std::pair<const Row*, GtkWidget*>> rows;
 };
 
+void RefreshSearch(GtkWidget* widget);
+
 void RefreshEnabled(Gated* gated) {
   std::map<std::string, std::string> config = ReadConfig();
   if (config.empty()) return;  // Fcitx5 gone: the groups are greyed already
@@ -156,6 +158,7 @@ void RefreshEnabled(Gated* gated) {
       }
     }
   }
+  if (!gated->rows.empty()) RefreshSearch(gated->rows.front().second);
 }
 
 // After a download or removal on widget's row: its window's rows again, as some show only with both speech models (ShowRow).
@@ -1431,14 +1434,14 @@ void AddSettings(Search* search, GtkWidget* widget, const char* page, std::strin
   if (ADW_IS_PREFERENCES_ROW(widget)) {
     if (!ADW_IS_ACTION_ROW(widget) || g_object_get_data(G_OBJECT(widget), "not-setting")) return;  // a past release too
     std::string title = text(widget, "title");
-    std::string line = title + '\t' + page + '\t' + group + '\t' + text(widget, "subtitle");
+    std::vector<std::string> line = {title, page, group, text(widget, "subtitle")};
     if (ADW_IS_COMBO_ROW(widget)) {
       GListModel* options = adw_combo_row_get_model(ADW_COMBO_ROW(widget));
       for (guint i = 0; i < g_list_model_get_n_items(options); i++)
-        line += std::string("\t") + gtk_string_list_get_string(GTK_STRING_LIST(options), i);
+        line.push_back(gtk_string_list_get_string(GTK_STRING_LIST(options), i));
     }
-    if (auto* more = static_cast<char*>(g_object_get_data(G_OBJECT(widget), "search-options"))) line += std::string("\t") + more;
-    search->lines += line + '\n';
+    if (auto* more = static_cast<char*>(g_object_get_data(G_OBJECT(widget), "search-options"))) line.push_back(more);
+    search->lines += ProjectKey::SettingLine(line);
     search->settings.push_back({title, page, widget});
     return;
   }
@@ -1475,6 +1478,12 @@ void FillSearch(Search* search) {
   gtk_stack_set_visible_child_name(GTK_STACK(search->side), !searching ? "pages" : any ? "results" : "none");
 }
 
+// The results again, once widget's window shows other settings or another language.
+void RefreshSearch(GtkWidget* widget) {
+  auto* root = gtk_widget_get_root(widget);
+  if (auto* search = root ? g_object_get_data(G_OBJECT(root), "settings-search") : nullptr) FillSearch(static_cast<Search*>(search));
+}
+
 void OpenSetting(Search* search, GtkListBoxRow* result) {
   const Search::Setting& setting = search->settings[GPOINTER_TO_SIZE(g_object_get_data(G_OBJECT(result), "setting"))];
   for (int i = 0; auto* row = gtk_list_box_get_row_at_index(search->pages, i); i++) {
@@ -1506,7 +1515,7 @@ void RefreshLanguage(GtkDropDown* picker) {
   }
   if (auto* stack = GTK_STACK(g_object_get_data(G_OBJECT(root), "settings-stack")))
     g_object_notify(G_OBJECT(stack), "visible-child-name");
-  if (auto* search = g_object_get_data(G_OBJECT(root), "settings-search")) FillSearch(static_cast<Search*>(search));
+  RefreshSearch(root);
   g_object_set_data(G_OBJECT(picker), "refreshing", GINT_TO_POINTER(1));
   const char* system[] = {Interface::Tr("跟隨系統"), nullptr};
   gtk_string_list_splice(GTK_STRING_LIST(gtk_drop_down_get_model(picker)), 0, 1, system);
@@ -1981,6 +1990,7 @@ void Activate(GtkApplication* app) {
         continue;
       } else if (row.kind == Row::kThemeColor) {
         widget = ThemeColorRow(row, text(row.key), text(CustomColorKey(row).c_str()));
+        g_object_set_data_full(G_OBJECT(widget), "search-options", g_strdup(OptionNames(row).c_str()), g_free);
       } else if (row.kind == Row::kSelectionKeys) {
         widget = adw_action_row_new();
         GtkWidget* entry = gtk_entry_new();

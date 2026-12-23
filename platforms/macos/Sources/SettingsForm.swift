@@ -558,6 +558,7 @@ struct SettingsForm: View {
   }
   @State private var query = ""
   @State private var openedSetting: String?
+  @State private var openings = 0  // so that the same setting opens again
 
   private var searchable: [SearchableSetting] {
     var settings: [SearchableSetting] = []
@@ -571,7 +572,7 @@ struct SettingsForm: View {
     add(.inputs, "省略聲調", "注音\tㄕㄉㄜ 直接成「是的」")
     add(.inputs, "送出後重選注音詞（Shift+Backspace）", "注音")
     add(.inputs, "數字鍵選字", "拼音與雙拼\t開啟後無法用數字標聲調")
-    add(.inputs, "組字音節上限", "拼音與雙拼\t不限\t超過上限時，自動送出前面的完整詞，保留後面的音節供修改")
+    add(.inputs, "組字音節上限", "拼音與雙拼\t不限\t2 個音節\t4 個音節\t8 個音節\t16 個音節\t32 個音節\t超過上限時，自動送出前面的完整詞，保留後面的音節供修改")
     add(.inputs, "雙拼顯示按鍵", "拼音與雙拼\t組字區顯示按下的雙拼鍵，不展開為漢語拼音")
     add(.inputs, "簡拼", "中文共用\tㄨㄇ 成「我們」")
     add(.inputs, "近似音", "中文共用\tㄓ/ㄗ、ㄣ/ㄥ 等的字也列出")
@@ -601,23 +602,23 @@ struct SettingsForm: View {
     add(.mode, "快速加入", "跨語言轉換（⇥）\tmacOS 27.3 不支援直接拖進清單；請先在系統設定按「+」，再把右側圖示拖進選檔視窗，或按 ⌘⇧G 貼上路徑\t若清單中找不到 Project Key，可直接將右側圖示拖進系統設定清單，或在 Finder 顯示", tabIntercept && !tabPermissions.accessibility)
     add(.voice, "語音輸入（Beta）", "錄音\t按住語音輸入鍵說話，放開後輸入；連按兩下則持續錄音", blackBear.supported)
     add(.voice, "語音輸入鍵", "錄音\t開啟語音輸入時只用來錄音，App 收不到", blackBear.supported)
-    add(.voice, "麥克風", "錄音\t跟隨系統", blackBear.supported)
+    add(.voice, "麥克風", "錄音\t跟隨系統" + microphones.names(keeping: microphone).map { "\t" + $0 }.joined(), blackBear.supported)
     add(.voice, "依輸入模式自動選擇", "辨識模型\t自動選擇時，中文用台灣黑熊，英文與日文用 Qwen3-ASR。", blackBear.supported && blackBear.hasInstalledVersion && qwen.hasInstalledVersion)
-    add(.voice, "中文", "辨識模型", blackBear.supported && blackBear.hasInstalledVersion && qwen.hasInstalledVersion)
-    add(.voice, "英文", "辨識模型", blackBear.supported && blackBear.hasInstalledVersion && qwen.hasInstalledVersion)
-    add(.voice, "日文", "辨識模型", blackBear.supported && blackBear.hasInstalledVersion && qwen.hasInstalledVersion)
+    add(.voice, "中文", "辨識模型\t台灣黑熊\tQwen3-ASR", blackBear.supported && blackBear.hasInstalledVersion && qwen.hasInstalledVersion)
+    add(.voice, "英文", "辨識模型\t台灣黑熊\tQwen3-ASR", blackBear.supported && blackBear.hasInstalledVersion && qwen.hasInstalledVersion)
+    add(.voice, "日文", "辨識模型\t台灣黑熊\tQwen3-ASR", blackBear.supported && blackBear.hasInstalledVersion && qwen.hasInstalledVersion)
     add(.voice, "台灣黑熊 BlackBear-ASR", "辨識模型\tOpenFormosa 開發，聽得懂臺灣國語；約 1.5 GB", blackBear.supported)
     add(.voice, "Qwen3-ASR 0.6B", "辨識模型\t約 1 GB", blackBear.supported)
     add(.window, "輸入時顯示候選字", "顯示與排列\t關閉後可按 ↓ 選字，整句預覽仍依下方設定顯示")
     add(.window, "候選字排列", "顯示與排列\t橫式\t直式")
-    add(.window, "每列欄數", "顯示與排列")
+    add(.window, "每列欄數", "顯示與排列\t6\t7\t8\t9")
     add(.window, "候選列寬度", "顯示與排列\t自動\t固定\t自動隨候選字長短排列；固定時每格等寬")
     add(.window, "大小", "顏色與效果\t自動\t自訂")
     add(.window, "比例", "顏色與效果", candidateSize > 0)
     add(.window, "外觀", "顏色與效果\t自動\t淺色\t深色\tLiquid Glass")
-    add(.window, "主題色", "顏色與效果")
+    add(.window, "主題色", "顏色與效果\t青綠\t藍\t紫\t粉\t橘\t綠\t石墨\t跟隨系統\t自訂")
     add(.window, "顯示切換提示", "顏色與效果\t切換語言、全半形或繁簡時，在游標旁顯示目前的模式")
-    add(.window, "切換提示色", "顏色與效果\t切換語言或全形時的浮動提示顏色")
+    add(.window, "切換提示色", "顏色與效果\t切換語言或全形時的浮動提示顏色\t青綠\t藍\t紫\t粉\t橘\t綠\t石墨\t跟隨主題色\t白\t跟隨系統\t自訂")
     add(.window, "顯示全半形底色", "顏色與效果\t關閉後，浮動提示只顯示語言圖示，仍可切換全半形")
     add(.window, "輸入時", "整句預覽\t永遠\t有可疑字時\t關閉\t候選視窗上方列出整句，標出可疑字")
     add(.window, "選字時", "整句預覽\t永遠\t有可疑字時\t關閉")
@@ -642,7 +643,7 @@ struct SettingsForm: View {
     add(.stats, "單鍵敲擊提醒", "\t關閉\t1,000 萬次\t2,000 萬次\t5,000 萬次\t8,000 萬次\t1 億次\t各鍵累計達到指定次數時提醒，僅供估算")
     add(.stats, "鍵盤外形", "\tANSI\tISO\tJIS")
     add(.stats, "鍵帽配置", "\t依鍵盤外形\t美式 QWERTY\t德文 QWERTZ\t法文 AZERTY\t日文 JIS\t隱藏字母與符號\t只影響統計顯示，不改變輸入方式")
-    add(.general, "介面語言", "")
+    add(.general, "介面語言", "\t跟隨系統\t繁體中文\t简体中文\tEnglish\t日本語")
     add(.general, "記住各 App 的輸入狀態", "應用程式\t切回 App 時恢復輸入語言、繁簡及全半形狀態")
     add(.general, "聚焦時顯示輸入模式", "應用程式\t切換視窗或點入輸入框時，顯示目前的輸入模式")
     add(.general, "主體紀元", "日期\t今天、今年等日期也列出北韓紀年，如 主體115年")
@@ -669,6 +670,7 @@ struct SettingsForm: View {
   private func openSetting(_ setting: SearchableSetting) {
     page = setting.page
     openedSetting = setting.title
+    openings += 1
   }
 
   @ViewBuilder private var results: some View {
@@ -922,7 +924,7 @@ struct SettingsForm: View {
         Form { pageContent(page) }
           .formStyle(.grouped)
           .environment(\.openedSetting, openedSetting)
-          .task(id: openedSetting) {
+          .task(id: openings) {
             guard let title = openedSetting else { return }
             try? await Task.sleep(nanoseconds: 100_000_000)  // the page is laid out by then
             rows.scrollTo(title, anchor: .center)
@@ -1488,7 +1490,7 @@ struct SettingsForm: View {
       TypingStatsView()
     case .general:
       Section {
-        InterfacePicker(language: $interfaceLanguage).id("介面語言")
+        InterfacePicker(language: $interfaceLanguage)
         Text(ui("設定、選單和提示的顯示語言，不影響輸入方式。")).font(.caption).foregroundStyle(.secondary)
       }
       Section(ui("應用程式")) {
@@ -2992,7 +2994,7 @@ func interfaceText(_ source: String, _ selection: Int) -> String {
 struct InterfacePicker: View {
   @Binding var language: Int
   var body: some View {
-    Picker(interfaceText("介面語言", language), selection: $language) {
+    Picker(selection: $language, label: SettingTitle("介面語言")) {
       Text(interfaceText("跟隨系統", language)).tag(0)
       Text(verbatim: "繁體中文").tag(1)
       Text(verbatim: "简体中文").tag(2)

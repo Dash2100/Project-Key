@@ -13,7 +13,7 @@ END = "// End generated settings"
 STRING = r'"((?:[^"\\]|\\.)*)"'
 # A row says its title in SettingTitle, itself or through one of the form's own rows.
 TITLE = re.compile(rf'SettingTitle\({STRING}|(?:HotkeyRecorderRow|SpeechModelRow|ThemeColors)\(.*?\btitle: {STRING}'
-                   rf'|(?:keyboard|speechPicker)\({STRING}|InterfacePicker\(.*\.id\({STRING}\)')
+                   rf'|(?:keyboard|speechPicker)\({STRING}')
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--check", action="store_true")
@@ -38,10 +38,32 @@ def declared(text):
     return block(next(i for i, line in enumerate(lines) if line.strip().startswith(text)))
 
 
+def numbered(text):
+    """The text with the options a ForEach counts written out."""
+    text = re.sub(r"ForEach\(\[([\d, ]+)\], id: \\.self\) \{ (\w+) in\n(.*)",
+                  lambda m: "\n".join(m[3].replace(f"\\({m[2]})", n) for n in m[1].split(", ")), text)
+    return re.sub(r'ForEach\(0\.\.<(\d+)\) \{ Text\("\\\(\$0 \+ (\d+)\)"\)',
+                  lambda m: "\n".join(f'Text("{int(m[2]) + n}")' for n in range(int(m[1]))), text)
+
+
+def component(line):
+    """The lines of the form's own control on this line, for its options."""
+    name = re.match(r"\s*(ThemeColors|InterfacePicker|speechPicker)\(", line)
+    if not name:
+        return []
+    own = [lines[k] for k in declared({"speechPicker": "private func ", "InterfacePicker": "struct "}.get(name[1], "private struct ") + name[1])]
+    if name[1] == "ThemeColors" and "badge: true" not in line:  # without 切換提示色's two
+        first = next(k for k, each in enumerate(own) if each.strip() == "if badge {")
+        last = next(k for k in range(first, len(own)) if own[k] == " " * indent(own[first]) + "}")
+        own = [each for each in own[:first] + own[last:] if "where badge" not in each]
+    return own
+
+
 def said(row):
     """What a row says: its texts and options, without its buttons."""
-    text = re.sub(rf"Button\(ui\({STRING}\)|removeTitle: {STRING}", "", "\n".join(row))
-    shown = set(re.findall(rf"Text\({STRING}\)", text))
+    text = numbered("\n".join(row))
+    text = re.sub(rf"Button\(ui\({STRING}\)|removeTitle: {STRING}", "", text)
+    shown = set(re.findall(rf"Text\((?:verbatim: )?{STRING}\)", text))
     return [s for s in dict.fromkeys(re.findall(STRING, text)) if "\\(" not in s and (s in shown or s.replace("\\\\", "\\") in messages)]
 
 
@@ -79,10 +101,11 @@ def walk(span, page, group="", conditions=()):
             inside.append((indent(line), section[1] or "", conditions))
         elif (condition := re.match(r"\s*if (.*) \{$", line)):
             inside.append((indent(line), group, (*conditions, condition[1])))
-        elif (title := TITLE.search(line)):
+        elif (title := TITLE.search(line) or TITLE.search("\n".join(component(line)))):
             title = next(t for t in title.groups() if t)
-            text = [s for s in said(row_of(i)) if s != title]
-            settings.append((page, title, "\\t".join([group, *text]), conditions))
+            text = [s for s in said([*row_of(i), *component(line)]) if s != title]
+            devices = ' + microphones.names(keeping: microphone).map { "\\t" + $0 }.joined()' if title == "麥克風" else ""
+            settings.append((page, title, "\\t".join([group, *text]), devices, conditions))
         elif line.strip() == "TypingStatsView()":
             walk(declared("private struct TypingStatsView"), page)
         elif line.strip() in ("zhuyinOptions", "pinyinOptions"):
@@ -94,7 +117,7 @@ cases = [i for i in content if re.match(r"    case \.(\w+):", lines[i])]
 for first, after in zip(cases, [*cases[1:], content[-1]]):
     walk(range(first, after + 1), lines[first].strip()[6:-1])
 
-titles = [(page, title) for page, title, _, _ in settings]
+titles = [(page, title) for page, title, *_ in settings]
 if len(set(titles)) != len(titles):
     raise SystemExit("two settings of a page have the same title, by which the search finds the row")
 named = set(re.findall(rf"SettingTitle\({STRING}", source))
@@ -102,11 +125,11 @@ if missing := named - {title for _, title in titles}:
     raise SystemExit(f"settings outside the pages this script reads: {missing}")
 
 generated = []
-for page, title, text, conditions in settings:
+for page, title, text, devices, conditions in settings:
     if page == "voice":
         conditions = ("blackBear.supported", *conditions)
     shown = " && ".join(f"({c})" if "||" in c and len(conditions) > 1 else c for c in conditions)
-    generated.append(f'    add(.{page}, "{title}", "{text}"' + (f", {shown}" if shown else "") + ")")
+    generated.append(f'    add(.{page}, "{title}", "{text}"{devices}' + (f", {shown}" if shown else "") + ")")
 before, rest = source.split("    " + START + "\n")
 after = rest.split("    " + END)[1]
 result = f"{before}    {START}\n" + "\n".join(generated) + f"\n    {END}{after}"

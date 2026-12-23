@@ -389,10 +389,9 @@ int main() {
       for (const Row& row : group.rows) {
         if (row.kind == Row::kHeading) continue;
         titles.push_back(row.title);
-        list += std::string(row.title) + '\t' + group.title + '\t' + (row.detail ? row.detail : "");
-        for (const char* option : row.shown.empty() ? row.values : row.shown) list += std::string("\t") + option;
-        if (row.methods) list += '\t' + LayoutNames(row);
-        list += '\n';
+        // Broken within, as 切換提示色's in the GTK window: still one setting.
+        list += ProjectKey::SettingLine({row.title, group.title, std::string(row.detail ? row.detail : "") + "\n" + OptionNames(row),
+                                         row.methods ? LayoutNames(row) : ""});
       }
     }
     auto find = [&](const char* query) {
@@ -411,6 +410,7 @@ int main() {
     first("  ｆｕｌｌ　WIDTH ", "Shift+Space 切換全形");  // width, case, spacing
     first("shift space", "Shift+Space 切換全形");
     first("深色", "外觀");  // an option
+    first("石墨", "主題色");
     first("許氏", "輸入方式");
     first("鍵盤排列", "輸入方式");
     // Any interface language, whichever shows, and so also what the others call it.
