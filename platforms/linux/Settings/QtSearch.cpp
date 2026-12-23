@@ -67,6 +67,7 @@ SearchedSettings ListSettings(const std::vector<QScrollArea*>& pages, const std:
 
 // Goes to a setting's page and marks the setting there for a moment.
 void OpenSetting(QListWidget* sidebar, const std::vector<QScrollArea*>& pages, const SearchedSettings::Setting& setting) {
+  sidebar->setCurrentItem(nullptr);  // so that the page shows again over one of 授權's
   for (int i = 0; i < sidebar->count(); i++) {
     QVariant page = sidebar->item(i)->data(Qt::UserRole);
     if (page.isValid() && page.toInt() == setting.page) sidebar->setCurrentRow(i);

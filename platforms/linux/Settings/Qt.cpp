@@ -394,6 +394,10 @@ class SettingsWindow {
     QObject::connect(sidebar, &QListWidget::currentItemChanged, [this](QListWidgetItem* item) {
       if (item) stack->setCurrentIndex(item->data(Qt::UserRole).toInt());
     });
+    // A click on the page already selected too, back from 授權's.
+    QObject::connect(sidebar, &QListWidget::itemClicked, [this](QListWidgetItem* item) {
+      if (item->data(Qt::UserRole).isValid()) stack->setCurrentIndex(item->data(Qt::UserRole).toInt());
+    });
     for (const Group& group : Groups()) addSection(group);
     refreshEnabled(config);
     showConfig.push_back([this](const QVariantMap& config) { refreshEnabled(config); });  // last: after 恢復原廠設定, with the controls shown again
@@ -899,7 +903,7 @@ class SettingsWindow {
 
   // Opens this app again with an option, for the window it shows.
   QPushButton* openButton(const char* option) {
-    auto* open = new QPushButton("開啟");
+    auto* open = new QPushButton("顯示");
     QObject::connect(open, &QPushButton::clicked, [this, option] { QProcess::startDetached(app.applicationFilePath(), {option}); });
     return open;
   }
@@ -914,7 +918,10 @@ class SettingsWindow {
     auto* diagnostics = new QPushButton("自我診斷");
     about->addRow(diagnostics);
     QObject::connect(diagnostics, &QPushButton::clicked, &window, [this] { showDiagnostics(); });
-    about->addRow("授權：", new QLabel("MITNC-1.0"));
+    auto* licenses = new QPushButton("MITNC-1.0");
+    QObject::connect(licenses, &QPushButton::clicked, [this] { OpenLicenses(stack); });
+    about->addRow("授權：", licenses);
+    about->addRow(QString(), DimLabel("Project Key 與所用軟體、詞庫、模型的授權條文"));
     about->addRow("GitHub：", Link(kRepository, "KoukeNeko/Project-Key"));
     about->addRow("贊助 Project Key：", Link(kSponsorUrl, "Buy Me a Coffee"));
     about->addRow("隱私權政策：", Link(kPrivacyUrl, "PRIVACY.md"));
