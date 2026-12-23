@@ -33,10 +33,10 @@ platforms/macos/install.sh   # 安裝到 ~/Library/Input Methods 並向系統註
 
 ## 文件與詳細說明
 
-- **按鍵、滑鼠與 VoiceOver 朗讀**：見 [Wiki：完整按鍵表](https://github.com/KoukeNeko/Project-Key/wiki/Keybindings)
-- **輸入方式與組字規則**：見 [Wiki：輸入方式與組字規則](https://github.com/KoukeNeko/Project-Key/wiki/Input-Methods)
-- **設定、自訂詞、選字紀錄（`choices.txt`、`personal.txt`）與隱私保護**：見 [Wiki：設定、隱私與本機資料](https://github.com/KoukeNeko/Project-Key/wiki/Settings-and-Privacy)
-- **設定 App、通知機制與上下文模型**：見 [Wiki：macOS 與 Windows 平台細節](https://github.com/KoukeNeko/Project-Key/wiki/Windows-and-macOS-Notes) 與 [Wiki：架構與上下文模型](https://github.com/KoukeNeko/Project-Key/wiki/Architecture-and-Models)
+- **按鍵、滑鼠與 VoiceOver 朗讀**：見 [Wiki：完整按鍵表](https://koukeneko.github.io/Project-Key/wiki/keybindings.html)
+- **輸入方式與組字規則**：見 [Wiki：輸入方式與組字規則](https://koukeneko.github.io/Project-Key/wiki/input-methods.html)
+- **設定、自訂詞、選字紀錄（`choices.txt`、`personal.txt`）與隱私保護**：見 [Wiki：設定、隱私與本機資料](https://koukeneko.github.io/Project-Key/wiki/settings-and-privacy.html)
+- **設定 App、通知機制與上下文模型**：見 [Wiki：macOS 與 Windows 平台細節](https://koukeneko.github.io/Project-Key/wiki/platforms.html) 與 [Wiki：架構與上下文模型](https://koukeneko.github.io/Project-Key/wiki/engine.html)
 
 ## 開發工具與限制
 

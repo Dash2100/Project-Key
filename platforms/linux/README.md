@@ -22,7 +22,7 @@ curl -fsSL https://raw.githubusercontent.com/KoukeNeko/Project-Key/main/platform
 
 Gentoo 請參閱 [Portage 安裝與 USE 設定](../../docs/installation.md#gentooportage)。
 
-手動 apt／dnf 套件庫、Arch `PKGBUILD`、Homebrew（Linux）與 `install.sh` 完整步驟，見 [Wiki：Linux 桌面整合與進階安裝](https://github.com/KoukeNeko/Project-Key/wiki/Linux-Desktop-Guide)。
+手動 apt／dnf 套件庫、Arch `PKGBUILD`、Homebrew（Linux）與 `install.sh` 完整步驟，見 [Wiki：Linux 桌面整合與進階安裝](https://koukeneko.github.io/Project-Key/wiki/linux-desktop-guide.html)。
 
 ## 從原始碼建置
 
@@ -47,10 +47,10 @@ sudo cmake --install platforms/linux/build     # 安裝到 /usr
 
 ## 文件與詳細說明
 
-- **X11／Wayland／GNOME／KDE／COSMIC 整合、模糊特效、Fcitx5 主題與手動安裝**：見 [Wiki：Linux 桌面整合與進階安裝](https://github.com/KoukeNeko/Project-Key/wiki/Linux-Desktop-Guide)
-- **完整按鍵表**：見 [Wiki：完整按鍵表](https://github.com/KoukeNeko/Project-Key/wiki/Keybindings)
-- **設定、自訂詞與本機資料**：見 [Wiki：設定、隱私與本機資料](https://github.com/KoukeNeko/Project-Key/wiki/Settings-and-Privacy)
-- **架構與上下文模型**：見 [Wiki：架構與上下文模型](https://github.com/KoukeNeko/Project-Key/wiki/Architecture-and-Models)
+- **X11／Wayland／GNOME／KDE／COSMIC 整合、模糊特效、Fcitx5 主題與手動安裝**：見 [Wiki：Linux 桌面整合與進階安裝](https://koukeneko.github.io/Project-Key/wiki/linux-desktop-guide.html)
+- **完整按鍵表**：見 [Wiki：完整按鍵表](https://koukeneko.github.io/Project-Key/wiki/keybindings.html)
+- **設定、自訂詞與本機資料**：見 [Wiki：設定、隱私與本機資料](https://koukeneko.github.io/Project-Key/wiki/settings-and-privacy.html)
+- **架構與上下文模型**：見 [Wiki：架構與上下文模型](https://koukeneko.github.io/Project-Key/wiki/engine.html)
 
 ### 前綴重排實驗（預設關閉）
 
