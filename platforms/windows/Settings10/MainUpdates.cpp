@@ -308,7 +308,7 @@ void SettingsWindow::LoadContributors() {
     person.Height(32);
     person.CornerRadius({16, 16, 16, 16});
     person.Background(Media::SolidColorBrush(Windows::UI::Color{0x33, 0x80, 0x80, 0x80}));
-    TextBlock initial = Text(hstring(name.substr(0, 1)));
+    TextBlock initial = Text(hstring(name.substr(0, IS_HIGH_SURROGATE(name[0]) ? 2 : 1)));
     initial.HorizontalAlignment(HorizontalAlignment::Center);
     initial.VerticalAlignment(VerticalAlignment::Center);
     person.Child(initial);
