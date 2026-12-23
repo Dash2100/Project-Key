@@ -320,8 +320,8 @@ class SetupWindow : public XamlWindow {
 
   // In its own process: a second window of this one may stay blank once this one closes.
   void OpenInstalled(const wchar_t* option) {
-    LaunchSettings((installed_ / L"").wstring(), option);
-    Close();
+    if (LaunchSettings((installed_ / L"").wstring(), option)) Close();
+    else Problem(L"無法開啟", L"", L"", [this, option] { OpenInstalled(option); });
   }
 
   void OpenLanguageSettings() {
