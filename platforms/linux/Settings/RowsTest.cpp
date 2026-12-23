@@ -149,6 +149,12 @@ int main() {
   sample.flush(true);
   assert(TypingReport().view.totals[0] == "1");
   assert(TypingReport(true).message.starts_with("尚無統計") && !std::filesystem::exists(UserData() / "typing-stats.txt"));
+  // 一併刪除資料 leaves nothing learned, and keeps the downloads.
+  std::filesystem::create_directories(UserData() / "models");
+  for (auto name : ProjectKey::LearningFile::kLearningFiles) std::ofstream(UserData() / name) << "test";
+  assert(RemoveUserData());
+  for (const auto& entry : std::filesystem::directory_iterator(UserData())) assert(entry.path().extension() != ".txt");
+  assert(std::filesystem::exists(UserData() / "models"));
   std::filesystem::remove_all(temp);
 
   std::map<std::string, std::string> config = {

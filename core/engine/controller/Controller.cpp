@@ -95,7 +95,7 @@ Controller::Controller(Environment& environment, Client& client, bool personal)
 Controller::~Controller() { env_.refines->drop(refineGeneration_); }
 
 bool Controller::privateJapanese() const {
-  return JapaneseModeActive(env_) && env_.settings->flag(Setting::kJapanesePrivate);
+  return JapaneseModeChosen(env_) && env_.settings->flag(Setting::kJapanesePrivate);
 }
 
 void Controller::setPersonalEnabled(bool enabled) {
@@ -111,7 +111,6 @@ void Controller::setPersonalEnabled(bool enabled) {
     bool active = personal_ && !privateJapanese() && env_.settings->flag(Setting::kRememberChoices);
     auto choices = romanized() ? env_.pinyinUserChoices : env_.userChoices;
     composer_->setUserChoices(active ? choices : nullptr);
-    if (auto* kana = japaneseComposer()) kana->setLearning(active);
     if (composer_->isEmpty()) {
       composer_.reset();
       makeComposer();

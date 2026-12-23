@@ -51,8 +51,6 @@
 | 日文隱私模式 | 關閉 | 停用日文選字學習、打字統計和再變換 |
 | 日文傳統變換 | 關閉 | 先顯示假名，按空白鍵才轉換漢字 |
 
-Linux 的設定視窗也列出「日文隱私模式」與「日文傳統變換」，但 Fcitx5 附加元件沒有對應的設定項目，開關不會生效。在 Linux 上要停止日文選字學習，請關閉「記住選過的字」；要停止統計，請關閉「本機打字統計」。
-
 來源：[platforms/linux/Settings/Rows.h:1355-1390]() [core/engine/common/Settings.cpp:7-85]() [core/engine/controller/Controller.cpp:97-99]() [platforms/linux/Sources/ProjectKey.cpp:172-282]() [platforms/linux/Sources/ProjectKey.cpp:287-380]()
 
 ## 共用設定
@@ -191,8 +189,6 @@ Linux 的設定視窗也列出「日文隱私模式」與「日文傳統變換�
 | 恢復設定 | 改回預設值 | 保留 | 保留 |
 | 一併刪除資料 | 改回預設值 | 刪除，無法復原 | 保留 |
 
-在 Linux 上，若 Fcitx5 啟動後尚未使用過拼音或雙拼，「一併刪除資料」會留下 `pinyin-choices.txt`，須到資料夾自行刪除。
-
 來源：[platforms/macos/Sources/SettingsForm.swift:1551-1628]() [platforms/macos/Sources/SettingsForm.swift:1720-1743]() [platforms/macos/Sources/SettingsForm.swift:2431-2453]() [platforms/windows/Settings/MainWindow.Updates.cs:196-233]() [platforms/windows/Settings/MainWindow.xaml.cs:452-483]() [platforms/linux/Settings/Rows.h:395-401]() [platforms/linux/Settings/Rows.h:596-607]() [platforms/linux/Settings/Rows.h:1012-1029]() [platforms/linux/Settings/Diagnostics.h:10-59]() [platforms/macos/Sources/SettingsApp/main.mm:154-166]() [core/engine/controller/Environment.cpp:44-66]()
 
 ## 本機資料與檔案位置
@@ -324,7 +320,7 @@ rm -f ~/.config/fcitx5/conf/projectkey.conf ~/.cache/projectkey-update.log
 
 在 AppContainer 沙盒中執行的 Windows 市集 App 因此不會使用或新增學習紀錄。Windows 的密碼欄位則由系統隔離，不會交給輸入法。判斷結果取決於系統與 App 提供的資訊，無法涵蓋所有敏感欄位。自訂詞與排除詞不受影響。
 
-「日文隱私模式」在日文模式下停止選字學習、打字統計與再變換，Linux 目前不生效，見[英文與日文](#英文與日文)。
+「日文隱私模式」在日文模式下停止選字學習、打字統計與再變換，見[英文與日文](#英文與日文)。
 
 ### 聊天 App 的用語
 

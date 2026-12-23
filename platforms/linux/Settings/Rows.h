@@ -5,6 +5,7 @@
 // write through Fcitx5's controller on D-Bus.
 #pragma once
 
+#include "common/LearningFile.h"
 #include "common/PhraseHeader.h"
 #include <algorithm>
 #include <cctype>
@@ -1016,12 +1017,12 @@ inline WhatsNewDigest BuildWhatsNewDigest(const std::vector<ChangelogRelease>& r
 constexpr char kRestoreTitle[] = "恢復原廠設定？";
 constexpr char kRestoreBody[] = "設定將改回預設值。「一併刪除資料」另刪除自訂詞、排除詞、選字紀錄與打字統計，無法復原；下載的選字模型保留。";
 
-// 一併刪除資料's files: the user's words, 日's too, and personal.txt. False when one could not be removed.
+// 一併刪除資料's files: the user's words, choices and statistics. False when one could not be removed.
 inline bool RemoveUserData() {
   std::filesystem::path data = UserData();
   if (data.empty()) return true;
   bool removed = true;
-  for (const char* name : {"phrases.txt", "exclude-phrases.txt", "japanese-phrases.txt", "japanese-exclude-phrases.txt", "personal.txt", "choices.txt", "typing-stats.txt"}) {
+  for (const char* name : LearningFile::kLearningFiles) {
     std::error_code error;
     std::filesystem::remove(data / name, error);  // false, without an error, when it is not there
     if (error) removed = false;

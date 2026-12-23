@@ -195,11 +195,15 @@ inline bool EnglishModeActive(const Environment& env) {
   return env.englishMode && env.settings && env.settings->flag(Setting::kEnglishMode);
 }
 
-// Whether 日 is what is typed: switched to, or with no 中 to be in, with its lexicon read, and not turned off since.
-inline bool JapaneseModeActive(const Environment& env) {
-  return env.japanese && !EnglishModeActive(env) && env.settings && env.settings->flag(Setting::kJapanese) &&
+// Whether 日 is the mode: switched to, or with no 中 to be in, and not turned off since. With 日 alone, true before the
+// first composition reads its lexicon.
+inline bool JapaneseModeChosen(const Environment& env) {
+  return !EnglishModeActive(env) && env.settings && env.settings->flag(Setting::kJapanese) &&
          (env.japaneseMode || !ChineseOn(*env.settings));
 }
+
+// Whether 日 is what is typed: its mode, with its lexicon read.
+inline bool JapaneseModeActive(const Environment& env) { return env.japanese && JapaneseModeChosen(env); }
 
 // Only automatic selection falls back to the other model when the chosen one fails to load (ChooseSpeechModel).
 inline constexpr int kAutomaticSpeech = 2;

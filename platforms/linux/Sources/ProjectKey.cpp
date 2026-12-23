@@ -246,6 +246,8 @@ FCITX_CONFIGURATION(
     fcitx::Option<bool> showModeBadge{this, "ShowModeBadge", "顯示切換提示", DefaultFlag(Setting::kShowModeBadge)};
     fcitx::OptionWithAnnotation<Japanese, JapaneseI18NAnnotation> japanese{
         this, "Japanese", "日文輸入（Beta）", static_cast<Japanese>(Settings::DefaultValue(Setting::kJapanese))};
+    fcitx::Option<bool> japanesePrivate{this, "JapanesePrivate", "日文隱私模式", DefaultFlag(Setting::kJapanesePrivate)};
+    fcitx::Option<bool> japaneseTraditional{this, "JapaneseTraditional", "日文傳統變換", DefaultFlag(Setting::kJapaneseTraditional)};
     fcitx::Option<bool> typingCandidates{this, "TypingCandidates", "輸入時顯示候選字", DefaultFlag(Setting::kTypingCandidates)};
     fcitx::Option<bool> inputWindow{this, "InputWindow", "獨立輸入視窗", DefaultFlag(Setting::kInputWindow)};
     fcitx::Option<bool> englishToZhuyin{this, "EnglishToZhuyin", "Tab 英文轉中文或日文", DefaultFlag(Setting::kEnglishToZhuyin)};
@@ -327,6 +329,8 @@ class ConfigSettings : public Settings {
       case Setting::kShowWidthFill: return *config_.showWidthFill;
       case Setting::kShowModeBadge: return *config_.showModeBadge;
       case Setting::kJapanese: return static_cast<int>(*config_.japanese);
+      case Setting::kJapanesePrivate: return *config_.japanesePrivate;
+      case Setting::kJapaneseTraditional: return *config_.japaneseTraditional;
       case Setting::kTypingCandidates: return *config_.typingCandidates;
       case Setting::kInputWindow: return *config_.inputWindow;
       case Setting::kCapsLockToggle: return *config_.capsLockToggle;
