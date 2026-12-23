@@ -75,6 +75,7 @@ NSString *const PKMixedInputKey = @"MixedInput";
 NSString *const PKCjkSpacingKey = @"CjkSpacing";
 NSString *const PKControlPunctuationKey = @"ControlPunctuation";
 NSString *const PKHalfWidthPunctuationKey = @"HalfWidthPunctuation";
+NSString *const PKHalfWidthMarksKey = @"HalfWidthMarks";
 NSString *const PKBackslashKeyKey = @"BackslashKey";
 NSString *const PKCompositionLimitKey = @"CompositionLimit";
 NSString *const PKShuangpinKeysKey = @"ShuangpinKeys";
@@ -417,6 +418,17 @@ NSString *PKSelectionKeysError(NSString *keys) {
   return error.empty() ? nil : @(error.c_str());
 }
 
+const NSInteger PKDefaultHalfWidthMarks = ProjectKey::kDefaultHalfWidthMarks;
+
+NSArray<NSArray<NSArray<NSString *> *> *> *PKWidthMarks(void) {
+  NSMutableArray *marks = [NSMutableArray array], *symbols = [NSMutableArray array];
+  for (const auto &mark : ProjectKey::kWidthMarks) {
+    NSMutableArray *group = marks.count < ProjectKey::kPunctuationMarks ? marks : symbols;
+    [group addObject:@[ @(mark[0]), @(mark[1]), @(mark[2]) ]];
+  }
+  return @[ marks, symbols ];
+}
+
 NSArray<NSNumber *> *PKFindSettings(NSString *query, NSString *settings) {
   NSMutableArray<NSNumber *> *lines = [NSMutableArray array];
   for (size_t line : ProjectKey::FindSettings(query.UTF8String, settings.UTF8String)) [lines addObject:@(line)];
@@ -558,6 +570,10 @@ void PKLaunchSettingsApp(BOOL welcome) {
     PKCandidateSizeKey : @0,
   }];
   [PKDefaults() registerDefaults:defaults];
+  // 標點寬度 was the switch 半形標點: its stored YES becomes 半形, a number as the settings window reads it.
+  if ([PKDefaults() objectForKey:PKHalfWidthPunctuationKey] == (__bridge id)kCFBooleanTrue) {
+    [PKDefaults() setInteger:1 forKey:PKHalfWidthPunctuationKey];
+  }
 }
 
 @end
