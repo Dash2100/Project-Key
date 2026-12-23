@@ -1013,9 +1013,9 @@ class ClientAdapter : public ProjectKey::Client {
     // VS Code's terminal can move its hidden text field during every keyDown, and in Teams and LINE the
     // list jumped to the screen's corner at index zero (#163). Update the content immediately at the
     // last confirmed position.
-    const bool choosing = markedLength_ && panelCaret_ == 0 && !panel.rows.empty() && panel.selectedRow >= 0;
+    const bool choosing = markedLength_ && !opening && panelCaret_ == 0 && !panel.rows.empty() && panel.selectedRow >= 0;
     NSRect line;
-    if (!opening && (placeholder || choosing) && UsableLineRect(lastLine_)) {
+    if (((placeholder && !opening) || choosing) && UsableLineRect(lastLine_)) {
       line = lastLine_;
       textSize = (PKCandidatePanel.proof.visible ? PKCandidatePanel.proof : PKCandidatePanel.shared).content.textSize;
     } else {
@@ -1047,17 +1047,15 @@ class ClientAdapter : public ProjectKey::Client {
       NSRect sample = queryLineRect(nullptr, true);
       if (revision != revision_ || controller_ != gFocused) return;
       lastLine_ = previous;
-      // A repeating key cancels the second check, so a sample the last key also got confirms the move.
+      deferredRetried_ = true;
+      scheduleAnchorRefresh(revision);
+      // A repeating key cancels the second check, so a sample the last key also got moves the panel now.
       const bool repeated = UsableLineRect(sample) && NSEqualRects(sample, sampledLine_);
       sampledLine_ = sample;
-      if (!deferredPanel_ && NSEqualRects(sample, previous)) return;
-      if (deferredPanel_ || !repeated) {
-        deferredRetried_ = true;
-        scheduleAnchorRefresh(revision);
-        return;
-      }
+      if (deferredPanel_ || !repeated) return;
+    } else {
+      sampledLine_ = NSZeroRect;
     }
-    sampledLine_ = NSZeroRect;
     if (deferredPanel_) {
       CGFloat textSize = 0;
       NSRect rect = lineRect(&textSize, true);

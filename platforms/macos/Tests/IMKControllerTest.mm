@@ -1168,6 +1168,14 @@ int main() {
         [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.25]];
         assert(NSEqualRects(PKCandidatePanel.shared.anchorRect, settled));
       }
+      // Repeated keys can confirm it, but releasing the key brings the panel back.
+      for (int press = 0; press < 5; ++press) {
+        pressed = NSDate.date;
+        assert([controller handleEvent:Key(@"", kVK_DownArrow) client:client]);
+        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.03]];
+      }
+      [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.25]];
+      assert(NSEqualRects(PKCandidatePanel.shared.anchorRect, settled));
       client.lineRectForIndex = ^NSRect(NSUInteger) { return asyncRect; };
       asyncRect = NSMakeRect(620, 460, 0, 20);
       for (int press = 0; press < 10 && !NSEqualRects(PKCandidatePanel.shared.anchorRect, asyncRect); ++press) {
