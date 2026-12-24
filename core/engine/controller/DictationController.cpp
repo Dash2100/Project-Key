@@ -62,6 +62,8 @@ void DictationController::cancel() {
 void DictationController::preview(const std::string& text) {
   std::string cleaned = CleanDictation(text);
   if (cleaned.empty() || cleaned == previewed_) return;
+  // Marked text would replace it, and cancelling does not bring it back.
+  if (previewed_.empty() && client_.hasSelection()) return;
   client_.setComposition(Composition{cleaned, Utf16Length(cleaned)});
   previewed_ = std::move(cleaned);
 }

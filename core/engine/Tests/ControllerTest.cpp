@@ -138,6 +138,8 @@ class FakeClient : public Client {
   DictationView dictation;
   std::vector<DictationStep> steps;
   bool microphone = true;  // whether kRecord opens it
+  bool selection = false;
+  bool hasSelection() const override { return selection; }
   void showDictation(const DictationView& view) override { dictation = view; }
   bool dictate(DictationStep step) override {
     steps.push_back(step);
@@ -2621,6 +2623,15 @@ int main(int argc, char** argv) {
     controller.dictationKey(true, tap + seconds(3));
     controller.insertDictation("今天");
     assert(client.committed == "今天");
+    // Not over selected text, which cancelling would not bring back.
+    recorded(milliseconds(50));
+    client.selection = true;
+    controller.previewDictation("今天");
+    assert(client.marked.empty());
+    client.selection = false;
+    controller.previewDictation("今天");
+    assert(client.marked == "今天");
+    controller.handleKey(Special(ProjectKey::Key::kEscape));
     // Not where the composition is only a placeholder.
     settings.set(Setting::kInputWindow, 1);
     recorded(milliseconds(50));
@@ -2657,6 +2668,10 @@ int main(int argc, char** argv) {
     assert(preview.said("前面的，") == "前面的");  // what was shown stays until the rest is read again
     std::vector<float> rest = preview.next(microphone);
     assert(rest.size() >= 16000 * 2 && rest.size() < 16000 * 5 / 2 && preview.said("後面") == "前面的，後面");
+    // English words keep their space across a cut.
+    ProjectKey::DictationPreview english;
+    assert(english.next(microphone).size() && english.said("say hello") == "" && english.next(microphone).size());
+    assert(english.said("world") == "say hello world");
   }
 #ifndef _WIN32
   {

@@ -178,7 +178,7 @@ class TextService : public ITfTextInputProcessorEx,
   ITfContext* dictationTarget();
   bool dictating() const { return dictationContext_ && dictationTimer_ && dictationShown_; }
   void tickDictation();
-  bool dictationFocused();
+  bool dictationPreviews();
   void releaseDictationHold(bool updateUi = true);
   void pollDictation(ITfContext* context);
   static void CALLBACK OnDictationTimer(HWND, UINT, UINT_PTR, DWORD);
@@ -220,6 +220,7 @@ class TextService : public ITfTextInputProcessorEx,
   ITfContext* dictationContext_ = nullptr;  // the document it was said in
   bool dictationShown_ = false;             // the server shows it, placed where it started
   bool dictationPreview_ = false;           // the composition is what was said so far, not what is typed
+  bool dictationTicking_ = false;           // the reply being applied is to kDictated
 
   LONG refs_ = 1;
   ITfThreadMgr* threadMgr_ = nullptr;

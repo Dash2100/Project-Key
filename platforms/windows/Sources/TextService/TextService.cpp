@@ -840,12 +840,17 @@ bool TextService::takeDictationKey(const KeyPress& press, BOOL* eaten) {
 // Shift, Caps Lock and the other modifiers, which the app gets too.
 bool TextService::takeModifier(const KeyPress& press) {
   const bool repeat = press.repeat;
+  auto otherModifier = [&] {
+    const Protocol::Message message{Protocol::Request::kOtherModifier};
+    if (dictationPreview_) request(press.context, message);  // it may cancel dictation: the preview goes too
+    else engine_.send(message);
+  };
   switch (press.wParam) {
     case VK_SHIFT:
       if (!repeat) {
         const auto mods = CurrentModifierKeys();
         if (mods.lctrl || mods.rctrl || mods.lalt || mods.ralt || mods.win)
-          engine_.send({Protocol::Request::kOtherModifier});
+          otherModifier();
         else
           request(press.context, {Protocol::Request::kShift, ShiftEvent(press.wParam, press.lParam), true});
       }
@@ -867,7 +872,7 @@ bool TextService::takeModifier(const KeyPress& press) {
     case VK_CONTROL:
     case VK_LWIN:
     case VK_RWIN:
-      if (!repeat) engine_.send({Protocol::Request::kOtherModifier});
+      if (!repeat) otherModifier();
       return true;
   }
   return false;
@@ -1187,9 +1192,10 @@ void TextService::pollDictation(ITfContext* context) {
   }
 }
 
-// Whether what is typed goes to the document being dictated into. TSF has one composition here at a time, so a
-// preview left in another document would take the keys typed in this one.
-bool TextService::dictationFocused() {
+// Whether what is typed goes to the document being dictated into, and replaces nothing there. TSF has one composition
+// here at a time, so a preview left in another document would take the keys typed in this one; and one that took the
+// place of selected text would not give it back when cancelled.
+bool TextService::dictationPreviews() {
   BOOL focused = FALSE;
   ITfDocumentMgr* document = nullptr;
   ITfContext* context = nullptr;
@@ -1197,17 +1203,27 @@ bool TextService::dictationFocused() {
     document->GetTop(&context);
     document->Release();
   }
-  const bool same = context && context == dictationContext_;
+  bool previews = context && context == dictationContext_;
   SafeRelease(context);
-  return same;
+  if (previews && !composition_) {
+    editSession(dictationContext_, TF_ES_READ, [this, &previews](TfEditCookie cookie) {
+      TF_SELECTION selection{};
+      ULONG fetched = 0;
+      if (FAILED(dictationContext_->GetSelection(cookie, TF_DEFAULT_SELECTION, 1, &selection, &fetched)) || !fetched) return;
+      BOOL empty = TRUE;
+      previews = FAILED(selection.range->IsEmpty(cookie, &empty)) || empty;
+      selection.range->Release();
+    }, true);  // the result is needed now
+  }
+  return previews;
 }
 
 void TextService::tickDictation() {
   if (!dictationContext_) return;
-  std::optional<Protocol::Reply> reply = request(dictationContext_, {Protocol::Request::kDictated, {}, dictationFocused()});
-  // Set after apply, which takes any composition for one being typed.
-  if (reply && std::any_of(reply->operations.begin(), reply->operations.end(),
-                           [](const auto& o) { return o.op == Protocol::Op::kSetComposition; })) dictationPreview_ = true;
+  const Protocol::Message tick{Protocol::Request::kDictated, {}, dictationPreviews()};
+  dictationTicking_ = true;
+  std::optional<Protocol::Reply> reply = request(dictationContext_, tick);
+  dictationTicking_ = false;
   if (reply && reply->handled) return;  // still dictating
   if (dictationTimer_) {
     KillTimer(clickWindow_, dictationTimer_);
@@ -1410,7 +1426,6 @@ void TextService::apply(ITfContext* context, const Protocol::Reply& reply, bool 
   for (const Protocol::Operation& o : reply.operations) {
     bool writes = o.op == Protocol::Op::kInsertText || o.op == Protocol::Op::kSetComposition;
     writesDocument |= writes;
-    if (writes) dictationPreview_ = false;
     needsDocument |= writes || o.op == Protocol::Op::kShowPanel || o.op == Protocol::Op::kIndicator;
     if (o.op == Protocol::Op::kBeep) MessageBeep(MB_OK);
     // Dictation is placed when it starts; its ticks redraw it where it is.
@@ -1431,7 +1446,7 @@ void TextService::apply(ITfContext* context, const Protocol::Reply& reply, bool 
   auto anchorPosition = reply.reviewText.empty() ? std::shared_ptr<ReviewAnchor>{} : std::make_shared<ReviewAnchor>();
   if (anchorPosition && clickWindow_) KillTimer(clickWindow_, kReviewTimer);
   HRESULT hr = editSession(composition_ ? compositionContext_ : context, writesDocument ? TF_ES_READWRITE : TF_ES_READ,
-                           [this, held, reply, orphaned, writesDocument, anchorPosition, preview](TfEditCookie cookie) {
+                           [this, held, reply, orphaned, writesDocument, anchorPosition, preview, ticking = dictationTicking_](TfEditCookie cookie) {
     // An app may run the session later, after Deactivate let go of the composition and sinks.
     if (!threadMgr_ || (preview && (!reviewing_ || preview != reviewPanel_))) return;
     if (orphaned && composition_) keepComposition(cookie);
@@ -1441,9 +1456,11 @@ void TextService::apply(ITfContext* context, const Protocol::Reply& reply, bool 
     if (writesDocument) {
       for (const Protocol::Operation& o : reply.operations) {
         if (o.op == Protocol::Op::kInsertText) {
+          dictationPreview_ = false;
           bool track = anchorPosition && target == held.get() && !orphaned && o.text == reply.reviewText;
           insertText(cookie, target, Widen(o.text), track ? anchorPosition.get() : nullptr);
         } else if (o.op == Protocol::Op::kSetComposition) {
+          dictationPreview_ = ticking;
           setComposition(cookie, target, o.composition);
         }
       }

@@ -1397,15 +1397,19 @@ class Engine : public fcitx::InputMethodEngineV2 {
   // methods) commits it.
   void reset(const fcitx::InputMethodEntry&, fcitx::InputContextEvent& event) override {
     if (event.type() != fcitx::EventType::InputContextReset) panel_.hideKeyboard();
-    dictationShortcut_.reset();
     Session* session = event.inputContext()->propertyFor(&factory_);
     Active active(session);
     if (event.type() == fcitx::EventType::InputContextFocusOut || event.type() == fcitx::EventType::InputContextReset) {
-      bool preview = session->controller.dictationPreviewEnded();
-      if (!preview || event.type() == fcitx::EventType::InputContextFocusOut) session->controller.reset();
+      // The app ended only the preview: the recording goes on, until the key held for it is released.
+      bool recording = session->controller.dictationPreviewEnded() && event.type() == fcitx::EventType::InputContextReset;
+      if (!recording) {
+        dictationShortcut_.reset();
+        session->controller.reset();
+      }
       session->clearPreedit();
       if (event.type() == fcitx::EventType::InputContextFocusOut) session->focusLeft();
     } else {
+      dictationShortcut_.reset();
       session->controller.deactivate();
       SyncCapsLock(environment_, /*leaving=*/true);
     }

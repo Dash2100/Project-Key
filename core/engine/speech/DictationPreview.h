@@ -5,6 +5,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cctype>
 #include <cstddef>
 #include <string>
 #include <vector>
@@ -37,7 +38,7 @@ class DictationPreview {
   std::string said(const std::string& text) {
     asked_ = false;
     if (settling_) settle(text);
-    else shown_ = settled_ + text;
+    else shown_ = join(settled_, text);
     return shown_;
   }
 
@@ -52,8 +53,14 @@ class DictationPreview {
     auto quietest = std::min_element(energy.begin() + kEarliest / hop, energy.begin() + kLatest / hop);
     return static_cast<size_t>(quietest - energy.begin()) * hop;
   }
+  // English words on either side of a cut keep the space a transcription is trimmed of.
+  static std::string join(const std::string& before, const std::string& after) {
+    if (before.empty() || after.empty()) return before + after;
+    bool words = static_cast<unsigned char>(before.back()) < 0x80 && std::isalnum(static_cast<unsigned char>(after.front()));
+    return before + (words ? " " : "") + after;
+  }
   void settle(const std::string& text) {
-    settled_ += text;
+    settled_ = join(settled_, text);
     from_ += settling_;
     settling_ = spoken_ = 0;
     heard_ = from_;  // the rest is due at once
