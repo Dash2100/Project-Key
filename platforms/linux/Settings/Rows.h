@@ -40,6 +40,7 @@ using ProjectKey::SelectionKeysError;
 using ProjectKey::kDefaultHalfWidthMarks;
 using ProjectKey::kPunctuationMarks;
 using ProjectKey::kWidthMarks;
+using ProjectKey::WidthMarkCharacter;
 
 constexpr char kFcitx[] = "org.fcitx.Fcitx5";
 constexpr char kConfig[] = "fcitx://config/addon/projectkey";

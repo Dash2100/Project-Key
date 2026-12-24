@@ -84,11 +84,15 @@ constexpr wchar_t kMarkup[] = LR"(
       <Style x:Key="QuietStroke" TargetType="Ellipse">
         <Setter Property="Stroke" Value="{ThemeResource SystemControlForegroundBaseMediumBrush}" />
       </Style>
-      <!-- Behind a mark of BindWidthMarks. -->
+      <!-- Behind a mark of BindWidthMarks, and the mark on it. -->
       <Style x:Key="MarkFill" TargetType="Rectangle">
         <Setter Property="Fill" Value="{ThemeResource SystemControlHighlightAccentBrush}" />
-        <Setter Property="Opacity" Value="0.4" />
-        <Setter Property="HorizontalAlignment" Value="Left" />
+      </Style>
+      <Style x:Key="MarkOnFill" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{ThemeResource SystemControlHighlightAltChromeWhiteBrush}" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="FontSize" Value="20" />
       </Style>
       <Style x:Key="QuietFill" TargetType="Rectangle">
         <Setter Property="Fill" Value="{ThemeResource SystemControlForegroundBaseMediumBrush}" />
@@ -865,8 +869,22 @@ void SettingsWindow::BuildGeneral() {
   Bind(juche, L"Juche", false);
 }
 
-// 自訂標點寬度: a button for each mark, on a character's box, filled for full-width and on the left half only for
-// half-width, as the mode badge draws 全半形. HalfWidthMarks has a bit per mark (kWidthMarks).
+static void Slide(const Media::TranslateTransform& what, double to, bool animated) {
+  animated = animated && winrt::Windows::UI::ViewManagement::UISettings().AnimationsEnabled();
+  Media::Animation::DoubleAnimation slide;
+  slide.To(to);
+  slide.Duration(DurationHelper::FromTimeSpan(std::chrono::milliseconds(animated ? 167 : 0)));
+  slide.EnableDependentAnimation(true);
+  slide.EasingFunction(Media::Animation::CubicEase());  // out, by default
+  Media::Animation::Storyboard::SetTarget(slide, what);
+  Media::Animation::Storyboard::SetTargetProperty(slide, L"X");
+  Media::Animation::Storyboard storyboard;
+  storyboard.Children().Append(slide);
+  storyboard.Begin();
+}
+
+// 自訂標點寬度: a button for each mark, filled for full-width and on the left half only for half-width, as the mode
+// badge draws 全半形. HalfWidthMarks has a bit per mark (kWidthMarks).
 void SettingsWindow::BindWidthMarks(StackPanel panel, ComboBox controlPunctuation) {
   const int fallback = Settings::DefaultValue(ProjectKey::Setting::kHalfWidthMarks);
   auto half = std::make_shared<int>(Read(L"HalfWidthMarks", fallback));
@@ -914,41 +932,51 @@ void SettingsWindow::BindWidthMarks(StackPanel panel, ComboBox controlPunctuatio
     boxes.ItemHeight(52);
     if (first) boxes.MaximumRowsOrColumns(6);  // two lines, which the page's width would leave uneven
     for (int i = first; i < last; i++) {
-      const char* const* mark = kWidthMarks[i];
-      const int cells = static_cast<int>(std::strlen(mark[1]));  // （） takes two boxes
-      const double width = 44 * cells;
-      Shapes::Rectangle fill;
-      fill.Style(Resource(L"MarkFill"));
-      TextBlock text;
-      text.HorizontalAlignment(HorizontalAlignment::Left);
-      text.VerticalAlignment(VerticalAlignment::Center);
-      text.TextAlignment(TextAlignment::Center);
-      Grid content;
-      content.Children().Append(fill);
-      content.Children().Append(text);
-      Button button;
-      button.Width(width);
-      button.Height(44);
-      button.Padding(ThicknessHelper::FromUniformLength(0));
-      button.BorderThickness(ThicknessHelper::FromUniformLength(0));
-      button.HorizontalAlignment(HorizontalAlignment::Left);
-      button.VerticalAlignment(VerticalAlignment::Top);
-      button.HorizontalContentAlignment(HorizontalAlignment::Stretch);
-      button.VerticalContentAlignment(VerticalAlignment::Stretch);
-      button.Content(content);
-      button.Click([half, save, i](auto&&, auto&&) { save(1 << i, !(*half >> i & 1)); });
-      VariableSizedWrapGrid::SetColumnSpan(button, cells);
-      parts->push_back([half, i, mark, width, fill, text, button] {
-        const bool isHalf = *half >> i & 1;
-        fill.Width(isHalf ? width / 2 : width);
-        text.Width(isHalf ? width / 2 : width);
-        text.Text(to_hstring(mark[isHalf]));
-        text.FontSize(isHalf ? 22 : 26);
-        hstring name = Tr(isHalf ? "%s：半形" : "%s：全形", std::wstring(Tr(mark[2])));
-        ToolTipService::SetToolTip(button, box_value(name));
-        Automation::AutomationProperties::SetName(button, name);
-      });
-      boxes.Children().Append(button);
+      const auto& mark = kWidthMarks[i];
+      for (size_t n = 0; n < std::strlen(mark[1]); n++) {
+        const double width = 44;
+        Media::TranslateTransform filled, place;
+        Media::RectangleGeometry shown;
+        shown.Rect({0, 0, static_cast<float>(width), static_cast<float>(width)});
+        shown.Transform(filled);
+        Shapes::Rectangle fill;
+        fill.Style(Resource(L"MarkFill"));
+        fill.Clip(shown);
+        TextBlock text;
+        text.Style(Resource(L"MarkOnFill"));
+        text.RenderTransform(place);
+        Grid content;
+        content.Children().Append(fill);
+        content.Children().Append(text);
+        Button button;
+        button.Width(width);
+        button.Height(44);
+        button.Padding(ThicknessHelper::FromUniformLength(0));
+        button.BorderThickness(ThicknessHelper::FromUniformLength(0));
+        button.HorizontalContentAlignment(HorizontalAlignment::Stretch);
+        button.VerticalContentAlignment(VerticalAlignment::Stretch);
+        button.Content(content);
+        auto shade = [fill](const IInspectable& sender, auto&&) {  // the fill covers the button's own shades
+          auto button = sender.as<Button>();
+          fill.Opacity(!button.IsEnabled() ? 0.4 : button.IsPressed() ? 0.8 : button.IsPointerOver() ? 0.9 : 1);
+        };
+        button.IsEnabledChanged(shade);
+        button.RegisterPropertyChangedCallback(Controls::Primitives::ButtonBase::IsPressedProperty(), shade);
+        button.RegisterPropertyChangedCallback(Controls::Primitives::ButtonBase::IsPointerOverProperty(), shade);
+        button.HorizontalAlignment(HorizontalAlignment::Left);
+        button.VerticalAlignment(VerticalAlignment::Top);
+        button.Click([half, save, i](auto&&, auto&&) { save(1 << i, !(*half >> i & 1)); });
+        parts->push_back([half, i, n, &mark, width, filled, place, text, button] {
+          const bool isHalf = *half >> i & 1;
+          text.Text(to_hstring(ProjectKey::WidthMarkCharacter(mark, isHalf, n)));
+          Slide(filled, isHalf ? -width / 2 : 0, button.IsLoaded());
+          Slide(place, isHalf ? -width / 4 : 0, button.IsLoaded());
+          hstring name = Tr(isHalf ? "%s：半形" : "%s：全形", std::wstring(Tr(mark[2])));
+          ToolTipService::SetToolTip(button, box_value(name));
+          Automation::AutomationProperties::SetName(button, name);
+        });
+        boxes.Children().Append(button);
+      }
     }
     panel.Children().Append(boxes);
   }

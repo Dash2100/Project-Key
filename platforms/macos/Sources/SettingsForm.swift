@@ -2165,14 +2165,14 @@ private enum UpdateState {
   case installerOpened, installFailed
 }
 
-// 自訂標點寬度: a button for each mark, on a character's box, filled for full-width and on the left half only for
-// half-width, as the mode badge draws 全半形.
+// 自訂標點寬度: a button for each mark, filled for full-width and on the left half only for half-width, as the mode
+// badge draws 全半形.
 private struct WidthMarks: View {
   @AppStorage("InterfaceLanguage") private var interfaceLanguage = 0
   private func ui(_ source: String) -> String { interfaceText(source, interfaceLanguage) }
   let controlPunctuation: Bool
   @AppStorage(PKHalfWidthMarksKey) private var half = PKDefaultHalfWidthMarks
-  @Environment(\.isEnabled) private var isEnabled
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   private static let groups = PKWidthMarks()
 
   var body: some View {
@@ -2201,23 +2201,33 @@ private struct WidthMarks: View {
     }
   }
 
+  // （ and ） have a button each, which switch together.
   private func mark(_ mark: [String], bit: Int) -> some View {
     let isHalf = half & bit != 0
-    let width = CGFloat(36 * mark[0].count)  // （） takes two boxes
     let name = ui(isHalf ? "%s：半形" : "%s：全形").replacingOccurrences(of: "%s", with: ui(mark[2]))
-    return Button { half ^= bit } label: {
-      Text(verbatim: mark[isHalf ? 1 : 0])
-        .font(.system(size: isHalf ? 16 : 22))
-        .frame(width: isHalf ? width / 2 : width, height: 36)
-        .background(Color.accentColor.opacity(isEnabled ? 0.3 : 0.1))
-        .frame(width: width, alignment: .leading)
-        .clipShape(RoundedRectangle(cornerRadius: 5))
-        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.primary.opacity(0.15)))
-        .contentShape(Rectangle())
+    let characters = Array(mark[isHalf ? 1 : 0])
+    let slide: Animation? = reduceMotion ? nil : .easeOut(duration: 0.15)
+    return ForEach(characters.indices, id: \.self) { i in
+      let label = Text(verbatim: String(characters[i])).font(.system(size: 18)).frame(width: 20, height: 28)
+        .contentTransition(.identity)  // one glyph that moves, not two that cross-fade
+        .offset(x: isHalf ? -11 : 0)  // the middle of the left half
+        .animation(slide, value: isHalf)
+      Button { half ^= bit } label: { label.hidden() }
+        .buttonStyle(.bordered)
+        .overlay {
+          // The system's accented button, whole for full-width and its left half for half-width.
+          // It takes the clicks while whole, to show the press; the base does while half.
+          Button { half ^= bit } label: { label }
+            .buttonStyle(.borderedProminent)
+            .mask { Rectangle().scaleEffect(x: isHalf ? 0.5 : 1, anchor: .leading) }
+            .allowsHitTesting(!isHalf)
+            .accessibilityHidden(true)
+            .focusable(false)
+        }
+        .animation(slide, value: isHalf)
+        .help(name)
+        .accessibilityLabel(name)
     }
-    .buttonStyle(.plain)
-    .help(name)
-    .accessibilityLabel(name)
   }
 }
 
