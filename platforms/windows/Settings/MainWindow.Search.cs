@@ -16,11 +16,7 @@ public sealed partial class MainWindow {
   private readonly List<Setting> settings = new();
 
   // What a result shows, by the XAML's bindings.
-  private sealed class Found(string title, string page, Setting? setting) {
-    public string Title { get; } = title;
-    public string Page { get; } = page;
-    public Setting? Setting { get; } = setting;
-  }
+  private sealed record Found(string Title, string Page, Setting? Setting);
 
   // Before InterfaceLanguage.Bind translates the text.
   private void ListSettings() {
@@ -52,7 +48,7 @@ public sealed partial class MainWindow {
   // Not one its page leaves out for now.
   private bool Offered(Setting setting) {
     if (setting.Item.Visibility == Visibility.Collapsed) return false;
-    // No parent until the pages load, and the search box takes the focus before.
+    // No parent until the pages load, and Bind searches before, as it translates the window.
     for (FrameworkElement? at = setting.Card; at != null && at.Parent != PageHost; at = at.Parent as FrameworkElement)
       if (at.Visibility == Visibility.Collapsed) return false;
     return true;
@@ -67,6 +63,7 @@ public sealed partial class MainWindow {
     List<Found> found = numbers.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(number => offered[int.Parse(number)])
       .Select(s => new Found(InterfaceLanguage.Text(s.Title), (string)s.Item.Content, s)).ToList();
     if (found.Count == 0 && !string.IsNullOrWhiteSpace(SearchBox.Text)) found.Add(new Found(InterfaceLanguage.Text("沒有符合的設定"), "", null));
+    if (SearchBox.ItemsSource is List<Found> listed && listed.SequenceEqual(found)) return;  // the same ones again would flash
     SearchBox.ItemsSource = found;
   }
 
