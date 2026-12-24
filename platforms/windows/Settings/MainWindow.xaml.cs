@@ -106,6 +106,7 @@ public sealed partial class MainWindow : Window {
     BindWidthMarks();
     Bind(BackslashKey, "BackslashKey", false);
     Bind(ModePerApp, "ModePerApp", false);
+    BindGameMode();
     Bind(ShowModeOnFocus, "ShowModeOnFocus", true);
     Bind(ShowWidthFill, "ShowWidthFill", true);
     Bind(ShowModeBadge, "ShowModeBadge", true);

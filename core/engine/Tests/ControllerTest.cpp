@@ -71,6 +71,9 @@ class MemorySettings : public Settings {
   void remove(Setting setting) { values_.erase(setting); }
   std::string customSelectionKeys() const override { return customKeys; }
   std::string customKeys;
+  std::string gameApps() const override { return games; }
+  void setGameApps(const std::string& text) override { games = text; }
+  std::string games;
 
  private:
   std::map<Setting, int> values_;
@@ -82,6 +85,8 @@ std::string ReadFileText(const std::string& path) {
 
 class FakeClient : public Client {
  public:
+  bool pointer = true;  // in sight
+  bool pointerHidden() const override { return !pointer; }
   std::string committed, marked;
   std::string typed, sentence;  // Composition's, for an app that draws the input itself
   uint32_t typedCaret = 0, panelCaret = 0;
@@ -427,6 +432,8 @@ int main(int argc, char** argv) {
   assert(InputMenu(false, false, false, "", false).front().command == MenuCommand::kSettings);
   assert(titles(InputMenu(false, false, false, "", true)) == "全形||設定…|編輯自訂詞…|編輯排除詞…|");
   assert(titles(InputMenu(true, true, true, "1.2.3", true)) == "✓簡體中文|✓全形||更新到 1.2.3|設定…|編輯自訂詞…|編輯排除詞…|");
+  assert(titles(InputMenu(false, false, false, "", true, false, false, GameState::kOff)) == "全形|遊戲模式（Beta）||設定…|編輯自訂詞…|編輯排除詞…|");
+  assert(titles(InputMenu(false, false, false, "", true, false, false, GameState::kSuspended)) == "全形|✓遊戲模式（Beta）||設定…|編輯自訂詞…|編輯排除詞…|");
   const std::string keyboard = kOnScreenKeyboardInMenu ? "螢幕鍵盤|" : "";
   assert(titles(InputMenu(false, false, false, "", false, true, false)) ==
          keyboard + (kOnScreenKeyboardInMenu ? "|" : "") + "設定…|編輯自訂詞…|編輯排除詞…|");
@@ -1213,6 +1220,244 @@ int main(int argc, char** argv) {
     prefs.set(Setting::kFullWidthToggle, 0);
     notes.showMode();
     assert(!modes.fullWidth && ModeLabel(modes) == "ㄅ");
+  }
+  // 遊戲模式: a game gets every key until its chat, which right Shift opens and the game's own key does from then on.
+  {
+    using Clock = GameMode::Clock;
+    using std::chrono::milliseconds;
+    MemorySettings prefs;
+    Environment modes;
+    modes.settings = &prefs;
+    modes.lm = env.lm;
+    FakeClient a, b;
+    Controller game(modes, a), notes(modes, b);
+    // As pressed on a keyboard; a repeat of a held key comes without its physical key.
+    auto pressed = [](KeyEvent event) {
+      event.physicalKey = 1;
+      return event;
+    };
+    const KeyEvent enter = pressed(Special(Key::kReturn)), escape = pressed(Special(Key::kEscape)), w = pressed(Press("w"));
+    auto tap = [&](Controller& in, ShiftKey side, milliseconds held = milliseconds(50), milliseconds later = {}) {
+      const auto now = Clock::now() + later;
+      in.handleShift(true, side, now);
+      in.handleShift(false, side, now + held);
+    };
+    game.setApp("game.exe", true);
+    notes.setApp("notes.exe");
+    // Before a field takes focus too: the input method was chosen in the middle of the game.
+    assert(game.gameState() == GameState::kSuspended && !game.handleKey(w) && prefs.games.empty());
+    game.showMode();
+    assert(game.gameState() == GameState::kSuspended && Contains(a.indicator, "右 Shift") && prefs.games == "game.exe\tauto\t\n");
+    // Said once, and no badge at all from then on.
+    a.indicator.clear();
+    game.showMode();
+    KeyEvent wide = pressed(Special(Key::kSpace));
+    wide.shift = true;
+    assert(!game.handleKey(w) && !game.handleKey(Press("w")) && !game.handleKey(wide) && !game.handleKey(pressed(Press("su3"))));
+    game.setOpen(false);
+    game.handleCapsLock(true);
+    tap(game, ShiftKey::kLeft);
+    tap(game, ShiftKey::kEither);
+    tap(game, ShiftKey::kRight, milliseconds(900));  // held to play, not tapped
+    game.handleShift(true, ShiftKey::kRight);
+    game.handleKey(w);
+    game.handleShift(false, ShiftKey::kRight);
+    assert(game.gameState() == GameState::kSuspended && a.indicator.empty() && a.marked.empty() && !modes.englishMode && !modes.fullWidth);
+    game.handleCapsLock(false);
+
+    // Enter, then right Shift: the chat opens in 中, and Enter is remembered. Enter first sends the composition.
+    assert(!game.handleKey(enter));
+    tap(game, ShiftKey::kRight);
+    assert(game.gameState() == GameState::kChatting && !a.indicator.empty() && prefs.games == "game.exe\tauto\tEnter\n");
+    Type(game, "su3");
+    assert(!a.marked.empty() && game.handleKey(enter) && !a.committed.empty() && game.gameState() == GameState::kChatting);
+    assert(!game.handleKey(Special(Key::kReturn)) && game.gameState() == GameState::kChatting);  // the Enter still held
+    assert(!game.handleKey(enter) && game.gameState() == GameState::kSuspended);
+    // From then on Enter opens it by itself; held, only once. Escape first cancels what is composed.
+    assert(!game.handleKey(enter) && game.gameState() == GameState::kChatting);
+    assert(!game.handleKey(Special(Key::kReturn)) && game.gameState() == GameState::kChatting);
+    Type(game, "su3");
+    while (!a.marked.empty()) game.handleKey(escape);
+    assert(game.gameState() == GameState::kChatting && !game.handleKey(escape) && game.gameState() == GameState::kSuspended);
+
+    // 英 typed in the chat does not outlast it, and 英 before it comes back.
+    game.handleKey(enter);
+    tap(game, ShiftKey::kLeft);
+    assert(modes.englishMode && !game.handleKey(pressed(Press("g"))));
+    game.handleKey(enter);
+    assert(!modes.englishMode);
+    notes.showMode();
+    TapShift(notes);
+    assert(modes.englishMode);
+    game.showMode();
+    game.handleKey(enter);
+    assert(game.gameState() == GameState::kChatting && !modes.englishMode);
+    // Whichever comes first, the other app's focus or the game's loss of it, only the first restores the mode.
+    notes.showMode();
+    assert(modes.englishMode);
+    TapShift(notes);
+    game.deactivate();
+    assert(!modes.englishMode && game.gameState() == GameState::kSuspended);
+
+    // Closed by hand, the key that opened it was not the chat's; right after that key, right Shift only opens it too.
+    game.showMode();
+    game.handleKey(enter);
+    tap(game, ShiftKey::kRight);
+    assert(game.gameState() == GameState::kChatting && prefs.games == "game.exe\tauto\tEnter\n");
+    tap(game, ShiftKey::kRight, milliseconds(50), milliseconds(5000));
+    assert(game.gameState() == GameState::kSuspended && prefs.games == "game.exe\tauto\t\tEnter\n");
+    assert(!game.handleKey(enter) && game.gameState() == GameState::kSuspended);
+    game.handleKey(w);  // a key since: Enter opened nothing
+    tap(game, ShiftKey::kRight);
+    assert(game.gameState() == GameState::kChatting && prefs.games == "game.exe\tauto\t\tEnter\n");
+    tap(game, ShiftKey::kRight);
+
+    // The menu turns it off and on in any app; a game that takes the input method away itself is left alone.
+    game.toggleGameMode();
+    assert(game.gameState() == GameState::kOff && prefs.games == "game.exe\toff\t\tEnter\n");
+    Type(game, "su3");
+    game.reset();
+    game.toggleGameMode();
+    game.showMode(true);
+    assert(game.gameState() == GameState::kSuspended);  // the user said so
+    prefs.games.clear();
+    game.showMode(true);
+    assert(game.gameState() == GameState::kOff && prefs.games.empty());
+    notes.showMode();
+    assert(notes.gameState() == GameState::kOff);
+    notes.toggleGameMode();
+    assert(notes.gameState() == GameState::kSuspended && prefs.games == "notes.exe\ton\t\n");
+    notes.toggleMode();  // the taskbar's button types too
+    assert(notes.gameState() == GameState::kChatting);
+    notes.deactivate();
+    prefs.set(Setting::kGameMode, 0);
+    notes.showMode();
+    assert(notes.gameState() == GameState::kNotOffered);
+
+    // With 各應用程式分開記憶語言, a chat left for another app changes neither app's mode.
+    prefs.set(Setting::kGameMode, 1);
+    prefs.set(Setting::kModePerApp, 1);
+    prefs.games.clear();
+    game.showMode();
+    modes.englishMode = true;
+    notes.showMode();
+    assert(!modes.englishMode);
+    game.showMode();
+    assert(modes.englishMode);
+    game.toggleMode();
+    assert(!modes.englishMode && game.gameState() == GameState::kChatting);
+    notes.showMode();
+    game.deactivate();
+    assert(!modes.englishMode && modes.appModes["game.exe"].language == InputMode::kEnglish);
+
+    // A game that shows the pointer with its chat: the letter after T is the first typed in it, and T is remembered.
+    prefs.games.clear();
+    prefs.set(Setting::kModePerApp, 0);
+    modes.englishMode = false;
+    const KeyEvent t = pressed(Press("t")), e = pressed(Press("e")), s = pressed(Press("s")), slash = pressed(Press("/"));
+    game.setApp("mouse.exe", true);
+    a.marked.clear();
+    a.pointer = false;
+    assert(!game.handleKey(e));
+    a.pointer = true;  // another screen, by a key that opens no chat
+    assert(!game.handleKey(s) && game.gameState() == GameState::kSuspended);
+    a.pointer = false;
+    assert(!game.handleKey(slash));
+    a.pointer = true;  // a command
+    assert(!game.handleKey(s) && game.gameState() == GameState::kSuspended);
+    a.pointer = false;
+    assert(!game.handleKey(t) && !game.handleKey(w) && game.gameState() == GameState::kSuspended);  // T brought nothing out
+    assert(!game.handleKey(t));
+    a.pointer = true;
+    assert(!game.handleKey(Press("t")) && !game.handleKey(escape) && game.gameState() == GameState::kSuspended);  // T held; closed at once
+    a.pointer = false;
+    assert(!game.handleKey(t));
+    a.pointer = true;
+    assert(game.handleKey(s) && game.gameState() == GameState::kChatting && !a.marked.empty());
+    assert(prefs.games == "mouse.exe\tauto\tT\n");
+    // Played again without Enter or Escape: the key is the game's, and T still the chat's, which opens it by itself now,
+    // before the pointer is out.
+    a.pointer = false;
+    assert(!game.handleKey(w) && game.gameState() == GameState::kSuspended && a.marked.empty());
+    assert(!game.handleKey(t) && game.gameState() == GameState::kChatting && game.handleKey(s) && game.gameState() == GameState::kChatting);
+    a.pointer = true;
+    assert(game.handleKey(pressed(Press("u"))));
+    a.pointer = false;
+    tap(game, ShiftKey::kRight, milliseconds(50), milliseconds(5000));
+    assert(game.gameState() == GameState::kSuspended && prefs.games == "mouse.exe\tauto\tT\n");
+    // Another chat has another key: right Shift adds it, and each opens its own. / is then left for commands.
+    const KeyEvent y = pressed(Press("y"));
+    game.handleKey(y);
+    tap(game, ShiftKey::kRight);
+    assert(game.gameState() == GameState::kChatting && prefs.games == "mouse.exe\tauto\tT,Y\n");
+    for (const KeyEvent& key : {t, y}) {
+      game.handleKey(escape);
+      assert(game.gameState() == GameState::kSuspended && !game.handleKey(key) && game.gameState() == GameState::kChatting);
+    }
+    game.handleKey(escape);
+    game.handleKey(slash);
+    tap(game, ShiftKey::kRight);
+    assert(game.gameState() == GameState::kChatting && prefs.games == "mouse.exe\tauto\tT,Y\n");
+    game.handleKey(escape);
+    // Closed by hand with the pointer out, only the key that opened it was no chat's.
+    game.handleKey(y);
+    a.pointer = true;
+    tap(game, ShiftKey::kRight, milliseconds(50), milliseconds(5000));
+    assert(prefs.games == "mouse.exe\tauto\tT\tY\n");
+    a.pointer = false;
+    // With no key left, one so closed is not guessed again, only shown again by right Shift.
+    game.handleKey(t);
+    a.pointer = true;
+    tap(game, ShiftKey::kRight, milliseconds(50), milliseconds(5000));
+    assert(prefs.games == "mouse.exe\tauto\t\tY,T\n");
+    a.pointer = false;
+    game.handleKey(t);
+    a.pointer = true;
+    assert(!game.handleKey(s) && game.gameState() == GameState::kSuspended);
+    a.pointer = false;
+    game.handleKey(t);
+    tap(game, ShiftKey::kRight);
+    assert(game.gameState() == GameState::kChatting && prefs.games == "mouse.exe\tauto\tT\tY\n");
+    game.deactivate();
+    // One that always shows it, or hides it only while typing, keeps its chat.
+    prefs.games.clear();
+    a.pointer = true;
+    game.showMode();
+    game.handleKey(enter);
+    assert(!game.handleKey(s) && game.gameState() == GameState::kSuspended);
+    game.handleKey(enter);
+    tap(game, ShiftKey::kRight);
+    game.handleKey(s);
+    a.pointer = false;
+    assert(game.handleKey(pressed(Press("u"))) && game.gameState() == GameState::kChatting);
+    a.pointer = true;
+    game.deactivate();
+
+    // Any other key opens the chat only once the settings say so; right Shift does not take one for the chat's.
+    const KeyEvent u = pressed(Press("u"));
+    game.showMode();
+    assert(!game.handleKey(u));
+    tap(game, ShiftKey::kRight);
+    assert(game.gameState() == GameState::kChatting && prefs.games == "mouse.exe\tauto\tEnter\n");
+    game.deactivate();
+    prefs.games = "mouse.exe\tauto\tEnter,U\n";
+    game.showMode();
+    assert(!game.handleKey(u) && game.gameState() == GameState::kChatting);
+    game.deactivate();
+
+    // Lines of an unknown form are as the default, and none is lost.
+    auto apps = ReadGameApps("a\ton\tT,Y\n\nb\nc\tlater\t/\tT,\textra\n");
+    assert(apps.size() == 3 && apps[0].on == true && apps[0].chatKeys.size() == 2 && !apps[1].on && !apps[2].on && apps[2].chatKeys.front() == "/");
+    assert(WriteGameApps(apps) == "a\ton\tT,Y\nb\tauto\t\nc\tauto\t/\tT\n");
+    // Right Shift long after a key does not take it for the chat's.
+    GameMode late;
+    MemorySettings own;
+    late.setApp("late.exe", true);
+    late.refresh(own, false);
+    const auto start = Clock::now();
+    assert(!late.opensChat(enter, false, start));
+    late.startChat(own, false, start + std::chrono::seconds(5));
+    assert(late.chatting() && own.games.empty());
   }
   // First symbols: ㄨㄇ shows 我ㄇ. Tab would make the keys English (ja), which the proof
   // row shows instead; the row still marks the guess 我們.

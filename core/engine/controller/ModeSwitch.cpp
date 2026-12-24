@@ -45,7 +45,9 @@ void Controller::syncEnglishMode() {
   }
 }
 
-void Controller::showMode() {
+void Controller::showMode(bool managesKeyboard) {
+  game_.refresh(*env_.settings, managesKeyboard);
+  if (!game_.chatting()) restoreModeBeforeChat();  // left in a chat of a game that has not said yet it lost the focus
   if (!env_.settings->flag(Setting::kModePerApp)) {
     // Turning the feature off keeps the current state for all apps.
     if (env_.appTraditional && SwitchesScript(*env_.settings) && *env_.appTraditional != env_.settings->flag(Setting::kTraditional)) {
@@ -75,7 +77,46 @@ void Controller::showMode() {
   env_.shiftWalk.reset();  // a new field: the next tap goes back to the mode last typed in
   recentText_.clear();     // and what was typed in the last one is not before its caret
   if (!ChineseOn(*env_.settings)) loadJapanese(/*pairs=*/true);  // 日 alone: what is typed from the start
+  if (game_.suspended()) {
+    if (game_.firstTime(*env_.settings)) client_.showIndicator("遊戲模式（Beta）：聊天時請按右 Shift");
+    return;
+  }
   if (env_.settings->flag(Setting::kShowModeOnFocus)) showModeBadge();
+}
+
+// MARK: 遊戲模式
+
+void Controller::toggleGameMode() {
+  if (game_.chatting()) endChat(/*wrongKey=*/false);
+  commit();
+  forgetEnglishRun();
+  game_.toggle(*env_.settings);
+  if (!game_.suspended()) showModeBadge();
+}
+
+void Controller::startChat(bool byKey, GameMode::Clock::time_point now) {
+  env_.beforeChat = {CurrentMode(env_), env_.fullWidth};
+  game_.startChat(*env_.settings, byKey, now);
+  // The mode as it is, unless it is 英, which the game types without us.
+  if (EnglishModeActive(env_)) setMode(modeBeforeEnglish());
+  else showModeBadge();
+}
+
+void Controller::endChat(bool wrongKey) {
+  commit();
+  forgetEnglishRun();
+  game_.endChat(*env_.settings, wrongKey);
+  restoreModeBeforeChat();
+}
+
+void Controller::restoreModeBeforeChat() {
+  if (!env_.beforeChat) return;
+  const Environment::ChatMode before = *env_.beforeChat;
+  env_.beforeChat.reset();
+  env_.englishMode = before.language == InputMode::kEnglish;
+  env_.japaneseMode = before.language == InputMode::kJapanese;
+  env_.fullWidth = before.fullWidth;
+  env_.shiftWalk.reset();
 }
 
 bool Controller::loadJapanese(bool pairs) {
@@ -142,6 +183,7 @@ void Controller::handleCapsLock(std::optional<bool> on) {
   shiftAlone_ = false;
   dictation_.interrupt();
   if (on) env_.capsLock = *on;
+  if (game_.suspended()) return;
   if (!SwitchesMode(*env_.settings, Setting::kCapsLockToggle)) {
     if (EnglishModeActive(env_)) showModeBadge();
     return;
@@ -164,15 +206,28 @@ InputMode Controller::modeBeforeEnglish() const {
 }
 
 void Controller::setOpen(bool open) {
-  if (!env_.settings->flag(Setting::kEnglishMode) || open != EnglishModeActive(env_)) return;
+  if (game_.suspended() || !env_.settings->flag(Setting::kEnglishMode) || open != EnglishModeActive(env_)) return;
   commit();
   forgetEnglishRun();
   env_.shiftWalk.reset();
   setMode(open ? modeBeforeEnglish() : InputMode::kEnglish);
 }
 
-void Controller::handleShift(bool down, ShiftKey key) {
+void Controller::handleShift(bool down, ShiftKey key, GameMode::Clock::time_point now) {
   if (down) dictation_.interrupt();
+  if (game_.suspended() || (game_.chatting() && key == ShiftKey::kRight)) {
+    // A tap: a game may be played with the key held.
+    constexpr std::chrono::milliseconds kTap{500};
+    if (down) {
+      shiftAlone_ = key == ShiftKey::kRight;
+      shiftDown_ = now;
+    } else if (std::exchange(shiftAlone_, false) && now - shiftDown_ <= kTap) {
+      if (game_.justOpenedByKey(now)) return;
+      if (game_.chatting()) endChat(/*wrongKey=*/!game_.leftChat(client_.pointerHidden()));
+      else startChat(/*byKey=*/false, now);
+    }
+    return;
+  }
   // A Shift tap switches between enabled languages; the other side's, with one side chosen, is only a Shift.
   int side = env_.settings->get(Setting::kShiftSide);
   bool switches = side == static_cast<int>(ShiftKey::kEither) || key == ShiftKey::kEither || static_cast<int>(key) == side;
@@ -222,6 +277,10 @@ void Controller::toggleSimplified() {
 }
 
 void Controller::toggleMode() {
+  if (game_.suspended()) {  // the menu's button: to type, as right Shift
+    startChat(/*byKey=*/false, GameMode::Clock::now());
+    return;
+  }
   syncEnglishMode();
   if (!CanSwitchModes(*env_.settings)) {
     env_.shiftWalk.reset();
@@ -588,6 +647,7 @@ bool Controller::convertEnglishRun() {
 }
 
 bool Controller::willHandleTab(bool shift) const {
+  if (game_.suspended()) return false;
   if (lookup_) return true;
   if (!env_.lm) return false;
   const bool inEnglish = EnglishModeActive(env_) &&

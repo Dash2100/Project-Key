@@ -244,7 +244,7 @@ $dllSources = 'Dll', 'TextService', 'EngineClient', 'CandidateList', 'DisplayAtt
   ForEach-Object { "$PSScriptRoot\Sources\TextService\$_.cpp" }
 $dllObjects = @(Compile 'textservice' $dllSources)
 Invoke-Native link.exe @LinkFlags /DLL "/DEF:$PSScriptRoot\Sources\TextService\ProjectKey.def" "/OUT:$Out\ProjectKey.dll" `
-  @dllObjects @commonObjects "$Obj\ProjectKey.res" @SystemLibs
+  @dllObjects @commonObjects "$Obj\ProjectKey.res" @SystemLibs imm32.lib
 
 # The engine inside the app for the secure desktop, loaded by the text service only there.
 $secureObjects = @(Compile 'secure' @("$PSScriptRoot\Sources\Secure\SecureEngine.cpp"))

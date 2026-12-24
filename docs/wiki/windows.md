@@ -159,7 +159,7 @@ sequenceDiagram
 | 請求類別 | 請求 |
 |---|---|
 | 按鍵 | `kKeyDown`、`kShift`、`kCapsLock`、`kOtherModifier` |
-| 狀態 | `kState`、`kToggleMode`、`kToggleSimplified`、`kToggleFullWidth`、`kShowMode` |
+| 狀態 | `kState`、`kToggleMode`、`kToggleSimplified`、`kToggleFullWidth`、`kToggleGame`、`kShowMode` |
 | 組字生命週期 | `kDeactivate`、`kReset`、`kRefine`、`kReview`、`kFinishReview` |
 | 視窗 | `kPlace`、`kHideWindows`、`kClickCandidate`、`kToggleGrid`、`kScrollCandidates`、`kToggleKeyboard` |
 | 語音 | `kDictationKey`、`kDictated` |

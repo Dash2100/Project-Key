@@ -4,13 +4,14 @@
 
 ## 職責與檔案
 
-類別宣告集中在 `Controller.h`，實作依主題分成五個檔案。
+類別宣告集中在 `Controller.h`，實作依主題分成六個檔案。
 
 | 檔案 | 內容 |
 |---|---|
 | `Controller.cpp` | 建立引擎、按鍵分派、重排的等待與捨棄、送出 |
 | `ComposingKeys.cpp` | 候選尚未開啟時的按鍵：空白鍵、`Enter`、游標移動，以及各種字元 |
 | `ModeSwitch.cpp` | 中英日模式、英文模式的按鍵、`Tab` 轉換、全半形與繁簡切換 |
+| `GameMode.cpp` | 遊戲模式的狀態與聊天鍵，由 `Controller` 持有 |
 | `CandidateGrid.cpp` | 候選視窗的操作、選字、自訂詞與排除詞 |
 | `Display.cpp` | 把引擎狀態轉成 `Composition` 與 `PanelContent` |
 
@@ -102,7 +103,7 @@ flowchart TD
 
 ## 按鍵分派順序
 
-`handleKey` 是外層：結束上一次的送出後重選、累計打字統計、結束 Shift 連按的輪替，並設定這個鍵可以等待重排的期限，然後呼叫 `handleKeyEvent`。後者把較長的步驟交給 `settleBeforeKey`、`prepareComposer`、`normalizeKey` 與 `typeEnglish`，並依固定順序檢查，前面的條件成立就不再往下。
+`handleKey` 是外層：結束上一次的送出後重選、累計打字統計、結束 Shift 連按的輪替，並設定這個鍵可以等待重排的期限，然後呼叫 `handleKeyEvent`。[遊戲模式](input-methods.md#遊戲模式-beta)停用輸入法時，`handleKey` 只看該鍵是否為聊天鍵，隨即放行。`handleKeyEvent` 把較長的步驟交給 `settleBeforeKey`、`prepareComposer`、`normalizeKey` 與 `typeEnglish`，並依固定順序檢查，前面的條件成立就不再往下。
 
 1. 沒有詞庫時直接回傳未處理，按鍵交給應用程式。
 2. 詞庫查詢列（`Ctrl+Shift+;`）開啟時由它接手。

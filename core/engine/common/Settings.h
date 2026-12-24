@@ -103,6 +103,7 @@ enum class Setting {
   kSpeechChinese,
   kSpeechEnglish,
   kSpeechJapanese,
+  kGameMode,            // 遊戲模式: in a game the input method takes no key until its chat is open (GameMode)
   kCount,               // not a setting: how many there are, for a platform that registers every default
 };
 
@@ -125,6 +126,9 @@ class Settings {
   static const char* Name(Setting setting);
   // 自訂選字鍵, as typed, stored as text under kCustomSelectionKeys; empty where the platform has none.
   virtual std::string customSelectionKeys() const { return {}; }
+  // The apps 遊戲模式 knows (GameApps.h), stored as text under kGameApps; nothing where the platform has none.
+  virtual std::string gameApps() const { return {}; }
+  virtual void setGameApps(const std::string&) {}
 };
 
 // 自訂標點寬度's marks: full-width, half-width, name. A mark's bit in kHalfWidthMarks is its place here, so new

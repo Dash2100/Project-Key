@@ -78,6 +78,14 @@ class RegistrySettings : public Settings {
     return out;
   }
   std::string customSelectionKeys() const override { return RegistryText(kCustomSelectionKeys); }
+  std::string gameApps() const override { return RegistryText(kGameApps); }
+  void setGameApps(const std::string& text) override {
+    const std::wstring value = Widen(text);
+    if (RegSetKeyValueW(HKEY_CURRENT_USER, kSettingsKey, Widen(kGameApps).c_str(), REG_SZ, value.c_str(),
+                        static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t))) != ERROR_SUCCESS) {
+      OutputDebugStringW(L"Project Key: cannot save GameApps\n");
+    }
+  }
   void set(Setting setting, int value) override {
     DWORD v = static_cast<DWORD>(value);
     RegSetKeyValueW(HKEY_CURRENT_USER, kSettingsKey, Widen(Name(setting)).c_str(), REG_DWORD, &v, sizeof(v));

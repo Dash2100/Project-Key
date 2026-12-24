@@ -1691,6 +1691,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
         }
         syncMenu(ic);
         return;
+      case MenuCommand::kGameMode:  // not offered here yet
       case MenuCommand::kSeparator:
         return;
     }

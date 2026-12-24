@@ -265,8 +265,10 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr* threadMgr, TfClientId clientI
     widthOffered_ = reply->widthOffered;
     simplifiedOffered_ = reply->simplifiedOffered;
     update_ = reply->update;
+    game_ = reply->game;
     UseTheme(*reply);
   }
+  noticeManagedKeyboard(/*documentDisabled=*/false);
   updateLangBar();
   syncCapsLock(/*leaving=*/false);
   ITfCompartmentMgr* compartments = nullptr;
@@ -309,7 +311,7 @@ STDMETHODIMP TextService::Deactivate() {
   dictationTimer_ = 0;
   releaseDictationHold(/*updateUi=*/false);
   SafeRelease(dictationContext_);
-  if (composition_) request(compositionContext_, {Protocol::Request::kDeactivate});
+  leaveField();
   hideWindows();
   syncCapsLock(/*leaving=*/true);
   capsLockEchoes_ = 0;
@@ -382,23 +384,47 @@ STDMETHODIMP TextService::OnSetFocus(ITfDocumentMgr* focus, ITfDocumentMgr*) {
   }
   // The badge tells which mode the field starts in.
   ITfContext* context = nullptr;
-  if (focus && SUCCEEDED(focus->GetTop(&context)) && context) {
-    if (!keyboardDisabled(context)) {
-      KeyEvent k;
-      k.capsLock = (GetKeyState(VK_CAPITAL) & 1) != 0;
-      request(context, {Protocol::Request::kShowMode, k});
-      syncOpen(/*leaving=*/false);  // the mode may have changed in another app, or the state in a field without input
-    }
-    context->Release();
+  if (focus) focus->GetTop(&context);
+  if (!context || keyboardDisabled(context)) {
+    noticeManagedKeyboard(context != nullptr);
+  } else {
+    KeyEvent k;
+    k.capsLock = (GetKeyState(VK_CAPITAL) & 1) != 0;
+    request(context, {Protocol::Request::kShowMode, k, managedWindow_ && managedWindow_ == GetFocus()});
+    syncOpen(/*leaving=*/false);  // the mode may have changed in another app, or the state in a field without input
   }
+  if (context) context->Release();
   return S_OK;
+}
+
+// Whether the app has taken the input method away from the window with the focus, as games do between chats: by a
+// document that takes no input (Chromium), or by the window's input context (ImmAssociateContext). No document has the
+// focus then, but nor does one for a moment as the focus moves between windows of an app, so the window itself is
+// asked. Buttons and the like never have an input method: only a top-level window counts.
+void TextService::noticeManagedKeyboard(bool documentDisabled) {
+  HWND window = GetFocus();
+  if (!window) return;
+  if (!documentDisabled) {
+    if (window != GetForegroundWindow()) return;
+    if (HIMC input = ImmGetContext(window)) {
+      ImmReleaseContext(window, input);
+      return;
+    }
+  }
+  managedWindow_ = window;
+}
+
+// Commits what is composed, and ends a game's chat, whose mode the next app must not get.
+void TextService::leaveField() {
+  if (composition_) request(compositionContext_, {Protocol::Request::kDeactivate});
+  else if (game_ == GameState::kChatting) engine_.send({Protocol::Request::kDeactivate});
 }
 
 // The app lost focus to another app.
 STDMETHODIMP TextService::OnKillThreadFocus() {
   finishReview();
   releaseDictationHold(/*updateUi=*/true);
-  if (composition_) request(compositionContext_, {Protocol::Request::kDeactivate});
+  leaveField();
   if (candidateList_) candidateList_->end(threadMgr_);
   hideWindows();
   mirror_.stop();
@@ -1259,6 +1285,10 @@ void TextService::toggleFullWidth() {
   requestForFocus({Protocol::Request::kToggleFullWidth});
 }
 
+void TextService::toggleGame() {
+  requestForFocus({Protocol::Request::kToggleGame});
+}
+
 void TextService::requestForFocus(const Protocol::Message& message) {
   finishReview();
   ITfDocumentMgr* document = nullptr;
@@ -1277,6 +1307,7 @@ void TextService::requestForFocus(const Protocol::Message& message) {
     widthOffered_ = reply->widthOffered;
     simplifiedOffered_ = reply->simplifiedOffered;
     update_ = reply->update;
+    game_ = reply->game;
     updateLangBar();
     syncCapsLock(/*leaving=*/false);
     syncOpen(/*leaving=*/false);
@@ -1330,7 +1361,11 @@ void TextService::apply(ITfContext* context, const Protocol::Reply& reply, bool 
   if (reviewing_ && std::any_of(reply.operations.begin(), reply.operations.end(),
       [](const auto& op) { return op.op == Protocol::Op::kHidePanel; })) finishReview();
   if (reply.englishMode != englishMode_ || reply.japanese != japanese_ || reply.fullWidth != fullWidth_ || reply.simplified != simplified_ ||
-      reply.widthOffered != widthOffered_ || reply.simplifiedOffered != simplifiedOffered_ || reply.update != update_) {
+      reply.widthOffered != widthOffered_ || reply.simplifiedOffered != simplifiedOffered_ || reply.update != update_ ||
+      reply.game != game_) {
+    // The light is out as a game takes the keys, and from then on the game's to switch.
+    if (reply.game == GameState::kSuspended && game_ != GameState::kSuspended) syncCapsLock(/*leaving=*/true);
+    game_ = reply.game;
     englishMode_ = reply.englishMode;
     japanese_ = reply.japanese;
     fullWidth_ = reply.fullWidth;
@@ -1808,7 +1843,7 @@ void TextService::showSettings() {
 }
 
 void TextService::updateLangBar() {
-  if (langBar_) langBar_->update(englishMode_, japanese_, fullWidth_, simplified_, simplifiedOffered_, widthOffered_, update_);
+  if (langBar_) langBar_->update(englishMode_, japanese_, fullWidth_, simplified_, simplifiedOffered_, widthOffered_, update_, game_);
 }
 
 // With Caps Lock the 中/英 switch, its light shows 英, as the lock it sets on each press would only
@@ -1816,7 +1851,7 @@ void TextService::updateLangBar() {
 // press it sends to set it comes back to keyDown, which leaves it alone; until it has, the key state
 // still shows the lock as it was, so nothing more is sent.
 void TextService::syncCapsLock(bool leaving) {
-  if (!capsLockSwitch_ || capsLockEchoes_ > 0) return;
+  if (!capsLockSwitch_ || capsLockEchoes_ > 0 || (!leaving && game_ == GameState::kSuspended)) return;
   bool on = !leaving && englishMode_;
   if (((GetKeyState(VK_CAPITAL) & 1) != 0) == on) return;
   INPUT keys[2] = {};

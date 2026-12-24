@@ -27,6 +27,11 @@ namespace ProjectKey {
 // Records what the controller does as reply operations.
 class Recorder : public Client {
  public:
+  // The pointer is the desktop's, so this holds for the app with the focus, whose keys come here.
+  bool pointerHidden() const override {
+    CURSORINFO pointer{sizeof(pointer)};
+    return GetCursorInfo(&pointer) && pointer.flags == 0;  // CURSOR_SUPPRESSED is a touch or a pen, not the app
+  }
   Protocol::Reply reply;
   std::string context;
   bool contextUnknown = false;  // as of the last key: a click or a timer has no context of its own

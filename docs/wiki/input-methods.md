@@ -179,6 +179,20 @@ Project Key 支援注音、拼音、雙拼與日文，macOS、Windows、Linux �
 
 來源：[core/engine/controller/CommitReview.h:14-91]() [core/engine/controller/ReviewCandidates.h:25-58]() [core/engine/controller/Controller.cpp:220-279]() [platforms/windows/Sources/TextService/TextService.cpp:848-882]()
 
+## 遊戲模式（Beta）
+
+目前僅 Windows 提供，預設開啟。此功能仍在 Beta 測試階段，部分遊戲可能無法正確判斷聊天狀態。在遊戲中，Project Key 不處理按鍵，與使用英文鍵盤相同，工作列圖示顯示 X，僅於聊天時恢復輸入。
+
+- **辨識遊戲**　安裝在 Steam、Xbox 或 Epic Games 的遊戲，以及 Windows 記錄為遊戲的程式（例如 Minecraft），會自動使用遊戲模式。沒有辨識到的遊戲可在設定的「遊戲模式（Beta）」頁加入，或在遊戲中開啟輸入法選單勾選「遊戲模式（Beta）」；不是遊戲的程式也在這兩處關閉。
+- **開始聊天**　單按右 `Shift`。若剛按過 `Enter`、`T`、`Y` 或 `/`，Project Key 會記住該鍵是這款遊戲的聊天鍵，之後按下就自動恢復輸入。每款遊戲可以記住多個聊天鍵，例如全體用 `T`、隊伍用 `Y`；已有其他聊天鍵時不會記住 `/`，因為它多半用來輸入指令。聊天鍵也可以在設定中直接選擇，包括 `/` 和其他字母、數字或符號鍵，例如 `U`。
+- **自動找出聊天鍵**　遊玩時隱藏滑鼠游標的遊戲（例如 Minecraft），按下 `Enter`、`T` 或 `Y` 後若游標出現，從下一個字開始恢復輸入，並記住該鍵，不必先按右 `Shift`。只會自動找出第一個聊天鍵，其他的要按右 `Shift` 加入。游標一直顯示，或由遊戲自行繪製時，仍要按一次右 `Shift`。
+- **結束聊天**　`Enter` 送出、`Esc` 取消，或再按一次右 `Shift`。組字中的 `Enter` 與 `Esc` 仍先用於組字。聊天時出現的游標再次隱藏後，下一個按鍵起也回到遊戲。由聊天鍵開始的聊天以右 `Shift` 結束時，會忘記該聊天鍵，也不再自動猜測該鍵；剛按下聊天鍵的 2 秒內，右 `Shift` 不會結束聊天。
+- **輸入模式**　聊天時預設為中文或日文，左 `Shift` 仍可切換語言。聊天結束後恢復原本的模式。
+
+有些遊戲在聊天以外的時間自行停用輸入法，Project Key 會改用遊戲的設定，不需要右 `Shift`。
+
+來源：[core/engine/controller/GameMode.h:1-64]() [core/engine/controller/ModeSwitch.cpp:87-120]() [platforms/windows/Sources/Common/Games.h:49-103]()
+
 ## 符號、表情、全形與簡體中文
 
 - **符號表**　按 `` ` `` 開啟，再按符號鍵或 `Shift` 加字母切換至該鍵的清單，例如 `Shift+A` 為 `Ａ`、`ａ`、`Ⓐ`。注音輸入到一半時，`` ` `` 輸入「‘」。

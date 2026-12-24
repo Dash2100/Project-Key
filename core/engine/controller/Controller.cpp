@@ -378,6 +378,7 @@ void Controller::deactivate() {
   forgetEnglishRun();
   dictation_.interrupt();
   commit();  // learns the text, so it is saved after
+  if (game_.chatting()) endChat(/*wrongKey=*/false);
   clearTransientState();
   recentText_.clear();
   if (env_.typingStats) env_.typingStats->flush(true);
@@ -451,7 +452,7 @@ void Controller::insertText(const std::string& text) {
 }
 
 bool Controller::resumeZhuyin(const std::string& initial, char next, bool replaceInitial) {
-  if (isComposing() || choosing_ || englishMode() || !zhuyinComposer() || !composer_->isReadingKey(next)) return false;
+  if (game_.suspended() || isComposing() || choosing_ || englishMode() || !zhuyinComposer() || !composer_->isReadingKey(next)) return false;
   const auto* layout = KeyboardLayout(spec_.keyboardLayout);
   auto first = layout->keySequenceFromSyllable(Formosa::Mandarin::BopomofoSyllable::FromComposedString(initial));
   if (first.size() != 1 || layout->syllableFromKeySequence(first).composedString() != initial) return false;
@@ -465,6 +466,15 @@ bool Controller::resumeZhuyin(const std::string& initial, char next, bool replac
 
 bool Controller::handleKey(const KeyEvent& event) {
   if (review_) finishReview(false);
+  if (game_.chatting() && game_.leftChat(client_.pointerHidden())) endChat(/*wrongKey=*/false);
+  if (game_.suspended()) {
+    shiftAlone_ = false;
+    const auto now = GameMode::Clock::now();
+    const bool pointerHidden = client_.pointerHidden();
+    const bool opened = game_.openedChat(event, pointerHidden);  // and this key is the first typed in it
+    if (opened || game_.opensChat(event, pointerHidden, now)) startChat(/*byKey=*/true, now);
+    if (!opened) return false;
+  }
   if (event.physicalKey) {
     if (auto* counts = stats()) {
       counts->resume();
@@ -490,6 +500,7 @@ bool Controller::handleKey(const KeyEvent& event) {
   // Sent or dropped, the composition Tab made of English gives way to 英 (Setting::kTabSwitchesMode).
   if (backToEnglish_ && composer_->isEmpty()) setMode(InputMode::kEnglish);
   flushDictation();
+  if (!handled && game_.chatting() && GameMode::ClosesChat(event)) endChat(/*wrongKey=*/false);
   return handled;
 }
 

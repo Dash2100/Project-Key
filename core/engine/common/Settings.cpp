@@ -135,6 +135,7 @@ const char* Settings::Name(Setting setting) {
     case Setting::kSpeechChinese: return "SpeechChinese";
     case Setting::kSpeechEnglish: return "SpeechEnglish";
     case Setting::kSpeechJapanese: return "SpeechJapanese";
+    case Setting::kGameMode: return "GameMode";
     case Setting::kSpaceAction: return "SpaceAction";
     case Setting::kReturnAction: return "ReturnAction";
     case Setting::kEmojiList: return "EmojiList";

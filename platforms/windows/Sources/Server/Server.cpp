@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "Common/DictationKey.h"
+#include "Common/Games.h"
 #include "Common/Layout.h"
 #include "Common/Process.h"
 #include "Common/Protocol.h"
@@ -361,11 +362,8 @@ bool FromPlainApp(HANDLE pipe) {
   return plain;
 }
 
-// The program on the other end of the pipe, its file name in lower case; empty when unknown.
-std::wstring ClientProgram(HANDLE pipe) {
-  ULONG client = 0;
-  if (!GetNamedPipeClientProcessId(pipe, &client)) return {};
-  std::wstring path = ProcessImage(client);
+// The file name of a program, in lower case.
+std::wstring ProgramName(const std::wstring& path) {
   std::wstring name = path.substr(path.find_last_of(L'\\') + 1);
   std::transform(name.begin(), name.end(), name.begin(), towlower);
   return name;
@@ -388,6 +386,15 @@ bool IsChat(const std::wstring& program) {
                           L"whatsapp.root.exe", L"signal.exe", L"messenger.exe"});
 }
 
+// Whether the store it came from installed it as a game, or Windows takes it for one (Setting::kGameMode).
+bool IsGame(const std::wstring& path) {
+  wchar_t data[MAX_PATH];
+  const DWORD length = GetEnvironmentVariableW(L"ProgramData", data, MAX_PATH);
+  const std::vector<std::wstring> epic = length > 0 && length < MAX_PATH
+      ? EpicGames(std::filesystem::path(data) / L"Epic\\EpicGamesLauncher\\Data\\Manifests") : std::vector<std::wstring>{};
+  return InstalledAsGame(path, epic) || WindowsKnowsGame(path);
+}
+
 bool ExperimentFlag(const wchar_t* name) {
   DWORD value = 0, size = sizeof(value);
   return RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, name, RRF_RT_REG_DWORD, nullptr, &value, &size) == ERROR_SUCCESS &&
@@ -397,7 +404,7 @@ bool ExperimentFlag(const wchar_t* name) {
 // One text service's end of the pipe: its Session, and what only the server serves.
 class Connection : public Session {
  public:
-  explicit Connection(HANDLE pipe) : Connection(pipe, ClientProcess(pipe), ClientProgram(pipe), FromPlainApp(pipe)) {}
+  explicit Connection(HANDLE pipe) : Connection(pipe, ClientProcess(pipe), FromPlainApp(pipe)) {}
 
   ~Connection() override {
     std::lock_guard lock(gLock);
@@ -423,10 +430,14 @@ class Connection : public Session {
  private:
   using Clock = std::chrono::steady_clock;
 
-  Connection(HANDLE pipe, DWORD client, const std::wstring& program, bool plainApp)
-      : Session(gEnvironment, gSettings, gLock, client, plainApp, plainApp && !HoldsSecrets(program), Narrow(program)),
-        pipe_(pipe) {
+  Connection(HANDLE pipe, DWORD client, bool plainApp) : Connection(pipe, client, client ? ProcessImage(client) : std::wstring{}, plainApp) {}
+
+  Connection(HANDLE pipe, DWORD client, const std::wstring& path, bool plainApp)
+      : Session(gEnvironment, gSettings, gLock, client, plainApp, plainApp && !HoldsSecrets(ProgramName(path)), Narrow(ProgramName(path))),
+        pipe_(pipe), path_(path), game_(IsGame(path)) {
+    const std::wstring program = ProgramName(path_);
     std::lock_guard lock(gLock);
+    controller_->setApp(Narrow(program), game_);
     if (IsChat(program)) controller_->setProfile(Composer::Profile::kChat);
     recorder_.dictateStep = [this](DictationStep step) { return dictate(step); };
   }
@@ -495,6 +506,10 @@ class Connection : public Session {
       case Protocol::Request::kDictationKey: dictationKey(message.down); break;
       case Protocol::Request::kDictated: tickDictation(); break;
       case Protocol::Request::kShowMode:
+        if (!game_ && WindowsKnowsGame(path_)) {  // noted since it started, the first time it is played
+          game_ = true;
+          controller_->setApp(Narrow(ProgramName(path_)), game_);
+        }
         Session::handle(message);
         Dictation::Shared().turn(gSettings.flag(Setting::kDictation));  // turned on or off in the settings since
         break;
@@ -514,7 +529,9 @@ class Connection : public Session {
 
   void dictationKey(bool down) {
     // A sandboxed app has no microphone permission of its own, so it cannot have the server record for it.
-    if (!kDictates || !plainApp_ || !gSettings.flag(Setting::kDictation)) {
+    // A game's keys are its own; one held as the chat ends is still let go here.
+    const bool playing = down && controller_->gameState() == GameState::kSuspended;
+    if (!kDictates || !plainApp_ || playing || !gSettings.flag(Setting::kDictation)) {
       if (down) controller_->handleOtherModifier();  // an ordinary Alt
       return;
     }
@@ -575,6 +592,8 @@ class Connection : public Session {
   static inline SpeechChoice recordingModel_;  // shared like the microphone, protected by gLock
   static inline uint64_t dictatingConnection_ = 0;  // protected by gLock
   const HANDLE pipe_;
+  const std::wstring path_;  // the client program's
+  bool game_;                // IsGame
   const bool trace_ = ExperimentFlag(L"TraceRefine");
   std::shared_ptr<Dictation::Job> dictated_;  // what it recorded, while it is transcribed
   bool recording_ = false;                    // the microphone is this connection's
