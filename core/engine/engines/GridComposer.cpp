@@ -181,6 +181,7 @@ bool GridComposer::forgetChoice(const Segment& segment, const std::string& value
   std::string reading = readingOf(segment, value, fromEnd);
   if (reading.empty()) reading = segment.reading;
   if (!userChoices_->forget(reading, value)) return false;
+  decoder_.forgetRefined();
   walk();
   return true;
 }

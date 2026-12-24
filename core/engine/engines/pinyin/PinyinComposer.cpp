@@ -581,6 +581,7 @@ std::string PinyinComposer::popFront(size_t count) {
   }
   recentSinglePicks_.clear();
   undoStack_.clear();
+  decoder_.popRefined(cutAtom);
   setTextBefore(decoder_.hanBefore() + text);
   walk();
   return text;
@@ -679,7 +680,7 @@ void PinyinComposer::walk() {
   shownRaw_.clear();
   cursor_ = 0;
 
-  if (atoms_.empty()) return;
+  if (atoms_.empty()) return decoder_.forgetRefined();
 
   auto index = lm_->tonelessIndex();
 
@@ -710,7 +711,7 @@ void PinyinComposer::walk() {
     return latPos >= pendingStart ? latPos + pendingLen : latPos;
   };
 
-  if (latticeLen == 0) return;
+  if (latticeLen == 0) return decoder_.forgetRefined();
 
   Lattice lattice;
   lattice.length = latticeLen;
@@ -1204,6 +1205,7 @@ std::optional<std::pair<std::string, std::string>> PinyinComposer::wordIn(size_t
 }
 
 void PinyinComposer::reloadWords() {
+  decoder_.forgetRefined();
   locks_.clear();
   undoStack_.clear();
   walk();
@@ -1216,6 +1218,7 @@ bool PinyinComposer::forgetLearnedWord(const Segment& segment, const std::string
   bool ok = userChoices_->forget(reading, value);
   if (!ok && reading != segment.reading) ok = userChoices_->forget(segment.reading, value);
   if (!ok) return false;
+  decoder_.forgetRefined();
   walk();
   return true;
 }
