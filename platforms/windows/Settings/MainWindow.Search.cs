@@ -52,7 +52,8 @@ public sealed partial class MainWindow {
   // Not one its page leaves out for now.
   private bool Offered(Setting setting) {
     if (setting.Item.Visibility == Visibility.Collapsed) return false;
-    for (FrameworkElement at = setting.Card; at.Parent != PageHost; at = (FrameworkElement)at.Parent)
+    // No parent until the pages load, and the search box takes the focus before.
+    for (FrameworkElement? at = setting.Card; at != null && at.Parent != PageHost; at = at.Parent as FrameworkElement)
       if (at.Visibility == Visibility.Collapsed) return false;
     return true;
   }
