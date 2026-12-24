@@ -219,20 +219,16 @@ class Dictation {
     wake_.notify_one();
     return true;
   }
+  // What to transcribe while it records, for what was said so far; often nothing (DictationPreview).
+  std::vector<float> preview(DictationPreview& preview) {
+    std::lock_guard lock(microphoneLock_);
+    return preview.next(microphone_);
+  }
 #endif
   std::vector<float> stop() {
 #ifdef PROJECTKEY_ADVANCED_MODEL
     std::lock_guard lock(microphoneLock_);
     return microphone_.stop();
-#else
-    return {};
-#endif
-  }
-  // What to transcribe while it records, for what was said so far; often nothing (DictationPreview).
-  std::vector<float> preview(DictationPreview& preview) {
-#ifdef PROJECTKEY_ADVANCED_MODEL
-    std::lock_guard lock(microphoneLock_);
-    return preview.next(microphone_);
 #else
     return {};
 #endif
@@ -563,6 +559,7 @@ class Connection : public Session {
     }
   }
 
+#ifdef PROJECTKEY_ADVANCED_MODEL
   // Shows what was said so far, and has what was said since transcribed.
   void previewDictation() {
     if (previewed_) {
@@ -583,13 +580,16 @@ class Connection : public Session {
     previewed_->words = DictationWords(gEnvironment);
     Dictation::Shared().ask(previewed_);
   }
+#endif
 
   void tickDictation(bool previews) {
     DictationState::Phase phase = gEnvironment.dictation.phase;
     // Another app's press may have ended this one's recording.
     recording_ = recording_ && (phase == DictationState::kHolding || phase == DictationState::kHandsFree);
     if (recording_) controller_->dictationTick(Dictation::Shared().level());
+#ifdef PROJECTKEY_ADVANCED_MODEL
     if (recording_ && previews && controller_->previewsDictation()) previewDictation();
+#endif
     if (dictated_) {
       std::optional<std::string> text;
       {
@@ -638,8 +638,10 @@ class Connection : public Session {
   const bool trace_ = ExperimentFlag(L"TraceRefine");
   std::shared_ptr<Dictation::Job> dictated_;  // what it recorded, while it is transcribed
   bool recording_ = false;                    // the microphone is this connection's
-  DictationPreview preview_;                  // of what it records
-  std::shared_ptr<Dictation::Job> previewed_;  // the part of it being transcribed for preview_
+#ifdef PROJECTKEY_ADVANCED_MODEL
+  DictationPreview preview_;  // of what it records
+#endif
+  std::shared_ptr<Dictation::Job> previewed_;  // the part of it being transcribed for the preview
   // What the message being answered asks for once gLock is released.
   bool showSettings_ = false;
   Clock::time_point acquired_{};
