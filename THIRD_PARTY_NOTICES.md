@@ -2,7 +2,7 @@
 
 Project Key 本體以 **MIT + NO CLAUDE License（MITNC-1.0）**（`SPDX: LicenseRef-MITNC-1.0`）授權發布，詳見 [`LICENSE`](LICENSE)（`Copyright (c) 2026 Project Key contributors`）。
 
-<!-- 設定視窗「關於 → 授權」的內容由 tools/licenses.py 從本檔產生：## 是分組，### 是一個項目，每個項目先列固定欄位。 -->
+<!-- 設定視窗「關於 → 授權」的內容由 tools/licenses.py 從本檔產生：## 是分組，### 是一個項目，每個項目先列固定欄位。Wiki 的授權頁由 tools/wiki/build.py 直接取自本檔。 -->
 
 ## 隨程式安裝
 
