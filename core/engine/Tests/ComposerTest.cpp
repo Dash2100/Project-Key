@@ -41,14 +41,15 @@ void type(Composer& composer, const std::string& keys) {
   }
 }
 
-// For ㄒㄧㄝˇ, 写 should follow all Big5 characters.
+// For ㄒㄧㄝˇ, 㝍 should follow all Big5 characters, and 写, only Simplified, should not be offered.
 bool OffersBig5First(Composer& composer) {
   const Segment segment = composer.segments().back();
   std::vector<std::string> words;
   for (const std::string& word : composer.candidates(segment)) {
     if (composer.readingOf(segment, word) == "ㄒㄧㄝˇ") words.push_back(word);
   }
-  return std::find(words.begin(), words.end(), "写") != words.end() &&
+  return std::find(words.begin(), words.end(), "写") == words.end() &&
+         std::find(words.begin(), words.end(), "㝍") != words.end() &&
          std::is_partitioned(words.begin(), words.end(), [](const std::string& word) { return !ProjectKey::IsOutsideBig5Character(word); });
 }
 
@@ -236,11 +237,18 @@ int main(int argc, char** argv) {
   assert(at("程") > at("程式") && at("程") < (long)values.size());
   assert(at("式") == (long)values.size());
 
-  // Single characters Big5 lacks, Simplified (写) or rare (㝍), follow every one it has.
+  // Single characters Big5 lacks (㝍) follow every one it has; those only Simplified Chinese writes (写) are left out.
   {
     Composer xie(lm);
     type(xie, "vu,3");
     assert(OffersBig5First(xie));
+    auto offers = [&](const std::string& reading, const std::string& word) {
+      auto unigrams = lm->getUnigrams(reading);
+      return std::any_of(unigrams.begin(), unigrams.end(), [&](const auto& unigram) { return unigram.value() == word; });
+    };
+    assert(offers("ㄍㄜˋ", "個") && !offers("ㄍㄜˋ", "个") && !offers("ㄍㄜ˙", "个") && !offers("ㄍㄨㄛˊ", "国"));
+    // Variants, Japanese kanji and what Traditional text also writes stay.
+    assert(offers("ㄧㄢ", "烟") && offers("ㄅㄢˇ", "坂") && offers("ㄋㄧˇ", "祢") && offers("ㄨˊ", "无"));
   }
 
   Segment chosen = *program;
@@ -1068,6 +1076,22 @@ int main(int argc, char** argv) {
     std::ofstream(phrases, std::ios::binary) << "小鍵 hsiao3-chien4\n";
     lm->loadUserPhrases(phrases, "", Romanization::kWadeGiles);
     assert(lm->userPhrasesProblem().empty() && lm->isUserPhrase("ㄒㄧㄠˇ-ㄐㄧㄢˋ", "小鍵"));
+    // A Simplified character is offered as the user's own, or when excluding the others leaves nothing else.
+    auto offers = [&](const std::string& word) {
+      auto unigrams = lm->getUnigrams("ㄍㄜ˙");
+      return std::any_of(unigrams.begin(), unigrams.end(), [&](const auto& unigram) { return unigram.value() == word; });
+    };
+    assert(!offers("个"));
+    std::ofstream(phrases) << "个 ㄍㄜ˙\n";
+    lm->loadUserPhrases(phrases, "");
+    assert(offers("个") && offers("個"));
+    std::ofstream(phrases) << "個 ㄍㄜ˙\n亇 ㄍㄜ˙\n";
+    lm->loadUserPhrases("", phrases);
+    assert(lm->hasUnigrams("ㄍㄜ˙") && offers("个") && !offers("個"));
+    Composer hanyu(lm, nullptr, nullptr, Composer::kContextWeight, Composer::kTrigramWeight, nullptr, Composer::kCharWeight, nullptr,
+                   true, false, false, Formosa::Mandarin::BopomofoKeyboardLayout::StandardLayout(), Romanization::kHanyu);
+    type(hanyu, "ge5");
+    assert(hanyu.text() == "个");
     lm->loadUserPhrases("", "");
     std::filesystem::remove(phrases);
   }
@@ -1435,7 +1459,9 @@ int main(int argc, char** argv) {
         synthFile << "# format org.openvanilla.mcbopomofo.sorted\n"
                   << "ㄅㄚ MACRO@DATE_TOMORROW_WEEKDAY -8\n"
                   << "ㄅㄛ 撥 -2\n"
-                  << "ㄅㄛ-ㄅㄛ MACRO@DATE_TOMORROW_WEEKDAY -8\n";
+                  << "ㄅㄛ-ㄅㄛ MACRO@DATE_TOMORROW_WEEKDAY -8\n"
+                  << "ㄍㄜ˙ 个 -4\n"
+                  << "ㄍㄜ˙ MACRO@NO_SUCH -8\n";
       }
       {
         auto synthLm = std::make_shared<ProjectKey::Lexicon>();
@@ -1467,6 +1493,13 @@ int main(int argc, char** argv) {
           for (const Segment& seg : py.segments()) assert(!seg.macro);
           auto pyMultiCands = py.candidates(py.segments()[0]);
           assert(std::find(pyMultiCands.begin(), pyMultiCands.end(), "星期五") != pyMultiCands.end());
+          // An unknown macro is no word, so the reading keeps its Simplified character.
+          zh.clear();
+          type(zh, "ek7");
+          assert(zh.text() == "个");
+          py.clear();
+          type(py, "ge5");
+          assert(py.text() == "个");
         };
         checkSynth(nullptr);
         checkSynth(advBigram);
@@ -1566,7 +1599,7 @@ int main(int argc, char** argv) {
     Composer hanyu = pinyin(Romanization::kHanyu);
     type(hanyu, "wo3men5");
     assert(hanyu.text() == "我們" && !hanyu.hasPendingReading());
-    // As in Zhuyin, 写 follows Big5's characters.
+    // As in Zhuyin, 㝍 follows Big5's characters and 写 is left out.
     hanyu.clear();
     type(hanyu, "xie3");
     assert(OffersBig5First(hanyu));

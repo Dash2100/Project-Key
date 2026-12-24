@@ -499,6 +499,8 @@ std::shared_ptr<TonelessIndex> TonelessIndex::Build(const Lexicon& lexicon) {
   SyllableId sids[kMaxWordSyllables];
   uint8_t tones[kMaxWordSyllables];
 
+  std::vector<std::pair<uint32_t, Posting>> simplified;  // characters left out, with their nodes
+
   // 1. Keep binary reading and word IDs in each posting, or a legacy
   // line offset for an uncompiled dictionary.
   lexicon.scanDictionary([&](std::string_view reading, std::string_view word, double rawScore,
@@ -518,7 +520,8 @@ std::shared_ptr<TonelessIndex> TonelessIndex::Build(const Lexicon& lexicon) {
     p.score = score;
     p.packedTones = PackTones(tones, count);
     if (IsMacro(word)) p.flags |= kFlagMacro;
-    buildNodes[cur].postings.push_back(p);
+    if (IsSimplifiedCharacter(word)) simplified.emplace_back(cur, p);
+    else buildNodes[cur].postings.push_back(p);
   });
   lexicon.releasePages();
 
@@ -545,6 +548,16 @@ std::shared_ptr<TonelessIndex> TonelessIndex::Build(const Lexicon& lexicon) {
       buildNodes[cur].postings.push_back(p);
     }
   }
+
+  // As in Lexicon::getUnigrams(), a reading left with no other word keeps its Simplified characters.
+  std::string reading, value, raw;
+  std::erase_if(simplified, [&](const auto& entry) {
+    const auto& words = buildNodes[entry.first].postings;
+    return std::any_of(words.begin(), words.end(), [&](const Posting& word) {
+      return word.packedTones == entry.second.packedTones && index->decodePosting(word, lexicon, reading, value, raw);
+    });
+  });
+  for (const auto& [node, posting] : simplified) buildNodes[node].postings.push_back(posting);
 
   // 3. Overlay emoji by reading (score -10.0, kFlagEmoji).
   for (const auto& entry : lexicon.emojiEntries_) {
