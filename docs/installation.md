@@ -21,6 +21,21 @@ scoop bucket add koukeneko https://github.com/KoukeNeko/scoop-bucket
 scoop install koukeneko/project-key
 ```
 
+安裝時需要管理員權限。完成後按 `Win`＋`空白鍵` 切換到 Project Key。
+
+#### Windows 安全性警告
+
+Windows 安裝檔目前沒有數位簽章，下載或執行時可能出現警告。請只從本專案的[發行頁](https://github.com/KoukeNeko/Project-Key/releases/latest)下載，並先核對檔案：
+
+```powershell
+Get-FileHash "$HOME\Downloads\ProjectKey-*-setup*.exe" | Format-List Path, Hash
+```
+
+找到你準備執行的檔案，將它的 `Hash` 與發行頁「Files · 檔案」表格的 SHA-256 比對，英文大小寫不影響結果。資料夾裡有多個安裝檔時會全部列出，請確認核對與執行的是同一個。兩者不同時，請勿執行，刪除檔案並重新下載。
+
+- **SmartScreen（Windows 已保護您的電腦）**　核對無誤後，按「其他資訊」，再按「仍要執行」。按鈕文字可能因 Windows 版本略有不同；公司或學校管理的電腦可能不提供這個選項。
+- **智慧型應用程式控制（Smart App Control，Windows 11）**　此功能可能直接封鎖未簽章的程式，而且[無法為單一程式設定例外](https://support.microsoft.com/zh-tw/windows/smart-app-control-faq-285ea03d-fa88-4d56-882e-6698afdb7003)。改用 Scoop 安裝也可能遭到封鎖。不建議為了安裝 Project Key 關閉這項保護。
+
 ### Linux（Fcitx5）
 
 ```sh
