@@ -18,6 +18,7 @@
 #include "controller/CommitReview.h"
 #include "controller/DictationController.h"
 #include "controller/Environment.h"
+#include "controller/GameMode.h"
 #include "controller/PhraseLookup.h"
 #include "engines/Composer.h"
 #include "engines/zhuyin/ZhuyinComposer.h"
@@ -43,8 +44,8 @@ class Controller {
   // (used by macOS's CGEventTap to avoid IPC on unrelated Tabs).
   bool willHandleTab(bool shift) const;
   // Shift pressed or released: a press and release with no key in between switches 中/英, when it is
-  // the side Setting::kShiftSide allows.
-  void handleShift(bool down, ShiftKey key = ShiftKey::kEither);
+  // the side Setting::kShiftSide allows. In a game, right Shift opens and closes the chat instead (GameMode).
+  void handleShift(bool down, ShiftKey key = ShiftKey::kEither, GameMode::Clock::time_point now = GameMode::Clock::now());
   // Caps Lock pressed: switches 中/英 when Setting::kCapsLockToggle is on, or updates the A/a case indicator when off.
   void setCapsLock(bool on) { env_.capsLock = on; }
   void handleCapsLock(std::optional<bool> on = std::nullopt);
@@ -105,11 +106,20 @@ class Controller {
   // App-aware decoding profile (chat apps vs formal writing).
   void setProfile(Composer::Profile profile);
   Composer::Profile profile() const { return profile_; }
-  // The app this controller's fields are in (bundle ID, program name), for Setting::kModePerApp.
-  void setApp(std::string app) { app_ = std::move(app); }
+  // The app this controller's fields are in (bundle ID, program name), for Setting::kModePerApp and GameMode, and
+  // whether the platform takes it for a game, whose keys are left alone from here on, before any field takes focus.
+  void setApp(std::string app, bool game = false) {
+    app_ = std::move(app);
+    game_.setApp(app_, game);
+    game_.refresh(*env_.settings, /*managesKeyboard=*/false);
+  }
+  GameState gameState() const { return game_.state(); }
+  // The input menu's 遊戲模式: on or off in this app.
+  void toggleGameMode();
   // A field took focus: the optional badge shows the current mode without switching it; with Setting::kModePerApp,
   // that is the mode this app left, or 中 and half-width in an app not typed in before.
-  void showMode();
+  // managesKeyboard: GameMode::refresh.
+  void showMode(bool managesKeyboard = false);
   // The app ended the composition itself: forget it without committing.
   void reset();
   // Deferred reranking (Composer::setDeferredRerank), for a front end that can change the composition
@@ -253,6 +263,9 @@ class Controller {
   int japanese_ = 0;  // Setting::kJapanese's value while composer_ is 日's (Environment::japanese alone); 0 otherwise
   bool convertEnglishRun();
   void switchMode(bool english);
+  void startChat(bool byKey, GameMode::Clock::time_point now);
+  void endChat(bool wrongKey);
+  void restoreModeBeforeChat();
   void showModeBadge();  // unless Setting::kShowModeBadge is off
   // Types what was said while a composition was being typed, once it is no longer.
   void flushDictation();
@@ -433,6 +446,7 @@ class Controller {
   Composer::Profile profile_ = Composer::Profile::kDefault;
   bool deferRerank_ = false;
   std::string app_;
+  GameMode game_;
   SimplifiedClient output_;
   Client& client_;  // output_
   DictationController dictation_;
@@ -463,6 +477,7 @@ class Controller {
   bool expanded_ = false;  // several rows shown; collapsed shows only the selection's row
   int firstRow_ = 0;       // first grid row on screen
   bool shiftAlone_ = false;
+  GameMode::Clock::time_point shiftDown_;
   bool cursorMoved_ = false;  // arrows moved the cursor since the last typed key
   bool typed_ = false;        // this key typed or deleted at the cursor
   std::optional<size_t> rowSegment_;  // the segment whose words the row shown while typing offers

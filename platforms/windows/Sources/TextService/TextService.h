@@ -92,6 +92,7 @@ class TextService : public ITfTextInputProcessorEx,
   // The language bar's menu.
   void toggleSimplified();
   void toggleFullWidth();
+  void toggleGame();
   void toggleKeyboard();
   bool englishMode() const { return englishMode_; }
   // On the secure desktop (UAC, sign-in): the engine runs in this process and nothing else is started.
@@ -156,6 +157,8 @@ class TextService : public ITfTextInputProcessorEx,
   static constexpr UINT_PTR kDictationTimer = 2;
   void updateLangBar();
   void syncCapsLock(bool leaving);
+  void leaveField();
+  void noticeManagedKeyboard(bool documentDisabled);
   // GUID_COMPARTMENT_KEYBOARD_OPENCLOSE of this thread, which the system's Ctrl+Space and apps
   // (ImmSetOpenStatus) change: open is 中 or 日, closed is 英. syncOpen sets it to the mode, openChanged takes its mode.
   std::optional<bool> isOpen();
@@ -237,6 +240,8 @@ class TextService : public ITfTextInputProcessorEx,
   bool fullWidth_ = false;
   bool simplified_ = false;
   bool simplifiedOffered_ = true;  // Reply::simplifiedOffered
+  GameState game_ = GameState::kNotOffered;  // Reply::game
+  HWND managedWindow_ = nullptr;  // the window the app has itself taken the input method away from, as games do between chats
   bool capsLockSwitch_ = false;    // Reply::capsLockSwitch
   bool capsLockPressed_ = false;   // the reply is to a Caps Lock press, which set the lock itself
   int capsLockEchoes_ = 0;         // Caps Lock presses syncCapsLock sent that have yet to come back

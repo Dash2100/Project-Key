@@ -133,6 +133,12 @@ struct Environment {
     bool traditional;
   };
   std::string modeApp;
+  // What a game's chat (GameMode) goes back to once it ends or another app's field takes the focus, whichever is first.
+  struct ChatMode {
+    InputMode language;
+    bool fullWidth;
+  };
+  std::optional<ChatMode> beforeChat;
   std::optional<bool> appTraditional;  // override the global script without writing settings on focus
   std::unordered_map<std::string, AppMode> appModes;
   // Traditional characters to Simplified ones, for Setting::kSimplified; null when the table is missing.
@@ -323,6 +329,7 @@ class SimplifiedClient final : public Client {
   void beep() override { app_.beep(); }
   std::string textBeforeCaret() override { return app_.textBeforeCaret(); }
   bool knowsTextBeforeCaret() const override { return app_.knowsTextBeforeCaret(); }
+  bool pointerHidden() const override { return app_.pointerHidden(); }
   void showHint(const PanelContent& content) override { app_.showHint(convert(content)); }
   void hideHint() override { app_.hideHint(); }
   void showDictation(const DictationView& view) override { app_.showDictation(view); }

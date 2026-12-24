@@ -90,6 +90,8 @@ class Client {
   virtual bool knowsTextBeforeCaret() const { return true; }
   // Text is selected in the document, which an edit before the caret would take with it.
   virtual bool hasSelection() const { return false; }
+  // Whether the app keeps the mouse pointer out of sight, as games played with the mouse do until a screen opens (GameMode).
+  virtual bool pointerHidden() const { return false; }
   // The Tab hint in a window of its own beside the candidate window, on platforms that set
   // Environment::hintWindow; elsewhere the hint takes the panel's proof row.
   virtual void showHint(const PanelContent&) {}

@@ -67,6 +67,9 @@
         <NavigationViewItem x:Name="Localized7" Content="快捷鍵" Tag="ModePage">
           <NavigationViewItem.Icon><FontIcon Glyph="&#xE8C1;" /></NavigationViewItem.Icon>
         </NavigationViewItem>
+        <NavigationViewItem x:Name="GamesItem" Content="遊戲模式（Beta）" Tag="GamesPage">
+          <NavigationViewItem.Icon><FontIcon Glyph="&#xE7FC;" /></NavigationViewItem.Icon>
+        </NavigationViewItem>
         <NavigationViewItem Content="語音輸入" Tag="VoicePage" x:Name="VoiceItem" Visibility="Collapsed">
           <NavigationViewItem.Icon><FontIcon Glyph="&#xE720;" /></NavigationViewItem.Icon>
         </NavigationViewItem>
@@ -108,6 +111,17 @@
           <tk:SettingsCard x:Name="Localized29" Header="主體紀元" Description="今天、今年等日期也列出北韓紀年，如 主體115年">
             <ToggleSwitch x:Name="Juche" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
+        </StackPanel>
+        <StackPanel x:Name="GamesPage" Spacing="4" Visibility="Collapsed">
+          <tk:SettingsCard x:Name="GameModeCard" Header="遊戲模式（Beta）" Description="在遊戲中停用輸入法，僅於聊天時恢復。此功能仍在 Beta 測試階段，部分遊戲可能偵測有誤。">
+            <ToggleSwitch x:Name="GameMode" OffContent="關閉" OnContent="開啟" />
+          </tk:SettingsCard>
+          <TextBlock x:Name="ChatHint" Margin="0,8,0,0" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" Text="按下遊戲的聊天鍵後開始輸入，按 Enter 傳送或按 Esc 取消後結束。單按右 Shift 也可開始或結束輸入。" />
+          <Grid Margin="0,18,0,2">
+            <TextBlock x:Name="GamesHeading" VerticalAlignment="Center" Style="{StaticResource BodyStrongTextBlockStyle}" Text="遊戲" />
+            <Button x:Name="AddGame" HorizontalAlignment="Right" Content="加入遊戲…" Click="OnAddGame" />
+          </Grid>
+          <TextBlock x:Name="NoGames" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="執行過的遊戲會自動列於此處。若遊戲未自動列出，請按「加入遊戲…」並選擇其執行檔。" />
         </StackPanel>
         <StackPanel x:Name="InputsPage" Spacing="4">
           <TextBlock x:Name="Localized33" Margin="0,0,0,2" Style="{StaticResource BodyStrongTextBlockStyle}" Text="中文鍵盤" />

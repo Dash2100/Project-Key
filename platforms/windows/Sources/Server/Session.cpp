@@ -97,19 +97,21 @@ void Session::handle(Protocol::Message& message) {
     case Protocol::Request::kToggleMode: controller_->toggleMode(); break;
     case Protocol::Request::kOpen: controller_->setOpen(message.down); break;
     case Protocol::Request::kToggleSimplified:
-      // The shortcut or 簡體中文 is off: the app's Ctrl+Shift+F.
-      if (message.down && !(SwitchesScript(settings_) && settings_.flag(Setting::kSimplifiedToggle))) break;
+      // The shortcut or 簡體中文 is off, or this is a game: the app's Ctrl+Shift+F.
+      if (message.down && (controller_->gameState() == GameState::kSuspended ||
+                           !(SwitchesScript(settings_) && settings_.flag(Setting::kSimplifiedToggle)))) break;
       controller_->toggleSimplified();
       recorder_.reply.handled = true;
       break;
     case Protocol::Request::kToggleFullWidth: controller_->toggleFullWidth(); break;
+    case Protocol::Request::kToggleGame: controller_->toggleGameMode(); break;
     case Protocol::Request::kToggleKeyboard: Panels::ToggleKeyboard(settings_.get(Setting::kKeyboardLayout) >= 5); break;
     case Protocol::Request::kClickCandidate: controller_->clickCandidate(message.row, message.index); break;
     case Protocol::Request::kToggleGrid: controller_->toggleGrid(); break;
     case Protocol::Request::kScrollCandidates: controller_->scrollCandidates(message.row); break;
     case Protocol::Request::kShowMode:
       controller_->setCapsLock(message.key.capsLock);
-      controller_->showMode();
+      controller_->showMode(message.down);
       break;
     case Protocol::Request::kPlace: place(message.place); break;
     case Protocol::Request::kHideWindows:
@@ -174,6 +176,11 @@ void Session::fillState(Protocol::Request type) {
   recorder_.reply.capsLockSwitch = SwitchesMode(settings_, Setting::kCapsLockToggle);
   recorder_.reply.refine = type == Protocol::Request::kRefine ? awaitingRefine_ : controller_->canRefine();
   recorder_.reply.japanese = JapaneseModeActive(environment_);
+  recorder_.reply.game = controller_->gameState();
+  if (recorder_.reply.game == GameState::kSuspended) {  // as an English keyboard, to an older text service too
+    recorder_.reply.englishMode = true;
+    recorder_.reply.japanese = false;
+  }
   fillHostState(recorder_.reply);
 }
 

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "common/Client.h"
+#include "common/GameApps.h"
 #include "common/Settings.h"
 
 namespace ProjectKey::Protocol {
@@ -40,7 +41,9 @@ enum class Request : uint8_t {
   kReloadModels = 11, // from the settings app, after it downloaded newer models
   kClickCandidate = 12,  // row, index
   kToggleGrid = 13,      // a click on the chevron
-  kShowMode = 14,        // a field took focus: show the current mode
+  // a field took focus: show the current mode; down: the app has itself taken the input method away between its
+  // fields (Controller::showMode)
+  kShowMode = 14,
   // The advanced model (core/engine/AdvancedModel.h), which takes a few hundred milliseconds: once the
   // typing pauses the server starts it and answers at once, handled when it has started; then each
   // kRanked brings its choice once it has one, and is handled while it is still choosing. A server
@@ -73,6 +76,7 @@ enum class Request : uint8_t {
   kReview = 26, kFinishReview = 27,
   kOpen = 28,  // the system opened (down) or closed the input method: Controller::setOpen
   kReloadSpeech = 29,  // from the settings app: dictation, its model or its downloads changed, and the other models did not
+  kToggleGame = 30,    // the language bar's menu: 遊戲模式 on or off in this app (Controller::toggleGameMode)
 };
 
 // Where the windows go (Request::kPlace), in physical screen pixels.
@@ -297,7 +301,7 @@ inline ShiftKey ShiftSide(const KeyEvent& key) {
 struct Message {
   Request type = Request::kState;
   KeyEvent key;         // kKeyDown
-  bool down = false;    // kShift, kDictationKey, kToggleSimplified, kOpen
+  bool down = false;    // kShift, kDictationKey, kToggleSimplified, kOpen, kShowMode
   std::string context;  // kKeyDown: text before the caret, for Tab in 英 and for a composition the key may start in 中
   int row = 0, index = 0;  // kClickCandidate; row: kScrollCandidates
   Place place;             // kPlace
@@ -404,6 +408,8 @@ struct Reply {
   bool japanese = false;        // 日 mode (JapaneseModeActive), so the button shows あ; last, likewise
   std::vector<Operation> operations;
   std::string reviewText, replacement;
+  // 遊戲模式 in this app; last, absent from older servers. Suspended, the reply says 英 whatever the mode is.
+  GameState game = GameState::kNotOffered;
 };
 
 // In `version`, the one the text service wrote its message in, or kVersion if newer.
@@ -450,10 +456,9 @@ inline std::string WriteReply(const Reply& reply, uint32_t version = kVersion) {
   w.boolean(reply.refine);
   w.boolean(reply.japanese);
   w.boolean(reply.widthOffered);
-  if (!reply.reviewText.empty() || !reply.replacement.empty()) {
-    w.str(reply.reviewText);
-    w.str(reply.replacement);
-  }
+  w.str(reply.reviewText);
+  w.str(reply.replacement);
+  w.u8(static_cast<uint8_t>(reply.game));
   return w.bytes();
 }
 
@@ -502,6 +507,7 @@ inline bool ReadReply(const std::string& bytes, Reply& reply) {
   if (r.more()) reply.japanese = r.boolean();
   if (r.more()) reply.widthOffered = r.boolean();
   if (r.more()) { reply.reviewText = r.str(); reply.replacement = r.str(); }
+  if (r.more()) reply.game = static_cast<GameState>(std::min<uint8_t>(r.u8(), static_cast<uint8_t>(GameState::kChatting)));
   for (Operation& o : reply.operations) o.panel.columns = reply.columns;
   return r.ok();
 }

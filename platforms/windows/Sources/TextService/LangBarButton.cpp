@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <d2d1.h>
 #include <olectl.h>
+#include <optional>
 #include <string>
 #include <vector>
 #include <dwrite.h>
@@ -34,8 +35,9 @@ bool LightTaskbar() {
 }
 
 // The label (繁, 簡 or A) drawn with difference blending over a pixel-snapped square whose fill
-// covers the left half (半形) or the whole interior (全形), sized for the taskbar's DPI.
-HICON MakeIcon(const wchar_t* label, bool fullWidth) {
+// covers the left half (半形) or the whole interior (全形), sized for the taskbar's DPI. Without
+// a width, nothing is filled.
+HICON MakeIcon(const wchar_t* label, std::optional<bool> fullWidth) {
   HWND taskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
   UINT dpi = taskbar ? GetDpiForWindow(taskbar) : 0;
   int side = dpi ? GetSystemMetricsForDpi(SM_CXSMICON, dpi) : GetSystemMetrics(SM_CXSMICON);
@@ -80,7 +82,7 @@ HICON MakeIcon(const wchar_t* label, bool fullWidth) {
       for (int x = 0; x < side; x++) {
         uint8_t fg = static_cast<uint8_t>(pixels[y * side + x] >> 24);
         bool onBorder = x < stroke || x >= side - stroke || y < stroke || y >= side - stroke;
-        bool inFill = fullWidth || x < split;
+        bool inFill = fullWidth && (*fullWidth || x < split);
         uint8_t bg = (inFill || onBorder) ? 255 : 0;
         uint8_t a = bg > fg ? static_cast<uint8_t>(bg - fg) : static_cast<uint8_t>(fg - bg);
         uint8_t c = light ? 0 : a;
@@ -150,6 +152,10 @@ STDMETHODIMP LangBarButton::GetStatus(DWORD* status) {
 STDMETHODIMP LangBarButton::GetTooltipString(BSTR* tooltip) {
   const int language = InterfaceLanguageIndex();
   auto tr = [language](const char* source) { return Widen(Interface::Translate(source, language)); };
+  if (game_ == GameState::kSuspended) {
+    *tooltip = SysAllocString(tr("遊戲模式（Beta）").c_str());
+    return *tooltip ? S_OK : E_OUTOFMEMORY;
+  }
   auto mode = tr(englishMode_ ? "英文" : japanese_ ? "日文" : simplified_ ? "簡體中文" : "繁體中文");
   *tooltip = SysAllocString((mode + L" · " + tr(fullWidth_ ? "全形" : "半形") + L" · " + tr("按 Shift 切換")).c_str());
   return *tooltip ? S_OK : E_OUTOFMEMORY;
@@ -157,7 +163,7 @@ STDMETHODIMP LangBarButton::GetTooltipString(BSTR* tooltip) {
 
 // Without what opens the settings window on the secure desktop, where none is started.
 std::vector<MenuItem> LangBarButton::menuItems() const {
-  std::vector<MenuItem> items = InputMenu(simplifiedOffered_, simplified_, fullWidth_, release_, widthOffered_, true, FindWindowW(L"ProjectKey.Keyboard", nullptr) != nullptr);
+  std::vector<MenuItem> items = InputMenu(simplifiedOffered_, simplified_, fullWidth_, release_, widthOffered_, true, FindWindowW(L"ProjectKey.Keyboard", nullptr) != nullptr, game_);
   if (service_ && service_->secure()) {
     std::erase_if(items, [](const MenuItem& item) {
       return item.command == MenuCommand::kSettings || item.command == MenuCommand::kEditPhrases ||
@@ -222,6 +228,9 @@ STDMETHODIMP LangBarButton::OnMenuSelect(UINT id) {
     case MenuCommand::kFullWidth:
       if (service_) service_->toggleFullWidth();
       break;
+    case MenuCommand::kGameMode:
+      if (service_) service_->toggleGame();
+      break;
     case MenuCommand::kOnScreenKeyboard:
       if (service_) service_->toggleKeyboard();
       break;
@@ -232,12 +241,12 @@ STDMETHODIMP LangBarButton::OnMenuSelect(UINT id) {
 }
 
 STDMETHODIMP LangBarButton::GetIcon(HICON* icon) {
-  *icon = MakeIcon(englishMode_ ? L"A" : japanese_ ? L"あ" : simplified_ ? L"簡" : L"繁", fullWidth_);
+  *icon = game_ == GameState::kSuspended ? MakeIcon(L"X", std::nullopt) : MakeIcon(englishMode_ ? L"A" : japanese_ ? L"あ" : simplified_ ? L"簡" : L"繁", fullWidth_);
   return *icon ? S_OK : E_FAIL;
 }
 
 STDMETHODIMP LangBarButton::GetText(BSTR* text) {
-  *text = SysAllocString(englishMode_ ? L"英" : japanese_ ? L"日" : L"中");
+  *text = SysAllocString(game_ == GameState::kSuspended ? L"X" : englishMode_ ? L"英" : japanese_ ? L"日" : L"中");
   return *text ? S_OK : E_OUTOFMEMORY;
 }
 
@@ -259,7 +268,7 @@ STDMETHODIMP LangBarButton::UnadviseSink(DWORD cookie) {
   return S_OK;
 }
 
-void LangBarButton::update(bool englishMode, bool japanese, bool fullWidth, bool simplified, bool simplifiedOffered, bool widthOffered, const std::string& release) {
+void LangBarButton::update(bool englishMode, bool japanese, bool fullWidth, bool simplified, bool simplifiedOffered, bool widthOffered, const std::string& release, GameState game) {
   englishMode_ = englishMode;
   japanese_ = japanese;
   fullWidth_ = fullWidth;
@@ -267,6 +276,7 @@ void LangBarButton::update(bool englishMode, bool japanese, bool fullWidth, bool
   simplifiedOffered_ = simplifiedOffered;
   widthOffered_ = widthOffered;
   release_ = release;
+  game_ = game;
   if (sink_) sink_->OnUpdate(TF_LBI_ICON | TF_LBI_TEXT | TF_LBI_TOOLTIP);
 }
 

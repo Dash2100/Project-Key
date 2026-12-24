@@ -1667,6 +1667,7 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
     case ProjectKey::MenuCommand::kSettings: return @selector(showSettings:);
     case ProjectKey::MenuCommand::kEditPhrases: return @selector(editUserPhrases:);
     case ProjectKey::MenuCommand::kEditExcluded: return @selector(editExcludedPhrases:);
+    case ProjectKey::MenuCommand::kGameMode:  // not offered here yet
     case ProjectKey::MenuCommand::kSeparator: return nil;
   }
   return nil;

@@ -4,8 +4,11 @@
 #undef NDEBUG
 #include <cassert>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 
 #include "Common/DictationKey.h"
+#include "Common/Games.h"
 #include "Common/Protocol.h"
 #include "Common/ReviewRange.h"
 
@@ -60,8 +63,16 @@ int main() {
     auto packet = Protocol::WriteReply(review);
     assert(Protocol::ReadReply(packet, read));
     assert(read.reviewText == review.reviewText && read.replacement == review.replacement);
+    packet.pop_back();  // a server from before 遊戲模式
+    read = {};
+    assert(Protocol::ReadReply(packet, read) && read.replacement == review.replacement && read.game == GameState::kNotOffered);
     packet.pop_back();
     assert(!Protocol::ReadReply(packet, read));
+    // In its place without a review too.
+    Protocol::Reply playing;
+    playing.game = GameState::kSuspended;
+    read = {};
+    assert(Protocol::ReadReply(Protocol::WriteReply(playing), read) && read.game == GameState::kSuspended && read.reviewText.empty());
   }
   Protocol::Reply reply;
   reply.handled = true;
@@ -96,6 +107,7 @@ int main() {
   hint.panel.keyHint = "Tab";
   reply.operations = {{Protocol::Op::kInsertText, "ㄅ"}, compose, show, hint, {Protocol::Op::kHideHint}};
   std::string bytes = Protocol::WriteReply(reply);
+  bytes.resize(bytes.size() - 9);  // as a server from before 遊戲模式: the review's two empty texts and the game's state
   Protocol::Reply read;
   assert(Protocol::ReadReply(bytes, read) && read.handled && read.englishMode && read.appearance == 2);
   assert(read.operations.size() == 5 && read.operations[0].text == "ㄅ");
@@ -155,7 +167,7 @@ int main() {
   // A text service of version 4 reads operations without lengths, and refuses any other version; one of
   // version 5 on refuses a server that draws nothing for it, from before 5.
   std::string old = Protocol::WriteReply(reply, 4);
-  assert(old.size() + 4 * reply.operations.size() == bytes.size() + 3 && old[0] == 4);
+  assert(old.size() + 4 * reply.operations.size() == bytes.size() + 3 + 9 && old[0] == 4);
   assert(!Protocol::ReadReply(old, read));
   // A newer server: its version, and an operation this one does not know, skipped by its length.
   Protocol::Reply newer = reply;
@@ -371,6 +383,25 @@ int main() {
   Protocol::Message emojiDecoded;
   assert(Protocol::ReadMessage(Protocol::WriteMessage(emojiMsg), emojiDecoded));
   assert(emojiDecoded.key.emojiList);
+
+  // Installed games: Steam's, the Xbox app's, and Epic's by its manifests, which list Unreal Engine as well.
+  const std::filesystem::path manifests = std::filesystem::temp_directory_path() / "ProjectKeyProtocolTest";
+  std::filesystem::remove_all(manifests);
+  assert(EpicGames(manifests).empty());
+  std::filesystem::create_directories(manifests);
+  std::ofstream(manifests / "game.item", std::ios::binary) << R"({
+  "InstallLocation": "D:\\Epic Games/遊戲",
+  "AppCategories": [ "public", "games" ] })";
+  std::ofstream(manifests / "engine.item", std::ios::binary) << R"({ "AppCategories": ["engines/ue5", "engines"], "InstallLocation": "C:\\UE_5" })";
+  std::ofstream(manifests / "none.item", std::ios::binary) << R"({ "AppCategories": [], "InstallLocation": "C:\\Other" })";
+  std::ofstream(manifests / "cut.item", std::ios::binary) << R"({ "AppCategories": ["games"], "InstallLocation": )";
+  const std::vector<std::wstring> epic = EpicGames(manifests);
+  assert(epic == std::vector<std::wstring>{L"D:\\Epic Games\\遊戲"});
+  assert(InstalledAsGame(L"d:\\epic games\\遊戲\\Bin\\Game.exe", epic) && !InstalledAsGame(L"D:\\Epic Games\\遊戲盒\\Other.exe", epic));
+  assert(!InstalledAsGame(L"C:\\UE_5\\Engine\\UnrealEditor.exe", epic) && !InstalledAsGame(L"", epic));
+  assert(InstalledAsGame(L"E:\\SteamLibrary\\SteamApps\\common\\A\\a.exe", {}) && !InstalledAsGame(L"C:\\Program Files (x86)\\Steam\\steam.exe", {}));
+  assert(!InstalledAsGame(L"D:\\steamapps-backup\\common\\a.exe", {}) && InstalledAsGame(L"C:\\XboxGames\\A\\Content\\a.exe", {}));
+  std::filesystem::remove_all(manifests);
 
   std::printf("ProtocolTest passed\n");
   return 0;

@@ -332,6 +332,7 @@ class ConfigSettings : public Settings {
       case Setting::kHalfWidthMarks: return *config_.halfWidthMarks;
       case Setting::kBackslashKey: return *config_.backslashKey;
       case Setting::kModePerApp: return *config_.modePerApp;
+      case Setting::kGameMode: break;  // not offered here yet
       case Setting::kShowModeOnFocus: return *config_.showModeOnFocus;
       case Setting::kShowWidthFill: return *config_.showWidthFill;
       case Setting::kShowModeBadge: return *config_.showModeBadge;
@@ -1691,6 +1692,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
         }
         syncMenu(ic);
         return;
+      case MenuCommand::kGameMode:  // not offered here yet
       case MenuCommand::kSeparator:
         return;
     }
