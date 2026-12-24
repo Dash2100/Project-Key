@@ -42,7 +42,7 @@ inline std::vector<MenuItem> InputMenu(bool simplifiedOffered, bool simplified, 
   std::vector<MenuItem> items;
   if (simplifiedOffered) items.push_back({MenuCommand::kSimplified, "簡體中文", true, simplified});
   if (widthOffered) items.push_back({MenuCommand::kFullWidth, "全形", true, fullWidth});
-  if (game != GameState::kNotOffered) items.push_back({MenuCommand::kGameMode, "遊戲模式（Beta）", true, game != GameState::kOff});
+  if (game != GameState::kNotOffered) items.push_back({MenuCommand::kGameMode, "遊戲模式（Alpha）", true, game != GameState::kOff});
   if (keyboardOffered && kOnScreenKeyboardInMenu) items.push_back({MenuCommand::kOnScreenKeyboard, "螢幕鍵盤", true, keyboardVisible});
   if (!items.empty()) items.push_back({MenuCommand::kSeparator, ""});
   if (!release.empty()) items.push_back({MenuCommand::kUpdate, "更新到 " + release});

@@ -78,7 +78,7 @@ void Controller::showMode(bool managesKeyboard) {
   recentText_.clear();     // and what was typed in the last one is not before its caret
   if (!ChineseOn(*env_.settings)) loadJapanese(/*pairs=*/true);  // 日 alone: what is typed from the start
   if (game_.suspended()) {
-    if (game_.firstTime(*env_.settings)) client_.showIndicator("遊戲模式（Beta）：聊天時請按右 Shift");
+    if (game_.firstTime(*env_.settings)) client_.showIndicator("遊戲模式（Alpha）：聊天時請按右 Shift");
     return;
   }
   if (env_.settings->flag(Setting::kShowModeOnFocus)) showModeBadge();

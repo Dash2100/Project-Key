@@ -67,7 +67,7 @@
         <NavigationViewItem x:Name="Localized7" Content="快捷鍵" Tag="ModePage">
           <NavigationViewItem.Icon><FontIcon Glyph="&#xE8C1;" /></NavigationViewItem.Icon>
         </NavigationViewItem>
-        <NavigationViewItem x:Name="GamesItem" Content="遊戲模式（Beta）" Tag="GamesPage">
+        <NavigationViewItem x:Name="GamesItem" Content="遊戲模式（Alpha）" Tag="GamesPage">
           <NavigationViewItem.Icon><FontIcon Glyph="&#xE7FC;" /></NavigationViewItem.Icon>
         </NavigationViewItem>
         <NavigationViewItem Content="語音輸入" Tag="VoicePage" x:Name="VoiceItem" Visibility="Collapsed">
@@ -113,7 +113,7 @@
           </tk:SettingsCard>
         </StackPanel>
         <StackPanel x:Name="GamesPage" Spacing="4" Visibility="Collapsed">
-          <tk:SettingsCard x:Name="GameModeCard" Header="遊戲模式（Beta）" Description="在遊戲中停用輸入法，僅於聊天時恢復。此功能仍在 Beta 測試階段，部分遊戲可能偵測有誤。">
+          <tk:SettingsCard x:Name="GameModeCard" Header="遊戲模式（Alpha）" Description="在遊戲中停用輸入法，僅於聊天時恢復。此功能仍在 Alpha 測試階段，部分遊戲可能偵測有誤。">
             <ToggleSwitch x:Name="GameMode" OffContent="關閉" OnContent="開啟" />
           </tk:SettingsCard>
           <TextBlock x:Name="ChatHint" Margin="0,8,0,0" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" Text="按下遊戲的聊天鍵後開始輸入，按 Enter 傳送或按 Esc 取消後結束。單按右 Shift 也可開始或結束輸入。" />

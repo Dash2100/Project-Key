@@ -103,7 +103,7 @@ flowchart TD
 
 ## 按鍵分派順序
 
-`handleKey` 是外層：結束上一次的送出後重選、累計打字統計、結束 Shift 連按的輪替，並設定這個鍵可以等待重排的期限，然後呼叫 `handleKeyEvent`。[遊戲模式](input-methods.md#遊戲模式-beta)停用輸入法時，`handleKey` 只看該鍵是否為聊天鍵，隨即放行。`handleKeyEvent` 把較長的步驟交給 `settleBeforeKey`、`prepareComposer`、`normalizeKey` 與 `typeEnglish`，並依固定順序檢查，前面的條件成立就不再往下。
+`handleKey` 是外層：結束上一次的送出後重選、累計打字統計、結束 Shift 連按的輪替，並設定這個鍵可以等待重排的期限，然後呼叫 `handleKeyEvent`。[遊戲模式](input-methods.md#遊戲模式-alpha)停用輸入法時，`handleKey` 只看該鍵是否為聊天鍵，隨即放行。`handleKeyEvent` 把較長的步驟交給 `settleBeforeKey`、`prepareComposer`、`normalizeKey` 與 `typeEnglish`，並依固定順序檢查，前面的條件成立就不再往下。
 
 1. 沒有詞庫時直接回傳未處理，按鍵交給應用程式。
 2. 詞庫查詢列（`Ctrl+Shift+;`）開啟時由它接手。
