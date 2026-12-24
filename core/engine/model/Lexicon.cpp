@@ -888,6 +888,13 @@ std::vector<Formosa::Gramambular2::LanguageModel::Unigram> Lexicon::getUnigrams(
     std::unordered_set<std::string> inserted;
     unigrams = filterAndTransformUnigrams(unigrams, {}, inserted);
   }
+  if (!japanese_) {
+    auto hidden = [&](const Unigram& unigram) {
+      return IsSimplifiedCharacter(unigram.value()) && !isUserPhrase(key, unigram.value());
+    };
+    // hasUnigrams() promises a word: a reading left with none (the rest excluded) keeps them.
+    if (!std::all_of(unigrams.begin(), unigrams.end(), hidden)) std::erase_if(unigrams, hidden);
+  }
   for (Unigram& unigram : unigrams) {
     if (!japanese_ && IsOutsideBig5Character(unigram.value()) && !isUserPhrase(key, unigram.value())) {
       unigram = Unigram(unigram.value(), unigram.score() - kOutsideBig5Penalty, unigram.rawValue());
