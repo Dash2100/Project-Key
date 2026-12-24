@@ -1,6 +1,6 @@
 # 測試與 CI
 
-測試分為共用引擎、平台前端，以及工具與資料三類。每個桌面平台都編譯同一份引擎測試，再加上自己的整合測試。本頁列出各測試的範圍、執行方式，以及 GitHub Actions 的執行內容。
+測試分為共用引擎、平台前端，以及工具與資料三類。每個桌面平台都編譯同一份引擎測試，再加上自己的整合測試。
 
 ## 執行方式
 
@@ -11,7 +11,7 @@
 | Windows | `platforms\windows\build.ps1` | 建置的最後一步就是測試 |
 | iOS | 無 | CI 只確認可以建置 |
 
-`ComposerTest` 與 `ControllerTest` 以 McBopomofo 固定版本的 `data.txt` 執行，不使用訓練後的詞典。更換模型因此不會改變這些測試的預期結果。`.cache` 內有 `japanese.txt` 時才會測試日文模式，否則指令碼會顯示略過訊息，其餘測試照常執行。macOS 與 Linux 由共用的 `link-test-data.sh` 把日文資料連結到測試詞典旁，Windows 則以複製處理。
+`ComposerTest` 與 `ControllerTest` 以 McBopomofo 固定版本的 `data.txt` 執行，不使用訓練後的詞典。所以更換模型不會改變這些測試的預期結果。`.cache` 內有 `japanese.txt` 時才會測試日文模式，否則指令碼會顯示略過訊息，其餘測試照常執行。macOS 與 Linux 由共用的 `link-test-data.sh` 把日文資料連結到測試詞典旁，Windows 則直接複製。
 
 來源：[platforms/macos/test.sh:1-26]() [platforms/linux/test.sh:1-18]() [tools/link-test-data.sh:1-14]() [platforms/windows/build.ps1:322-337]() [.github/workflows/ci.yml:61-66]()
 

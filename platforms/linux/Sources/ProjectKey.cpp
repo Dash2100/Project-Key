@@ -69,6 +69,7 @@ extern char** environ;
 #endif
 #include "controller/Controller.h"
 #include "controller/InPlaceReview.h"
+#include "CommitBatch.h"
 #include "DictationShortcut.h"
 #include "common/CaretTracker.h"
 #include "common/InputMenu.h"
@@ -467,13 +468,15 @@ void SyncCapsLock(const Environment& env, bool leaving) {
 class Session;
 // The session the engine is working for, set around each call into its controller:
 // candidates packed into rows for Project Key's window are measured as the window
-// draws them, for Fcitx5's panel as the text it shows (Span).
+// draws them, for Fcitx5's panel as the text it shows (Span), and commits in one
+// dispatch are coalesced before they reach Wayland text-input-v3 (CommitBatch).
 const Session* gActive = nullptr;
 struct Active {
-  explicit Active(const Session* session) : previous(std::exchange(gActive, session)) {}
-  ~Active() { gActive = previous; }
+  explicit Active(Session* session);
+  ~Active();
   Active(const Active&) = delete;
   Active& operator=(const Active&) = delete;
+  Session* session;
   const Session* previous;
 };
 
@@ -509,12 +512,21 @@ class Session : public fcitx::InputContextProperty, public Client {
     leftCaret_ = ic_.cursorRect();
     waitingBadge_.clear();
   }
+  void beginBatch() { commits_.begin(); }
+  void endBatch() {
+    commits_.end([this] { clearPreedit(); }, [this](const std::string& text) { ic_.commitString(text); });
+  }
+  void flushCommit() {
+    commits_.flush([this] { clearPreedit(); }, [this](const std::string& text) { ic_.commitString(text); });
+  }
   void insertText(const std::string& text) override {
+    if (commits_.enqueue(text)) return;
     clearPreedit();
     if (!text.empty()) ic_.commitString(text);
   }
 
   void setComposition(const Composition& composition) override {
+    flushCommit();
     // Zhuyin typed in 英 becomes the composition in place of what the app shows.
     if (composition.replaceBefore && ic_.capabilityFlags().test(fcitx::CapabilityFlag::SurroundingText)) {
       int characters = charactersBeforeCaret(composition.replaceBefore);
@@ -870,11 +882,20 @@ class Session : public fcitx::InputContextProperty, public Client {
   const Environment& environment_;
   std::string dictationText_;  // in Fcitx5's panel
   std::optional<PanelContent> shown_;  // in Fcitx5's panel, for a hint to join
+  CommitBatch commits_;
 
  public:
   Controller controller;  // after the members it calls back into
   InPlaceReview review{controller, *this, *environment_.settings};
 };
+
+Active::Active(Session* session) : session(session), previous(std::exchange(gActive, session)) {
+  if (session) session->beginBatch();
+}
+Active::~Active() {
+  if (session) session->endBatch();
+  gActive = previous;
+}
 
 // Setting::kCheckForUpdates: GitHub's latest release, fetched by curl on a thread of its own so Fcitx5
 // never waits on the network; a newer one is handed back on Fcitx5's thread.
@@ -1348,6 +1369,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
     if (event.type() != fcitx::EventType::InputContextReset) panel_.hideKeyboard();
     dictationShortcut_.reset();
     Session* session = event.inputContext()->propertyFor(&factory_);
+    Active active(session);
     if (event.type() == fcitx::EventType::InputContextFocusOut || event.type() == fcitx::EventType::InputContextReset) {
       session->controller.reset();
       session->clearPreedit();
@@ -1509,12 +1531,13 @@ class Engine : public fcitx::InputMethodEngineV2 {
     if (tap.hasKeyEvent && session->review.handleKey(tap.keyEvent)) {
       if (controller.refinePending()) controller.refine();
     } else if (tap.hasKeyEvent && tap.keyEvent.key == Key::kBackspace) {
+      session->flushCommit();
       fcitx::Key back(FcitxKey_BackSpace);
       ic->forwardKey(back);
       ic->forwardKey(back, true);
     } else if (!tap.directText.empty()) {
       if (controller.isComposing() || controller.reviewing()) controller.deactivate();
-      ic->commitString(tap.directText);
+      session->insertText(tap.directText);
     }
   }
 

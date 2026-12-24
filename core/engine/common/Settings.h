@@ -136,6 +136,10 @@ inline constexpr const char* kWidthMarks[][3] = {
     {"＊", "*", "星號"}, {"＋", "+", "加號"}, {"＝", "=", "等號"}, {"｜", "|", "直線"}, {"～", "~", "波浪號"},
     {"＿", "_", "底線"},
 };
+// The nth character of a mark, half-width or full: （ and ） have a button each, which switch together.
+inline std::string WidthMarkCharacter(const char* const (&mark)[3], bool half, size_t n) {
+  return half ? std::string(1, mark[1][n]) : std::string(mark[0] + 3 * n, 3);  // full-width ones are 3 bytes of UTF-8
+}
 inline constexpr int kPunctuationMarks = 7;
 inline constexpr int kDefaultHalfWidthMarks = 0x3ff80;  // 符號
 

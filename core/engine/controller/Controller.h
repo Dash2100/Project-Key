@@ -11,6 +11,7 @@
 #include <chrono>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -355,7 +356,7 @@ class Controller {
   void pick(int index, bool moveOn = true);
   void pickFromTypingRow(int index);  // typing goes on
 
-  void commit();
+  void commit(std::string_view suffix = {});
   // 送出整句: the sentence as the proof row has it, guesses for syllables still shown as Zhuyin, as Tab sends it.
   void commitSentence();
   // Commits `text`, the composition as Enter or Tab sends it, with `learning` excluding macro segments.

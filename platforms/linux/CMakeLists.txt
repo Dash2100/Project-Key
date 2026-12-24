@@ -91,6 +91,7 @@ target_include_directories(PoolStressTest PRIVATE "${CORE}")
 target_link_libraries(PoolStressTest engine Threads::Threads)
 
 set(DATA_DIR "${CMAKE_INSTALL_FULL_DATADIR}/fcitx5/projectkey")
+add_executable(CommitBatchTest Sources/CommitBatchTest.cpp)
 add_executable(DictationShortcutTest Sources/DictationShortcutTest.cpp)
 target_link_libraries(DictationShortcutTest PRIVATE Fcitx5::Utils)
 add_executable(RowsTest Settings/RowsTest.cpp)

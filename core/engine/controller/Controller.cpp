@@ -895,10 +895,10 @@ void Controller::commitOverflow() {
   pinnedRow_.reset();
 }
 
-void Controller::commit() {
+void Controller::commit(std::string_view suffix) {
   endLookup();
   if (roman_.preferred && !composer_->isEmpty()) {
-    sendRoman(roman_.offers.front());
+    sendRoman(roman_.offers.front() + std::string(suffix));
     return;
   }
   roman_ = {};
@@ -913,13 +913,15 @@ void Controller::commit() {
     std::string text = hasKanaForm ? std::exchange(kanaForm_, "") : composer_->text();
     std::string sent = composedText(text);
     std::string learning = std::exchange(pendingLearn_, "") + (hasKanaForm ? text : learningText(composer_->segments()));
+    if (!suffix.empty()) sent.append(suffix);
     rememberCommitted(sent);
     composer_->clear();
     learn(learning);
     insertText(sent);
     if (isComposing()) return;
-  } else if (listOpen) {
-    client_.setComposition(Composition{});  // the list was all there was: nothing replaces it
+  } else {
+    if (listOpen) client_.setComposition(Composition{});  // the list was all there was: nothing replaces it
+    if (!suffix.empty()) insertText(std::string(suffix));
   }
   choosing_ = false;
   hidePanel();
