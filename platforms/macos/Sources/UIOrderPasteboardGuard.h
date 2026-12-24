@@ -142,22 +142,29 @@ constexpr int kStartupGuardMaxInstalledNudges = 2;
         suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
   }
 
+  __weak PKUIOrderPasteboardGuard *weakSelf = self;
   for (NSNumber *delayNumber in _config.checkDelays) {
     NSTimeInterval delay = delayNumber.doubleValue;
     if (delay < 0.0 || delay > _config.windowDuration) continue;
     NSTimer *timer = [NSTimer scheduledTimerWithTimeInterval:delay
-                                                      target:self
-                                                    selector:@selector(handleScheduledTimer:)
-                                                    userInfo:nil
-                                                     repeats:NO];
+                                                     repeats:NO
+                                                       block:^(NSTimer *firedTimer) {
+                                                         PKUIOrderPasteboardGuard *strongSelf =
+                                                             weakSelf;
+                                                         if (!strongSelf) return;
+                                                         [strongSelf handleScheduledTimer:firedTimer];
+                                                       }];
     [_scheduledTimers addObject:timer];
   }
 
   _shutdownTimer = [NSTimer scheduledTimerWithTimeInterval:MAX(0.0, _config.windowDuration)
-                                                    target:self
-                                                  selector:@selector(handleShutdownTimer:)
-                                                  userInfo:nil
-                                                   repeats:NO];
+                                                   repeats:NO
+                                                     block:^(NSTimer *firedTimer) {
+                                                       PKUIOrderPasteboardGuard *strongSelf =
+                                                           weakSelf;
+                                                       if (!strongSelf) return;
+                                                       [strongSelf handleShutdownTimer:firedTimer];
+                                                     }];
 }
 
 - (void)stop {
@@ -190,11 +197,15 @@ constexpr int kStartupGuardMaxInstalledNudges = 2;
 
 - (void)scheduleDebouncedCheck {
   [_debounceTimer invalidate];
+  __weak PKUIOrderPasteboardGuard *weakSelf = self;
   _debounceTimer = [NSTimer scheduledTimerWithTimeInterval:MAX(0.0, _config.eventDebounce)
-                                                    target:self
-                                                  selector:@selector(handleDebounceTimer:)
-                                                  userInfo:nil
-                                                   repeats:NO];
+                                                   repeats:NO
+                                                     block:^(NSTimer *firedTimer) {
+                                                       PKUIOrderPasteboardGuard *strongSelf =
+                                                           weakSelf;
+                                                       if (!strongSelf) return;
+                                                       [strongSelf handleDebounceTimer:firedTimer];
+                                                     }];
 }
 
 - (void)handleEnabledNotification:(NSNotification *)note {

@@ -1710,14 +1710,18 @@ int main() {
       writePlist(@[ abcEntry ]);
       int notifyCount = 0;
       auto recordNotify = [&]() { ++notifyCount; };
-      assert(!ProjectKey::RepairUIOrderPasteboardIn(testPBName, bundleID, false, recordNotify));
+      assert(!ProjectKey::RepairUIOrderPasteboardDetailedIn(
+                  testPBName, bundleID, false, nullptr, nullptr, recordNotify)
+                  .invalidated);
       assert(notifyCount == 0);
       bool hasValidArray = false;
       assert(!ProjectKey::UIOrderPasteboardContainsBundleID(testPBName, bundleID, &hasValidArray));
       assert(hasValidArray);
 
       // 2. Poisoned pasteboard (enabled, only ABC): clears pasteboard and notifies.
-      assert(ProjectKey::RepairUIOrderPasteboardIn(testPBName, bundleID, true, recordNotify));
+      assert(ProjectKey::RepairUIOrderPasteboardDetailedIn(
+                 testPBName, bundleID, true, nullptr, nullptr, recordNotify)
+                 .invalidated);
       assert(notifyCount == 1);
       hasValidArray = true;
       assert(!ProjectKey::UIOrderPasteboardContainsBundleID(testPBName, bundleID, &hasValidArray));
@@ -1727,18 +1731,24 @@ int main() {
       assert(PasteboardGetItemCount(testPB, &count) == noErr && count == 0);
 
       // 3. Empty pasteboard + enabled: no pasteboard clear needed, still notifies stale agents.
-      assert(!ProjectKey::RepairUIOrderPasteboardIn(testPBName, bundleID, true, recordNotify));
+      assert(!ProjectKey::RepairUIOrderPasteboardDetailedIn(
+                  testPBName, bundleID, true, nullptr, nullptr, recordNotify)
+                  .invalidated);
       assert(notifyCount == 2);
 
       // 4. Non-array sentinel (0) + enabled: no pasteboard clear needed, still notifies stale agents.
       writePlist(@0);
-      assert(!ProjectKey::RepairUIOrderPasteboardIn(testPBName, bundleID, true, recordNotify));
+      assert(!ProjectKey::RepairUIOrderPasteboardDetailedIn(
+                  testPBName, bundleID, true, nullptr, nullptr, recordNotify)
+                  .invalidated);
       assert(notifyCount == 3);
 
       // 5. Healthy pasteboard (ABC + Project Key) + enabled: keeps pasteboard intact, still notifies
       //    so any agent with a stale in-process UI-order cache reloads.
       writePlist(@[ abcEntry, pkEntry ]);
-      assert(!ProjectKey::RepairUIOrderPasteboardIn(testPBName, bundleID, true, recordNotify));
+      assert(!ProjectKey::RepairUIOrderPasteboardDetailedIn(
+                  testPBName, bundleID, true, nullptr, nullptr, recordNotify)
+                  .invalidated);
       assert(notifyCount == 4);
       hasValidArray = false;
       assert(ProjectKey::UIOrderPasteboardContainsBundleID(testPBName, bundleID, &hasValidArray));
@@ -1987,7 +1997,12 @@ int main() {
                             object:nil
                           userInfo:nil
                 deliverImmediately:YES];
-          pumpRunLoopUntil(0.12, ^BOOL { return NO; });
+          if (i < 2) {
+            int expected = i + 1;
+            pumpRunLoopUntil(1.0, ^BOOL { return guard.installedNudgeCount >= expected; });
+          } else {
+            pumpRunLoopUntil(0.15, ^BOOL { return NO; });
+          }
         }
         assert(guard.repairCount == 0);
         assert(guard.installedNudgeCount == 2);
@@ -2037,6 +2052,38 @@ int main() {
         assert(!ProjectKey::UIOrderPasteboardContainsBundleID(guardPBName, bundleID, &valid));
         assert(valid);
         assert(guard.repairCount == 0 && log.count == 0);
+      }
+
+      // 6. Active guard has no NSTimer retain cycle (deallocates when dropped) and stop cancels
+      //    any in-flight post-installed delayed enabled notification.
+      {
+        __weak PKUIOrderPasteboardGuard *weakGuard = nil;
+        @autoreleasepool {
+          NSMutableArray<NSString *> *log = [NSMutableArray array];
+          PKUIOrderPasteboardGuardConfig *cfg = makeGuardConfig(@"dealloc", ^BOOL { return YES; }, log);
+          cfg.windowDuration = 60.0;
+          cfg.checkDelays = @[ @10.0, @20.0 ];
+          PKUIOrderPasteboardGuard *guard = [[PKUIOrderPasteboardGuard alloc] initWithConfig:cfg];
+          weakGuard = guard;
+          [guard start];
+          assert(guard.active);
+        }
+        assert(weakGuard == nil);
+
+        NSMutableArray<NSString *> *cancelLog = [NSMutableArray array];
+        PKUIOrderPasteboardGuardConfig *cancelCfg =
+            makeGuardConfig(@"cancel-after", ^BOOL { return YES; }, cancelLog);
+        cancelCfg.checkDelays = @[ @0.02 ];
+        cancelCfg.postInstalledDelay = 0.08;
+        PKUIOrderPasteboardGuard *cancelGuard =
+            [[PKUIOrderPasteboardGuard alloc] initWithConfig:cancelCfg];
+        writeGuardPlist(@[ abcEntry ]);
+        [cancelGuard start];
+        pumpRunLoopUntil(1.0, ^BOOL { return cancelLog.count >= 1; });
+        [cancelGuard stop];
+        pumpRunLoopUntil(0.15, ^BOOL { return NO; });
+        assert(cancelGuard.repairCount == 1);
+        assert([cancelLog isEqualToArray:(@[ @"installed" ])]);
       }
 
       PasteboardClear(guardPB);

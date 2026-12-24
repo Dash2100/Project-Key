@@ -233,7 +233,8 @@ int main(int argc, const char *argv[]) {
     // Start microphone and Tab observers at launch so Project Key 設定.app can query or request
     // permissions even before the first IMK typing session initializes SharedEnvironment().
     PKStartInputServices();
-    PKAppDelegate *delegate = [[PKAppDelegate alloc] init];  // NSApp holds its delegate weakly
+    NS_VALID_UNTIL_END_OF_SCOPE PKAppDelegate *delegate =
+        [[PKAppDelegate alloc] init];  // NSApp holds its delegate weakly
     NSApp.delegate = delegate;
     delegate.uiOrderGuard = [[PKUIOrderPasteboardGuard alloc]
         initWithConfig:[PKUIOrderPasteboardGuardConfig defaultConfigForBundleID:bundle.bundleIdentifier]];

@@ -185,7 +185,9 @@ def check_sandboxed_pasteboard_and_notification_access():
     entitlements_path = root / "Resources/ProjectKey.entitlements"
     require(entitlements_path.is_file(), f"Missing entitlements: {entitlements_path}")
     token = secrets.token_hex(6)
-    probe_id = f"org.projectkey.test.sandboxpb.{token}"
+    # Reuse a fixed bundle ID so containermanagerd does not accumulate undeletable random
+    # ~/Library/Containers entries on every test run; token still isolates pasteboard/notification.
+    probe_id = "org.projectkey.test.sandboxpb"
     cache_root = Path(run("getconf", "DARWIN_USER_CACHE_DIR", stdout=subprocess.PIPE).stdout.strip())
     probe_cache = cache_root / probe_id
 
@@ -228,10 +230,10 @@ def check_sandboxed_pasteboard_and_notification_access():
             '      return 12;\n'
             '    }\n'
             '    // 2. Round-trip write/read/clear on an isolated private pasteboard.\n'
-            '    CFStringRef testName = (__bridge CFStringRef)[NSString stringWithFormat:@"org.projectkey.test.sandbox.pb.%@", token];\n'
+            '    NSString *testNameStr = [NSString stringWithFormat:@"org.projectkey.test.sandbox.pb.%@", token];\n'
             '    CFStringRef testFlavor = CFSTR("AppleInputSourcesInUIOrderFlavor");\n'
             '    PasteboardRef testPB = NULL;\n'
-            '    OSStatus pbStatus = PasteboardCreate(testName, &testPB);\n'
+            '    OSStatus pbStatus = PasteboardCreate((__bridge CFStringRef)testNameStr, &testPB);\n'
             '    if (pbStatus != noErr || !testPB) {\n'
             '      fprintf(stderr, "test PasteboardCreate failed: %d\\n", (int)pbStatus);\n'
             '      return 13;\n'

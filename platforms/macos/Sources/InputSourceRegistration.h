@@ -12,10 +12,11 @@
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <unistd.h>
 
+#include <chrono>
 #include <functional>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "IntlDataCache.h"
@@ -27,10 +28,10 @@ constexpr int kKeyboardSettingsSigtermPolls = 10;
 constexpr int kKeyboardSettingsForcePolls = 5;
 constexpr NSTimeInterval kKeyboardSettingsTerminatePollIntervalSec = 0.1;
 constexpr int kGlobalCacheVerifyAttempts = 3;
-constexpr useconds_t kGlobalCacheRetryDelayUsecs = 150000;
-constexpr useconds_t kPostInstalledNotifyDelayUsecs = 50000;
+constexpr int kGlobalCacheRetryDelayMs = 150;
+constexpr int kPostInstalledNotifyDelayMs = 50;
 constexpr int kUIOrderRepairVerifyAttempts = 2;
-constexpr useconds_t kUIOrderRepairVerifyDelayUsecs = 100000;
+constexpr int kUIOrderRepairVerifyDelayMs = 100;
 
 // HIToolbox stores the menu-bar UI order of enabled input sources in an in-memory pasteboard inside
 // /usr/libexec/pboard. During a pkg upgrade, installd's atomic shove briefly removes the old bundle
@@ -90,6 +91,11 @@ inline bool WaitForAppsToTerminate(NSArray<NSRunningApplication *> *apps, int ma
     if (IsRunningAppAlive(app)) return false;
   }
   return true;
+}
+
+inline void SleepMilliseconds(int milliseconds) {
+  if (milliseconds <= 0) return;
+  std::this_thread::sleep_for(std::chrono::milliseconds(milliseconds));
 }
 
 }  // namespace detail
@@ -155,7 +161,8 @@ inline bool RebuildUIOrderPasteboardInProcess() {
 
   CopyUIOrderFn copyUIOrder = reinterpret_cast<CopyUIOrderFn>(symbol);
   CFArrayRef sources = copyUIOrder();
-  if (sources) CFRelease(sources);
+  if (!sources) return false;
+  CFRelease(sources);
   return true;
 }
 
@@ -270,7 +277,7 @@ inline UIOrderRepairReport RepairUIOrderPasteboardDetailedIn(
       os_log_error(RegistrationLog(), "failed to clear poisoned UI-order pasteboard");
     }
   }
-  if ((!report.beforeHasValidArray || !report.beforePresent) && rebuildInProcess) {
+  if ((!report.beforeHasValidArray || report.invalidated) && rebuildInProcess) {
     report.rebuiltInProcess = rebuildInProcess();
   }
   if (notifyInstalled) notifyInstalled();
@@ -281,42 +288,34 @@ inline UIOrderRepairReport RepairUIOrderPasteboardDetailedIn(
   return report;
 }
 
-// Compatibility wrapper that clears a poisoned pasteboard and runs notify without active rebuild.
-inline bool RepairUIOrderPasteboardIn(CFStringRef pasteboardName, NSString *bundleID,
-                                      bool isEnabled, const std::function<void()> &notify) {
-  return RepairUIOrderPasteboardDetailedIn(pasteboardName, bundleID, isEnabled, nullptr, nullptr,
-                                           notify)
-      .invalidated;
-}
-
 inline UIOrderRepairReport RepairUIOrderPasteboardDetailed(NSString *bundleID) {
   bool isEnabled = IsBundleInputSourceEnabled(bundleID);
   auto notifyInstalledThenPause = []() {
     NotifyInstalledInputSourcesChanged();
-    usleep(kPostInstalledNotifyDelayUsecs);
+    detail::SleepMilliseconds(kPostInstalledNotifyDelayMs);
   };
 
-  // Only invoke active in-process rebuild on the first attempt: HIToolbox caches
-  // sInputSourcesInUIOrder until 'isen' is processed on a run loop.
+  // Only invoke active in-process rebuild once: HIToolbox caches sInputSourcesInUIOrder until
+  // 'isen' is processed on a run loop.
   UIOrderRepairReport report = RepairUIOrderPasteboardDetailedIn(
       UIOrderPasteboardName(), bundleID, isEnabled, RebuildUIOrderPasteboardInProcess,
       notifyInstalledThenPause, NotifyEnabledInputSourcesChanged);
 
   for (int attempt = 1; attempt < kUIOrderRepairVerifyAttempts; ++attempt) {
     if (!report.isEnabled || !report.afterHasValidArray || report.afterPresent) break;
-    usleep(kUIOrderRepairVerifyDelayUsecs);
+    detail::SleepMilliseconds(kUIOrderRepairVerifyDelayMs);
+    std::function<bool()> retryRebuild =
+        report.rebuiltInProcess ? std::function<bool()>{} : RebuildUIOrderPasteboardInProcess;
     UIOrderRepairReport retry =
-        RepairUIOrderPasteboardDetailedIn(UIOrderPasteboardName(), bundleID, isEnabled, nullptr,
-                                          notifyInstalledThenPause, NotifyEnabledInputSourcesChanged);
+        RepairUIOrderPasteboardDetailedIn(UIOrderPasteboardName(), bundleID, isEnabled,
+                                          retryRebuild, notifyInstalledThenPause,
+                                          NotifyEnabledInputSourcesChanged);
     report.invalidated = report.invalidated || retry.invalidated;
+    report.rebuiltInProcess = report.rebuiltInProcess || retry.rebuiltInProcess;
     report.afterHasValidArray = retry.afterHasValidArray;
     report.afterPresent = retry.afterPresent;
   }
   return report;
-}
-
-inline bool RepairUIOrderPasteboardIfNeeded(NSString *bundleID) {
-  return RepairUIOrderPasteboardDetailed(bundleID).invalidated;
 }
 
 // Bundle ID, resolved bundle path, and visible input mode IDs that must appear in a sandboxed
@@ -395,7 +394,7 @@ inline OSStatus RegisterInputSourceAndRefreshCaches(NSBundle *fallbackBundle, NS
   bool globalCacheUpToDate = !inInputMethodsDir || IsGlobalIntlCacheUpToDate(markers);
   for (int attempt = 1; inInputMethodsDir && !globalCacheUpToDate && attempt < kGlobalCacheVerifyAttempts;
        ++attempt) {
-    usleep(kGlobalCacheRetryDelayUsecs);
+    detail::SleepMilliseconds(kGlobalCacheRetryDelayMs);
     (void)TISRegisterInputSource((__bridge CFURLRef)bundleURL);
     globalCacheUpToDate = IsGlobalIntlCacheUpToDate(markers);
   }
