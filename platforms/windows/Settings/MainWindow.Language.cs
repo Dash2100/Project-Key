@@ -121,9 +121,9 @@ public sealed partial class MainWindow {
     ModePerAppCard.Description = tr("切回 App 時恢復輸入語言、繁簡及全半形狀態");
     ModePerApp.OffContent = tr("關閉");
     ModePerApp.OnContent = tr("開啟");
-    GameModeCard.Header = tr("遊戲模式（Beta）");
-    GameModeCard.Description = tr("在遊戲中停用輸入法，僅於聊天時恢復。此功能仍在 Beta 測試階段，部分遊戲可能偵測有誤。");
-    GamesItem.Content = tr("遊戲模式（Beta）");
+    GameModeCard.Header = tr("遊戲模式（Alpha）");
+    GameModeCard.Description = tr("在遊戲中停用輸入法，僅於聊天時恢復。此功能仍在 Alpha 測試階段，部分遊戲可能偵測有誤。");
+    GamesItem.Content = tr("遊戲模式（Alpha）");
     ChatHint.Text = tr("按下遊戲的聊天鍵後開始輸入，按 Enter 傳送或按 Esc 取消後結束。單按右 Shift 也可開始或結束輸入。");
     AddGame.Content = tr("加入遊戲…");
     GamesHeading.Text = tr("遊戲");

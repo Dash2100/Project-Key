@@ -153,7 +153,7 @@ STDMETHODIMP LangBarButton::GetTooltipString(BSTR* tooltip) {
   const int language = InterfaceLanguageIndex();
   auto tr = [language](const char* source) { return Widen(Interface::Translate(source, language)); };
   if (game_ == GameState::kSuspended) {
-    *tooltip = SysAllocString(tr("遊戲模式（Beta）").c_str());
+    *tooltip = SysAllocString(tr("遊戲模式（Alpha）").c_str());
     return *tooltip ? S_OK : E_OUTOFMEMORY;
   }
   auto mode = tr(englishMode_ ? "英文" : japanese_ ? "日文" : simplified_ ? "簡體中文" : "繁體中文");
