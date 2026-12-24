@@ -58,11 +58,13 @@ public sealed partial class MainWindow {
   }
 
   private void ShowFound() {
+    // Only those offered: an exact match among the others would leave out the near ones.
+    List<Setting> offered = settings.Where(Offered).ToList();
     // A line break within a text would make it two settings.
-    string lines = string.Concat(settings.Select(setting => string.Join('\t', setting.Texts).Replace('\n', '\t') + '\n'));
+    string lines = string.Concat(offered.Select(setting => string.Join('\t', setting.Texts).Replace('\n', '\t') + '\n'));
     string numbers = FindSettings(SearchBox.Text, lines) ?? "";
-    List<Found> found = numbers.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(number => settings[int.Parse(number)])
-      .Where(Offered).Select(s => new Found(InterfaceLanguage.Text(s.Title), (string)s.Item.Content, s)).ToList();
+    List<Found> found = numbers.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(number => offered[int.Parse(number)])
+      .Select(s => new Found(InterfaceLanguage.Text(s.Title), (string)s.Item.Content, s)).ToList();
     if (found.Count == 0 && !string.IsNullOrWhiteSpace(SearchBox.Text)) found.Add(new Found(InterfaceLanguage.Text("沒有符合的設定"), "", null));
     SearchBox.ItemsSource = found;
   }
@@ -73,6 +75,9 @@ public sealed partial class MainWindow {
   private void OnSearchFocus(object sender, RoutedEventArgs args) {
     if (args.OriginalSource is TextBox) ShowFound();
   }
+
+  // The card marked last, and which opening marked it.
+  private (SettingsCard? Card, int Opening) marked;
 
   private void OpenSetting(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args) {
     if (args.ChosenSuggestion == null) ShowFound();
@@ -87,8 +92,10 @@ public sealed partial class MainWindow {
       card.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false, VerticalAlignmentRatio = 0.3 });
       (Microsoft.UI.Xaml.Input.FocusManager.FindFirstFocusableElement(card) as Control)?.Focus(FocusState.Keyboard);
       card.BorderBrush = (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];  // a disabled card takes no focus
+      int opening = marked.Opening + 1;
+      marked = (card, opening);
       await Task.Delay(1500);
-      card.ClearValue(Control.BorderBrushProperty);
+      if (marked.Card != card || marked.Opening == opening) card.ClearValue(Control.BorderBrushProperty);  // not one opened again since
     });
   }
 
