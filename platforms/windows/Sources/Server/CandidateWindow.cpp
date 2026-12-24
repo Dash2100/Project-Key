@@ -227,8 +227,9 @@ void ApplyAppearance(HWND hwnd, int material, bool light, DWM_WINDOW_CORNER_PREF
 // What a window fills its client area with: the background, a tint of it over
 // Acrylic, or nothing over Mica. The system backdrop's Acrylic has a tint of its own;
 // Windows 10's shows the window behind as is, so it takes the heavy one.
-D2D1_COLOR_F Fill(int material, bool light, float acrylicTint = HasSystemBackdrops() ? kAcrylicTint : kHeavyAcrylicTint) {
+D2D1_COLOR_F Fill(int material, bool light) {
   uint32_t background = PaletteOf(light).background;
+  float acrylicTint = HasSystemBackdrops() ? kAcrylicTint : kHeavyAcrylicTint;
   return material == 0 ? Color(background) : material == 1 ? Color(background, acrylicTint) : D2D1::ColorF(0, 0, 0, 0);
 }
 
@@ -1505,7 +1506,7 @@ void ModeBadge::paint() {
   target_->SetDpi(96 * scale_, 96 * scale_);
   target_->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
   target_->BeginDraw();
-  target_->Clear(Fill(material_, light_, kHeavyAcrylicTint));  // small and brief: its theme color, pure, must read
+  target_->Clear(Fill(material_, light_));
   float width = client.right / scale_;
   if (std::optional<ModeGlyph> mode = !dictating_ ? ParseModeLabel(label_) : std::nullopt) {
     drawMode(target_.Get(), width, Widen(mode->glyph).front(), mode->fill, nullptr);
