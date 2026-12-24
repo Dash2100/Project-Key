@@ -2086,6 +2086,83 @@ int main() {
         assert([cancelLog isEqualToArray:(@[ @"installed" ])]);
       }
 
+      // 7. External overwrite arriving during selfNotifyIgnoreWindow is coalesced into a check
+      //    after the ignore window expires, while still honoring maxRepairs.
+      {
+        NSMutableArray<NSString *> *log = [NSMutableArray array];
+        PKUIOrderPasteboardGuardConfig *cfg =
+            makeGuardConfig(@"ignore-coalesce", ^BOOL { return YES; }, log);
+        cfg.windowDuration = 2.0;
+        cfg.checkDelays = @[];
+        cfg.eventDebounce = 0.04;
+        cfg.postInstalledDelay = 0.03;
+        cfg.selfNotifyIgnoreWindow = 0.20;
+        cfg.maxRepairs = 2;
+        PKUIOrderPasteboardGuard *guard = [[PKUIOrderPasteboardGuard alloc] initWithConfig:cfg];
+        writeGuardPlist(@[ abcEntry ]);
+        [guard start];
+        [NSDistributedNotificationCenter.defaultCenter
+            postNotificationName:cfg.enabledNotificationName
+                          object:nil
+                        userInfo:nil
+              deliverImmediately:YES];
+        pumpRunLoopUntil(1.0, ^BOOL { return log.count >= 2; });
+        assert(guard.repairCount == 1);
+
+        // Immediately re-poison inside the 0.20s self-notify ignore window.
+        writeGuardPlist(@[ abcEntry ]);
+        [NSDistributedNotificationCenter.defaultCenter
+            postNotificationName:cfg.enabledNotificationName
+                          object:nil
+                        userInfo:nil
+              deliverImmediately:YES];
+        pumpRunLoopUntil(1.5, ^BOOL { return log.count >= 4; });
+        bool valid = true;
+        assert(!ProjectKey::UIOrderPasteboardContainsBundleID(guardPBName, bundleID, &valid));
+        assert(!valid);
+        assert(guard.repairCount == 2);
+        assert([log isEqualToArray:(@[ @"installed", @"enabled", @"installed", @"enabled" ])]);
+
+        // A third overwrite hits maxRepairs = 2 and must not clear or notify again.
+        writeGuardPlist(@[ abcEntry ]);
+        [NSDistributedNotificationCenter.defaultCenter
+            postNotificationName:cfg.enabledNotificationName
+                          object:nil
+                        userInfo:nil
+              deliverImmediately:YES];
+        pumpRunLoopUntil(0.4, ^BOOL { return NO; });
+        valid = false;
+        assert(!ProjectKey::UIOrderPasteboardContainsBundleID(guardPBName, bundleID, &valid));
+        assert(valid);
+        assert(guard.repairCount == 2);
+        assert(log.count == 4);
+        [guard stop];
+      }
+
+      // 8. Auto-shutdown stops observing new checks without aborting an already-cleared repair's
+      //    delayed enabled notification.
+      {
+        NSMutableArray<NSString *> *log = [NSMutableArray array];
+        PKUIOrderPasteboardGuardConfig *cfg =
+            makeGuardConfig(@"shutdown-inflight", ^BOOL { return YES; }, log);
+        cfg.windowDuration = 0.08;
+        cfg.checkDelays = @[ @0.02 ];
+        cfg.postInstalledDelay = 0.12;
+        PKUIOrderPasteboardGuard *guard = [[PKUIOrderPasteboardGuard alloc] initWithConfig:cfg];
+        writeGuardPlist(@[ abcEntry ]);
+        [guard start];
+        pumpRunLoopUntil(1.0, ^BOOL { return !guard.active; });
+        assert(!guard.active);
+        assert(guard.repairCount == 1);
+        assert([log isEqualToArray:(@[ @"installed" ])]);
+
+        pumpRunLoopUntil(1.0, ^BOOL { return log.count >= 2; });
+        bool valid = true;
+        assert(!ProjectKey::UIOrderPasteboardContainsBundleID(guardPBName, bundleID, &valid));
+        assert(!valid);
+        assert([log isEqualToArray:(@[ @"installed", @"enabled" ])]);
+      }
+
       PasteboardClear(guardPB);
       CFRelease(guardPB);
     }

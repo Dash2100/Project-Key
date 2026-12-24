@@ -90,7 +90,7 @@ constexpr int kStartupGuardMaxInstalledNudges = 2;
   BOOL _pendingInstalledEvent;
   BOOL _hasPostedSelfNotify;
   NSTimeInterval _lastSelfNotifyTime;
-  NSUInteger _generation;
+  NSUInteger _cancelGeneration;
   int _repairCount;
   int _installedNudgeCount;
 }
@@ -123,7 +123,6 @@ constexpr int kStartupGuardMaxInstalledNudges = 2;
 - (void)start {
   if (_active || !_config || !_config.bundleID.length || !_config.pasteboardName.length) return;
   _active = YES;
-  ++_generation;
   _pendingInstalledEvent = NO;
 
   NSDistributedNotificationCenter *center = NSDistributedNotificationCenter.defaultCenter;
@@ -167,10 +166,9 @@ constexpr int kStartupGuardMaxInstalledNudges = 2;
                                                      }];
 }
 
-- (void)stop {
+- (void)stopObserving {
   if (!_active) return;
   _active = NO;
-  ++_generation;
   _pendingInstalledEvent = NO;
 
   [NSDistributedNotificationCenter.defaultCenter removeObserver:self];
@@ -184,21 +182,29 @@ constexpr int kStartupGuardMaxInstalledNudges = 2;
   _shutdownTimer = nil;
 }
 
-- (BOOL)shouldIgnoreSelfNotification {
-  if (!_hasPostedSelfNotify) return NO;
+- (void)stop {
+  ++_cancelGeneration;
+  [self stopObserving];
+}
+
+- (NSTimeInterval)remainingSelfNotifyIgnoreTime {
+  if (!_hasPostedSelfNotify || _config.selfNotifyIgnoreWindow <= 0.0) return 0.0;
   NSTimeInterval elapsed = NSProcessInfo.processInfo.systemUptime - _lastSelfNotifyTime;
-  return elapsed >= 0.0 && elapsed < _config.selfNotifyIgnoreWindow;
+  if (elapsed < 0.0 || elapsed >= _config.selfNotifyIgnoreWindow) return 0.0;
+  return _config.selfNotifyIgnoreWindow - elapsed;
 }
 
 - (void)recordSelfNotification {
   _lastSelfNotifyTime = NSProcessInfo.processInfo.systemUptime;
   _hasPostedSelfNotify = YES;
+  _pendingInstalledEvent = NO;
 }
 
-- (void)scheduleDebouncedCheck {
+- (void)scheduleDebouncedCheckWithMinDelay:(NSTimeInterval)minDelay {
   [_debounceTimer invalidate];
+  NSTimeInterval delay = MAX(MAX(0.0, minDelay), MAX(0.0, _config.eventDebounce));
   __weak PKUIOrderPasteboardGuard *weakSelf = self;
-  _debounceTimer = [NSTimer scheduledTimerWithTimeInterval:MAX(0.0, _config.eventDebounce)
+  _debounceTimer = [NSTimer scheduledTimerWithTimeInterval:delay
                                                    repeats:NO
                                                      block:^(NSTimer *firedTimer) {
                                                        PKUIOrderPasteboardGuard *strongSelf =
@@ -210,15 +216,20 @@ constexpr int kStartupGuardMaxInstalledNudges = 2;
 
 - (void)handleEnabledNotification:(NSNotification *)note {
   (void)note;
-  if (!_active || [self shouldIgnoreSelfNotification]) return;
-  [self scheduleDebouncedCheck];
+  if (!_active) return;
+  // Coalesce notifications arriving during the self-notify ignore window into a check once the
+  // window ends so genuine external overwrites are never silently dropped.
+  [self scheduleDebouncedCheckWithMinDelay:[self remainingSelfNotifyIgnoreTime]];
 }
 
 - (void)handleInstalledNotification:(NSNotification *)note {
   (void)note;
-  if (!_active || [self shouldIgnoreSelfNotification]) return;
-  _pendingInstalledEvent = YES;
-  [self scheduleDebouncedCheck];
+  if (!_active) return;
+  NSTimeInterval ignoreRemaining = [self remainingSelfNotifyIgnoreTime];
+  if (ignoreRemaining <= 0.0) {
+    _pendingInstalledEvent = YES;
+  }
+  [self scheduleDebouncedCheckWithMinDelay:ignoreRemaining];
 }
 
 - (void)handleDebounceTimer:(NSTimer *)timer {
@@ -239,7 +250,17 @@ constexpr int kStartupGuardMaxInstalledNudges = 2;
 
 - (void)handleShutdownTimer:(NSTimer *)timer {
   (void)timer;
-  [self stop];
+  if (!_active) return;
+  if (_debounceTimer) {
+    [_debounceTimer invalidate];
+    _debounceTimer = nil;
+    BOOL fromInstalled = _pendingInstalledEvent;
+    _pendingInstalledEvent = NO;
+    [self runCheckWithInstalledEvent:fromInstalled];
+  }
+  // Stop accepting new checks, but allow any already-cleared repair to finish its companion
+  // enabled notification; only an explicit -stop / -dealloc cancels in-flight notifications.
+  [self stopObserving];
 }
 
 - (void)runCheckWithInstalledEvent:(BOOL)fromInstalledEvent {
@@ -272,12 +293,12 @@ constexpr int kStartupGuardMaxInstalledNudges = 2;
     [self recordSelfNotification];
     if (_config.notifyInstalled) _config.notifyInstalled();
 
-    NSUInteger expectedGeneration = _generation;
+    NSUInteger expectedCancelGeneration = _cancelGeneration;
     __weak PKUIOrderPasteboardGuard *weakSelf = self;
     int64_t delayNs = static_cast<int64_t>(MAX(0.0, _config.postInstalledDelay) * NSEC_PER_SEC);
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delayNs), dispatch_get_main_queue(), ^{
       PKUIOrderPasteboardGuard *strongSelf = weakSelf;
-      if (!strongSelf || !strongSelf->_active || strongSelf->_generation != expectedGeneration) {
+      if (!strongSelf || strongSelf->_cancelGeneration != expectedCancelGeneration) {
         return;
       }
       [strongSelf recordSelfNotification];
