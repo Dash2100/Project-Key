@@ -191,8 +191,6 @@ Project Key 支援注音、拼音、雙拼與日文，macOS、Windows、Linux �
 
 有些遊戲在聊天以外的時間自行停用輸入法，Project Key 會改用遊戲的設定，不需要右 `Shift`。
 
-來源：[core/engine/controller/GameMode.h:1-64]() [core/engine/controller/ModeSwitch.cpp:87-120]() [platforms/windows/Sources/Common/Games.h:49-103]()
-
 ## 符號、表情、全形與簡體中文
 
 - **符號表**　按 `` ` `` 開啟，再按符號鍵或 `Shift` 加字母切換至該鍵的清單，例如 `Shift+A` 為 `Ａ`、`ａ`、`Ⓐ`。注音輸入到一半時，`` ` `` 輸入「‘」。
