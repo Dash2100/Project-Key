@@ -127,8 +127,8 @@ bool Controller::composingSpace(bool empty) {
   }
   switch (env_.settings->get(Setting::kSpaceAction)) {
     case 1:  // 輸入空白
-      commit();
-      if (!typeFullWidth(' ')) insertText(" ");
+      commit(env_.fullWidth ? FullWidth(' ') : std::string(" "));
+      if (env_.fullWidth && !isComposing()) recentText_.clear();
       break;
     case 2:  // 送出整句
       commitText(composer_->text());
@@ -387,6 +387,12 @@ bool Controller::typeItself(const KeyEvent& event, char key, bool empty) {
   if (!empty) {
     if (zhuyinComposer()) zhuyinComposer()->finishNumber(std::string(1, key));
     composer_->endOpenSyllable();  // a syllable typed last without a tone goes with it, as before punctuation
+    if (env_.fullWidth) {
+      if (key >= '0' && key <= '9') thisKey_ = NumberKey::kDigit;
+      commit(FullWidth(key));
+      if (!isComposing()) recentText_.clear();
+      return true;
+    }
     commit();
     if (startsNumber(event, key)) return handleComposing(event);
   }

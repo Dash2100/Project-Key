@@ -7512,6 +7512,93 @@ int main(int argc, char** argv) {
     std::filesystem::remove(phrasesPath);
   }
 
+  // Issue #211: SpaceAction == 1 (輸入空白) and full-width typeItself commit in a single insertText
+  // call so Wayland text-input-v3 clients cannot overwrite the text with a trailing space.
+  {
+    struct RecordingClient : FakeClient {
+      std::vector<std::string> inserts;
+      void insertText(const std::string& text) override {
+        inserts.push_back(text);
+        FakeClient::insertText(text);
+      }
+    };
+    MemorySettings prefs;
+    prefs.set(Setting::kSpaceAction, 1);
+    prefs.set(Setting::kRememberChoices, 1);
+    prefs.set(Setting::kEnglishMode, 1);
+    prefs.set(Setting::kFullWidthToggle, 1);
+    prefs.set(Setting::kCjkSpacing, 1);
+    Environment local;
+    local.settings = &prefs;
+    local.lm = env.lm;
+    local.userModel = ProjectKey::NewUserModel();
+    local.personal = std::make_shared<PersonalModel>();
+    local.columnsSpannedBy = Span;
+    RecordingClient host;
+    Controller input(local, host);
+
+    // Half-width space commits atomically; PersonalModel learns without the trailing space.
+    Type(input, "ji3");
+    assert(input.handleKey(Special(ProjectKey::Key::kSpace)));
+    assert((host.inserts == std::vector<std::string>{"我 "}) && host.marked.empty());
+    PersonalModel expected;
+    expected.learn("我");
+    assert(local.personal->counts() == expected.counts());
+
+    // rememberCommitted kept the trailing space, so switching to English inserts no extra space.
+    input.toggleMode();
+    assert(!input.handleKey(Press("a")));
+    assert((host.inserts == std::vector<std::string>{"我 "}));
+    input.toggleMode();
+
+    // Full-width space commits atomically.
+    host.inserts.clear();
+    host.committed.clear();
+    local.fullWidth = true;
+    Type(input, "ji3");
+    assert(input.handleKey(Special(ProjectKey::Key::kSpace)));
+    assert((host.inserts == std::vector<std::string>{"我\xe3\x80\x80"}) && host.marked.empty());
+
+    // Full-width typeItself commits atomically.
+    host.inserts.clear();
+    host.committed.clear();
+    Type(input, "ji3");
+    assert(input.handleKey(Shifted("A")));
+    assert((host.inserts == std::vector<std::string>{"我Ａ"}) && host.marked.empty());
+    local.fullWidth = false;
+
+    // Synchronous host re-entry during SpaceAction == 1 insertText inserts once and keeps new composition intact.
+    enum class Reentry { Reset, Deactivate, TypeAgain };
+    for (auto action : {Reentry::Reset, Reentry::Deactivate, Reentry::TypeAgain}) {
+      struct ReentrantClient : RecordingClient {
+        Controller* input = nullptr;
+        Reentry action = Reentry::Reset;
+        void insertText(const std::string& text) override {
+          RecordingClient::insertText(text);
+          if (inserts.size() != 1) return;
+          if (action == Reentry::TypeAgain) Type(*input, "ji3");
+          else if (action == Reentry::Deactivate) input->deactivate();
+          else input->reset();
+        }
+      } reHost;
+      Environment reEnv;
+      reEnv.settings = &prefs;
+      reEnv.lm = env.lm;
+      reEnv.userModel = ProjectKey::NewUserModel();
+      reEnv.personal = std::make_shared<PersonalModel>();
+      reEnv.columnsSpannedBy = Span;
+      Controller reInput(reEnv, reHost);
+      reHost.input = &reInput;
+      reHost.action = action;
+      Type(reInput, "ji3");
+      assert(reInput.handleKey(Special(ProjectKey::Key::kSpace)));
+      assert(reHost.inserts.size() == 1 && reHost.inserts[0] == "我 ");
+      assert(reInput.isComposing() == (action == Reentry::TypeAgain));
+      if (action == Reentry::TypeAgain) assert(reHost.marked == "我");
+      else assert(reHost.marked.empty());
+    }
+  }
+
   std::printf("ControllerTest passed\n");
   return 0;
 }
