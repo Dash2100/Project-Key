@@ -334,13 +334,18 @@ GtkWidget* ThemeColorRow(const Row& row, const std::string& choice, const std::s
   return theme->widget;
 }
 
-// 自訂標點寬度: under its row, a button for each mark on a character's box, filled for full-width and on the left
-// half only for half-width, as the mode badge draws 全半形.
+// 自訂標點寬度: under its row, a toggle button for each mark, pressed for full-width.
+struct MarkButton {
+  GtkWidget* button;
+  int mark;  // of kWidthMarks
+  size_t character;
+};
+
 struct WidthMarks {
   GtkWidget* row;
-  int half;                         // Setting::kHalfWidthMarks
-  std::vector<GtkWidget*> marks{};  // in kWidthMarks' order
-  GtkWidget* all[2][2]{};           // each of kMarkGroups' 全部全形 and 全部半形
+  int half;  // Setting::kHalfWidthMarks
+  std::vector<MarkButton> marks{};
+  GtkWidget* all[2][2]{};  // each of kMarkGroups' 全部全形 and 全部半形
 };
 
 int SavedMarks(const std::string& saved) { return saved.empty() ? kDefaultHalfWidthMarks : std::atoi(saved.c_str()); }
@@ -352,13 +357,11 @@ void NameButton(GtkWidget* button, const std::string& name) {
 }
 
 void ShowMarks(WidthMarks* widths) {
-  for (size_t i = 0; i < widths->marks.size(); i++) {
-    bool half = widths->half >> i & 1;
-    GtkWidget* button = widths->marks[i];
-    gtk_button_set_label(GTK_BUTTON(button), kWidthMarks[i][half]);
-    gtk_widget_set_halign(gtk_button_get_child(GTK_BUTTON(button)), half ? GTK_ALIGN_START : GTK_ALIGN_CENTER);
-    (half ? gtk_widget_add_css_class : gtk_widget_remove_css_class)(button, "half");
-    std::string name = Interface::Format(half ? "%s：半形" : "%s：全形", Interface::Tr(kWidthMarks[i][2]));
+  for (const auto& [button, mark, character] : widths->marks) {
+    bool half = widths->half >> mark & 1;
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(button), !half);
+    gtk_label_set_text(GTK_LABEL(gtk_button_get_child(GTK_BUTTON(button))), WidthMarkCharacter(kWidthMarks[mark], half, character).c_str());
+    std::string name = Interface::Format(half ? "%s：半形" : "%s：全形", Interface::Tr(kWidthMarks[mark][2]));
     gtk_widget_set_tooltip_text(button, name.c_str());
     NameButton(button, name);
   }
@@ -378,9 +381,9 @@ void MarksClicked(GtkButton* button, gpointer data) {
   auto* widths = static_cast<WidthMarks*>(data);
   int bits = 0;
   bool toHalf = false;
-  for (size_t i = 0; i < widths->marks.size(); i++) {
-    if (GTK_WIDGET(button) != widths->marks[i]) continue;
-    bits = 1 << i;
+  for (const MarkButton& mark : widths->marks) {
+    if (GTK_WIDGET(button) != mark.button) continue;
+    bits = 1 << mark.mark;
     toHalf = !(widths->half & bits);
   }
   for (int group = 0; group < 2; group++) {
@@ -392,28 +395,16 @@ void MarksClicked(GtkButton* button, gpointer data) {
   }
   int half = SavedMarks(ConfigText("HalfWidthMarks"));
   half = toHalf ? half | bits : half & ~bits;
-  if (!WriteConfig("HalfWidthMarks", std::to_string(half).c_str())) return Unsaved(widths->row);
+  if (!WriteConfig("HalfWidthMarks", std::to_string(half).c_str())) {
+    ShowMarks(widths);  // the click pressed or released the button
+    return Unsaved(widths->row);
+  }
   widths->half = half;
   ShowMarks(widths);
 }
 
 // The marks' own row, which shows and greys out with the row that names them.
 GtkWidget* WidthMarksRow(GtkWidget* row, const std::string& saved) {
-  static GtkCssProvider* css = [] {
-    auto* css = gtk_css_provider_new();
-    gtk_css_provider_load_from_string(css,
-        ".pk-mark { min-width: 44px; min-height: 44px; padding: 0; border-radius: 6px; font-size: 26px; font-weight: normal;"
-        " box-shadow: inset 0 0 0 1px alpha(currentColor, 0.15);"
-        " background: linear-gradient(alpha(@accent_bg_color, 0.3), alpha(@accent_bg_color, 0.3)) left / 100% 100% no-repeat;"
-        " transition: background-size 120ms; }"
-        ".pk-mark:hover { box-shadow: inset 0 0 0 1px alpha(currentColor, 0.4); }"
-        ".pk-mark.half { font-size: 20px; background-size: 50% 100%; }"
-        ".pk-marks > flowboxchild { padding: 0; } .pk-mark label { min-width: 22px; }"
-        ".pk-mark.wide { min-width: 88px; } .pk-mark.wide label { min-width: 44px; }");
-    gtk_style_context_add_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(css), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
-    return css;
-  }();
-  (void)css;
   auto* widths = new WidthMarks{row, SavedMarks(saved)};
   g_object_set_data_full(G_OBJECT(row), "width-marks", widths, +[](gpointer data) { delete static_cast<WidthMarks*>(data); });
   GtkWidget* column = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
@@ -433,21 +424,26 @@ GtkWidget* WidthMarksRow(GtkWidget* row, const std::string& saved) {
     }
     gtk_box_append(GTK_BOX(column), line);
     GtkWidget* flow = gtk_flow_box_new();
-    gtk_widget_add_css_class(flow, "pk-marks");
     gtk_flow_box_set_selection_mode(GTK_FLOW_BOX(flow), GTK_SELECTION_NONE);
-    gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(flow), group == 0 ? 7 : 6);  // 符號 on two lines
-    gtk_flow_box_set_column_spacing(GTK_FLOW_BOX(flow), 8);
-    gtk_flow_box_set_row_spacing(GTK_FLOW_BOX(flow), 8);
+    gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(flow), group == 0 ? 8 : 6);  // 符號 on two lines
+    gtk_flow_box_set_column_spacing(GTK_FLOW_BOX(flow), 2);
+    gtk_flow_box_set_row_spacing(GTK_FLOW_BOX(flow), 2);
     gtk_widget_set_halign(flow, GTK_ALIGN_START);
     for (int i = kMarkGroups[group].first; i < kMarkGroups[group].last; i++) {
-      GtkWidget* button = gtk_button_new_with_label("");
-      gtk_widget_add_css_class(button, "pk-mark");
-      if (std::string_view(kWidthMarks[i][1]).size() > 1) gtk_widget_add_css_class(button, "wide");  // （）
-      gtk_widget_set_halign(button, GTK_ALIGN_START);
-      g_signal_connect(button, "clicked", G_CALLBACK(MarksClicked), widths);
-      widths->marks.push_back(button);
-      gtk_flow_box_append(GTK_FLOW_BOX(flow), button);
-      gtk_widget_set_focusable(gtk_widget_get_parent(button), false);  // the button takes the focus
+      for (size_t n = 0; n < std::strlen(kWidthMarks[i][1]); n++) {
+        GtkWidget* label = gtk_label_new("");
+        PangoAttrList* large = pango_attr_list_new();
+        pango_attr_list_insert(large, pango_attr_scale_new(1.4));
+        gtk_label_set_attributes(GTK_LABEL(label), large);
+        pango_attr_list_unref(large);
+        GtkWidget* button = gtk_toggle_button_new();
+        gtk_button_set_child(GTK_BUTTON(button), label);
+        gtk_widget_set_size_request(button, 54, 44);  // the widest glyph and the button's own padding
+        g_signal_connect(button, "clicked", G_CALLBACK(MarksClicked), widths);
+        widths->marks.push_back({button, i, n});
+        gtk_flow_box_append(GTK_FLOW_BOX(flow), button);
+        gtk_widget_set_focusable(gtk_widget_get_parent(button), false);  // the button takes the focus
+      }
     }
     gtk_box_append(GTK_BOX(column), flow);
   }

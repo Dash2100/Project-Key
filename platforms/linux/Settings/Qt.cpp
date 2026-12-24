@@ -17,7 +17,6 @@
 #include <QIcon>
 #include <QLineEdit>
 #include <QPainter>
-#include <QPainterPath>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScreen>
@@ -337,55 +336,6 @@ class InputColumns : public QWidget {
     QWidget::resizeEvent(event);
     columns->setDirection(width() < 650 ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
   }
-};
-
-// A mark of 自訂標點寬度 on a character's box, filled for full-width and on the left half only for half-width, as
-// the mode badge draws 全半形.
-class MarkButton : public QAbstractButton {
- public:
-  explicit MarkButton(const char* const (&mark)[3]) : mark_(mark) {
-    setFixedSize(std::string_view(mark[1]).size() > 1 ? 72 : 36, 36);  // （） takes two boxes
-    setFocusPolicy(Qt::StrongFocus);
-    setAttribute(Qt::WA_Hover);
-  }
-
-  void show(bool half) {
-    half_ = half;
-    QString name = QString::fromStdString(Interface::Format(half ? "%s：半形" : "%s：全形", Interface::Tr(mark_[2])));
-    setToolTip(name);
-    setAccessibleName(name);
-    update();
-  }
-
- protected:
-  void paintEvent(QPaintEvent*) override {
-    QPainter painter(this);
-    painter.setRenderHint(QPainter::Antialiasing);
-    if (!isEnabled()) painter.setOpacity(0.4);
-    QRectF box = QRectF(rect()).adjusted(1, 1, -1, -1);
-    QPainterPath shape;
-    shape.addRoundedRect(box, 5, 5);
-    QRect filled = half_ ? QRect(0, 0, width() / 2, height()) : rect();
-    QColor fill = palette().color(QPalette::Highlight);
-    fill.setAlphaF(0.3);
-    painter.save();
-    painter.setClipRect(filled);
-    painter.fillPath(shape, fill);
-    painter.restore();
-    QColor line = palette().color(hasFocus() ? QPalette::Highlight : QPalette::WindowText);
-    if (!hasFocus()) line.setAlphaF(underMouse() ? 0.5 : 0.2);
-    painter.setPen(QPen(line, hasFocus() ? 2 : 1));
-    painter.drawPath(shape);
-    painter.setPen(palette().color(QPalette::WindowText));
-    QFont text = font();
-    text.setPixelSize(half_ ? 16 : 22);
-    painter.setFont(text);
-    painter.drawText(filled, Qt::AlignCenter, mark_[half_]);
-  }
-
- private:
-  const char* const (&mark_)[3];
-  bool half_ = false;
 };
 
 static void EditWords(QWidget* parent, const std::string& name) {
@@ -824,17 +774,29 @@ class SettingsWindow {
     form->addRow(Label(row.title), field);
   }
 
-  // 自訂標點寬度: a button for each mark, which switches it, and 全部全形 and 全部半形 for each group.
+  // 自訂標點寬度: a button for each mark, pressed for full-width, and 全部全形 and 全部半形 for each group.
   void addWidthMarks(QFormLayout* form, const Row& row) {
+    struct Mark {
+      QToolButton* button;
+      int mark;  // of kWidthMarks
+      size_t character;
+    };
     struct Widths {
       int half = 0;  // Setting::kHalfWidthMarks
-      std::vector<MarkButton*> marks;
+      std::vector<Mark> marks;
       QToolButton* all[2][2];
     };
     auto widths = std::make_shared<Widths>();
     auto* field = new QWidget;
     auto refresh = [widths] {
-      for (size_t i = 0; i < widths->marks.size(); i++) widths->marks[i]->show(widths->half >> i & 1);
+      for (const auto& [button, mark, character] : widths->marks) {
+        bool half = widths->half >> mark & 1;
+        button->setChecked(!half);
+        button->setText(QString::fromStdString(WidthMarkCharacter(kWidthMarks[mark], half, character)).replace("&", "&&"));
+        QString name = QString::fromStdString(Interface::Format(half ? "%s：半形" : "%s：全形", Interface::Tr(kWidthMarks[mark][2])));
+        button->setToolTip(name);
+        button->setAccessibleName(name);
+      }
       for (int group = 0; group < 2; group++) {
         int bits = kMarkGroups[group].bits();
         widths->all[group][0]->setEnabled((widths->half & bits) != 0);
@@ -853,7 +815,10 @@ class SettingsWindow {
     auto save = [this, widths, refresh, savedMarks, field](int bits, bool toHalf) {
       int half = savedMarks(ReadConfig(controller));
       half = toHalf ? half | bits : half & ~bits;
-      if (!WriteConfig(controller, "HalfWidthMarks", QString::number(half))) return Unsaved(field);
+      if (!WriteConfig(controller, "HalfWidthMarks", QString::number(half))) {
+        refresh();  // the click pressed or released the button
+        return Unsaved(field);
+      }
       widths->half = half;
       refresh();
     };
@@ -881,10 +846,17 @@ class SettingsWindow {
           boxes->setAlignment(Qt::AlignLeft);
           column->addLayout(boxes);
         }
-        auto* mark = new MarkButton(kWidthMarks[i]);
-        QObject::connect(mark, &QAbstractButton::clicked, [widths, save, i] { save(1 << i, !(widths->half >> i & 1)); });
-        boxes->addWidget(mark);
-        widths->marks.push_back(mark);
+        for (size_t n = 0; n < std::string_view(kWidthMarks[i][1]).size(); n++) {
+          auto* mark = new QToolButton;
+          mark->setCheckable(true);
+          mark->setFixedSize(36, 36);
+          QFont font = mark->font();
+          font.setPixelSize(18);
+          mark->setFont(font);
+          QObject::connect(mark, &QToolButton::clicked, [widths, save, i] { save(1 << i, !(widths->half >> i & 1)); });
+          boxes->addWidget(mark);
+          widths->marks.push_back({mark, i, n});
+        }
       }
     }
     for (const char* text : {kFullWidthOnlyNote, kControlPunctuationNote}) {

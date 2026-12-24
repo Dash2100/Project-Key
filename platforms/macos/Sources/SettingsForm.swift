@@ -593,7 +593,7 @@ struct SettingsForm: View {
     add(.mode, "⇧ Space 切換全形", "全半形\t全形時英數與符號打成全形")
     add(.mode, "標點組合鍵", "標點符號\t⇧\t⌃\t中文模式下搭配標點鍵輸入全形標點；選 ⌃ 時，⇧ 加標點鍵輸入半形")
     add(.mode, "標點寬度", "標點符號\t全形\t半形\t自訂\t中文模式的標點打成全形或半形；選「自訂」可逐個指定")
-    add(.mode, "自訂標點寬度", "標點符號\t點標點切換：底色填滿是全形，只填左半是半形", halfWidthPunctuation == 2)
+    add(.mode, "自訂標點寬度", "標點符號\t點標點切換：按下的是全形，沒按下的是半形", halfWidthPunctuation == 2)
     add(.mode, "\\ 鍵輸入反斜線", "標點符號")
     add(.mode, "表情符號表", "表情符號\t按 ~ 開啟；關閉時直接打出～\t按 %s 開啟；~ 直接打出～")
     add(.mode, "表情符號表鍵", "表情符號")
@@ -1212,7 +1212,7 @@ struct SettingsForm: View {
           EmptyView()
         } label: {
           SettingTitle("自訂標點寬度")
-          Text(ui("點標點切換：底色填滿是全形，只填左半是半形"))
+          Text(ui("點標點切換：按下的是全形，沒按下的是半形"))
         }
         .disabled(!chinese)
         WidthMarks(controlPunctuation: controlPunctuation == 1)
@@ -2165,14 +2165,12 @@ private enum UpdateState {
   case installerOpened, installFailed
 }
 
-// 自訂標點寬度: a button for each mark, on a character's box, filled for full-width and on the left half only for
-// half-width, as the mode badge draws 全半形.
+// 自訂標點寬度: a toggle button for each mark, on for full-width.
 private struct WidthMarks: View {
   @AppStorage("InterfaceLanguage") private var interfaceLanguage = 0
   private func ui(_ source: String) -> String { interfaceText(source, interfaceLanguage) }
   let controlPunctuation: Bool
   @AppStorage(PKHalfWidthMarksKey) private var half = PKDefaultHalfWidthMarks
-  @Environment(\.isEnabled) private var isEnabled
   private static let groups = PKWidthMarks()
 
   var body: some View {
@@ -2201,23 +2199,19 @@ private struct WidthMarks: View {
     }
   }
 
+  // （ and ） have a button each, which switch together.
   private func mark(_ mark: [String], bit: Int) -> some View {
     let isHalf = half & bit != 0
-    let width = CGFloat(36 * mark[0].count)  // （） takes two boxes
     let name = ui(isHalf ? "%s：半形" : "%s：全形").replacingOccurrences(of: "%s", with: ui(mark[2]))
-    return Button { half ^= bit } label: {
-      Text(verbatim: mark[isHalf ? 1 : 0])
-        .font(.system(size: isHalf ? 16 : 22))
-        .frame(width: isHalf ? width / 2 : width, height: 36)
-        .background(Color.accentColor.opacity(isEnabled ? 0.3 : 0.1))
-        .frame(width: width, alignment: .leading)
-        .clipShape(RoundedRectangle(cornerRadius: 5))
-        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.primary.opacity(0.15)))
-        .contentShape(Rectangle())
+    let characters = Array(mark[isHalf ? 1 : 0])
+    return ForEach(characters.indices, id: \.self) { i in
+      Toggle(isOn: Binding(get: { half & bit == 0 }, set: { half = $0 ? half & ~bit : half | bit })) {
+        Text(verbatim: String(characters[i])).font(.system(size: 18)).frame(width: 20, height: 28)
+      }
+      .toggleStyle(.button)
+      .help(name)
+      .accessibilityLabel(name)
     }
-    .buttonStyle(.plain)
-    .help(name)
-    .accessibilityLabel(name)
   }
 }
 
@@ -3333,7 +3327,7 @@ private let interfaceMessages: [String: [String]] = [
   "標點寬度": ["标点宽度", "Punctuation width", "句読点の幅"],
   "中文模式的標點打成全形或半形；選「自訂」可逐個指定": ["中文模式的标点打成全角或半角；选“自定义”可逐个指定", "Full-width or half-width marks in Chinese mode. Choose Custom to set each mark.", "中国語モードの句読点を全角か半角で入力します。「カスタム」では記号ごとに選べます"],
   "自訂標點寬度": ["自定义标点宽度", "Custom punctuation width", "句読点の幅のカスタマイズ"],
-  "點標點切換：底色填滿是全形，只填左半是半形": ["点标点切换：底色填满是全角，只填左半是半角", "Click a mark to switch it. A full box is full width; a box filled on the left half is half width.", "記号をクリックして切り替えます。全体の塗りは全角、左半分の塗りは半角です"],
+  "點標點切換：按下的是全形，沒按下的是半形": ["点标点切换：按下的是全角，没按下的是半角", "Click a mark to switch it. Pressed marks are full width; the others are half width.", "記号をクリックして切り替えます。押された状態は全角、押されていない状態は半角です"],
   "標點": ["标点", "Punctuation marks", "句読点類"],
   "符號": ["符号", "Symbols", "記号"],
   "全部全形": ["全部全角", "All full width", "すべて全角"],

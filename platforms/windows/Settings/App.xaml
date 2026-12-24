@@ -16,12 +16,7 @@
         <Setter Property="BorderBrush" Value="{ThemeResource ControlStrokeColorDefaultBrush}" />
         <Setter Property="Background" Value="{ThemeResource ControlFillColorDefaultBrush}" />
       </Style>
-      <!-- MainWindow.Punctuation.cs's: behind a mark, and the notes below them. -->
-      <Style x:Key="MarkFill" TargetType="Border">
-        <Setter Property="Background" Value="{ThemeResource AccentFillColorDefaultBrush}" />
-        <Setter Property="Opacity" Value="0.3" />
-        <Setter Property="HorizontalAlignment" Value="Left" />
-      </Style>
+      <!-- MainWindow.Punctuation.cs's notes below the marks. -->
       <Style x:Key="MarkNote" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
         <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
       </Style>

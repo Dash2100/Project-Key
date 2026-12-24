@@ -217,7 +217,7 @@ internal static class InterfaceLanguage {
     ["標點寬度"] = new[] { "标点宽度", "Punctuation width", "句読点の幅" },
     ["中文模式的標點打成全形或半形；選「自訂」可逐個指定"] = new[] { "中文模式的标点打成全角或半角；选“自定义”可逐个指定", "Full-width or half-width marks in Chinese mode. Choose Custom to set each mark.", "中国語モードの句読点を全角か半角で入力します。「カスタム」では記号ごとに選べます" },
     ["自訂標點寬度"] = new[] { "自定义标点宽度", "Custom punctuation width", "句読点の幅のカスタマイズ" },
-    ["點標點切換：底色填滿是全形，只填左半是半形"] = new[] { "点标点切换：底色填满是全角，只填左半是半角", "Click a mark to switch it. A full box is full width; a box filled on the left half is half width.", "記号をクリックして切り替えます。全体の塗りは全角、左半分の塗りは半角です" },
+    ["點標點切換：按下的是全形，沒按下的是半形"] = new[] { "点标点切换：按下的是全角，没按下的是半角", "Click a mark to switch it. Pressed marks are full width; the others are half width.", "記号をクリックして切り替えます。押された状態は全角、押されていない状態は半角です" },
     ["標點"] = new[] { "标点", "Punctuation marks", "句読点類" },
     ["符號"] = new[] { "符号", "Symbols", "記号" },
     ["全部全形"] = new[] { "全部全角", "All full width", "すべて全角" },

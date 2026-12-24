@@ -5,12 +5,13 @@ using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 
 namespace ProjectKey.Settings;
 
 public sealed partial class MainWindow {
-  // 自訂標點寬度, which 標點寬度's 自訂 shows: a button for each mark, on a character's box, filled for full-width and
-  // on the left half only for half-width, as the mode badge draws 全半形. HalfWidthMarks has a bit per mark.
+  // 自訂標點寬度, which 標點寬度's 自訂 shows: a toggle button for each mark, pressed for full-width. HalfWidthMarks has
+  // a bit per mark.
   private void BindWidthMarks() {
     void ShowCustom() => HalfWidthMarksCard.Visibility = HalfWidthPunctuation.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
     HalfWidthPunctuation.SelectionChanged += (_, _) => ShowCustom();
@@ -76,27 +77,22 @@ public sealed partial class MainWindow {
   }
 
   private static void AddMark(VariableSizedWrapGrid boxes, string[] mark, Func<bool> isHalf, Action toggle, List<Action> show) {
-    int cells = mark[0].Length;  // （） takes two boxes
-    double width = 44 * cells, inside = width - 2;  // without the button's border
-    var fill = new Border { Style = (Style)Application.Current.Resources["MarkFill"] };
-    var text = new TextBlock { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
-                               TextAlignment = TextAlignment.Center };
-    var button = new Button { Width = width, Height = 44, Padding = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Left,
-                              VerticalAlignment = VerticalAlignment.Top, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                              VerticalContentAlignment = VerticalAlignment.Stretch, Content = new Grid { Children = { fill, text } } };
-    VariableSizedWrapGrid.SetColumnSpan(button, cells);
-    button.Click += (_, _) => toggle();
-    show.Add(() => {
-      bool half = isHalf();
-      fill.Width = text.Width = half ? inside / 2 : inside;
-      fill.CornerRadius = half ? new CornerRadius(3, 0, 0, 3) : new CornerRadius(3);
-      text.Text = mark[half ? 1 : 0];
-      text.FontSize = half ? 22 : 26;
-      string name = InterfaceLanguage.Text(half ? "%s：半形" : "%s：全形").Replace("%s", InterfaceLanguage.Text(mark[2]));
-      ToolTipService.SetToolTip(button, name);
-      AutomationProperties.SetName(button, name);
-    });
-    boxes.Children.Add(button);
+    // （） are a button each, which switch together.
+    for (int i = 0; i < mark[0].Length; i++) {
+      int at = i;
+      var button = new ToggleButton { Width = 44, Height = 44, Padding = new Thickness(0), FontSize = 20,
+                                      HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+      button.Click += (_, _) => toggle();
+      show.Add(() => {
+        bool half = isHalf();
+        button.IsChecked = !half;
+        button.Content = mark[half ? 1 : 0][at].ToString();
+        string name = InterfaceLanguage.Text(half ? "%s：半形" : "%s：全形").Replace("%s", InterfaceLanguage.Text(mark[2]));
+        ToolTipService.SetToolTip(button, name);
+        AutomationProperties.SetName(button, name);
+      });
+      boxes.Children.Add(button);
+    }
   }
 
   // The engine's marks (Settings/SelectionKeys.cpp): a line each, 標點 and 符號 separated by an empty one.

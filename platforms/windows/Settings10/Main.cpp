@@ -84,12 +84,6 @@ constexpr wchar_t kMarkup[] = LR"(
       <Style x:Key="QuietStroke" TargetType="Ellipse">
         <Setter Property="Stroke" Value="{ThemeResource SystemControlForegroundBaseMediumBrush}" />
       </Style>
-      <!-- Behind a mark of BindWidthMarks. -->
-      <Style x:Key="MarkFill" TargetType="Rectangle">
-        <Setter Property="Fill" Value="{ThemeResource SystemControlHighlightAccentBrush}" />
-        <Setter Property="Opacity" Value="0.4" />
-        <Setter Property="HorizontalAlignment" Value="Left" />
-      </Style>
       <Style x:Key="QuietFill" TargetType="Rectangle">
         <Setter Property="Fill" Value="{ThemeResource SystemControlForegroundBaseMediumBrush}" />
       </Style>
@@ -861,8 +855,7 @@ void SettingsWindow::BuildGeneral() {
   Bind(juche, L"Juche", false);
 }
 
-// 自訂標點寬度: a button for each mark, on a character's box, filled for full-width and on the left half only for
-// half-width, as the mode badge draws 全半形. HalfWidthMarks has a bit per mark (kWidthMarks).
+// 自訂標點寬度: a toggle button for each mark, pressed for full-width. HalfWidthMarks has a bit per mark (kWidthMarks).
 void SettingsWindow::BindWidthMarks(StackPanel panel, ComboBox controlPunctuation) {
   const int fallback = Settings::DefaultValue(ProjectKey::Setting::kHalfWidthMarks);
   auto half = std::make_shared<int>(Read(L"HalfWidthMarks", fallback));
@@ -910,41 +903,26 @@ void SettingsWindow::BindWidthMarks(StackPanel panel, ComboBox controlPunctuatio
     boxes.ItemHeight(52);
     if (first) boxes.MaximumRowsOrColumns(6);  // two lines, which the page's width would leave uneven
     for (int i = first; i < last; i++) {
-      const char* const* mark = kWidthMarks[i];
-      const int cells = static_cast<int>(std::strlen(mark[1]));  // （） takes two boxes
-      const double width = 44 * cells;
-      Shapes::Rectangle fill;
-      fill.Style(Resource(L"MarkFill"));
-      TextBlock text;
-      text.HorizontalAlignment(HorizontalAlignment::Left);
-      text.VerticalAlignment(VerticalAlignment::Center);
-      text.TextAlignment(TextAlignment::Center);
-      Grid content;
-      content.Children().Append(fill);
-      content.Children().Append(text);
-      Button button;
-      button.Width(width);
-      button.Height(44);
-      button.Padding(ThicknessHelper::FromUniformLength(0));
-      button.BorderThickness(ThicknessHelper::FromUniformLength(0));
-      button.HorizontalAlignment(HorizontalAlignment::Left);
-      button.VerticalAlignment(VerticalAlignment::Top);
-      button.HorizontalContentAlignment(HorizontalAlignment::Stretch);
-      button.VerticalContentAlignment(VerticalAlignment::Stretch);
-      button.Content(content);
-      button.Click([half, save, i](auto&&, auto&&) { save(1 << i, !(*half >> i & 1)); });
-      VariableSizedWrapGrid::SetColumnSpan(button, cells);
-      parts->push_back([half, i, mark, width, fill, text, button] {
-        const bool isHalf = *half >> i & 1;
-        fill.Width(isHalf ? width / 2 : width);
-        text.Width(isHalf ? width / 2 : width);
-        text.Text(to_hstring(mark[isHalf]));
-        text.FontSize(isHalf ? 22 : 26);
-        hstring name = Tr(isHalf ? "%s：半形" : "%s：全形", std::wstring(Tr(mark[2])));
-        ToolTipService::SetToolTip(button, box_value(name));
-        Automation::AutomationProperties::SetName(button, name);
-      });
-      boxes.Children().Append(button);
+      const auto& mark = kWidthMarks[i];
+      for (size_t n = 0; n < std::strlen(mark[1]); n++) {
+        ToggleButton button;
+        button.Width(44);
+        button.Height(44);
+        button.Padding(ThicknessHelper::FromUniformLength(0));
+        button.FontSize(20);
+        button.HorizontalAlignment(HorizontalAlignment::Left);
+        button.VerticalAlignment(VerticalAlignment::Top);
+        button.Click([half, save, i](auto&&, auto&&) { save(1 << i, !(*half >> i & 1)); });
+        parts->push_back([half, i, n, &mark, button] {
+          const bool isHalf = *half >> i & 1;
+          button.IsChecked(!isHalf);
+          button.Content(box_value(to_hstring(ProjectKey::WidthMarkCharacter(mark, isHalf, n))));
+          hstring name = Tr(isHalf ? "%s：半形" : "%s：全形", std::wstring(Tr(mark[2])));
+          ToolTipService::SetToolTip(button, box_value(name));
+          Automation::AutomationProperties::SetName(button, name);
+        });
+        boxes.Children().Append(button);
+      }
     }
     panel.Children().Append(boxes);
   }
@@ -983,7 +961,7 @@ void SettingsWindow::BuildMode() {
   auto halfWidthPunctuation = Combo({"全形", "半形", "自訂"});
   StackPanel widthMarks;
   cards_[L"HalfWidthPunctuation"] = AddCard(page, "標點寬度", "中文模式的標點打成全形或半形；選「自訂」可逐個指定", halfWidthPunctuation);
-  Card widthMarksCard = cards_[L"HalfWidthMarks"] = AddCard(page, "自訂標點寬度", "點標點切換：底色填滿是全形，只填左半是半形", widthMarks);
+  Card widthMarksCard = cards_[L"HalfWidthMarks"] = AddCard(page, "自訂標點寬度", "點標點切換：按下的是全形，沒按下的是半形", widthMarks);
   auto backslashKey = Toggle();
   cards_[L"BackslashKey"] = AddCard(page, "\\ 鍵輸入反斜線", nullptr, backslashKey);
   Group(page, "表情符號");

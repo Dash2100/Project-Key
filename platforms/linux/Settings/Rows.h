@@ -40,6 +40,7 @@ using ProjectKey::SelectionKeysError;
 using ProjectKey::kDefaultHalfWidthMarks;
 using ProjectKey::kPunctuationMarks;
 using ProjectKey::kWidthMarks;
+using ProjectKey::WidthMarkCharacter;
 
 constexpr char kFcitx[] = "org.fcitx.Fcitx5";
 constexpr char kConfig[] = "fcitx://config/addon/projectkey";
@@ -1525,7 +1526,7 @@ inline const std::vector<Group>& Groups() {
            {Row::kHeading, "", "標點符號"},
            {Row::kChoice, "ControlPunctuation", "標點組合鍵", "中文模式下搭配標點鍵輸入全形標點；選 Ctrl 時，Shift+標點鍵輸入半形", {"Shift", "Ctrl"}},
            {Row::kChoice, "HalfWidthPunctuation", "標點寬度", "中文模式的標點打成全形或半形；選「自訂」可逐個指定", {"全形", "半形", "自訂"}},
-           {Row::kWidthMarks, "HalfWidthMarks", "自訂標點寬度", "點標點切換：底色填滿是全形，只填左半是半形"},
+           {Row::kWidthMarks, "HalfWidthMarks", "自訂標點寬度", "點標點切換：按下的是全形，沒按下的是半形"},
            {Row::kToggle, "BackslashKey", "\\ 鍵輸入反斜線"},
            {Row::kHeading, "", "表情符號"},
            {Row::kToggle, "EmojiList", "表情符號表"},
