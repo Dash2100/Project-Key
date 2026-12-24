@@ -84,6 +84,16 @@ constexpr wchar_t kMarkup[] = LR"(
       <Style x:Key="QuietStroke" TargetType="Ellipse">
         <Setter Property="Stroke" Value="{ThemeResource SystemControlForegroundBaseMediumBrush}" />
       </Style>
+      <!-- Behind a mark of BindWidthMarks, and the mark on it. -->
+      <Style x:Key="MarkFill" TargetType="Rectangle">
+        <Setter Property="Fill" Value="{ThemeResource SystemControlHighlightAccentBrush}" />
+      </Style>
+      <Style x:Key="MarkOnFill" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{ThemeResource SystemControlHighlightAltChromeWhiteBrush}" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="FontSize" Value="20" />
+      </Style>
       <Style x:Key="QuietFill" TargetType="Rectangle">
         <Setter Property="Fill" Value="{ThemeResource SystemControlForegroundBaseMediumBrush}" />
       </Style>
@@ -855,7 +865,21 @@ void SettingsWindow::BuildGeneral() {
   Bind(juche, L"Juche", false);
 }
 
-// 自訂標點寬度: a toggle button for each mark, pressed for full-width. HalfWidthMarks has a bit per mark (kWidthMarks).
+static void Slide(const Media::TranslateTransform& what, double to, bool animated) {
+  Media::Animation::DoubleAnimation slide;
+  slide.To(to);
+  slide.Duration(DurationHelper::FromTimeSpan(std::chrono::milliseconds(animated ? 167 : 0)));
+  slide.EnableDependentAnimation(true);
+  slide.EasingFunction(Media::Animation::CubicEase());  // out, by default
+  Media::Animation::Storyboard::SetTarget(slide, what);
+  Media::Animation::Storyboard::SetTargetProperty(slide, L"X");
+  Media::Animation::Storyboard storyboard;
+  storyboard.Children().Append(slide);
+  storyboard.Begin();
+}
+
+// 自訂標點寬度: a button for each mark, filled for full-width and on the left half only for half-width, as the mode
+// badge draws 全半形. HalfWidthMarks has a bit per mark (kWidthMarks).
 void SettingsWindow::BindWidthMarks(StackPanel panel, ComboBox controlPunctuation) {
   const int fallback = Settings::DefaultValue(ProjectKey::Setting::kHalfWidthMarks);
   auto half = std::make_shared<int>(Read(L"HalfWidthMarks", fallback));
@@ -905,18 +929,43 @@ void SettingsWindow::BindWidthMarks(StackPanel panel, ComboBox controlPunctuatio
     for (int i = first; i < last; i++) {
       const auto& mark = kWidthMarks[i];
       for (size_t n = 0; n < std::strlen(mark[1]); n++) {
-        ToggleButton button;
-        button.Width(44);
+        const double width = 44;
+        Media::TranslateTransform filled, place;
+        Media::RectangleGeometry shown;
+        shown.Rect({0, 0, static_cast<float>(width), static_cast<float>(width)});
+        shown.Transform(filled);
+        Shapes::Rectangle fill;
+        fill.Style(Resource(L"MarkFill"));
+        fill.Clip(shown);
+        TextBlock text;
+        text.Style(Resource(L"MarkOnFill"));
+        text.RenderTransform(place);
+        Grid content;
+        content.Children().Append(fill);
+        content.Children().Append(text);
+        Button button;
+        button.Width(width);
         button.Height(44);
         button.Padding(ThicknessHelper::FromUniformLength(0));
-        button.FontSize(20);
+        button.BorderThickness(ThicknessHelper::FromUniformLength(0));
+        button.HorizontalContentAlignment(HorizontalAlignment::Stretch);
+        button.VerticalContentAlignment(VerticalAlignment::Stretch);
+        button.Content(content);
+        auto shade = [fill](const IInspectable& sender, auto&&) {  // the fill covers the button's own shades
+          auto button = sender.as<Button>();
+          fill.Opacity(!button.IsEnabled() ? 0.4 : button.IsPressed() ? 0.8 : button.IsPointerOver() ? 0.9 : 1);
+        };
+        button.IsEnabledChanged(shade);
+        button.RegisterPropertyChangedCallback(Controls::Primitives::ButtonBase::IsPressedProperty(), shade);
+        button.RegisterPropertyChangedCallback(Controls::Primitives::ButtonBase::IsPointerOverProperty(), shade);
         button.HorizontalAlignment(HorizontalAlignment::Left);
         button.VerticalAlignment(VerticalAlignment::Top);
         button.Click([half, save, i](auto&&, auto&&) { save(1 << i, !(*half >> i & 1)); });
-        parts->push_back([half, i, n, &mark, button] {
+        parts->push_back([half, i, n, &mark, width, filled, place, text, button] {
           const bool isHalf = *half >> i & 1;
-          button.IsChecked(!isHalf);
-          button.Content(box_value(to_hstring(ProjectKey::WidthMarkCharacter(mark, isHalf, n))));
+          text.Text(to_hstring(ProjectKey::WidthMarkCharacter(mark, isHalf, n)));
+          Slide(filled, isHalf ? -width / 2 : 0, button.IsLoaded());
+          Slide(place, isHalf ? -width / 4 : 0, button.IsLoaded());
           hstring name = Tr(isHalf ? "%s：半形" : "%s：全形", std::wstring(Tr(mark[2])));
           ToolTipService::SetToolTip(button, box_value(name));
           Automation::AutomationProperties::SetName(button, name);
@@ -961,7 +1010,7 @@ void SettingsWindow::BuildMode() {
   auto halfWidthPunctuation = Combo({"全形", "半形", "自訂"});
   StackPanel widthMarks;
   cards_[L"HalfWidthPunctuation"] = AddCard(page, "標點寬度", "中文模式的標點打成全形或半形；選「自訂」可逐個指定", halfWidthPunctuation);
-  Card widthMarksCard = cards_[L"HalfWidthMarks"] = AddCard(page, "自訂標點寬度", "點標點切換：按下的是全形，沒按下的是半形", widthMarks);
+  Card widthMarksCard = cards_[L"HalfWidthMarks"] = AddCard(page, "自訂標點寬度", "點標點切換：底色填滿是全形，只填左半是半形", widthMarks);
   auto backslashKey = Toggle();
   cards_[L"BackslashKey"] = AddCard(page, "\\ 鍵輸入反斜線", nullptr, backslashKey);
   Group(page, "表情符號");

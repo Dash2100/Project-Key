@@ -248,7 +248,7 @@
               <ComboBoxItem x:Name="CustomMarksItem" Content="自訂" />
             </ComboBox>
           </tk:SettingsCard>
-          <tk:SettingsCard x:Name="HalfWidthMarksCard" Header="自訂標點寬度" Description="點標點切換：按下的是全形，沒按下的是半形"
+          <tk:SettingsCard x:Name="HalfWidthMarksCard" Header="自訂標點寬度" Description="點標點切換：底色填滿是全形，只填左半是半形"
                            Visibility="Collapsed" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch">
             <StackPanel x:Name="HalfWidthMarks" />
           </tk:SettingsCard>

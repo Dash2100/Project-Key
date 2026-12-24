@@ -22,6 +22,8 @@
 #include <QScreen>
 #include <QScrollArea>
 #include <QStackedWidget>
+#include <QStyleOptionToolButton>
+#include <QStylePainter>
 #include <QDialog>
 #include <QResizeEvent>
 #include <QListWidget>
@@ -29,6 +31,7 @@
 #include <QMessageBox>
 #include <QSignalBlocker>
 #include <QToolButton>
+#include <QVariantAnimation>
 #include <QProcess>
 #include <QUrl>
 
@@ -336,6 +339,45 @@ class InputColumns : public QWidget {
     QWidget::resizeEvent(event);
     columns->setDirection(width() < 650 ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
   }
+};
+
+// A mark of 自訂標點寬度: the style's own button, drawn pressed for full-width and on the left half only for
+// half-width, as the mode badge draws 全半形.
+class MarkButton : public QToolButton {
+ public:
+  MarkButton() {
+    QObject::connect(&slide_, &QVariantAnimation::valueChanged, this, [this](const QVariant& value) {
+      pressed_ = value.toReal();
+      update();
+    });
+  }
+
+  void show(bool half) {
+    slide_.stop();
+    slide_.setStartValue(pressed_);
+    slide_.setEndValue(half ? 0.5 : 1.0);
+    slide_.setDuration(isVisible() ? style()->styleHint(QStyle::SH_Widget_Animation_Duration, nullptr, this) : 0);
+    slide_.start();
+  }
+
+ protected:
+  void paintEvent(QPaintEvent*) override {
+    QStylePainter painter(this);
+    QStyleOptionToolButton option;
+    initStyleOption(&option);
+    option.text.clear();
+    painter.drawComplexControl(QStyle::CC_ToolButton, option);
+    QRect pressed(0, 0, qRound(width() * pressed_), height());
+    painter.setClipRect(pressed);
+    option.state |= QStyle::State_On | QStyle::State_Sunken;
+    option.state &= ~QStyle::State_Raised;
+    painter.drawComplexControl(QStyle::CC_ToolButton, option);
+    painter.drawItemText(pressed, Qt::AlignCenter, palette(), isEnabled(), text(), QPalette::ButtonText);
+  }
+
+ private:
+  QVariantAnimation slide_;
+  qreal pressed_ = 1;  // how much of the width
 };
 
 static void EditWords(QWidget* parent, const std::string& name) {
@@ -774,10 +816,10 @@ class SettingsWindow {
     form->addRow(Label(row.title), field);
   }
 
-  // 自訂標點寬度: a button for each mark, pressed for full-width, and 全部全形 and 全部半形 for each group.
+  // 自訂標點寬度: a button for each mark, which switches it, and 全部全形 and 全部半形 for each group.
   void addWidthMarks(QFormLayout* form, const Row& row) {
     struct Mark {
-      QToolButton* button;
+      MarkButton* button;
       int mark;  // of kWidthMarks
       size_t character;
     };
@@ -791,8 +833,8 @@ class SettingsWindow {
     auto refresh = [widths] {
       for (const auto& [button, mark, character] : widths->marks) {
         bool half = widths->half >> mark & 1;
-        button->setChecked(!half);
-        button->setText(QString::fromStdString(WidthMarkCharacter(kWidthMarks[mark], half, character)).replace("&", "&&"));
+        button->show(half);
+        button->setText(QString::fromStdString(WidthMarkCharacter(kWidthMarks[mark], half, character)));
         QString name = QString::fromStdString(Interface::Format(half ? "%s：半形" : "%s：全形", Interface::Tr(kWidthMarks[mark][2])));
         button->setToolTip(name);
         button->setAccessibleName(name);
@@ -815,10 +857,7 @@ class SettingsWindow {
     auto save = [this, widths, refresh, savedMarks, field](int bits, bool toHalf) {
       int half = savedMarks(ReadConfig(controller));
       half = toHalf ? half | bits : half & ~bits;
-      if (!WriteConfig(controller, "HalfWidthMarks", QString::number(half))) {
-        refresh();  // the click pressed or released the button
-        return Unsaved(field);
-      }
+      if (!WriteConfig(controller, "HalfWidthMarks", QString::number(half))) return Unsaved(field);
       widths->half = half;
       refresh();
     };
@@ -847,8 +886,7 @@ class SettingsWindow {
           column->addLayout(boxes);
         }
         for (size_t n = 0; n < std::string_view(kWidthMarks[i][1]).size(); n++) {
-          auto* mark = new QToolButton;
-          mark->setCheckable(true);
+          auto* mark = new MarkButton;
           mark->setFixedSize(36, 36);
           QFont font = mark->font();
           font.setPixelSize(18);

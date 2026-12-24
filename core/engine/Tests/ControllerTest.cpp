@@ -1720,6 +1720,24 @@ int main(int argc, char** argv) {
     assert(HasSuffix(marks(), ",。、,()＃＝「"));
     settings.set(Setting::kHalfWidthMarks, 0);
     assert(HasSuffix(marks(), "，。、，（）＃＝「"));
+    // Keyboards differ in which marks need Shift (JIS has : and @ without, ISO # and German +): the width goes by
+    // the mark.
+    settings.set(Setting::kControlPunctuation, 0);
+    for (int half : {0, 0x3ffff}) {
+      settings.set(Setting::kHalfWidthMarks, half);
+      for (const char* key : {"<", ":", "?", "!", "(", ")", "@", "#", "$", "%", "&", "*", "+", "=", "|"}) {
+        auto typed = [&](const ProjectKey::KeyEvent& event) {
+          size_t before = client.committed.size();
+          assert(controller.handleKey(event));
+          if (!client.marked.empty()) controller.handleKey(Special(ProjectKey::Key::kReturn));
+          return client.committed.substr(before);
+        };
+        std::string plain = typed(Press(key));
+        assert(plain == typed(Shifted(key)) && (plain.size() == 1) == (half != 0));
+      }
+    }
+    settings.set(Setting::kControlPunctuation, 1);
+    settings.set(Setting::kHalfWidthMarks, 0);
     settings.set(Setting::kKeyboardLayout, 5);  // 漢語拼音, whose Shift+- is ＿
     assert(controller.handleKey(Shifted("_")) && HasSuffix(client.committed + client.marked, "＿"));
     controller.handleKey(Special(ProjectKey::Key::kReturn));

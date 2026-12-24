@@ -334,7 +334,8 @@ GtkWidget* ThemeColorRow(const Row& row, const std::string& choice, const std::s
   return theme->widget;
 }
 
-// 自訂標點寬度: under its row, a toggle button for each mark, pressed for full-width.
+// 自訂標點寬度: under its row, a button for each mark, shaded for full-width and on the left half only for
+// half-width, as the mode badge draws 全半形.
 struct MarkButton {
   GtkWidget* button;
   int mark;  // of kWidthMarks
@@ -359,8 +360,9 @@ void NameButton(GtkWidget* button, const std::string& name) {
 void ShowMarks(WidthMarks* widths) {
   for (const auto& [button, mark, character] : widths->marks) {
     bool half = widths->half >> mark & 1;
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(button), !half);
-    gtk_label_set_text(GTK_LABEL(gtk_button_get_child(GTK_BUTTON(button))), WidthMarkCharacter(kWidthMarks[mark], half, character).c_str());
+    (half ? gtk_widget_add_css_class : gtk_widget_remove_css_class)(button, "half");
+    GtkWidget* label = gtk_button_get_child(GTK_BUTTON(button));
+    gtk_label_set_text(GTK_LABEL(label), WidthMarkCharacter(kWidthMarks[mark], half, character).c_str());
     std::string name = Interface::Format(half ? "%s：半形" : "%s：全形", Interface::Tr(kWidthMarks[mark][2]));
     gtk_widget_set_tooltip_text(button, name.c_str());
     NameButton(button, name);
@@ -395,16 +397,25 @@ void MarksClicked(GtkButton* button, gpointer data) {
   }
   int half = SavedMarks(ConfigText("HalfWidthMarks"));
   half = toHalf ? half | bits : half & ~bits;
-  if (!WriteConfig("HalfWidthMarks", std::to_string(half).c_str())) {
-    ShowMarks(widths);  // the click pressed or released the button
-    return Unsaved(widths->row);
-  }
+  if (!WriteConfig("HalfWidthMarks", std::to_string(half).c_str())) return Unsaved(widths->row);
   widths->half = half;
   ShowMarks(widths);
 }
 
 // The marks' own row, which shows and greys out with the row that names them.
 GtkWidget* WidthMarksRow(GtkWidget* row, const std::string& saved) {
+  // Over Adwaita's button, 10% of the text's color, this makes the 30% of its pressed one.
+  static GtkCssProvider* css = [] {
+    auto* css = gtk_css_provider_new();
+    gtk_css_provider_load_from_string(css,
+        ".pk-mark { padding: 0; transition: all 150ms ease-out;"
+        " background-image: linear-gradient(alpha(currentColor, 0.22), alpha(currentColor, 0.22));"
+        " background-size: 100% 100%; background-repeat: no-repeat; }"
+        ".pk-mark.half { padding-right: 27px; background-size: 50% 100%; }");
+    gtk_style_context_add_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(css), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+    return css;
+  }();
+  (void)css;
   auto* widths = new WidthMarks{row, SavedMarks(saved)};
   g_object_set_data_full(G_OBJECT(row), "width-marks", widths, +[](gpointer data) { delete static_cast<WidthMarks*>(data); });
   GtkWidget* column = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
@@ -436,9 +447,10 @@ GtkWidget* WidthMarksRow(GtkWidget* row, const std::string& saved) {
         pango_attr_list_insert(large, pango_attr_scale_new(1.4));
         gtk_label_set_attributes(GTK_LABEL(label), large);
         pango_attr_list_unref(large);
-        GtkWidget* button = gtk_toggle_button_new();
+        GtkWidget* button = gtk_button_new();
         gtk_button_set_child(GTK_BUTTON(button), label);
-        gtk_widget_set_size_request(button, 54, 44);  // the widest glyph and the button's own padding
+        gtk_widget_add_css_class(button, "pk-mark");
+        gtk_widget_set_size_request(button, 54, 44);
         g_signal_connect(button, "clicked", G_CALLBACK(MarksClicked), widths);
         widths->marks.push_back({button, i, n});
         gtk_flow_box_append(GTK_FLOW_BOX(flow), button);

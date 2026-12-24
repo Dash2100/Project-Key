@@ -217,7 +217,7 @@ public sealed partial class MainWindow {
     HalfWidthMarksItem.Content = tr("半形");
     CustomMarksItem.Content = tr("自訂");
     HalfWidthMarksCard.Header = tr("自訂標點寬度");
-    HalfWidthMarksCard.Description = tr("點標點切換：按下的是全形，沒按下的是半形");
+    HalfWidthMarksCard.Description = tr("點標點切換：底色填滿是全形，只填左半是半形");
     BackslashKeyCard.Header = tr("\\ 鍵輸入反斜線");
     BackslashKey.OffContent = tr("關閉");
     BackslashKey.OnContent = tr("開啟");
