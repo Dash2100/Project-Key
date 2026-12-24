@@ -129,7 +129,7 @@ Project Key 會根據游標前的文字與正在輸入的句子排列候選字�
 
 - **詞彙管理**　可將常用人名、地名或專業術語加入自訂詞，排除不需要的候選字，或刪除單筆選字學習紀錄。
 - **打字統計**　預設關閉。啟用後可查看鍵盤熱力圖、左右手負荷及最近 7 個使用日的打字統計。本機僅保存彙總數字，不記錄輸入內容或按鍵順序。
-- **語音輸入**　可下載台灣黑熊 BlackBear-ASR 或 Qwen3-ASR 0.6B 模型，在本機完成辨識。支援按住錄音與免持錄音，錄音不會上傳。
+- **語音輸入**　可下載台灣黑熊 BlackBear-ASR 或 Qwen3-ASR 0.6B 模型，在本機完成辨識。支援按住錄音與免持錄音，說話時即時顯示已辨識的文字，錄音不會上傳。
 
 [輸入方式與組字規則](https://koukeneko.github.io/Project-Key/wiki/input-methods.html) · [設定與隱私](https://koukeneko.github.io/Project-Key/wiki/settings-and-privacy.html)
 

@@ -88,6 +88,7 @@ void Session::handle(Protocol::Message& message) {
       controller_->deactivate();
       break;
     case Protocol::Request::kReset:
+      if (controller_->dictationPreviewEnded()) break;
       unplaced_.clear();
       controller_->reset();
       break;

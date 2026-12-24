@@ -53,8 +53,10 @@ enum class Request : uint8_t {
   // Dictation (Controller::dictationKey): the right Alt pressed or released (down), handled while
   // dictation is on, so the app never sees it. While a reply's kDictation shows it, each kDictated
   // (about 30 a second) brings the microphone's level to the bars and, once transcribed, what was
-  // said; it is handled while this text service is still dictating. A server without them answers
-  // neither as handled: the key stays an Alt.
+  // said; it is handled while this text service is still dictating. Down asks as well for what was said so
+  // far, as a composition (Controller::previewDictation): the document has the focus, and the text service takes
+  // the preview out of it when the app ends the composition, which one from before previews would leave
+  // there and so never asks for. A server without them answers neither as handled: the key stays an Alt.
   kDictationKey = 17,
   kDictated = 18,
   // 繁/簡 switched (Controller::toggleSimplified): down from Ctrl+Shift+F, handled only while 簡體中文 and its
@@ -301,7 +303,7 @@ inline ShiftKey ShiftSide(const KeyEvent& key) {
 struct Message {
   Request type = Request::kState;
   KeyEvent key;         // kKeyDown
-  bool down = false;    // kShift, kDictationKey, kToggleSimplified, kOpen, kShowMode
+  bool down = false;    // kShift, kDictationKey, kDictated, kToggleSimplified, kOpen, kShowMode
   std::string context;  // kKeyDown: text before the caret, for Tab in 英 and for a composition the key may start in 中
   int row = 0, index = 0;  // kClickCandidate; row: kScrollCandidates
   Place place;             // kPlace

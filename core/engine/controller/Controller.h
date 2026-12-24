@@ -69,6 +69,16 @@ class Controller {
   // While recording, about 30 times a second: the microphone's RMS level (Microphone::level) for
   // the bars. Stops and transcribes at kDictationLimit.
   void dictationTick(float level, std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
+  // While recording: whether what was said so far can show in the document, where nothing else is being typed
+  // and the composition is not a placeholder (Setting::kInputWindow). Then the platform has it transcribed
+  // (DictationPreview) for previewDictation, which shows it as marked text; a key takes it away until the next one,
+  // and insertDictation replaces it.
+  bool previewsDictation() const;
+  void previewDictation(const std::string& text);
+  // The app ended the marked text itself, by a click elsewhere, say. True when that was the preview, which shows no
+  // more in this recording; the recording goes on, and there is nothing else to commit or reset. True again as the
+  // app does so later in the recording with nothing being typed.
+  bool dictationPreviewEnded();
   // What was said, cleaned of fillers: typed now, or once the composition being typed is committed.
   // Empty text shows that nothing was recognized.
   void insertDictation(const std::string& text);

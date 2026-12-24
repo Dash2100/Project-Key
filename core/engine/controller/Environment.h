@@ -329,6 +329,7 @@ class SimplifiedClient final : public Client {
   void beep() override { app_.beep(); }
   std::string textBeforeCaret() override { return app_.textBeforeCaret(); }
   bool knowsTextBeforeCaret() const override { return app_.knowsTextBeforeCaret(); }
+  bool hasSelection() const override { return app_.hasSelection(); }
   bool pointerHidden() const override { return app_.pointerHidden(); }
   void showHint(const PanelContent& content) override { app_.showHint(convert(content)); }
   void hideHint() override { app_.hideHint(); }

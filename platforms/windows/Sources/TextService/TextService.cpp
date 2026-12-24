@@ -432,7 +432,8 @@ STDMETHODIMP TextService::OnKillThreadFocus() {
 }
 
 STDMETHODIMP TextService::OnCompositionTerminated(TfEditCookie cookie, ITfComposition* composition) {
-  // The app ended the composition (a click elsewhere, say): its text stays, the engine forgets it.
+  // The app ended the composition (a click elsewhere, say): its text stays, the engine forgets it. Except the
+  // preview of dictation: what was said is still to be typed as a whole.
   ITfRange* range = nullptr;
   if (composition && SUCCEEDED(composition->GetRange(&range))) {
     ITfProperty* property = nullptr;
@@ -440,6 +441,7 @@ STDMETHODIMP TextService::OnCompositionTerminated(TfEditCookie cookie, ITfCompos
       property->Clear(cookie, range);
       property->Release();
     }
+    if (composition == composition_ && dictationPreview_) range->SetText(cookie, 0, L"", 0);
     range->Release();
   }
   if (composition == composition_) {
@@ -838,12 +840,17 @@ bool TextService::takeDictationKey(const KeyPress& press, BOOL* eaten) {
 // Shift, Caps Lock and the other modifiers, which the app gets too.
 bool TextService::takeModifier(const KeyPress& press) {
   const bool repeat = press.repeat;
+  auto otherModifier = [&] {
+    const Protocol::Message message{Protocol::Request::kOtherModifier};
+    if (dictationPreview_) request(press.context, message);  // it may cancel dictation: the preview goes too
+    else engine_.send(message);
+  };
   switch (press.wParam) {
     case VK_SHIFT:
       if (!repeat) {
         const auto mods = CurrentModifierKeys();
         if (mods.lctrl || mods.rctrl || mods.lalt || mods.ralt || mods.win)
-          engine_.send({Protocol::Request::kOtherModifier});
+          otherModifier();
         else
           request(press.context, {Protocol::Request::kShift, ShiftEvent(press.wParam, press.lParam), true});
       }
@@ -865,7 +872,7 @@ bool TextService::takeModifier(const KeyPress& press) {
     case VK_CONTROL:
     case VK_LWIN:
     case VK_RWIN:
-      if (!repeat) engine_.send({Protocol::Request::kOtherModifier});
+      if (!repeat) otherModifier();
       return true;
   }
   return false;
@@ -1185,9 +1192,27 @@ void TextService::pollDictation(ITfContext* context) {
   }
 }
 
+// Whether what is typed goes to the document being dictated into. TSF has one composition here at a time, so a
+// preview left in another document would take the keys typed in this one.
+bool TextService::dictationFocused() {
+  BOOL focused = FALSE;
+  ITfDocumentMgr* document = nullptr;
+  ITfContext* context = nullptr;
+  if (threadMgr_ && SUCCEEDED(threadMgr_->IsThreadFocus(&focused)) && focused && SUCCEEDED(threadMgr_->GetFocus(&document)) && document) {
+    document->GetTop(&context);
+    document->Release();
+  }
+  const bool same = context && context == dictationContext_;
+  SafeRelease(context);
+  return same;
+}
+
 void TextService::tickDictation() {
   if (!dictationContext_) return;
-  std::optional<Protocol::Reply> reply = request(dictationContext_, {Protocol::Request::kDictated});
+  const Protocol::Message tick{Protocol::Request::kDictated, {}, dictationFocused()};
+  dictationTicking_ = true;
+  std::optional<Protocol::Reply> reply = request(dictationContext_, tick);
+  dictationTicking_ = false;
   if (reply && reply->handled) return;  // still dictating
   if (dictationTimer_) {
     KillTimer(clickWindow_, dictationTimer_);
@@ -1410,7 +1435,7 @@ void TextService::apply(ITfContext* context, const Protocol::Reply& reply, bool 
   auto anchorPosition = reply.reviewText.empty() ? std::shared_ptr<ReviewAnchor>{} : std::make_shared<ReviewAnchor>();
   if (anchorPosition && clickWindow_) KillTimer(clickWindow_, kReviewTimer);
   HRESULT hr = editSession(composition_ ? compositionContext_ : context, writesDocument ? TF_ES_READWRITE : TF_ES_READ,
-                           [this, held, reply, orphaned, writesDocument, anchorPosition, preview](TfEditCookie cookie) {
+                           [this, held, reply, orphaned, writesDocument, anchorPosition, preview, ticking = dictationTicking_](TfEditCookie cookie) {
     // An app may run the session later, after Deactivate let go of the composition and sinks.
     if (!threadMgr_ || (preview && (!reviewing_ || preview != reviewPanel_))) return;
     if (orphaned && composition_) keepComposition(cookie);
@@ -1420,9 +1445,11 @@ void TextService::apply(ITfContext* context, const Protocol::Reply& reply, bool 
     if (writesDocument) {
       for (const Protocol::Operation& o : reply.operations) {
         if (o.op == Protocol::Op::kInsertText) {
+          dictationPreview_ = false;
           bool track = anchorPosition && target == held.get() && !orphaned && o.text == reply.reviewText;
           insertText(cookie, target, Widen(o.text), track ? anchorPosition.get() : nullptr);
         } else if (o.op == Protocol::Op::kSetComposition) {
+          dictationPreview_ = ticking;
           setComposition(cookie, target, o.composition);
         }
       }
@@ -1643,12 +1670,15 @@ void TextService::setComposition(TfEditCookie cookie, ITfContext* context, const
     if (SUCCEEDED(context->QueryInterface(IID_ITfInsertAtSelection, reinterpret_cast<void**>(&insert))) &&
         SUCCEEDED(insert->InsertTextAtSelection(cookie, TF_IAS_QUERYONLY, nullptr, 0, &range)) && range &&
         SUCCEEDED(context->QueryInterface(IID_ITfContextComposition, reinterpret_cast<void**>(&compositions)))) {
+      // The preview of dictation takes no selected text's place: cancelling would not bring it back.
+      BOOL empty = FALSE;
+      const bool starts = !dictationPreview_ || (range->IsEmpty(cookie, &empty) == S_OK && empty);
       // The composition takes the place of the English typed before it.
       if (composition.replaceBefore) {
         LONG shifted = 0;
         range->ShiftStart(cookie, -static_cast<LONG>(composition.replaceBefore), &shifted, nullptr);
       }
-      if (SUCCEEDED(compositions->StartComposition(cookie, range, static_cast<ITfCompositionSink*>(this), &composition_)) &&
+      if (starts && SUCCEEDED(compositions->StartComposition(cookie, range, static_cast<ITfCompositionSink*>(this), &composition_)) &&
           composition_) {
         compositionContext_ = context;
         compositionContext_->AddRef();
