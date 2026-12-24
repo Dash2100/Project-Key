@@ -28,6 +28,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #ifdef PROJECTKEY_ADVANCED_MODEL
+#include "speech/DictationPreview.h"
 #include "speech/Microphone.h"
 #include "speech/SpeechProtocol.h"
 #endif
@@ -219,6 +220,7 @@ class Dictation {
     NSString *name = [PKDefaults() stringForKey:PKMicrophoneKey];
     recording_ = choose();
     if (recording_.model < 0 || !microphone_.start(ProjectKey::kSpeechSampleRate, name ? name.UTF8String : "")) return false;
+    preview_ = {};
     int model = recording_.model;
     if (on_) dispatch_async(queue_, ^{ load(model); });
     return true;
@@ -233,31 +235,23 @@ class Dictation {
     return 0;
 #endif
   }
-  // Stops recording and transcribes what was recorded, biased toward words; nullopt when no model could load.
-  void transcribe(std::vector<std::string> words, std::function<void(const std::optional<std::string> &)> answer) {
+  // What was said; nullopt when no model could load to transcribe it.
+  using Answer = std::function<void(const std::optional<std::string> &)>;
+  // Stops recording and transcribes what was recorded.
+  void transcribe(Answer answer) {
+    generation_++;  // a preview under way is dropped
 #ifdef PROJECTKEY_ADVANCED_MODEL
-    auto job = std::make_shared<std::tuple<std::vector<float>, std::vector<std::string>, std::function<void(const std::optional<std::string> &)>>>(
-        microphone_.stop(), std::move(words), std::move(answer));
-    unsigned generation = generation_;
-    ProjectKey::SpeechChoice choice = recording_;
-    bool on = on_;
-    dispatch_async(queue_, ^{
-      std::optional<std::string> text;
-      const auto &samples = std::get<0>(*job);
-      if (!on) {
-        text.emplace();  // dictation turned off since it recorded: nothing heard, not a load failure
-      } else if (choice.model >= 0 && (load(choice.model) || (choice.fallback >= 0 && load(choice.fallback)))) {
-        text.emplace();
-        if (!samples.empty() && (!ProjectKey::SpeechIPC::WriteRequest(toHelper_, samples, std::get<1>(*job)) ||
-                                 !ProjectKey::SpeechIPC::ReadResponse(fromHelper_, *text))) {
-          NSLog(@"Project Key: speech helper exited unexpectedly");
-          stopHelper();  // this recording is lost, and the next starts another
-          text->clear();
-        }
-      }
-      dispatch_async(dispatch_get_main_queue(), ^{
-        if (generation == generation_) std::get<2>(*job)(text);  // unless cancelled since
-      });
+    ask(microphone_.stop(), std::move(answer));
+#endif
+  }
+  // While recording: has what was said since the last answer transcribed, and answers with all that was said so far.
+  // Nothing while an answer is awaited, or without anything new (DictationPreview).
+  void preview(std::function<void(const std::string &)> answer) {
+#ifdef PROJECTKEY_ADVANCED_MODEL
+    std::vector<float> samples = preview_.next(microphone_);
+    if (samples.empty()) return;
+    ask(std::move(samples), [this, answer = std::move(answer)](const std::optional<std::string> &text) {
+      answer(preview_.said(text.value_or("")));
     });
 #endif
   }
@@ -271,6 +265,34 @@ class Dictation {
 
  private:
 #ifdef PROJECTKEY_ADVANCED_MODEL
+  // Transcribes samples on the queue, biased toward the user's words.
+  void ask(std::vector<float> recorded, Answer answer) {
+    auto job = std::make_shared<std::tuple<std::vector<float>, std::vector<std::string>, Answer>>(
+        std::move(recorded), ProjectKey::DictationWords(SharedEnvironment()), std::move(answer));
+    unsigned generation = generation_;
+    ProjectKey::SpeechChoice choice = recording_;
+    bool on = on_;
+    waiting_++;
+    dispatch_async(queue_, ^{
+      waiting_--;
+      std::optional<std::string> text;
+      const auto &samples = std::get<0>(*job);
+      if (!on) {
+        text.emplace();  // dictation turned off since it recorded: nothing heard, not a load failure
+      } else if (choice.model >= 0 && (load(choice.model) || (choice.fallback >= 0 && load(choice.fallback)))) {
+        text.emplace();
+        if (!samples.empty() && !ProjectKey::SpeechIPC::Ask(toHelper_, fromHelper_, samples, std::get<1>(*job), *text, owed_,
+                                                            [this] { return waiting_ > 0; })) {
+          NSLog(@"Project Key: speech helper exited unexpectedly");
+          stopHelper();  // this recording is lost, and the next starts another
+          text->clear();
+        }
+      }
+      dispatch_async(dispatch_get_main_queue(), ^{
+        if (generation == generation_) std::get<2>(*job)(text);  // unless cancelled since
+      });
+    });
+  }
   void stopHelper() {
     if (toHelper_ >= 0) {
       close(toHelper_);
@@ -281,6 +303,7 @@ class Dictation {
       fromHelper_ = -1;
     }
     helperModel_ = -1;
+    owed_ = false;
     if (helperPid_ > 0) {
       pid_t pid = helperPid_;
       helperPid_ = -1;
@@ -382,14 +405,17 @@ class Dictation {
   dispatch_queue_t queue_ = dispatch_queue_create("org.projectkey.inputmethod.speech", DISPATCH_QUEUE_SERIAL);
   bool on_ = false;  // main thread, as are the two below
   bool downloaded_[2] = {};
-  unsigned generation_ = 0;  // a cancel drops the answers asked for before it
+  unsigned generation_ = 0;  // a cancel, or the end of the recording, drops the answers asked for before it
 #ifdef PROJECTKEY_ADVANCED_MODEL
-  ProjectKey::Microphone microphone_;  // main thread, as is the one below
+  ProjectKey::Microphone microphone_;  // main thread, as are the two below
   ProjectKey::SpeechChoice recording_;
-  pid_t helperPid_ = -1;               // only the queue touches the helper process and pipes, and the two below
+  ProjectKey::DictationPreview preview_;
+  std::atomic<int> waiting_{0};        // the asks on the queue that have not started
+  pid_t helperPid_ = -1;               // only the queue touches the helper process and pipes, and the three below
   int toHelper_ = -1;
   int fromHelper_ = -1;
   int helperModel_ = -1;  // what helperPid_ runs
+  bool owed_ = false;     // it has yet to answer an ask that gave way to the next (SpeechIPC::Ask)
   std::array<bool, 2> failed_{};
 #endif
 };
@@ -1608,6 +1634,7 @@ static bool BrowserClient(NSString *bundle) {
       os_log(TabLog(), "tab commitComposition composing=1");
     }
     _client->setClient(sender);
+    if (_controller->dictationPreviewEnded()) return;
     [self syncContextPolicy:sender];
     if (_reading && _reading->client == sender && _controller->isTypingSyllable() &&
         _controller->personalEnabled() && NSProcessInfo.processInfo.systemUptime - _reading->started < 0.15) {
@@ -2111,12 +2138,16 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
                                                           block:^(NSTimer *) {
                                                             PKInputController *target = gFocused ?: gDictating;
                                                             if (target) target->_controller->dictationTick(Dictation::Shared().level());
+                                                            if (!gFocused || !gFocused->_controller->previewsDictation()) return;
+                                                            Dictation::Shared().preview([](const std::string &text) {
+                                                              if (gFocused) gFocused->_controller->previewDictation(text);
+                                                            });
                                                           }];
       return YES;
     case ProjectKey::DictationStep::kTranscribe:
       [gDictationTimer invalidate];
       gDictationTimer = nil;
-      dictation.transcribe(ProjectKey::DictationWords(SharedEnvironment()), [](const std::optional<std::string> &text) {
+      dictation.transcribe([](const std::optional<std::string> &text) {
         PKInputController *target = gFocused ?: gDictating;
         if (target && !text) {
           target->_controller->dictationFailed();

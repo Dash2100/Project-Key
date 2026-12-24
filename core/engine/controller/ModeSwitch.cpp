@@ -214,7 +214,7 @@ void Controller::setOpen(bool open) {
 }
 
 void Controller::handleShift(bool down, ShiftKey key, GameMode::Clock::time_point now) {
-  if (down) dictation_.interrupt();
+  if (down) dictation_.breakHold();
   if (game_.suspended() || (game_.chatting() && key == ShiftKey::kRight)) {
     // A tap: a game may be played with the key held.
     constexpr std::chrono::milliseconds kTap{500};
@@ -243,7 +243,7 @@ void Controller::handleShift(bool down, ShiftKey key, GameMode::Clock::time_poin
 
 void Controller::handleOtherModifier() {
   shiftAlone_ = false;
-  dictation_.interrupt();
+  dictation_.breakHold();
 }
 
 void Controller::toggleFullWidth() {

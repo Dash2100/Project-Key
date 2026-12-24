@@ -60,6 +60,8 @@ sequenceDiagram
 
 `Microphone` 透過 miniaudio 錄製 16 kHz 單聲道音訊，停止後剪去前後靜音。模型載入可與錄音並行，因此不必等模型就緒才開始說話。
 
+錄音期間，已說的內容以組字文字顯示在欄位中。`DictationPreview` 只重讀最後幾秒，超過 8 秒就在停頓處切開並保留前段，更新速度不隨錄音長度變慢。錄音結束後仍以整段錄音重新辨識，結果取代先前顯示的文字，因此兩者的用字與標點可能不同。欄位正在組字、選字，或使用獨立輸入視窗時，不顯示即時文字。
+
 辨識結果會移除子句開頭的「嗯」「呃」「欸」。目前若有組字或候選視窗，文字先保留，等組字結束再送出，避免插入未完成的輸入。送出的文字也會依[個人化](personalization.md)設定參與學習。
 
 來源：[core/engine/speech/Microphone.cpp:40-114]() [core/engine/speech/Dictation.h:39-90]() [core/engine/controller/Controller.cpp:405-432]() [platforms/linux/Sources/ProjectKey.cpp:954-992]()

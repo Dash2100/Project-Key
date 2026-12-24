@@ -51,9 +51,13 @@
 #include "model/Models.h"
 #include "common/PanelMetrics.h"
 #include "common/TypingStats.h"
+#include "speech/DictationPreview.h"
 #include "common/PhraseFile.h"
 #include "common/Update.h"
 #include "DesktopKeyboard.h"
+#ifndef _WIN32
+#include "speech/SpeechProtocol.h"
+#endif
 
 using namespace ProjectKey;
 
@@ -2560,6 +2564,129 @@ int main(int argc, char** argv) {
     assert(TrimSilence(silent, 16000).empty() && TrimSilence({}, 16000).empty());
     assert(TrimSilence(voice, 16000).size() == voice.size());
   }
+  {
+    // What was said shows as marked text while it records, and what is typed in the end takes its place.
+    auto recorded = [&](milliseconds after) {
+      tap += seconds(10);
+      EscapeAll(controller, client);
+      client.committed.clear();
+      controller.dictationKey(true, tap);
+      controller.dictationKey(false, tap + milliseconds(100));
+      controller.dictationKey(true, tap + milliseconds(300));  // hands-free
+      controller.dictationKey(false, tap + milliseconds(300) + after);
+    };
+    controller.previewDictation("還沒錄");
+    assert(!controller.previewsDictation() && client.marked.empty());
+    recorded(milliseconds(50));
+    assert(controller.previewsDictation());
+    controller.previewDictation("呃今天天氣");
+    assert(client.marked == "今天天氣" && client.caret == 4 && client.committed.empty());
+    controller.previewDictation("");  // nothing recognized this time: what was shown stays
+    assert(client.marked == "今天天氣");
+    // A key takes it away for what it types; nothing shows over that.
+    assert(controller.handleKey(Press("a")) && client.marked == "ㄇ" && !controller.previewsDictation());
+    controller.previewDictation("今天天氣很好");
+    assert(client.marked == "ㄇ");
+    EscapeAll(controller, client);
+    controller.previewDictation("今天天氣很好");
+    assert(client.marked == "今天天氣很好");
+    // The key that ends the recording may be a modifier, and pressed twice: what was shown stays until it is typed.
+    for (int press = 0; press < 2; press++) {
+      controller.handleOtherModifier();
+      controller.handleShift(true);
+      controller.dictationKey(true, tap + seconds(3) + milliseconds(200) * press);
+      controller.dictationKey(false, tap + seconds(3) + milliseconds(200) * press + milliseconds(100));
+      controller.handleShift(false);
+    }
+    assert(client.steps.back() == Step::kTranscribe && client.marked == "今天天氣很好");
+    controller.previewDictation("遲到的");
+    assert(client.marked == "今天天氣很好");
+    controller.insertDictation("今天天氣很好。");
+    assert(client.marked.empty() && client.committed == "今天天氣很好。");
+    // Escape, or nothing recognized after all, takes it back.
+    recorded(milliseconds(50));
+    controller.previewDictation("今天");
+    assert(controller.handleKey(Special(ProjectKey::Key::kEscape)) && client.marked.empty() && client.committed.empty());
+    recorded(milliseconds(50));
+    controller.previewDictation("今天");
+    controller.dictationKey(true, tap + seconds(3));
+    controller.insertDictation("");
+    assert(client.marked.empty() && client.committed.empty());
+    // The app ends the marked text: the recording goes on without it.
+    recorded(milliseconds(50));
+    controller.previewDictation("今天");
+    size_t steps = client.steps.size();
+    assert(controller.dictationPreviewEnded() && client.marked.empty() && client.steps.size() == steps);
+    assert(!controller.dictationPreviewEnded() && !controller.previewsDictation());
+    controller.dictationKey(true, tap + seconds(3));
+    controller.insertDictation("今天");
+    assert(client.committed == "今天");
+    // Not where the composition is only a placeholder.
+    settings.set(Setting::kInputWindow, 1);
+    recorded(milliseconds(50));
+    assert(!controller.previewsDictation());
+    settings.set(Setting::kInputWindow, 0);
+    assert(controller.previewsDictation());
+    controller.handleKey(Special(ProjectKey::Key::kEscape));
+  }
+  {
+    // DictationPreview reads the last seconds again, and what was before a pause once more, for the last time.
+    struct Recorder {
+      std::vector<float> samples;
+      std::vector<float> since(size_t from, size_t least) const {
+        if (samples.size() < least || samples.size() <= from) return {};
+        return {samples.begin() + static_cast<std::ptrdiff_t>(from), samples.end()};
+      }
+      void add(float level, double length) { samples.insert(samples.end(), static_cast<size_t>(length * 16000), level); }
+    } microphone;
+    ProjectKey::DictationPreview preview;
+    microphone.add(0.2f, 0.25);
+    assert(preview.next(microphone).empty());  // too little yet
+    microphone.add(0.2f, 4.75);
+    assert(preview.next(microphone).size() == 5 * 16000);
+    microphone.add(0, 1);
+    assert(preview.next(microphone).empty());  // one at a time
+    assert(preview.said("前面") == "前面");
+    assert(preview.next(microphone).size() == 16000 * 53 / 10);  // the silence trimmed
+    assert(preview.said("前面的") == "前面的");
+    microphone.add(0, 1);
+    assert(preview.next(microphone).empty());  // only silence since
+    microphone.add(0.2f, 2);
+    std::vector<float> settled = preview.next(microphone);  // 9 s: up to the pause, which lies from 5 s to 7 s
+    assert(settled.size() == 16000 * 103 / 20);  // the first moment as quiet as any
+    assert(preview.said("前面的，") == "前面的");  // what was shown stays until the rest is read again
+    std::vector<float> rest = preview.next(microphone);
+    assert(rest.size() >= 16000 * 2 && rest.size() < 16000 * 5 / 2 && preview.said("後面") == "前面的，後面");
+  }
+#ifndef _WIN32
+  {
+    // SpeechIPC::Ask gives way to a newer request, and never takes the answer owed for its own.
+    int toHelper[2], fromHelper[2];
+    assert(pipe(toHelper) == 0 && pipe(fromHelper) == 0);
+    std::thread helper([&] {
+      std::vector<float> samples;
+      std::vector<std::string> words;
+      while (ProjectKey::SpeechIPC::ReadRequest(toHelper[0], samples, words)) {
+        pollfd input{toHelper[0], POLLIN, 0};
+        bool preview = words.empty();
+        if (preview) poll(&input, 1, -1);  // still transcribing when the next request comes
+        ProjectKey::SpeechIPC::WriteResponse(fromHelper[1], preview ? "" : words[0]);
+      }
+    });
+    bool owed = false;
+    std::string text = "舊的";
+    const std::vector<float> samples(200000, 0.1f);  // more than a pipe holds
+    assert(ProjectKey::SpeechIPC::Ask(toHelper[1], fromHelper[0], samples, {}, text, owed, [] { return true; }));
+    assert(owed && text.empty());
+    for (const char* said : {"整段", "下一段"}) {
+      assert(ProjectKey::SpeechIPC::Ask(toHelper[1], fromHelper[0], samples, {said}, text, owed, [] { return false; }));
+      assert(!owed && text == said);
+    }
+    close(toHelper[1]);
+    helper.join();
+    for (int fd : {toHelper[0], fromHelper[0], fromHelper[1]}) close(fd);
+  }
+#endif
   EscapeAll(controller, client);
   settings.set(Setting::kDictation, 0);
   assert(CleanDictation("呃我想說，嗯嗯，明天見。") == "我想說，明天見。");

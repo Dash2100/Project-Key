@@ -62,6 +62,7 @@
 #include <spawn.h>
 #include <sys/wait.h>
 
+#include "speech/DictationPreview.h"
 #include "speech/Microphone.h"
 #include "speech/SpeechProtocol.h"
 
@@ -989,6 +990,7 @@ class Dictation {
 #ifdef PROJECTKEY_ADVANCED_MODEL
     recording_ = choose();
     if (recording_.model < 0 || !microphone_.start(kSpeechSampleRate, microphone)) return false;
+    preview_ = {};
     std::lock_guard<std::mutex> lock(mutex_);
     warm_ = recording_.model;
     wake_.notify_all();
@@ -1004,13 +1006,22 @@ class Dictation {
     return 0;
 #endif
   }
-  // Stops recording and transcribes what was recorded, biased toward words.
-  void transcribe(std::vector<std::string> words, Answer answer) {
+  // Stops recording and transcribes what was recorded.
+  void transcribe(Answer answer) {
+    drop();  // a preview under way
 #ifdef PROJECTKEY_ADVANCED_MODEL
-    std::vector<float> samples = microphone_.stop();
-    std::lock_guard<std::mutex> lock(mutex_);
-    jobs_.push_back({std::move(samples), std::move(words), recording_, std::move(answer), generation_});
-    wake_.notify_all();
+    ask(microphone_.stop(), std::move(answer));
+#endif
+  }
+  // While recording: has what was said since the last answer transcribed, and answers with all that was said so far.
+  // Nothing while an answer is awaited, or without anything new (DictationPreview).
+  void preview(std::function<void(const std::string&)> answer) {
+#ifdef PROJECTKEY_ADVANCED_MODEL
+    std::vector<float> samples = preview_.next(microphone_);
+    if (samples.empty()) return;
+    ask(std::move(samples), [this, answer = std::move(answer)](const std::optional<std::string>& text) {
+      answer(preview_.said(text.value_or("")));
+    });
 #endif
   }
   // Stops recording, or drops the answer of the transcription under way.
@@ -1018,18 +1029,30 @@ class Dictation {
 #ifdef PROJECTKEY_ADVANCED_MODEL
     microphone_.stop();
 #endif
+    drop();
+  }
+
+ private:
+  void drop() {
     std::lock_guard<std::mutex> lock(mutex_);
     generation_++;
     jobs_.clear();
   }
-
- private:
+#ifdef PROJECTKEY_ADVANCED_MODEL
+  // Transcribes samples on the thread, biased toward the user's words.
+  void ask(std::vector<float> samples, Answer answer) {
+    std::vector<std::string> words = DictationWords(env_);
+    std::lock_guard<std::mutex> lock(mutex_);
+    jobs_.push_back({std::move(samples), std::move(words), recording_, std::move(answer), generation_});
+    wake_.notify_all();
+  }
+#endif
   struct Job {
     std::vector<float> samples;
     std::vector<std::string> words;
     SpeechChoice choice;  // as recording started
     Answer answer;
-    unsigned generation;  // generation_ when it was asked; a cancel since drops its answer
+    unsigned generation;  // generation_ when it was asked; a cancel, or the end of the recording, since drops its answer
   };
   void run() {
 #ifdef PROJECTKEY_ADVANCED_MODEL
@@ -1066,8 +1089,11 @@ class Dictation {
       bool ready = on && model >= 0 && (load(model) || (job && job->choice.fallback >= 0 && load(job->choice.fallback)));
       if (job && ready) {
         text.emplace();
-        if (!job->samples.empty() &&
-            (!SpeechIPC::WriteRequest(toHelper_, job->samples, job->words) || !SpeechIPC::ReadResponse(fromHelper_, *text))) {
+        auto superseded = [this] {
+          std::lock_guard<std::mutex> g(mutex_);
+          return stopping_ || !jobs_.empty();
+        };
+        if (!job->samples.empty() && !SpeechIPC::Ask(toHelper_, fromHelper_, job->samples, job->words, *text, owed_, superseded)) {
           FCITX_ERROR() << "Project Key: the speech helper exited";
           stopHelper();  // killed for its memory, most likely: this recording is lost, and the next starts another
           text->clear();
@@ -1092,6 +1118,7 @@ class Dictation {
     if (fromHelper_ >= 0) close(fromHelper_);
     toHelper_ = fromHelper_ = -1;
     helperModel_ = -1;
+    owed_ = false;
     if (helper_ <= 0) return;
     pid_t pid = helper_;
     helper_ = -1;
@@ -1173,11 +1200,13 @@ class Dictation {
   int warm_ = -1;  // the model to load ahead of what it will transcribe
   std::vector<Job> jobs_;
 #ifdef PROJECTKEY_ADVANCED_MODEL
-  Microphone microphone_;  // Fcitx5's thread, as is the one below
+  Microphone microphone_;  // Fcitx5's thread, as are the two below
   SpeechChoice recording_;
-  pid_t helper_ = -1;      // the thread's, as are the four below
+  DictationPreview preview_;
+  pid_t helper_ = -1;      // the thread's, as are the five below
   int toHelper_ = -1, fromHelper_ = -1;
   int helperModel_ = -1;  // what helper_ runs
+  bool owed_ = false;     // it has yet to answer an ask that gave way to the next (SpeechIPC::Ask)
   std::array<bool, 2> failed_{};
 #endif
   std::thread thread_;  // last: it runs on the members above
@@ -1372,7 +1401,8 @@ class Engine : public fcitx::InputMethodEngineV2 {
     Session* session = event.inputContext()->propertyFor(&factory_);
     Active active(session);
     if (event.type() == fcitx::EventType::InputContextFocusOut || event.type() == fcitx::EventType::InputContextReset) {
-      session->controller.reset();
+      bool preview = session->controller.dictationPreviewEnded();
+      if (!preview || event.type() == fcitx::EventType::InputContextFocusOut) session->controller.reset();
       session->clearPreedit();
       if (event.type() == fcitx::EventType::InputContextFocusOut) session->focusLeft();
     } else {
@@ -1730,6 +1760,15 @@ class Engine : public fcitx::InputMethodEngineV2 {
             Active active(session);
             session->controller.dictationTick(dictation_.level());
           }
+          // Only where the focus is: marked text elsewhere is the app's to lose.
+          if (Session* session = dictationSession(/*focused=*/true); session && session->controller.previewsDictation()) {
+            dictation_.preview([this](const std::string& text) {
+              Session* session = dictationSession(/*focused=*/true);
+              if (!session) return;
+              Active active(session);
+              session->controller.previewDictation(text);
+            });
+          }
           DictationState::Phase phase = environment_.dictation.phase;
           if (phase == DictationState::kHolding || phase == DictationState::kHandsFree) {
             timer->setNextInterval(kDictationTickUs);
@@ -1741,7 +1780,7 @@ class Engine : public fcitx::InputMethodEngineV2 {
       }
       case DictationStep::kTranscribe:
         if (dictationTimer_) dictationTimer_->setEnabled(false);
-        dictation_.transcribe(DictationWords(environment_), [this](const std::optional<std::string>& text) {
+        dictation_.transcribe([this](const std::optional<std::string>& text) {
           // Wayland's input method drops what is committed to a field without the focus: there it
           // waits for one of Project Key's to have it. Elsewhere it goes where it was said.
           fcitx::InputContext* said = dictating_.get();

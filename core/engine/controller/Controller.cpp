@@ -416,6 +416,22 @@ void Controller::dictationUnavailable(bool loading) {
 
 void Controller::dictationTick(float level, std::chrono::steady_clock::time_point now) { dictation_.tick(level, now); }
 
+bool Controller::previewsDictation() const {
+  const DictationState& dictation = env_.dictation;
+  return (dictation.phase == DictationState::kHolding || dictation.phase == DictationState::kHandsFree) && dictation.previews &&
+         !isComposing() && !choosing_ && !reviewing() && !env_.settings->flag(Setting::kInputWindow);
+}
+
+void Controller::previewDictation(const std::string& text) {
+  if (previewsDictation()) dictation_.preview(text);
+}
+
+bool Controller::dictationPreviewEnded() {
+  if (!dictation_.endPreview()) return false;
+  env_.dictation.previews = false;
+  return true;
+}
+
 void Controller::insertDictation(const std::string& text) {
   std::string said = dictation_.finish(text);
   if (said.empty()) return;

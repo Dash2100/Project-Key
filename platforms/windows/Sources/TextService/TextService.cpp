@@ -432,7 +432,8 @@ STDMETHODIMP TextService::OnKillThreadFocus() {
 }
 
 STDMETHODIMP TextService::OnCompositionTerminated(TfEditCookie cookie, ITfComposition* composition) {
-  // The app ended the composition (a click elsewhere, say): its text stays, the engine forgets it.
+  // The app ended the composition (a click elsewhere, say): its text stays, the engine forgets it. Except the
+  // preview of dictation: what was said is still to be typed as a whole.
   ITfRange* range = nullptr;
   if (composition && SUCCEEDED(composition->GetRange(&range))) {
     ITfProperty* property = nullptr;
@@ -440,6 +441,7 @@ STDMETHODIMP TextService::OnCompositionTerminated(TfEditCookie cookie, ITfCompos
       property->Clear(cookie, range);
       property->Release();
     }
+    if (composition == composition_ && dictationPreview_) range->SetText(cookie, 0, L"", 0);
     range->Release();
   }
   if (composition == composition_) {
@@ -1185,9 +1187,27 @@ void TextService::pollDictation(ITfContext* context) {
   }
 }
 
+// Whether what is typed goes to the document being dictated into. TSF has one composition here at a time, so a
+// preview left in another document would take the keys typed in this one.
+bool TextService::dictationFocused() {
+  BOOL focused = FALSE;
+  ITfDocumentMgr* document = nullptr;
+  ITfContext* context = nullptr;
+  if (threadMgr_ && SUCCEEDED(threadMgr_->IsThreadFocus(&focused)) && focused && SUCCEEDED(threadMgr_->GetFocus(&document)) && document) {
+    document->GetTop(&context);
+    document->Release();
+  }
+  const bool same = context && context == dictationContext_;
+  SafeRelease(context);
+  return same;
+}
+
 void TextService::tickDictation() {
   if (!dictationContext_) return;
-  std::optional<Protocol::Reply> reply = request(dictationContext_, {Protocol::Request::kDictated});
+  std::optional<Protocol::Reply> reply = request(dictationContext_, {Protocol::Request::kDictated, {}, dictationFocused()});
+  // Set after apply, which takes any composition for one being typed.
+  if (reply && std::any_of(reply->operations.begin(), reply->operations.end(),
+                           [](const auto& o) { return o.op == Protocol::Op::kSetComposition; })) dictationPreview_ = true;
   if (reply && reply->handled) return;  // still dictating
   if (dictationTimer_) {
     KillTimer(clickWindow_, dictationTimer_);
@@ -1390,6 +1410,7 @@ void TextService::apply(ITfContext* context, const Protocol::Reply& reply, bool 
   for (const Protocol::Operation& o : reply.operations) {
     bool writes = o.op == Protocol::Op::kInsertText || o.op == Protocol::Op::kSetComposition;
     writesDocument |= writes;
+    if (writes) dictationPreview_ = false;
     needsDocument |= writes || o.op == Protocol::Op::kShowPanel || o.op == Protocol::Op::kIndicator;
     if (o.op == Protocol::Op::kBeep) MessageBeep(MB_OK);
     // Dictation is placed when it starts; its ticks redraw it where it is.

@@ -37,6 +37,7 @@
 #include "Server/RegistrySettings.h"
 #include "Server/Session.h"
 #ifdef PROJECTKEY_ADVANCED_MODEL
+#include "speech/DictationPreview.h"
 #include "speech/Microphone.h"
 #include "speech/SpeechModel.h"
 #endif
@@ -227,6 +228,15 @@ class Dictation {
     return {};
 #endif
   }
+  // What to transcribe while it records, for what was said so far; often nothing (DictationPreview).
+  std::vector<float> preview(DictationPreview& preview) {
+#ifdef PROJECTKEY_ADVANCED_MODEL
+    std::lock_guard lock(microphoneLock_);
+    return preview.next(microphone_);
+#else
+    return {};
+#endif
+  }
   float level() {
 #ifdef PROJECTKEY_ADVANCED_MODEL
     std::lock_guard lock(microphoneLock_);
@@ -304,7 +314,12 @@ class Dictation {
     if (dir.empty()) return;
     auto model = std::make_unique<SpeechModel>();
     int threads = std::clamp(static_cast<int>(std::thread::hardware_concurrency()) - 1, 1, 8);
-    if (!model->load(Narrow(dir.wstring()), threads) || model->sampleRate() != kSpeechSampleRate) {
+    // A job that comes while another is transcribed is a newer recording, or the end of the one being previewed.
+    auto superseded = [this] {
+      std::lock_guard lock(mutex_);
+      return !jobs_.empty();
+    };
+    if (!model->load(Narrow(dir.wstring()), threads, superseded) || model->sampleRate() != kSpeechSampleRate) {
       Log(L"cannot load the speech model in " + dir.wstring());
       return;
     }
@@ -454,6 +469,8 @@ class Connection : public Session {
 #ifdef PROJECTKEY_ADVANCED_MODEL
         recordingModel_ = Dictation::Shared().selected();
         recording_ = Dictation::Shared().record(recordingModel_.model);
+        preview_ = {};
+        previewed_.reset();
         if (recording_) dictatingConnection_ = connection_;
         return recording_;
 #else
@@ -461,6 +478,7 @@ class Connection : public Session {
 #endif
       case DictationStep::kTranscribe:
         recording_ = false;
+        previewed_.reset();
         dictatingConnection_ = connection_;
         dictated_ = std::make_shared<Dictation::Job>();
         dictated_->selection = std::exchange(recordingModel_, SpeechChoice{});
@@ -470,6 +488,7 @@ class Connection : public Session {
         return true;
       case DictationStep::kCancel:
         recording_ = false;
+        previewed_.reset();
         if (dictatingConnection_ == connection_) dictatingConnection_ = 0;
         Dictation::Shared().stop();
         dictated_.reset();  // its answer, if one comes, goes nowhere
@@ -504,7 +523,7 @@ class Connection : public Session {
         Dictation::Shared().reload(gSettings.flag(Setting::kDictation));  // after the speech model was downloaded or removed, or dictation toggled
         break;
       case Protocol::Request::kDictationKey: dictationKey(message.down); break;
-      case Protocol::Request::kDictated: tickDictation(); break;
+      case Protocol::Request::kDictated: tickDictation(/*previews=*/message.down); break;
       case Protocol::Request::kShowMode:
         if (!game_ && WindowsKnowsGame(path_)) {  // noted since it started, the first time it is played
           game_ = true;
@@ -544,11 +563,33 @@ class Connection : public Session {
     }
   }
 
-  void tickDictation() {
+  // Shows what was said so far, and has what was said since transcribed.
+  void previewDictation() {
+    if (previewed_) {
+      std::optional<std::string> text;
+      {
+        std::lock_guard answered(previewed_->lock);
+        text = previewed_->text;
+      }
+      if (!text) return;
+      previewed_.reset();
+      controller_->previewDictation(preview_.said(*text));
+    }
+    std::vector<float> samples = Dictation::Shared().preview(preview_);
+    if (samples.empty()) return;
+    previewed_ = std::make_shared<Dictation::Job>();
+    previewed_->selection = recordingModel_;
+    previewed_->samples = std::move(samples);
+    previewed_->words = DictationWords(gEnvironment);
+    Dictation::Shared().ask(previewed_);
+  }
+
+  void tickDictation(bool previews) {
     DictationState::Phase phase = gEnvironment.dictation.phase;
     // Another app's press may have ended this one's recording.
     recording_ = recording_ && (phase == DictationState::kHolding || phase == DictationState::kHandsFree);
     if (recording_) controller_->dictationTick(Dictation::Shared().level());
+    if (recording_ && previews && controller_->previewsDictation()) previewDictation();
     if (dictated_) {
       std::optional<std::string> text;
       {
@@ -597,6 +638,8 @@ class Connection : public Session {
   const bool trace_ = ExperimentFlag(L"TraceRefine");
   std::shared_ptr<Dictation::Job> dictated_;  // what it recorded, while it is transcribed
   bool recording_ = false;                    // the microphone is this connection's
+  DictationPreview preview_;                  // of what it records
+  std::shared_ptr<Dictation::Job> previewed_;  // the part of it being transcribed for preview_
   // What the message being answered asks for once gLock is released.
   bool showSettings_ = false;
   Clock::time_point acquired_{};
