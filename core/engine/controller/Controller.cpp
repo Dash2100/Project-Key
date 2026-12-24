@@ -427,9 +427,8 @@ void Controller::previewDictation(const std::string& text) {
 }
 
 bool Controller::dictationPreviewEnded() {
-  if (!dictation_.endPreview()) return false;
-  env_.dictation.previews = false;
-  return true;
+  if (dictation_.endPreview()) env_.dictation.previews = false;
+  return !env_.dictation.previews && !isComposing() && !choosing_ && !reviewing();
 }
 
 void Controller::insertDictation(const std::string& text) {

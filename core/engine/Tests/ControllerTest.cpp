@@ -2619,7 +2619,9 @@ int main(int argc, char** argv) {
     controller.previewDictation("今天");
     size_t steps = client.steps.size();
     assert(controller.dictationPreviewEnded() && client.marked.empty() && client.steps.size() == steps);
-    assert(!controller.dictationPreviewEnded() && !controller.previewsDictation());
+    assert(controller.dictationPreviewEnded() && !controller.previewsDictation());  // and again
+    assert(controller.handleKey(Press("a")) && !controller.dictationPreviewEnded());  // now what is typed
+    EscapeAll(controller, client);
     controller.dictationKey(true, tap + seconds(3));
     controller.insertDictation("今天");
     assert(client.committed == "今天");

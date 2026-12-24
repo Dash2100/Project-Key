@@ -76,7 +76,8 @@ class Controller {
   bool previewsDictation() const;
   void previewDictation(const std::string& text);
   // The app ended the marked text itself, by a click elsewhere, say. True when that was the preview, which shows no
-  // more in this recording; the recording goes on, and there is nothing else to commit or reset.
+  // more in this recording; the recording goes on, and there is nothing else to commit or reset. True again as the
+  // app does so later in the recording with nothing being typed.
   bool dictationPreviewEnded();
   // What was said, cleaned of fillers: typed now, or once the composition being typed is committed.
   // Empty text shows that nothing was recognized.

@@ -54,10 +54,9 @@ enum class Request : uint8_t {
   // dictation is on, so the app never sees it. While a reply's kDictation shows it, each kDictated
   // (about 30 a second) brings the microphone's level to the bars and, once transcribed, what was
   // said; it is handled while this text service is still dictating. Down asks as well for what was said so
-  // far, as a composition (Controller::previewDictation): the document has the focus and no selected text, and
-  // the text service takes the preview out of it when the app ends the composition, which one from before
-  // previews would leave there and so never asks for. A server without them answers
-  // neither as handled: the key stays an Alt.
+  // far, as a composition (Controller::previewDictation): the document has the focus, and the text service takes
+  // the preview out of it when the app ends the composition, which one from before previews would leave
+  // there and so never asks for. A server without them answers neither as handled: the key stays an Alt.
   kDictationKey = 17,
   kDictated = 18,
   // 繁/簡 switched (Controller::toggleSimplified): down from Ctrl+Shift+F, handled only while 簡體中文 and its

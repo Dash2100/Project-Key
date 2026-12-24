@@ -178,7 +178,7 @@ class TextService : public ITfTextInputProcessorEx,
   ITfContext* dictationTarget();
   bool dictating() const { return dictationContext_ && dictationTimer_ && dictationShown_; }
   void tickDictation();
-  bool dictationPreviews();
+  bool dictationFocused();
   void releaseDictationHold(bool updateUi = true);
   void pollDictation(ITfContext* context);
   static void CALLBACK OnDictationTimer(HWND, UINT, UINT_PTR, DWORD);

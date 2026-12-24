@@ -1192,10 +1192,9 @@ void TextService::pollDictation(ITfContext* context) {
   }
 }
 
-// Whether what is typed goes to the document being dictated into, and replaces nothing there. TSF has one composition
-// here at a time, so a preview left in another document would take the keys typed in this one; and one that took the
-// place of selected text would not give it back when cancelled.
-bool TextService::dictationPreviews() {
+// Whether what is typed goes to the document being dictated into. TSF has one composition here at a time, so a
+// preview left in another document would take the keys typed in this one.
+bool TextService::dictationFocused() {
   BOOL focused = FALSE;
   ITfDocumentMgr* document = nullptr;
   ITfContext* context = nullptr;
@@ -1203,24 +1202,14 @@ bool TextService::dictationPreviews() {
     document->GetTop(&context);
     document->Release();
   }
-  bool previews = context && context == dictationContext_;
+  const bool same = context && context == dictationContext_;
   SafeRelease(context);
-  if (previews && !composition_) {
-    editSession(dictationContext_, TF_ES_READ, [this, &previews](TfEditCookie cookie) {
-      TF_SELECTION selection{};
-      ULONG fetched = 0;
-      if (FAILED(dictationContext_->GetSelection(cookie, TF_DEFAULT_SELECTION, 1, &selection, &fetched)) || !fetched) return;
-      BOOL empty = TRUE;
-      previews = FAILED(selection.range->IsEmpty(cookie, &empty)) || empty;
-      selection.range->Release();
-    }, true);  // the result is needed now
-  }
-  return previews;
+  return same;
 }
 
 void TextService::tickDictation() {
   if (!dictationContext_) return;
-  const Protocol::Message tick{Protocol::Request::kDictated, {}, dictationPreviews()};
+  const Protocol::Message tick{Protocol::Request::kDictated, {}, dictationFocused()};
   dictationTicking_ = true;
   std::optional<Protocol::Reply> reply = request(dictationContext_, tick);
   dictationTicking_ = false;
@@ -1681,12 +1670,15 @@ void TextService::setComposition(TfEditCookie cookie, ITfContext* context, const
     if (SUCCEEDED(context->QueryInterface(IID_ITfInsertAtSelection, reinterpret_cast<void**>(&insert))) &&
         SUCCEEDED(insert->InsertTextAtSelection(cookie, TF_IAS_QUERYONLY, nullptr, 0, &range)) && range &&
         SUCCEEDED(context->QueryInterface(IID_ITfContextComposition, reinterpret_cast<void**>(&compositions)))) {
+      // The preview of dictation takes no selected text's place: cancelling would not bring it back.
+      BOOL empty = FALSE;
+      const bool starts = !dictationPreview_ || (range->IsEmpty(cookie, &empty) == S_OK && empty);
       // The composition takes the place of the English typed before it.
       if (composition.replaceBefore) {
         LONG shifted = 0;
         range->ShiftStart(cookie, -static_cast<LONG>(composition.replaceBefore), &shifted, nullptr);
       }
-      if (SUCCEEDED(compositions->StartComposition(cookie, range, static_cast<ITfCompositionSink*>(this), &composition_)) &&
+      if (starts && SUCCEEDED(compositions->StartComposition(cookie, range, static_cast<ITfCompositionSink*>(this), &composition_)) &&
           composition_) {
         compositionContext_ = context;
         compositionContext_->AddRef();

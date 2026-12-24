@@ -32,8 +32,8 @@ class DictationController {
   void preview(const std::string& text);
   // The preview, if any, leaves the document; the next brings it back. True when there was one.
   bool endPreview();
-  // A modifier: while the key is held, what it recorded is dropped. The preview stays, as the dictation key may be
-  // a modifier itself, seen as one too as it ends the recording.
+  // A modifier: while the key is held, what it recorded is dropped with its preview. Otherwise the preview stays, as
+  // the dictation key may be a modifier itself, seen as one too as it ends the recording.
   void breakHold();
   // A key or a reset: as breakHold, and the preview leaves the document.
   void interrupt();
