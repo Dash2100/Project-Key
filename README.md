@@ -44,9 +44,10 @@
 
 1. 在「設定 → 系統 → 系統資訊」查看「系統類型」，確認電腦是 x64 或 ARM。
 2. 從[最新發行版][release]下載檔名含 `windows-x64-setup.exe` 或 `windows-arm64-setup.exe` 的安裝程式。
-3. 執行安裝程式，並在 Windows 要求管理員權限時同意。
+3. 依[安裝說明](docs/installation.md#windows-安全性警告)核對檔案的 SHA-256。
+4. 確認相符後執行安裝程式，並在 Windows 要求管理員權限時同意。
 
-**安裝檔目前沒有數位簽章**，Windows 可能顯示 SmartScreen 警告。處理方式與檔案核對步驟見 [Windows 安裝說明](docs/installation.md#windows-安全性警告)。
+**安裝檔目前沒有數位簽章**，Windows 可能顯示 SmartScreen 警告。處理方式見同一份說明。
 
 #### Scoop
 
