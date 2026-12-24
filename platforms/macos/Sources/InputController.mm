@@ -2138,9 +2138,11 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
                                                           block:^(NSTimer *) {
                                                             PKInputController *target = gFocused ?: gDictating;
                                                             if (target) target->_controller->dictationTick(Dictation::Shared().level());
-                                                            if (!gFocused || !gFocused->_controller->previewsDictation()) return;
+                                                            PKInputController *focused = gFocused;
+                                                            if (!focused || !focused->_controller->previewsDictation()) return;
                                                             Dictation::Shared().preview([](const std::string &text) {
-                                                              if (gFocused) gFocused->_controller->previewDictation(text);
+                                                              PKInputController *shown = gFocused;
+                                                              if (shown) shown->_controller->previewDictation(text);
                                                             });
                                                           }];
       return YES;
