@@ -1,15 +1,22 @@
-<p align="center">
-  <strong>Project Key Kaname Project（PKKP）</strong><br>
-  Project Key 的新架構研究計畫：目標對於降低按鍵延遲與記憶體用量，提升選字正確率。將於不久的將來推出！！
-</p>
+<h1 align="center">Project Key 中文輸入法</h1>
 
 <p align="center">
   <img alt="Project Key：整句「我們把舊的程式重構成模組」，可能選錯的「程式」以底線標出，下方為候選列" src=".github/assets/hero.png" width="780">
 </p>
 
 <p align="center">
-  <strong>Project Key 支援注音、拼音、雙拼與日文輸入。</strong><br>
-  依整句上下文選字，並在預覽中標示可能需要修正的字詞。
+  <strong>免費的注音、拼音、雙拼與日文（Beta）輸入法，支援 macOS、Windows 與 Linux。</strong><br>
+  整句打完再檢查，可能選錯的字詞會加上底線。選字在本機完成。
+</p>
+
+<p align="center">
+  <a href="#安裝"><img alt="下載 macOS 版" src="https://img.shields.io/badge/下載-macOS-14806F?style=for-the-badge"></a>
+  <a href="#windows"><img alt="下載 Windows 版" src="https://img.shields.io/badge/下載-Windows-14806F?style=for-the-badge"></a>
+  <a href="#linuxfcitx5"><img alt="安裝 Linux 版" src="https://img.shields.io/badge/安裝-Linux-14806F?style=for-the-badge"></a>
+</p>
+
+<p align="center">
+  在 macOS 上以 5,700 句盲測，中途不選字：Project Key 0.19.3 整句全對 <strong>88.4%</strong>，macOS 內建注音 74.9%。<a href="#選字正確率">完整成績與測試條件</a>
 </p>
 
 <p align="center">
@@ -28,12 +35,20 @@
 | 平台 | 安裝方式 |
 | --- | --- |
 | macOS 13 以上（Apple 晶片） | 下載 [`.pkg` 安裝程式][release]，或執行 `brew install --cask koukeneko/tap/project-key` |
-| Windows 10 1809 以上（x64／ARM64） | 下載[對應架構的 `setup.exe`][release]，或使用 [Scoop](#windows-scoop) 安裝 |
+| Windows 10 1809 以上（x64／ARM64） | 下載[對應架構的 `setup.exe`][release]，或使用 Scoop，見[下方說明](#windows) |
 | Linux（Fcitx5） | Debian、Ubuntu、Fedora、openSUSE、Arch、Gentoo 及其衍生版可使用下方指令 |
 
 **iOS 版仍在開發中，尚無可用版本。**
 
-### Windows (Scoop)
+### Windows
+
+1. 在「設定 → 系統 → 系統資訊」查看「系統類型」，確認電腦是 x64 或 ARM。
+2. 從[最新發行版][release]下載檔名含 `windows-x64-setup.exe` 或 `windows-arm64-setup.exe` 的安裝程式。
+3. 執行安裝程式，並在 Windows 要求管理員權限時同意。
+
+**安裝檔目前沒有數位簽章**，Windows 可能顯示 SmartScreen 警告。處理方式與檔案核對步驟見 [Windows 安裝說明](docs/installation.md#windows-安全性警告)。
+
+#### Scoop
 
 已安裝 Scoop 的使用者可在 PowerShell 執行下列指令。若已加入 `koukeneko` 套件來源，只需執行第二行。
 
@@ -169,6 +184,7 @@ Project Key 會根據游標前的文字與正在輸入的句子排列候選字�
 | **Project Key 0.17.4**（主批次基準） | **88.1%** | **86.2%** | **88.5%** | **90.0%** | 71.9 MB |
 | 善解輸入法 1.3.0（預設設定，加測） | 85.5% | 83.8% | 85.9% | 87.2% | 249.9 MB |
 | 靈犀注音（0c）0.2.19 | 84.1% | 84.6% | 84.0% | 84.1% | 280.9 MB |
+| 千秋 2.0.0（開發者自測） | 83.8% | — | — | — | 7.8 MB‡ |
 | macOS 內建注音（macOS 27.3） | 74.9% | 72.4% | 75.6% | 74.8% | 22.4 MB |
 | Taipo 0.1.0-beta | 71.3% | 69.9% | 71.6% | 71.3% | 129.5 MB |
 | 狗哥智慧輸入法 1.7.0 | 70.8% | 70.8% | 70.8% | 70.8% | 47.6 MB |
@@ -184,6 +200,8 @@ Project Key 會根據游標前的文字與正在輸入的句子排列候選字�
 主批次測試前會隔離使用者資料並關閉學習。善解輸入法受系統沙盒限制，沿用既有預設設定。記憶體欄列出主要測試條件下的峰值，多行程輸入法採各常駐行程峰值加總。
 
 † Project Key 0.21.5 搭配 `models-2026-12-25`，以跨平台共用的 C++20 核心引擎（Windows x64 `projectkey.exe`）在同一批 5,700 句上同集加測（整句正確 5,053 句、字元錯誤率 1.32%，打字習慣 89.1%）。Windows 峰值工作集 31.5 MB、提交記憶體 21.9 MB；模型結構與大小與 0.19.3 相同，表列 macOS footprint 沿用含日文資源版（`072c1a4`）實測值 28.2 MB（未於 macOS 重測）。
+
+‡ [千秋 2.0.0](https://chiaki.ch/works/chiakey) 為開發者於 2026-12-18 以本專案公開的評測工具自測，未公布分項、帶前文成績與逐句輸出。記憶體是在 M5 Pro、macOS 26.7.3 上執行 300 句的峰值，與其他各列的機器和句數不同。本專案尚未複測 2.0.0 的正確率，下方 1.2.10 為本專案實測。
 
 \* 知音 0.1.9 的組字上限為 40 個注音符號，測試中 16 字以上的句子均遭截斷。
 
@@ -213,6 +231,8 @@ Project Key 會根據游標前的文字與正在輸入的句子排列候選字�
 各平台共用 [C++20 核心引擎](core/engine/)，負責組字、候選字排序與按鍵處理。[平台整合程式](platforms/) 分別使用 macOS InputMethodKit、Windows TSF、Linux Fcitx5 與開發中的 [iOS 鍵盤擴充功能](platforms/ios/README.md)。
 
 建置腳本會下載 [指定版本](MCBOPOMOFO_COMMIT) 的小麥注音（McBopomofo）、產生詞庫並執行引擎測試。若要使用與發行版相同的選字模型，可執行 `tools/bigram-trainer/fetch-models.sh`。
+
+Project Key Kaname Project（PKKP）是 Project Key 的新架構研究計畫，目標是降低按鍵延遲與記憶體用量，並提升選字正確率。[第一階段](distribution/release-notes/v0.20.0.md)已隨 0.20.0 推出。
 
 [各平台建置指令與工具需求](docs/installation.md#相容性與從原始碼建置) · [架構與上下文模型](https://koukeneko.github.io/Project-Key/wiki/engine.html) · [評測工具](tools/fair-eval/README.md)
 
