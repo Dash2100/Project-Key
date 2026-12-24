@@ -1,23 +1,28 @@
 #undef NDEBUG
 #include <cassert>
 #include <string>
+#include <string_view>
 #include <vector>
 #include "CommitBatch.h"
 
 int main() {
   using ProjectKey::CommitBatch;
   CommitBatch batch;
+  auto expectEnqueue = [&](std::string_view text, bool expected = true) {
+    bool queued = batch.enqueue(text);
+    assert(queued == expected);
+  };
 
   // 1. Unbatched enqueue returns false and leaves nothing pending.
   assert(!batch.pending());
-  assert(!batch.enqueue("可以"));
+  expectEnqueue("可以", false);
   assert(!batch.pending());
 
   // 2. Single enqueue inside begin/end emits clear then commit.
   {
     std::vector<std::string> log;
     batch.begin();
-    assert(batch.enqueue("可以"));
+    expectEnqueue("可以");
     assert(batch.pending());
     assert(log.empty());
     batch.end([&] { log.push_back("clear"); }, [&](const std::string& s) { log.push_back("commit:" + s); });
@@ -29,8 +34,8 @@ int main() {
   {
     std::vector<std::string> log;
     batch.begin();
-    assert(batch.enqueue("可以"));
-    assert(batch.enqueue(" "));
+    expectEnqueue("可以");
+    expectEnqueue(" ");
     assert(log.empty());
     batch.end([&] { log.push_back("clear"); }, [&](const std::string& s) { log.push_back("commit:" + s); });
     assert(!batch.pending());
@@ -41,7 +46,7 @@ int main() {
   {
     std::vector<std::string> log;
     batch.begin();
-    assert(batch.enqueue(""));
+    expectEnqueue("");
     assert(batch.pending());
     batch.end([&] { log.push_back("clear"); }, [&](const std::string& s) { log.push_back("commit:" + s); });
     assert(!batch.pending());
@@ -52,8 +57,8 @@ int main() {
   {
     std::vector<std::string> log;
     batch.begin();
-    assert(batch.enqueue(""));
-    assert(batch.enqueue(" "));
+    expectEnqueue("");
+    expectEnqueue(" ");
     batch.end([&] { log.push_back("clear"); }, [&](const std::string& s) { log.push_back("commit:" + s); });
     assert(!batch.pending());
     assert((log == std::vector<std::string>{"clear", "commit: "}));
@@ -63,11 +68,11 @@ int main() {
   {
     std::vector<std::string> log;
     batch.begin();
-    assert(batch.enqueue("可以"));
+    expectEnqueue("可以");
     batch.flush([&] { log.push_back("clear"); }, [&](const std::string& s) { log.push_back("commit:" + s); });
     assert(!batch.pending());
     assert((log == std::vector<std::string>{"clear", "commit:可以"}));
-    assert(batch.enqueue("1"));
+    expectEnqueue("1");
     batch.end([&] { log.push_back("clear"); }, [&](const std::string& s) { log.push_back("commit:" + s); });
     assert(!batch.pending());
     assert((log == std::vector<std::string>{"clear", "commit:可以", "clear", "commit:1"}));
@@ -79,9 +84,9 @@ int main() {
     auto clear = [&] { log.push_back("clear"); };
     auto commit = [&](const std::string& s) { log.push_back("commit:" + s); };
     batch.begin();
-    assert(batch.enqueue("你"));
+    expectEnqueue("你");
     batch.begin();
-    assert(batch.enqueue("好"));
+    expectEnqueue("好");
     batch.end(clear, commit);
     assert(log.empty() && batch.pending());
     batch.end(clear, commit);
@@ -94,7 +99,7 @@ int main() {
     std::vector<std::string> log;
     bool nestedEnqueued = true;
     batch.begin();
-    assert(batch.enqueue("甲"));
+    expectEnqueue("甲");
     batch.end([&] { log.push_back("clear"); }, [&](const std::string& s) {
       assert(!batch.pending());
       nestedEnqueued = batch.enqueue("乙");
