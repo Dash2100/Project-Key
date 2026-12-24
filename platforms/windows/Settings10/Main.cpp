@@ -449,7 +449,11 @@ void SettingsWindow::ShowFound() {
     listed.Append(box_value(found_.back().first));
   }
   if (found_.empty() && query.find_first_not_of(' ') != query.npos) listed.Append(box_value(Tr("沒有符合的設定")));
-  search_.ItemsSource(listed);
+  // The same ones again would flash.
+  const auto items = search_.Items();
+  bool same = items.Size() == listed.Size();
+  for (uint32_t i = 0; same && i < listed.Size(); i++) same = unbox_value<hstring>(items.GetAt(i)) == unbox_value<hstring>(listed.GetAt(i));
+  if (!same) search_.ItemsSource(listed);
 }
 
 void SettingsWindow::OpenSetting(size_t index) {
