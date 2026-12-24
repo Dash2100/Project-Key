@@ -111,6 +111,7 @@ public sealed partial class MainWindow {
   }
 
   private static void Slide(TranslateTransform what, double to, bool animated) {
+    animated &= new Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
     var slide = new DoubleAnimation { To = to, Duration = TimeSpan.FromMilliseconds(animated ? 167 : 0), EnableDependentAnimation = true,
                                       EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
     Storyboard.SetTarget(slide, what);

@@ -866,6 +866,7 @@ void SettingsWindow::BuildGeneral() {
 }
 
 static void Slide(const Media::TranslateTransform& what, double to, bool animated) {
+  animated = animated && winrt::Windows::UI::ViewManagement::UISettings().AnimationsEnabled();
   Media::Animation::DoubleAnimation slide;
   slide.To(to);
   slide.Duration(DurationHelper::FromTimeSpan(std::chrono::milliseconds(animated ? 167 : 0)));

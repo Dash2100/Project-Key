@@ -441,7 +441,7 @@ GtkWidget* WidthMarksRow(GtkWidget* row, const std::string& saved) {
     gtk_flow_box_set_row_spacing(GTK_FLOW_BOX(flow), 2);
     gtk_widget_set_halign(flow, GTK_ALIGN_START);
     for (int i = kMarkGroups[group].first; i < kMarkGroups[group].last; i++) {
-      for (size_t n = 0; n < std::strlen(kWidthMarks[i][1]); n++) {
+      for (size_t n = 0; n < std::string_view(kWidthMarks[i][1]).size(); n++) {
         GtkWidget* label = gtk_label_new("");
         PangoAttrList* large = pango_attr_list_new();
         pango_attr_list_insert(large, pango_attr_scale_new(1.4));
