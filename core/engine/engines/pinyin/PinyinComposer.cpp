@@ -8,6 +8,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "model/InputMacro.h"
 #include "model/Lexicon.h"
 #include "common/FileReads.h"
 #include "common/Utf8.h"
@@ -957,7 +958,7 @@ std::vector<PinyinComposer::CandidateInfo> PinyinComposer::gatherCandidates(cons
   if (syllables_[segment.start].isSpecial) {
     for (const auto& u : lm_->getUnigrams(syllables_[segment.start].reading)) {
       found.push_back({segAtomStart, segAtomEnd, u.value(), syllables_[segment.start].reading,
-                       syllables_[segment.start].reading, {""}, {segAtomEnd}, true, false});
+                       syllables_[segment.start].reading, {""}, {segAtomEnd}, true, false, false});
     }
     return found;
   }
@@ -1011,7 +1012,7 @@ std::vector<PinyinComposer::CandidateInfo> PinyinComposer::gatherCandidates(cons
     for (size_t idx : order) {
       const MatchedWord& mw = span.words[idx];
       if (skipWord && mw.word == *skipWord) continue;
-      found.push_back({aStart, aEnd, mw.word, span.canonicalReading, mw.tonedReading, span.syllableLetters, absEnds, false, mw.isFuzzy});
+      found.push_back({aStart, aEnd, mw.word, span.canonicalReading, mw.tonedReading, span.syllableLetters, absEnds, false, mw.isFuzzy, IsMacro(mw.rawValue)});
     }
   };
 
@@ -1083,7 +1084,7 @@ std::vector<PinyinComposer::CandidateInfo> PinyinComposer::gatherCandidates(cons
         std::vector<size_t> absEnds;
         for (size_t e : winningSpan->syllableEnds) absEnds.push_back(runStart + e);
         found.push_back({segAtomStart, segAtomEnd, mw.word, winningSpan->canonicalReading, mw.tonedReading,
-                         winningSpan->syllableLetters, absEnds, false, mw.isFuzzy});
+                         winningSpan->syllableLetters, absEnds, false, mw.isFuzzy, IsMacro(mw.rawValue)});
         break;
       }
     }
@@ -1249,7 +1250,10 @@ bool PinyinComposer::choose(const Segment& segment, const std::string& value, bo
     symbolsHidden_ = false;
     walk();
 
-    if (cand.isSpecial || (!cand.canonicalReading.empty() && cand.canonicalReading[0] == '_')) return true;
+    if (cand.isSpecial || cand.isMacro || (!cand.canonicalReading.empty() && cand.canonicalReading[0] == '_')) {
+      recentSinglePicks_.clear();
+      return true;
+    }
 
     // Confirming the engine's already-predicted word on the same span is not a correction signal.
     bool isDefaultPick = (cand.atomStart == segAtomStart && cand.atomEnd == segAtomEnd && value == displaced);

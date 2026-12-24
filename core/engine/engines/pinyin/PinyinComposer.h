@@ -128,6 +128,7 @@ class PinyinComposer final : public IComposer {
     std::vector<size_t> syllableEnds;
     bool isSpecial = false;
     bool isFuzzy = false;
+    bool isMacro = false;
   };
 
   struct UndoEntry {

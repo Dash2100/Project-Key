@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdlib>
 
+#include "model/InputMacro.h"
 #include "model/Lexicon.h"
 #include "model/Reading.h"
 
@@ -335,6 +336,7 @@ void LatticeDecoder::Walk::addRememberedWords(const LatticeNode& node, size_t un
   }
   if (remembered.empty()) return;
   for (size_t k = unigramCount; k < unigrams.size(); k++) {
+    if (IsMacro(unigrams[k].rawValue())) continue;
     if (remembered.count(unigrams[k].value())) {
       addWord(node, unigrams[k].value(), unigrams[k].score(), /*applyReadingPrior=*/true, k);
     }
@@ -386,15 +388,21 @@ void LatticeDecoder::Walk::addWords() {
     }
     const auto& unigrams = node.unigrams();
     if (onlyUnigrams) {
-      if (!unigrams.empty()) addWord(node, unigrams[0].value(), unigrams[0].score(), /*applyReadingPrior=*/false);
+      for (const auto& unigram : unigrams) {
+        if (IsMacro(unigram.rawValue())) continue;
+        addWord(node, unigram.value(), unigram.score(), /*applyReadingPrior=*/false);
+        break;
+      }
       continue;
     }
-    const size_t unigramCount = std::min(kWordsPerNode, unigrams.size());
-    for (size_t k = 0; k < unigramCount; k++) {
-      addWord(node, unigrams[k].value(), unigrams[k].score(), /*applyReadingPrior=*/true, k);
+    size_t added = 0, scanned = 0;
+    for (; scanned < unigrams.size() && added < kWordsPerNode; scanned++) {
+      if (IsMacro(unigrams[scanned].rawValue())) continue;
+      addWord(node, unigrams[scanned].value(), unigrams[scanned].score(), /*applyReadingPrior=*/true, scanned);
+      added++;
     }
-    addRememberedWords(node, unigramCount);
-    addSandhiWords(node, unigramCount);
+    addRememberedWords(node, scanned);
+    addSandhiWords(node, scanned);
   }
 }
 
