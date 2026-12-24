@@ -133,7 +133,31 @@ inline bool InvalidateStaleIntlCacheInDir(int dirFd, const char *subdirName,
   return removed;
 }
 
+inline bool IsIntlCacheDirUpToDate(int dirFd, const std::vector<std::string> &markers) {
+  return ClassifyIntlCacheEntry(dirFd, kIntlDataCacheHeader) == IntlCacheEntryKind::kRegular &&
+         ClassifyIntlCacheEntry(dirFd, kIntlDataCacheIndex) == IntlCacheEntryKind::kRegular &&
+         CheckIntlDataCacheIndex(dirFd, markers) == IntlCacheStatus::kUpToDate;
+}
+
 }  // namespace detail
+
+// Returns true only when cacheRoot holds a complete regular global .le{,.kbdx} pair whose index
+// already contains every non-empty NUL-terminated marker string. Read-only: never modifies or
+// unlinks top-level cache files.
+inline bool IsGlobalIntlCacheUpToDateIn(const std::filesystem::path &cacheRoot,
+                                        const std::vector<std::string> &markers) {
+  if (cacheRoot.empty() || !detail::HasValidMarker(markers)) return false;
+
+  int rootFd = open(cacheRoot.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  if (rootFd < 0) return false;
+  bool upToDate = detail::IsIntlCacheDirUpToDate(rootFd, markers);
+  close(rootFd);
+  return upToDate;
+}
+
+inline bool IsGlobalIntlCacheUpToDate(const std::vector<std::string> &markers) {
+  return IsGlobalIntlCacheUpToDateIn(DarwinUserCacheDirectory(), markers);
+}
 
 // Returns true only when cacheRoot/bundleID holds a complete regular .le{,.kbdx} pair whose index
 // already contains every non-empty NUL-terminated marker string.
@@ -151,12 +175,7 @@ inline bool IsSandboxedIntlCacheUpToDateForAppIn(const std::filesystem::path &ca
   close(rootFd);
   if (subFd < 0) return false;
 
-  bool upToDate =
-      detail::ClassifyIntlCacheEntry(subFd, kIntlDataCacheHeader) ==
-          detail::IntlCacheEntryKind::kRegular &&
-      detail::ClassifyIntlCacheEntry(subFd, kIntlDataCacheIndex) ==
-          detail::IntlCacheEntryKind::kRegular &&
-      detail::CheckIntlDataCacheIndex(subFd, markers) == detail::IntlCacheStatus::kUpToDate;
+  bool upToDate = detail::IsIntlCacheDirUpToDate(subFd, markers);
   close(subFd);
   return upToDate;
 }

@@ -101,6 +101,10 @@ def check_unsandboxed_registration_and_invalidation():
 
         proc = run(str(helper), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         require(proc.returncode == 0, f"ProjectKeyRegister failed: {proc.stderr!r}")
+        require("ProjectKeyRegister: globalCache=" in proc.stdout,
+                f"Expected diagnostic summary on stdout, got: {proc.stdout!r}")
+        require("pbBefore=" in proc.stdout and "pbAfter=" in proc.stdout,
+                f"Expected pasteboard state summary on stdout, got: {proc.stdout!r}")
 
         # TISRegisterInputSource refreshes the top-level global cache when called unsandboxed
         # (HIToolbox only indexes bundles inside ~/Library/Input Methods or /Library/Input Methods,
@@ -176,6 +180,143 @@ def check_no_sandbox_escape():
             shutil.rmtree(probe_cache, ignore_errors=True)
 
 
+def check_sandboxed_pasteboard_and_notification_access():
+    """Verify ProjectKey.app's exact sandbox entitlements allow UI-order pasteboard checks and notifications."""
+    entitlements_path = root / "Resources/ProjectKey.entitlements"
+    require(entitlements_path.is_file(), f"Missing entitlements: {entitlements_path}")
+    token = secrets.token_hex(6)
+    # Reuse a fixed bundle ID so containermanagerd does not accumulate undeletable random
+    # ~/Library/Containers entries on every test run; token still isolates pasteboard/notification.
+    probe_id = "org.projectkey.test.sandboxpb"
+    cache_root = Path(run("getconf", "DARWIN_USER_CACHE_DIR", stdout=subprocess.PIPE).stdout.strip())
+    probe_cache = cache_root / probe_id
+
+    with tempfile.TemporaryDirectory(prefix="pk-sandbox-pb-") as tmp:
+        work = Path(tmp)
+        src = work / "probe.m"
+        src.write_text(
+            '#import <Carbon/Carbon.h>\n'
+            '#import <Foundation/Foundation.h>\n'
+            '#include <stdio.h>\n'
+            '#include <stdlib.h>\n'
+            '@interface ProbeObserver : NSObject\n'
+            '@property(nonatomic) BOOL received;\n'
+            '- (void)handleNote:(NSNotification *)note;\n'
+            '@end\n'
+            '@implementation ProbeObserver\n'
+            '- (void)handleNote:(NSNotification *)note { (void)note; self.received = YES; }\n'
+            '@end\n'
+            'int main(int argc, char **argv) {\n'
+            '  @autoreleasepool {\n'
+            '    if (argc < 2) return 2;\n'
+            '    if (getenv("APP_SANDBOX_CONTAINER_ID") == NULL) {\n'
+            '      fprintf(stderr, "probe did not enter App Sandbox\\n");\n'
+            '      return 10;\n'
+            '    }\n'
+            '    NSString *token = [NSString stringWithUTF8String:argv[1]];\n'
+            '    // 1. Read-only access to AppleInputSourcesInUIOrderPasteboard.\n'
+            '    PasteboardRef livePB = NULL;\n'
+            '    OSStatus liveStatus = PasteboardCreate(CFSTR("AppleInputSourcesInUIOrderPasteboard"), &livePB);\n'
+            '    if (liveStatus != noErr || !livePB) {\n'
+            '      fprintf(stderr, "live PasteboardCreate failed: %d\\n", (int)liveStatus);\n'
+            '      return 11;\n'
+            '    }\n'
+            '    PasteboardSynchronize(livePB);\n'
+            '    ItemCount liveCount = 0;\n'
+            '    liveStatus = PasteboardGetItemCount(livePB, &liveCount);\n'
+            '    CFRelease(livePB);\n'
+            '    if (liveStatus != noErr) {\n'
+            '      fprintf(stderr, "live PasteboardGetItemCount failed: %d\\n", (int)liveStatus);\n'
+            '      return 12;\n'
+            '    }\n'
+            '    // 2. Round-trip write/read/clear on an isolated private pasteboard.\n'
+            '    NSString *testNameStr = [NSString stringWithFormat:@"org.projectkey.test.sandbox.pb.%@", token];\n'
+            '    CFStringRef testFlavor = CFSTR("AppleInputSourcesInUIOrderFlavor");\n'
+            '    PasteboardRef testPB = NULL;\n'
+            '    OSStatus pbStatus = PasteboardCreate((__bridge CFStringRef)testNameStr, &testPB);\n'
+            '    if (pbStatus != noErr || !testPB) {\n'
+            '      fprintf(stderr, "test PasteboardCreate failed: %d\\n", (int)pbStatus);\n'
+            '      return 13;\n'
+            '    }\n'
+            '    pbStatus = PasteboardClear(testPB);\n'
+            '    if (pbStatus != noErr) {\n'
+            '      CFRelease(testPB);\n'
+            '      fprintf(stderr, "test PasteboardClear failed: %d\\n", (int)pbStatus);\n'
+            '      return 14;\n'
+            '    }\n'
+            '    NSData *payload = [@"ok" dataUsingEncoding:NSUTF8StringEncoding];\n'
+            '    PasteboardItemID itemID = (PasteboardItemID)0x504b5453;\n'
+            '    pbStatus = PasteboardPutItemFlavor(testPB, itemID, testFlavor, (__bridge CFDataRef)payload, kPasteboardFlavorNoFlags);\n'
+            '    if (pbStatus != noErr) {\n'
+            '      CFRelease(testPB);\n'
+            '      fprintf(stderr, "test PasteboardPutItemFlavor failed: %d\\n", (int)pbStatus);\n'
+            '      return 15;\n'
+            '    }\n'
+            '    PasteboardSynchronize(testPB);\n'
+            '    ItemCount count = 0;\n'
+            '    PasteboardItemID readID = NULL;\n'
+            '    CFDataRef readData = NULL;\n'
+            '    if (PasteboardGetItemCount(testPB, &count) != noErr || count != 1 ||\n'
+            '        PasteboardGetItemIdentifier(testPB, 1, &readID) != noErr ||\n'
+            '        PasteboardCopyItemFlavorData(testPB, readID, testFlavor, &readData) != noErr || !readData) {\n'
+            '      if (readData) CFRelease(readData);\n'
+            '      PasteboardClear(testPB);\n'
+            '      CFRelease(testPB);\n'
+            '      fprintf(stderr, "test pasteboard readback failed\\n");\n'
+            '      return 16;\n'
+            '    }\n'
+            '    BOOL matches = [(__bridge NSData *)readData isEqualToData:payload];\n'
+            '    CFRelease(readData);\n'
+            '    OSStatus clearStatus = PasteboardClear(testPB);\n'
+            '    CFRelease(testPB);\n'
+            '    if (!matches || clearStatus != noErr) {\n'
+            '      fprintf(stderr, "test pasteboard verify/clear failed matches=%d clear=%d\\n", matches ? 1 : 0, (int)clearStatus);\n'
+            '      return 17;\n'
+            '    }\n'
+            '    // 3. Post and receive a private distributed notification.\n'
+            '    NSString *notifyName = [NSString stringWithFormat:@"org.projectkey.test.sandbox.notify.%@", token];\n'
+            '    ProbeObserver *obs = [[ProbeObserver alloc] init];\n'
+            '    NSDistributedNotificationCenter *center = NSDistributedNotificationCenter.defaultCenter;\n'
+            '    [center addObserver:obs\n'
+            '               selector:@selector(handleNote:)\n'
+            '                   name:notifyName\n'
+            '                 object:nil\n'
+            '     suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];\n'
+            '    [center postNotificationName:notifyName object:nil userInfo:nil deliverImmediately:YES];\n'
+            '    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:2.0];\n'
+            '    while (!obs.received && [deadline timeIntervalSinceNow] > 0) {\n'
+            '      [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];\n'
+            '    }\n'
+            '    [center removeObserver:obs];\n'
+            '    if (!obs.received) {\n'
+            '      fprintf(stderr, "distributed notification not received inside sandbox\\n");\n'
+            '      return 18;\n'
+            '    }\n'
+            '    printf("sandbox-probe ok liveCount=%lu\\n", (unsigned long)liveCount);\n'
+            '  }\n'
+            '  return 0;\n'
+            '}\n'
+        )
+        probe_app = work / "SandboxProbe.app"
+        probe_bin = probe_app / "Contents/MacOS/probe"
+        probe_bin.parent.mkdir(parents=True)
+        (probe_app / "Contents/Info.plist").write_bytes(plistlib.dumps({
+            "CFBundleIdentifier": probe_id,
+            "CFBundleExecutable": "probe",
+            "CFBundlePackageType": "APPL",
+        }))
+        run("clang", "-fobjc-arc", "-framework", "Carbon", "-framework", "Foundation",
+            str(src), "-o", str(probe_bin))
+        run("codesign", "--force", "--sign", "-", "--entitlements", str(entitlements_path),
+            str(probe_app), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            proc = run(str(probe_bin), token, check=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            require(proc.returncode == 0,
+                    f"Sandbox probe failed (rc={proc.returncode}): stdout={proc.stdout!r} stderr={proc.stderr!r}")
+        finally:
+            shutil.rmtree(probe_cache, ignore_errors=True)
+
+
 def check_shell_scripts():
     for script in (root / "pkg/postinstall", root / "install.sh", root / "build.sh"):
         run("sh", "-n", str(script))
@@ -189,6 +330,7 @@ def main():
     if live_tis:
         check_unsandboxed_registration_and_invalidation()
     check_no_sandbox_escape()
+    check_sandboxed_pasteboard_and_notification_access()
     check_shell_scripts()
     print(f"RegisterHelperTest passed (live_tis={live_tis})")
 
