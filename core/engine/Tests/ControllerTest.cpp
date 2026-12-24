@@ -6157,7 +6157,7 @@ int main(int argc, char** argv) {
     umlaut.key = ProjectKey::Key::kCharacter;
     umlaut.characters = "ü";
     assert(nonBlock.handleKey(umlaut));
-    assert(nonBlockClient.marked == "候選字ü" && nonBlock.refinePending() && background.refines->current(otherTicket));
+    assert(nonBlockClient.marked == "候選自ü" && nonBlock.refinePending() && background.refines->current(otherTicket));
     otherRelease.set_value();
     settle();
   }

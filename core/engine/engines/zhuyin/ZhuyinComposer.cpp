@@ -618,6 +618,7 @@ std::string ZhuyinComposer::popFront(size_t count) {
   recentSinglePicks_.clear();
   undoableChoices_.clear();
   runnerUps_.clear();
+  decoder_.popRefined(count);
   setTextBefore(decoder_.hanBefore() + text);
   walk();
   return text;
@@ -761,7 +762,9 @@ bool ZhuyinComposer::refine() {
   std::string before = text();
   Lattice lattice = walkLattice();
   lattice.keepMemo = lattice.refining = true;
-  show(refiner_->decode(lattice));
+  DecodeResult result = refiner_->decode(lattice);
+  decoder_.keepRefined(lattice, result);
+  show(std::move(result));
   refined_ = true;
   return text() != before;
 }
@@ -787,9 +790,10 @@ IComposer::RefineJob ZhuyinComposer::refineJob() {
   std::shared_ptr<const Lattice> lattice(snapshot, &snapshot->lattice);
   return [this, refiner = refiner_, lattice, revision = revision_](const CancelToken& cancel) -> std::function<bool()> {
     // On the job's thread only the lattice and refiner_ are read, which the composer's thread uses only under its lock.
-    return [this, revision, result = refiner->decode(*lattice, &cancel)]() mutable {
+    return [this, revision, lattice, result = refiner->decode(*lattice, &cancel)]() mutable {
       if (revision != revision_) return false;
       std::string before = text();
+      decoder_.keepRefined(*lattice, result);
       show(std::move(result));
       refined_ = true;
       return text() != before;
@@ -1074,6 +1078,7 @@ std::string ZhuyinComposer::readingOf(const Segment& segment, const std::string&
 }
 
 void ZhuyinComposer::reloadWords() {
+  decoder_.forgetRefined();
   fallback_.reset();
   fallbackWords_.reset();
   std::vector<std::string> readings = grid_.readings();

@@ -666,7 +666,35 @@ int main(int argc, char** argv) {
   assert(deferred.text() == "候選字" && deferred.refinePending());
   assert(deferred.refine() && deferred.text() == "候選自" && !deferred.refinePending());
   assert(!deferred.refine());
+  // What the model made of the words before stays while more are typed, or it would flash 候選字 at each key.
+  type(deferred, "c.4");
+  assert(deferred.text().starts_with("候選自") && deferred.readingCount() == 4 && deferred.refinePending());
+  assert(deferred.insertPunctuation('<') && deferred.text().starts_with("候選自"));
+  assert(deferred.backspace() && deferred.backspace() && deferred.text() == "候選自");
+  // A pick is not held back by it.
+  type(deferred, "c.4");
+  deferred.refine();
+  assert(deferred.choose(deferred.segments()[1], "字") && deferred.text().starts_with("候選字"));
+  // Nor is it shown for the same keys typed anew.
+  deferred.clear();
+  type(deferred, "c.4vm03y4");
+  assert(deferred.text() == "候選字");
+  // Sent from the front, the rest stays as it was.
+  type(deferred, "c.4vm03y4");
+  deferred.refine();
+  assert(deferred.text() == "候選自候選自" && deferred.popFront(3) == "候選自" && deferred.text() == "候選自");
   deferred.setSentenceModel(nullptr);
+  // 拼音 shares it.
+  {
+    Composer pinyin(lm, contextModel, nullptr, Composer::kContextWeight, Composer::kTrigramWeight, nullptr, Composer::kCharWeight, nullptr,
+                    true, false, false, Formosa::Mandarin::BopomofoKeyboardLayout::StandardLayout(), ProjectKey::Romanization::kHanyu);
+    pinyin.setSentenceModel(favoring);
+    pinyin.setDeferredRerank(true);
+    type(pinyin, "hou4xuan3zi4");
+    assert(pinyin.text() == "候選字" && pinyin.refine() && pinyin.text() == "候選自");
+    type(pinyin, "hou4");
+    assert(pinyin.text().starts_with("候選自") && pinyin.readingCount() == 4 && pinyin.refinePending());
+  }
   // ， is outside the model's vocabulary: it stays and reads as [UNK], and the rest is still reranked.
   std::string unreadPath = tempPath("ComposerTest-sentence-unread.bin");
   WriteSentenceModel(unreadPath, {"候", "選", "字", "自"}, "字");

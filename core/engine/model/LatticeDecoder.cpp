@@ -107,11 +107,13 @@ void LatticeDecoder::setSentenceModel(std::shared_ptr<const SentenceModel> sente
   sentences_ = sentences && sentences->isLoaded() ? std::move(sentences) : nullptr;
   sentenceCache_.clear();
   followingMemo_.clear();
+  forgetRefined();
 }
 
 void LatticeDecoder::setUserChoices(std::shared_ptr<UserChoices> userChoices) {
   std::lock_guard<std::mutex> lock(refineMutex_);
   userChoices_ = std::move(userChoices);
+  forgetRefined();
 }
 
 // Copy configuration from the foreground decoder, leaving context and caches behind.
@@ -130,6 +132,7 @@ void LatticeDecoder::clearMemory() {
   sentenceBefore_.clear();
   recurBigrams_.clear();
   refinePending_ = false;
+  forgetRefined();
   sentenceCache_ = {};
   followingMemo_ = {};
   followingPathTokens_.clear();
@@ -170,7 +173,10 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice, const CancelToken* c
   followingPathTokens_.clear();
   pendingFollowing_.clear();
   const size_t n = lattice.length;
-  if (n == 0 || lattice.nodes.empty()) return out;
+  if (n == 0 || lattice.nodes.empty()) {
+    forgetRefined();
+    return out;
+  }
 
   Walk walk(*this, lattice, cancel);
   walk.addWords();
@@ -198,7 +204,72 @@ DecodeResult LatticeDecoder::decode(const Lattice& lattice, const CancelToken* c
   for (size_t i = 0; i < walk.path().size(); i++) rankCandidates(walk, i, doubtful, tokenAt, out);
   walk.saveMemo();
   out.refinePending = refinePending_;
+  if (readsSentence) keepRefined(lattice, out);
+  else holdRefined(lattice, out);
   return out;
+}
+
+std::vector<LatticeDecoder::Pick> LatticeDecoder::PicksOf(const Lattice& lattice) {
+  std::vector<Pick> picks;
+  for (const LatticeNode& node : lattice.nodes) {
+    if (node.overridden) picks.push_back({node.start, node.length, node.overrideValue});
+  }
+  return picks;
+}
+
+void LatticeDecoder::keepRefined(const Lattice& lattice, const DecodeResult& result) {
+  refined_ = {result.segments, result.segmentWords, PicksOf(lattice)};
+}
+
+void LatticeDecoder::popRefined(size_t count) {
+  size_t gone = 0;
+  while (gone < refined_.segments.size() && refined_.segments[gone].start < count) gone++;
+  const auto drop = static_cast<ptrdiff_t>(gone);
+  refined_.segments.erase(refined_.segments.begin(), refined_.segments.begin() + drop);
+  refined_.segmentWords.erase(refined_.segmentWords.begin(), refined_.segmentWords.begin() + drop);
+  std::erase_if(refined_.picks, [&](const Pick& pick) { return pick.start < count; });
+  for (Segment& segment : refined_.segments) segment.start -= count;
+  for (Pick& pick : refined_.picks) pick.start -= count;
+}
+
+// Puts the refined words back over the walk's, from the start to the last place where both end a word and nothing
+// before was typed or picked anew. The word the new key goes on with stays the walk's.
+// shortcut: words after a cursor moved back are not held, upgrade if typing mid-sentence is seen to flicker.
+void LatticeDecoder::holdRefined(const Lattice& lattice, DecodeResult& result) const {
+  if (refined_.segments.empty()) return;
+  const std::vector<Pick> picks = PicksOf(lattice);
+  size_t limit = lattice.length;
+  const auto [now, then] = std::mismatch(picks.begin(), picks.end(), refined_.picks.begin(), refined_.picks.end());
+  if (now != picks.end()) limit = std::min(limit, now->start);
+  if (then != refined_.picks.end()) limit = std::min(limit, then->start);
+
+  std::vector<Segment> held;
+  size_t end = 0, keep = 0, replaced = 0, walked = 0;
+  for (const Segment& segment : refined_.segments) {
+    if (segment.start != end || end + segment.length > limit) break;
+    // English among Zhuyin gets a new reading each time its keys are read again: its text tells it.
+    auto node = std::find_if(lattice.nodes.begin(), lattice.nodes.end(), [&](const LatticeNode& n) {
+      return n.start == segment.start && n.length == segment.length &&
+             (n.reading == segment.reading ||
+              (n.punctuation && !n.unigrams().empty() && n.unigrams().front().value() == segment.text));
+    });
+    if (node == lattice.nodes.end()) break;
+    held.push_back(segment);
+    held.back().reading = node->reading;
+    end += segment.length;
+    while (walked < result.segments.size() && result.segments[walked].start + result.segments[walked].length <= end) walked++;
+    if (walked > 0 && result.segments[walked - 1].start + result.segments[walked - 1].length == end) {
+      keep = held.size();
+      replaced = walked;
+    }
+  }
+  held.resize(keep);
+  auto splice = [&](auto& into, auto first) {
+    into.erase(into.begin(), into.begin() + static_cast<ptrdiff_t>(replaced));
+    into.insert(into.begin(), first, first + static_cast<ptrdiff_t>(keep));
+  };
+  splice(result.segments, held.begin());
+  splice(result.segmentWords, refined_.segmentWords.begin());
 }
 
 // The sentence model's tokens for the text before the lattice, back to the first character it does not know.

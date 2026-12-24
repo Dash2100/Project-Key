@@ -158,6 +158,13 @@ class LatticeDecoder {
   // A refining lattice (Lattice::refining) can be decoded on another thread than the key walks, with `cancel`:
   // the decode throws Cancelled once it goes stale.
   DecodeResult decode(const Lattice& lattice, const CancelToken* cancel = nullptr);
+  // Keeps what the sentence model made of `lattice`, which the walks that leave the model for later then show of the
+  // words typed before: else each key would show the walk's own until refine() put the model's back. decode() keeps
+  // its own; this is for another decoder's.
+  void keepRefined(const Lattice& lattice, const DecodeResult& result);
+  // The first `count` units left the lattice.
+  void popRefined(size_t count);
+  void forgetRefined() { refined_ = {}; }
   // Lazily applies right-context sentence-model candidate ranking for a non-final segment when
   // its candidate list is opened, avoiding speculative forward passes during normal typing.
   bool rankSegmentFollowing(size_t segmentIndex, std::vector<std::string>& segmentWords) const;
@@ -198,6 +205,8 @@ class LatticeDecoder {
   void rankCandidates(Walk& walk, size_t i, const std::vector<bool>& sentenceDoubtful,
                       const std::vector<size_t>& tokenAt, DecodeResult& out);
 
+  void holdRefined(const Lattice& lattice, DecodeResult& result) const;
+
   std::shared_ptr<Lexicon> lexicon_;
   std::shared_ptr<const Bigram> bigram_;
   double contextWeight_;
@@ -232,6 +241,18 @@ class LatticeDecoder {
   std::vector<uint32_t> sentenceBefore_;
   std::unordered_set<uint64_t> recurBigrams_;
   DecodeProfile profile_ = DecodeProfile::kDefault;
+  struct Pick {
+    size_t start, length;
+    std::string value;
+    bool operator==(const Pick&) const = default;
+  };
+  static std::vector<Pick> PicksOf(const Lattice& lattice);
+  struct Refined {
+    std::vector<Segment> segments;
+    std::vector<std::vector<std::string>> segmentWords;
+    std::vector<Pick> picks;
+  };
+  Refined refined_;
   std::vector<WalkMemo> memo_;
   std::vector<std::string> memoReadings_;
   DecodeProfile memoProfile_ = DecodeProfile::kDefault;
