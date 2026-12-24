@@ -683,6 +683,15 @@ int main(int argc, char** argv) {
   type(deferred, "c.4vm03y4");
   deferred.refine();
   assert(deferred.text() == "候選自候選自" && deferred.popFront(3) == "候選自" && deferred.text() == "候選自");
+  // Nor does learning a pick bring the walk's own back before it.
+  deferred.clear();
+  deferred.setUserChoices(std::make_shared<ProjectKey::UserChoices>());
+  type(deferred, "c.4vm03y4c.4vm03y4");
+  deferred.refine();
+  assert(deferred.choose(deferred.segments().back(), "字") && deferred.text() == "候選自候選字");
+  type(deferred, "c.4");
+  assert(deferred.text().starts_with("候選自候選字"));
+  deferred.setUserChoices(nullptr);
   deferred.setSentenceModel(nullptr);
   // 拼音 shares it.
   {
@@ -694,6 +703,9 @@ int main(int argc, char** argv) {
     assert(pinyin.text() == "候選字" && pinyin.refine() && pinyin.text() == "候選自");
     type(pinyin, "hou4");
     assert(pinyin.text().starts_with("候選自") && pinyin.readingCount() == 4 && pinyin.refinePending());
+    while (!pinyin.isEmpty()) pinyin.backspace();
+    type(pinyin, "hou4xuan3zi4");
+    assert(pinyin.text() == "候選字");
   }
   // ， is outside the model's vocabulary: it stays and reads as [UNK], and the rest is still reranked.
   std::string unreadPath = tempPath("ComposerTest-sentence-unread.bin");

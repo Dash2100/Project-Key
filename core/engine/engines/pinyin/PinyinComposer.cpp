@@ -680,7 +680,7 @@ void PinyinComposer::walk() {
   shownRaw_.clear();
   cursor_ = 0;
 
-  if (atoms_.empty()) return;
+  if (atoms_.empty()) return decoder_.forgetRefined();
 
   auto index = lm_->tonelessIndex();
 
@@ -711,7 +711,7 @@ void PinyinComposer::walk() {
     return latPos >= pendingStart ? latPos + pendingLen : latPos;
   };
 
-  if (latticeLen == 0) return;
+  if (latticeLen == 0) return decoder_.forgetRefined();
 
   Lattice lattice;
   lattice.length = latticeLen;
