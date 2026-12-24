@@ -6484,6 +6484,16 @@ int main(int argc, char** argv) {
     assert(ProjectKey::MixedWords::ResolveEnglish("vpn", 0, mw.get(), isEng) == "VPN");
     assert(ProjectKey::MixedWords::ResolveEnglish("canva", 0, mw.get(), isEng) == "Canva");
     assert(ProjectKey::MixedWords::ResolveEnglish("icloud", 0, mw.get(), isEng) == "iCloud");
+    // Expanded Apple/brand, tech/AI, acronym, and modern everyday vocabulary.
+    assert(ProjectKey::MixedWords::ResolveEnglish("mac", 0, mw.get(), isEng) == "Mac");
+    assert(ProjectKey::MixedWords::ResolveEnglish("airdrop", 0, mw.get(), isEng) == "AirDrop");
+    assert(ProjectKey::MixedWords::ResolveEnglish("aws", 0, mw.get(), isEng) == "AWS");
+    assert(ProjectKey::MixedWords::ResolveEnglish("k8s", 0, mw.get(), isEng) == "K8s");
+    assert(ProjectKey::MixedWords::ResolveEnglish("notebooklm", 0, mw.get(), isEng) == "NotebookLM");
+    assert(ProjectKey::MixedWords::ResolveEnglish("ps5", 0, mw.get(), isEng) == "PS5");
+    assert(ProjectKey::MixedWords::ResolveEnglish("monorepo", 0, mw.get(), isEng) == "monorepo");
+    assert(ProjectKey::MixedWords::ResolveEnglish("worktree", 0, mw.get(), isEng) == "worktree");
+    assert(ProjectKey::MixedWords::ResolveEnglish("matcha", 0, mw.get(), isEng) == "matcha");
     // Common CLI tools from tools/english-words/extra/cli.txt and core/data/mixed-words/tech.txt.
     assert(ProjectKey::MixedWords::ResolveEnglish("gh", 0, mw.get(), isEng) == "gh");
     assert(ProjectKey::MixedWords::ResolveEnglish("bun", 0, mw.get(), isEng) == "Bun");
@@ -6520,6 +6530,11 @@ int main(int argc, char** argv) {
     };
     int previousAbbreviated = settings.get(Setting::kAbbreviated);
     settings.set(Setting::kAbbreviated, 0);
+    assert(typeAndReturn("mac") == "Mac");
+    assert(typeAndReturn("ji3m/4mac") == "我用Mac");
+    assert(typeAndReturn("airdrop") == "AirDrop");
+    assert(typeAndReturn("aws") == "AWS");
+    assert(typeAndReturn("monorepo") == "monorepo");
     // A numeric prefix must survive the next syllable even when its initial is a digit.
     assert(typeAndReturn("5k4ke7532l4122u03104") == "這個只到12點半");
     assert(typeAndReturn("5k4ke7532l4122u03014") == "這個只到12點半");
