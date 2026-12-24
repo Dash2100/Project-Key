@@ -4,6 +4,7 @@
 #include <optional>
 
 #include "common/FileReads.h"
+#include "model/InputMacro.h"
 
 #ifdef __GLIBC__
 #include <malloc.h>
@@ -159,9 +160,11 @@ Lattice GridComposer::gridLattice(bool liftOverrides) const {
       ln.punctuation = !ln.reading.empty() && ln.reading[0] == '_';
       ln.overridden = node->isOverridden();
       if (ln.overridden) {
-        ln.overrideValue = node->value();
+        const auto current = node->currentUnigram();
+        ln.overrideValue = current.value();
+        ln.overrideMacro = IsMacro(current.rawValue());
         ln.overrideScore = node->score();
-        if (liftOverrides) ln.overrideLift = node->score() - node->currentUnigram().score();
+        if (liftOverrides) ln.overrideLift = node->score() - current.score();
       }
       if (!ln.overridden || !liftOverrides) {
         ln.unigramsRef = &node->unigrams();

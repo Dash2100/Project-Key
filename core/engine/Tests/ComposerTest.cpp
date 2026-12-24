@@ -1295,13 +1295,14 @@ int main(int argc, char** argv) {
     const std::string starPath = tempPath("ComposerTest-macro-star.bin");
     const std::string weekPath = tempPath("ComposerTest-macro-week.bin");
     {
+      // Edges: (0, 3), (1, 3), (1, 4), (2, 3), (3, 0).
       assert(ProjectKey::Bigram::save(
           bigramPath, {ProjectKey::Bigram::kBoundary, "下", "是", "星期五", "週五"},
-          {{0ull << 32 | 3, -0.1f},
-           {1ull << 32 | 3, -0.1f},
-           {1ull << 32 | 4, -0.1f},
-           {2ull << 32 | 3, -0.1f},
-           {3ull << 32 | 0, -0.1f}}));
+          {{3ull, -0.1f},
+           {(1ull << 32) | 3, -0.1f},
+           {(1ull << 32) | 4, -0.1f},
+           {(2ull << 32) | 3, -0.1f},
+           {3ull << 32, -0.1f}}));
       WriteSentenceModel(starPath, {"下", "是", "明", "天", "星", "期", "五", "週"}, "星");
       WriteSentenceModel(weekPath, {"下", "是", "明", "天", "星", "期", "五", "週"}, "週");
       auto advBigram = std::make_shared<ProjectKey::Bigram>();
@@ -1382,19 +1383,26 @@ int main(int argc, char** argv) {
         }
       }
 
-      // Explicit macro pick is never learned in Zhuyin or Pinyin.
+      // Explicit macro pick is never learned in Zhuyin or Pinyin, and Segment::macro tracks edits/undo.
       {
         auto emptyChoices = std::make_shared<ProjectKey::UserChoices>();
         auto emptyModel = std::make_shared<McBopomofo::UserOverrideModel>(500, 5400.0);
         Composer zh(lm, nullptr, emptyModel);
         zh.setUserChoices(emptyChoices);
         type(zh, "au/6wu0 ");
+        assert(zh.segments().size() == 1 && !zh.segments()[0].macro);
         assert(zh.choose(zh.segments()[0], "星期五") && zh.text() == "星期五");
+        assert(zh.segments().size() == 1 && zh.segments()[0].macro);
         assert(emptyChoices->empty());
         assert(emptyModel->suggest(ProjectKey::LatticeDecoder::UserKey("", "", "ㄇㄧㄥˊ-ㄊㄧㄢ"), ProjectKey::LatticeDecoder::Now()).candidate.empty());
+        assert(zh.undoChoice().has_value() && zh.text() == "明天" && !zh.segments()[0].macro);
+        assert(zh.choose(zh.segments()[0], "星期五") && zh.segments()[0].macro);
+        assert(zh.choose(zh.segments()[0], "明天") && !zh.segments()[0].macro);
+        assert(zh.choose(zh.segments()[0], "星期五") && zh.segments()[0].macro);
+        assert(zh.backspace() && !zh.segments().empty() && !zh.segments()[0].macro);
         zh.clear();
         type(zh, "au/6wu0 ");
-        assert(zh.text() == "明天");
+        assert(zh.text() == "明天" && !zh.segments()[0].macro);
       }
       {
         auto emptyChoices = std::make_shared<ProjectKey::UserChoices>();
@@ -1404,13 +1412,67 @@ int main(int argc, char** argv) {
                     Formosa::Mandarin::BopomofoKeyboardLayout::StandardLayout(), ProjectKey::Romanization::kHanyu);
         py.setUserChoices(emptyChoices);
         type(py, "mingtian");
+        assert(py.segments().size() == 1 && !py.segments()[0].macro);
         assert(py.choose(py.segments()[0], "星期五") && py.text() == "星期五");
+        assert(py.segments().size() == 1 && py.segments()[0].macro);
         assert(emptyChoices->empty());
         assert(emptyModel->suggest(ProjectKey::LatticeDecoder::UserKey("", "", "ㄇㄧㄥ*-ㄊㄧㄢ*"), ProjectKey::LatticeDecoder::Now()).candidate.empty());
+        assert(py.undoChoice().has_value() && py.text() == "明天" && !py.segments()[0].macro);
+        assert(py.choose(py.segments()[0], "星期五") && py.segments()[0].macro);
+        assert(py.choose(py.segments()[0], "明天") && !py.segments()[0].macro);
+        assert(py.choose(py.segments()[0], "星期五") && py.segments()[0].macro);
+        assert(py.backspace() && !py.segments().empty() && !py.segments()[0].macro);
         py.clear();
         type(py, "mingtian");
-        assert(py.text() == "明天");
+        assert(py.text() == "明天" && !py.segments()[0].macro);
       }
+
+      // A single-syllable reading with only macro entries stays decodable (marked macro) instead of
+      // emptying segments_; a multi-syllable macro-only reading never falls back to a macro.
+      const std::string synthPath = tempPath("ComposerTest-macro-only-data.txt");
+      {
+        std::ofstream synthFile(synthPath, std::ios::binary);
+        synthFile << "# format org.openvanilla.mcbopomofo.sorted\n"
+                  << "ㄅㄚ MACRO@DATE_TOMORROW_WEEKDAY -8\n"
+                  << "ㄅㄛ 撥 -2\n"
+                  << "ㄅㄛ-ㄅㄛ MACRO@DATE_TOMORROW_WEEKDAY -8\n";
+      }
+      {
+        auto synthLm = std::make_shared<ProjectKey::Lexicon>();
+        synthLm->loadLanguageModel(synthPath.c_str());
+        synthLm->setMacroConverter([&fixed](const std::string& value) { return ProjectKey::ConvertMacro(value, fixed); });
+        auto checkSynth = [&](std::shared_ptr<const ProjectKey::Bigram> synthBg) {
+          Composer zh(synthLm, synthBg);
+          type(zh, "18 ");
+          assert(zh.text() == "星期五" && zh.segments().size() == 1 && zh.segments()[0].macro);
+          auto zhSingleCands = zh.candidates(zh.segments()[0]);
+          assert(std::find(zhSingleCands.begin(), zhSingleCands.end(), "星期五") != zhSingleCands.end());
+          zh.clear();
+          type(zh, "1i 1i ");
+          assert(zh.text() == "撥撥");
+          for (const Segment& seg : zh.segments()) assert(!seg.macro);
+          auto zhMultiCands = zh.candidates(zh.segments()[0]);
+          assert(std::find(zhMultiCands.begin(), zhMultiCands.end(), "星期五") != zhMultiCands.end());
+
+          Composer py(synthLm, synthBg, nullptr, Composer::kContextWeight, Composer::kTrigramWeight, nullptr,
+                      Composer::kCharWeight, nullptr, /*abbreviated=*/false, /*omitTones=*/false, /*fuzzy=*/false,
+                      Formosa::Mandarin::BopomofoKeyboardLayout::StandardLayout(), ProjectKey::Romanization::kHanyu);
+          type(py, "ba");
+          assert(py.text() == "星期五" && py.segments().size() == 1 && py.segments()[0].macro);
+          auto pySingleCands = py.candidates(py.segments()[0]);
+          assert(std::find(pySingleCands.begin(), pySingleCands.end(), "星期五") != pySingleCands.end());
+          py.clear();
+          type(py, "bobo");
+          assert(py.text() == "撥撥");
+          for (const Segment& seg : py.segments()) assert(!seg.macro);
+          auto pyMultiCands = py.candidates(py.segments()[0]);
+          assert(std::find(pyMultiCands.begin(), pyMultiCands.end(), "星期五") != pyMultiCands.end());
+        };
+        checkSynth(nullptr);
+        checkSynth(advBigram);
+      }
+      std::error_code synthEc;
+      std::filesystem::remove(synthPath, synthEc);
     }
     std::error_code ec;
     std::filesystem::remove(bigramPath, ec);

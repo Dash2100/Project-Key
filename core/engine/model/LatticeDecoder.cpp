@@ -318,7 +318,7 @@ void LatticeDecoder::rankCandidates(Walk& walk, size_t i, const std::vector<bool
     }
   }
   SortCandidates(lexicon, node.reading, node.overridden, words);
-  out.segments.push_back({text, node.reading, choice.start, choice.length, doubtful, node.overridden});
+  out.segments.push_back({text, node.reading, choice.start, choice.length, doubtful, node.overridden, choice.macro});
   std::vector<std::string>& order = out.segmentWords.emplace_back();
   if (!node.punctuation) {
     for (auto& [score, value] : words) order.push_back(std::move(value));

@@ -753,6 +753,7 @@ void PinyinComposer::walk() {
       ln.reading = lk->reading;
       ln.punctuation = !lk->reading.empty() && lk->reading[0] == '_';
       ln.overridden = true;
+      ln.overrideMacro = lk->isMacro;
       ln.overrideValue = lk->text;
       ln.overrideScore = 0.0;
       lattice.nodes.push_back(std::move(ln));
@@ -1242,6 +1243,7 @@ bool PinyinComposer::choose(const Segment& segment, const std::string& value, bo
     lk.text = cand.text;
     lk.reading = !cand.tonedReading.empty() ? cand.tonedReading : cand.canonicalReading;
     lk.sylEnds = cand.syllableEnds.empty() ? std::vector<size_t>{cand.atomEnd} : cand.syllableEnds;
+    lk.isMacro = cand.isMacro;
     locks_.push_back(std::move(lk));
     std::sort(locks_.begin(), locks_.end(), [](const Lock& a, const Lock& b) { return a.atomStart < b.atomStart; });
 

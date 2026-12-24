@@ -900,25 +900,33 @@ void Controller::pick(int index, bool moveOn) {
   std::optional<Segment> segment = activeSegment();
   if (segment && index == readingIndex_) {
     // The grid holds only words, so the Zhuyin goes in with the rest of the composition, ending it.
-    std::string before, after;
+    std::string before, after, learnBefore, learnAfter;
     for (const Segment& other : composer_->segments()) {
       if (other.start + other.length <= segment->start) {
         before += other.text;
+        learnBefore += other.macro ? " " : other.text;
       } else if (other.start >= segment->start + segment->length) {
         after += other.text;
+        learnAfter += other.macro ? " " : other.text;
       } else {
         // A phrase the chosen part is inside keeps its characters before and after that part.
         // shortcut: a phrase without one character per syllable drops them; such phrases are rare.
-        std::u16string text = ToUtf16(other.text);
-        if (text.size() != other.length) continue;
+        std::u16string segText = ToUtf16(other.text);
+        if (segText.size() != other.length) continue;
         size_t end = segment->start + segment->length;
-        if (other.start < segment->start) before += ToUtf8(text.substr(0, segment->start - other.start));
-        if (other.start + other.length > end) after += ToUtf8(text.substr(end - other.start));
+        if (other.start < segment->start) {
+          before += ToUtf8(segText.substr(0, segment->start - other.start));
+          learnBefore += other.macro ? " " : ToUtf8(segText.substr(0, segment->start - other.start));
+        }
+        if (other.start + other.length > end) {
+          after += ToUtf8(segText.substr(end - other.start));
+          learnAfter += other.macro ? " " : ToUtf8(segText.substr(end - other.start));
+        }
       }
     }
     std::string text = before + candidates_[index] + after;
     sendComposed(text);
-    learn(text);
+    learn(learnBefore + candidates_[index] + learnAfter);
     composer_->clear();
     choosing_ = false;
     hidePanel();
@@ -956,7 +964,7 @@ void Controller::pick(int index, bool moveOn) {
   } else {
     choosing_ = false;
     // With numbered words, choosing the last one is the end of the sentence, as in other 拼音 IMEs.
-    if (digitsPick() && choosingPrefix() && !openSegment()) commitText(composer_->text());
+    if (digitsPick() && choosingPrefix() && !openSegment()) commitText(composer_->text(), learningText(composer_->segments()));
     else refresh();
   }
 }

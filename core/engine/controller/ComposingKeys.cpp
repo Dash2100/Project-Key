@@ -131,7 +131,7 @@ bool Controller::composingSpace(bool empty) {
       if (!typeFullWidth(' ')) insertText(" ");
       break;
     case 2:  // 送出整句
-      commitText(composer_->text());
+      commitText(composer_->text(), learningText(composer_->segments()));
       break;
     case 3:  // 無動作
       break;
@@ -188,21 +188,23 @@ bool Controller::composingReturn() {
   }
   if (romanized()) {  // as shown: the words picked, the other syllables' letters, run together
     Composition shown;
-    spell(shown);
+    std::string learning;
+    spell(shown, &learning);
     std::string text;
     std::copy_if(shown.text.begin(), shown.text.end(), std::back_inserter(text), [](char c) { return c != ' '; });
-    commitText(text);
+    commitText(text, std::move(learning));
     return true;
   }
   // The text as shown, a syllable still open without a tone as its Zhuyin: taken before showSymbols(), whose
   // walk without that syllable may change the words before it.
-  std::string shown = shownText();
+  std::string learning;
+  std::string shown = shownText(&learning);
   composer_->showSymbols();
   if (!composer_->hasPendingReading()) {  // nothing was open, or the keys made an acronym, which goes instead
     settleRefine();
-    shown = shownText();
+    shown = shownText(&learning);
   }
-  commitText(shown);
+  commitText(shown, std::move(learning));
   return true;
 }
 
