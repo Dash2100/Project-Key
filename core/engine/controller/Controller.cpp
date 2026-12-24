@@ -885,10 +885,11 @@ void Controller::commitOverflow() {
   if (!count) return;
   std::vector<std::string> sent;
   for (size_t i = 0; i < count; i++) sent.push_back(composer_->typedLetters(i));
+  std::string learnChunk = learningText(composer_->segments(), count);
   std::string text = composer_->popFront(count);
   sendComposed(text);
   // Defer personal.txt learning until the full sentence is explicitly confirmed (avoiding half-baked overflow pollution).
-  pendingLearn_ += text;
+  pendingLearn_ += learnChunk;
   roman_.keys = KeysAfter(roman_.keys, sent, RomanizationOf(spec_.keyboardLayout) >= Romanization::kMicrosoft);
   updateRomanOffers();
   pinnedRow_.reset();
@@ -908,9 +909,10 @@ void Controller::commit(std::string_view suffix) {
   dropSymbolList();  // leaving the app with a list open sends nothing of it
   if (!composer_->isEmpty()) {
     // A pending reading alone commits nothing but still ends the composition.
-    std::string text = kanaForm_.empty() ? composer_->text() : std::exchange(kanaForm_, "");
+    bool hasKanaForm = !kanaForm_.empty();
+    std::string text = hasKanaForm ? std::exchange(kanaForm_, "") : composer_->text();
     std::string sent = composedText(text);
-    std::string learning = std::exchange(pendingLearn_, "") + text;
+    std::string learning = std::exchange(pendingLearn_, "") + (hasKanaForm ? text : learningText(composer_->segments()));
     if (!suffix.empty()) sent.append(suffix);
     rememberCommitted(sent);
     composer_->clear();
@@ -926,23 +928,31 @@ void Controller::commit(std::string_view suffix) {
   flushDictation();
 }
 
+std::string Controller::learningText(const std::vector<Segment>& segments, size_t maxStart) {
+  std::string result;
+  for (const Segment& segment : segments) {
+    if (segment.start < maxStart) result += segment.macro ? " " : segment.text;
+  }
+  return result;
+}
+
 void Controller::commitSentence() {
   composer_->endOpenSyllable();  // 為 for ㄨㄟ typed last without a tone, where 簡拼 is off
   settleRefine();                // that walk dropped the deferred reranking the text was shown with
-  commitText(composer_->text() + composer_->pendingReading());
+  commitText(composer_->text() + composer_->pendingReading(), learningText(composer_->segments()));
 }
 
-void Controller::commitText(const std::string& text) {
+void Controller::commitText(const std::string& text, std::string learning) {
   roman_ = {};
   if (trySendReviewable(text, composer_->segments())) {
     // A synchronous host callback may have started the next composition or a phrase lookup.
     if (isComposing()) return;
   } else {
     std::string sent = composedText(text);
-    std::string learning = std::exchange(pendingLearn_, "") + text;
+    std::string combined = std::exchange(pendingLearn_, "") + learning;
     rememberCommitted(sent);
     composer_->clear();
-    learn(learning);
+    learn(combined);
     insertText(sent);
     if (isComposing()) return;
   }

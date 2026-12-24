@@ -7599,6 +7599,324 @@ int main(int argc, char** argv) {
     }
   }
 
+  // Date/time macro picks are excluded from PersonalModel learning across direct commit,
+  // CommitReview, readingIndex_ pick, Pinyin Space/Return, overflow, and undo/re-choose.
+  {
+    std::tm fixed{};
+    fixed.tm_year = 2026 - 1900;
+    fixed.tm_mon = 11;
+    fixed.tm_mday = 24;
+    fixed.tm_hour = 14;
+    fixed.tm_min = 5;
+    env.lm->setMacroConverter([&fixed](const std::string& value) { return ProjectKey::ConvertMacro(value, fixed); });
+
+    auto pickCandidate = [](Controller& ctrl, const std::string& target) {
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kDown)));
+      const auto& cands = ctrl.candidates();
+      auto it = std::find(cands.begin(), cands.end(), target);
+      assert(it != cands.end());
+      ctrl.choose(static_cast<int>(it - cands.begin()));
+    };
+    auto moveCaretToWord = [&](Controller& ctrl, FakeClient& host, const std::string& needle) {
+      const size_t pos = host.marked.find(needle);
+      assert(pos != std::string::npos);
+      ctrl.handleKey(Special(ProjectKey::Key::kHome));
+      const size_t steps = CharModel::CodePoints(host.marked.substr(0, pos)).size();
+      for (size_t i = 0; i < steps; ++i) ctrl.handleKey(Special(ProjectKey::Key::kRight));
+    };
+
+    // 1. Zhuyin direct Return commit: 我們 + macro 星期五 + 見 (no 星期五, no 們見 bridge).
+    {
+      MemorySettings prefs;
+      prefs.set(Setting::kRememberChoices, 1);
+      prefs.set(Setting::kNextDoubtful, 0);
+      Environment local = env;
+      local.settings = &prefs;
+      local.personal = std::make_shared<PersonalModel>();
+      local.userModel = ProjectKey::NewUserModel();
+      local.userChoices = std::make_shared<UserChoices>();
+      FakeClient host;
+      Controller ctrl(local, host);
+      Type(ctrl, "ji3ap7au/6wu0 ru04");
+      moveCaretToWord(ctrl, host, "明天");
+      pickCandidate(ctrl, "星期五");
+      ctrl.handleKey(Special(ProjectKey::Key::kEnd));
+      pickCandidate(ctrl, "見");
+      assert(host.marked == "我們星期五見");
+      ctrl.handleKey(Special(ProjectKey::Key::kReturn));
+      assert(host.committed == "我們星期五見");
+      PersonalModel expected;
+      expected.learn("我們 見");
+      assert(!expected.empty() && local.personal->counts() == expected.counts());
+    }
+
+    // 2. Zhuyin lone macro commit leaves PersonalModel empty.
+    {
+      MemorySettings prefs;
+      prefs.set(Setting::kRememberChoices, 1);
+      Environment local = env;
+      local.settings = &prefs;
+      local.personal = std::make_shared<PersonalModel>();
+      local.userModel = ProjectKey::NewUserModel();
+      local.userChoices = std::make_shared<UserChoices>();
+      FakeClient host;
+      Controller ctrl(local, host);
+      Type(ctrl, "au/6wu0 ");
+      pickCandidate(ctrl, "星期五");
+      assert(host.marked == "星期五");
+      ctrl.handleKey(Special(ProjectKey::Key::kReturn));
+      assert(host.committed == "星期五" && local.personal->empty());
+    }
+
+    // 3. Zhuyin CommitReview paths.
+    {
+      auto openReview = Special(ProjectKey::Key::kBackspace);
+      openReview.shift = true;
+      auto makeLocal = [&]() {
+        MemorySettings prefs;
+        prefs.set(Setting::kRememberChoices, 1);
+        prefs.set(Setting::kNextDoubtful, 0);
+        return prefs;
+      };
+      // 3a. Cancelled review on 我們星期五見 -> learns "我們 見".
+      {
+        auto prefs = makeLocal();
+        Environment local = env;
+        local.settings = &prefs;
+        local.personal = std::make_shared<PersonalModel>();
+        local.userModel = ProjectKey::NewUserModel();
+        local.userChoices = std::make_shared<UserChoices>();
+        FakeClient host;
+        Controller ctrl(local, host);
+        Type(ctrl, "ji3ap7au/6wu0 ru04");
+        moveCaretToWord(ctrl, host, "明天");
+        pickCandidate(ctrl, "星期五");
+        ctrl.handleKey(Special(ProjectKey::Key::kEnd));
+        pickCandidate(ctrl, "見");
+        assert(ctrl.handleReviewableCommit(Special(ProjectKey::Key::kReturn)));
+        assert(host.committed == "我們星期五見");
+        ctrl.finishReview(false);
+        PersonalModel expected;
+        expected.learn("我們 見");
+        assert(local.personal->counts() == expected.counts());
+      }
+      // 3b. Review non-macro word 見 -> excludes macro 星期五.
+      {
+        auto prefs = makeLocal();
+        Environment local = env;
+        local.settings = &prefs;
+        local.personal = std::make_shared<PersonalModel>();
+        local.userModel = ProjectKey::NewUserModel();
+        local.userChoices = std::make_shared<UserChoices>();
+        FakeClient host;
+        Controller ctrl(local, host);
+        Type(ctrl, "ji3ap7au/6wu0 ru04");
+        moveCaretToWord(ctrl, host, "明天");
+        pickCandidate(ctrl, "星期五");
+        ctrl.handleKey(Special(ProjectKey::Key::kEnd));
+        pickCandidate(ctrl, "見");
+        assert(ctrl.handleReviewableCommit(Special(ProjectKey::Key::kReturn)));
+        std::string replacement;
+        assert(ctrl.reviewKey(openReview, replacement));
+        assert(ctrl.reviewKey(Special(ProjectKey::Key::kReturn), replacement));
+        assert(replacement.find("星期五") != std::string::npos);
+        ctrl.finishReview(true);
+        const std::string chosenLast = replacement.substr(std::string("我們星期五").size());
+        PersonalModel expected;
+        expected.learn("我們 " + chosenLast);
+        assert(local.personal->counts() == expected.counts());
+      }
+      // 3c. Review macro 星期五 -> 明天 learns "我們明天見".
+      {
+        auto prefs = makeLocal();
+        Environment local = env;
+        local.settings = &prefs;
+        local.personal = std::make_shared<PersonalModel>();
+        local.userModel = ProjectKey::NewUserModel();
+        local.userChoices = std::make_shared<UserChoices>();
+        FakeClient host;
+        Controller ctrl(local, host);
+        Type(ctrl, "ji3ap7au/6wu0 ru04");
+        moveCaretToWord(ctrl, host, "明天");
+        pickCandidate(ctrl, "星期五");
+        ctrl.handleKey(Special(ProjectKey::Key::kEnd));
+        pickCandidate(ctrl, "見");
+        assert(ctrl.handleReviewableCommit(Special(ProjectKey::Key::kReturn)));
+        std::string replacement;
+        assert(ctrl.reviewKey(openReview, replacement));
+        auto left = Special(ProjectKey::Key::kLeft);
+        left.control = true;
+        assert(ctrl.reviewKey(left, replacement));
+        for (int tries = 0; tries < 60 && host.panel.segments.at(1) != "明天"; ++tries) {
+          assert(ctrl.reviewKey(Special(ProjectKey::Key::kDown), replacement));
+        }
+        assert(host.panel.segments.at(1) == "明天");
+        assert(ctrl.reviewKey(Special(ProjectKey::Key::kReturn), replacement));
+        assert(replacement == "我們明天見");
+        ctrl.finishReview(true);
+        PersonalModel expected;
+        expected.learn("我們明天見");
+        assert(local.personal->counts() == expected.counts());
+      }
+      // 3d. Review non-macro 明天 -> macro 星期五 learns "我們 見".
+      {
+        auto prefs = makeLocal();
+        Environment local = env;
+        local.settings = &prefs;
+        local.personal = std::make_shared<PersonalModel>();
+        local.userModel = ProjectKey::NewUserModel();
+        local.userChoices = std::make_shared<UserChoices>();
+        FakeClient host;
+        Controller ctrl(local, host);
+        Type(ctrl, "ji3ap7au/6wu0 ru04");
+        ctrl.handleKey(Special(ProjectKey::Key::kEnd));
+        pickCandidate(ctrl, "見");
+        assert(ctrl.handleReviewableCommit(Special(ProjectKey::Key::kReturn)));
+        assert(host.committed == "我們明天見");
+        std::string replacement;
+        assert(ctrl.reviewKey(openReview, replacement));
+        auto left = Special(ProjectKey::Key::kLeft);
+        left.control = true;
+        assert(ctrl.reviewKey(left, replacement));
+        for (int tries = 0; tries < 60 && host.panel.segments.at(1) != "星期五"; ++tries) {
+          assert(ctrl.reviewKey(Special(ProjectKey::Key::kDown), replacement));
+        }
+        assert(host.panel.segments.at(1) == "星期五");
+        assert(ctrl.reviewKey(Special(ProjectKey::Key::kReturn), replacement));
+        assert(replacement == "我們星期五見");
+        ctrl.finishReview(true);
+        PersonalModel expected;
+        expected.learn("我們 見");
+        assert(local.personal->counts() == expected.counts());
+      }
+    }
+
+    // 4. Zhuyin readingIndex_ pick (CandidateGrid.cpp): 星期五 + ㄏㄠˇ leaves PersonalModel empty.
+    {
+      MemorySettings prefs;
+      prefs.set(Setting::kRememberChoices, 1);
+      prefs.set(Setting::kNextDoubtful, 0);
+      Environment local = env;
+      local.settings = &prefs;
+      local.personal = std::make_shared<PersonalModel>();
+      local.userModel = ProjectKey::NewUserModel();
+      local.userChoices = std::make_shared<UserChoices>();
+      FakeClient host;
+      Controller ctrl(local, host);
+      Type(ctrl, "au/6wu0 cl3");
+      moveCaretToWord(ctrl, host, "明天");
+      pickCandidate(ctrl, "星期五");
+      ctrl.handleKey(Special(ProjectKey::Key::kEnd));
+      pickCandidate(ctrl, "ㄏㄠˇ");
+      assert(host.committed == "星期五ㄏㄠˇ" && local.personal->empty());
+    }
+
+    // 5. Pinyin Space commit (commitSentence): wo + 星期五 + qu -> learns "我 去".
+    {
+      MemorySettings prefs;
+      prefs.set(Setting::kRememberChoices, 1);
+      prefs.set(Setting::kKeyboardLayout, 5);
+      prefs.set(Setting::kDigitPicks, 0);
+      Environment local = env;
+      local.settings = &prefs;
+      local.personal = std::make_shared<PersonalModel>();
+      local.userModel = ProjectKey::NewUserModel();
+      local.pinyinUserChoices = std::make_shared<UserChoices>();
+      FakeClient host;
+      Controller ctrl(local, host);
+      Type(ctrl, "womingtianqu");
+      ctrl.handleKey(Special(ProjectKey::Key::kHome));
+      ctrl.handleKey(Special(ProjectKey::Key::kRight));
+      pickCandidate(ctrl, "星期五");
+      assert(host.sentence == "我星期五去");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kSpace)));
+      assert(host.committed == "我星期五去");
+      PersonalModel expected;
+      expected.learn("我 去");
+      assert(local.personal->counts() == expected.counts());
+    }
+
+    // 6. Pinyin Return commit (kReturnAction = 0): unchosen wo + 星期五 -> "wo星期五", empty PersonalModel.
+    {
+      MemorySettings prefs;
+      prefs.set(Setting::kRememberChoices, 1);
+      prefs.set(Setting::kKeyboardLayout, 5);
+      prefs.set(Setting::kReturnAction, 0);
+      prefs.set(Setting::kDigitPicks, 0);
+      Environment local = env;
+      local.settings = &prefs;
+      local.personal = std::make_shared<PersonalModel>();
+      local.userModel = ProjectKey::NewUserModel();
+      local.pinyinUserChoices = std::make_shared<UserChoices>();
+      FakeClient host;
+      Controller ctrl(local, host);
+      Type(ctrl, "womingtian");
+      ctrl.handleKey(Special(ProjectKey::Key::kHome));
+      ctrl.handleKey(Special(ProjectKey::Key::kRight));
+      pickCandidate(ctrl, "星期五");
+      ctrl.handleKey(Special(ProjectKey::Key::kReturn));
+      assert(host.committed == "wo星期五" && local.personal->empty());
+    }
+
+    // 7. Pinyin commitOverflow (kCompositionLimit = 3): 星期五 pushed into pendingLearn_ is excluded.
+    {
+      MemorySettings prefs;
+      prefs.set(Setting::kRememberChoices, 1);
+      prefs.set(Setting::kKeyboardLayout, 5);
+      prefs.set(Setting::kCompositionLimit, 3);
+      prefs.set(Setting::kDigitPicks, 0);
+      Environment local = env;
+      local.settings = &prefs;
+      local.personal = std::make_shared<PersonalModel>();
+      local.userModel = ProjectKey::NewUserModel();
+      local.pinyinUserChoices = std::make_shared<UserChoices>();
+      FakeClient host;
+      Controller ctrl(local, host);
+      Type(ctrl, "womingtian");
+      ctrl.handleKey(Special(ProjectKey::Key::kHome));
+      ctrl.handleKey(Special(ProjectKey::Key::kRight));
+      pickCandidate(ctrl, "星期五");
+      ctrl.handleKey(Special(ProjectKey::Key::kEnd));
+      Type(ctrl, "quwan");
+      assert(host.committed == "我星期五");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kSpace)));
+      assert(host.committed == "我星期五去玩");
+      for (const auto& entry : local.personal->counts()) {
+        assert(entry.first.find("星") == std::string::npos);
+        assert(entry.first.find("期") == std::string::npos);
+        assert(entry.first.find("五") == std::string::npos);
+      }
+      PersonalModel expected;
+      expected.learn("我 去玩");
+      assert(local.personal->counts() == expected.counts());
+    }
+
+    // 8. Pinyin undo / re-choose: pick 星期五, re-choose 明天, commit -> learns "明天".
+    {
+      MemorySettings prefs;
+      prefs.set(Setting::kRememberChoices, 1);
+      prefs.set(Setting::kKeyboardLayout, 5);
+      prefs.set(Setting::kDigitPicks, 0);
+      Environment local = env;
+      local.settings = &prefs;
+      local.personal = std::make_shared<PersonalModel>();
+      local.userModel = ProjectKey::NewUserModel();
+      local.pinyinUserChoices = std::make_shared<UserChoices>();
+      FakeClient host;
+      Controller ctrl(local, host);
+      Type(ctrl, "mingtian");
+      pickCandidate(ctrl, "星期五");
+      pickCandidate(ctrl, "明天");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kSpace)));
+      assert(host.committed == "明天");
+      PersonalModel expected;
+      expected.learn("明天");
+      assert(local.personal->counts() == expected.counts());
+    }
+
+    env.lm->setMacroConverter(nullptr);
+  }
+
   std::printf("ControllerTest passed\n");
   return 0;
 }
