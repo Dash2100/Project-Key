@@ -6,9 +6,13 @@
 #import <Carbon/Carbon.h>
 #import <Foundation/Foundation.h>
 
+#include <dlfcn.h>
 #include <errno.h>
+#include <os/log.h>
 #include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
 
 #include <functional>
 #include <string>
@@ -22,6 +26,11 @@ constexpr int kKeyboardSettingsGracePolls = 5;
 constexpr int kKeyboardSettingsSigtermPolls = 10;
 constexpr int kKeyboardSettingsForcePolls = 5;
 constexpr NSTimeInterval kKeyboardSettingsTerminatePollIntervalSec = 0.1;
+constexpr int kGlobalCacheVerifyAttempts = 3;
+constexpr useconds_t kGlobalCacheRetryDelayUsecs = 150000;
+constexpr useconds_t kPostInstalledNotifyDelayUsecs = 50000;
+constexpr int kUIOrderRepairVerifyAttempts = 2;
+constexpr useconds_t kUIOrderRepairVerifyDelayUsecs = 100000;
 
 // HIToolbox stores the menu-bar UI order of enabled input sources in an in-memory pasteboard inside
 // /usr/libexec/pboard. During a pkg upgrade, installd's atomic shove briefly removes the old bundle
@@ -30,10 +39,28 @@ constexpr NSTimeInterval kKeyboardSettingsTerminatePollIntervalSec = 0.1;
 // prefs intact while overwriting this pasteboard without Project Key.
 inline CFStringRef UIOrderPasteboardName() { return CFSTR("AppleInputSourcesInUIOrderPasteboard"); }
 inline CFStringRef UIOrderPasteboardFlavor() { return CFSTR("AppleInputSourcesInUIOrderFlavor"); }
+inline CFStringRef InstalledInputSourcesToolboxNotification() {
+  return CFSTR("AppleInstalledInputSourcesChangedNotification");
+}
 inline CFStringRef EnabledInputSourcesToolboxNotification() {
   return CFSTR("AppleEnabledInputSourcesChangedNotification");
 }
 inline NSString *UIOrderEntryBundleIDKey() { return @"Bundle ID"; }
+
+inline os_log_t RegistrationLog() {
+  static os_log_t log = os_log_create("org.projectkey.inputmethod.ProjectKey", "registration");
+  return log;
+}
+
+struct UIOrderRepairReport {
+  bool isEnabled = false;
+  bool beforeHasValidArray = false;
+  bool beforePresent = false;
+  bool invalidated = false;
+  bool rebuiltInProcess = false;
+  bool afterHasValidArray = false;
+  bool afterPresent = false;
+};
 
 namespace detail {
 
@@ -65,6 +92,8 @@ inline bool WaitForAppsToTerminate(NSArray<NSRunningApplication *> *apps, int ma
   return true;
 }
 
+}  // namespace detail
+
 // Checks whether the parent input method bundle is enabled in TIS preferences. Only the parent
 // input method ID reflects user enablement; its Bopomofo mode reports enabled before being added.
 inline bool IsBundleInputSourceEnabled(NSString *bundleID) {
@@ -87,7 +116,48 @@ inline bool IsBundleInputSourceEnabled(NSString *bundleID) {
   return enabled;
 }
 
-}  // namespace detail
+// Returns true when bundleURL resolves inside ~/Library/Input Methods or /Library/Input Methods,
+// the only locations HIToolbox indexes into the global IntlDataCache.
+inline bool IsBundleInInputMethodsDirectory(NSURL *bundleURL) {
+  if (!bundleURL) return false;
+  NSString *resolvedBundle = bundleURL.URLByResolvingSymlinksInPath.URLByStandardizingPath.path;
+  if (!resolvedBundle.length) return false;
+
+  NSString *home = NSHomeDirectory();
+  NSMutableArray<NSString *> *roots = [NSMutableArray array];
+  if (home.length) {
+    NSURL *userDir =
+        [NSURL fileURLWithPath:[home stringByAppendingPathComponent:@"Library/Input Methods"]
+                   isDirectory:YES];
+    NSString *resolvedUser = userDir.URLByResolvingSymlinksInPath.URLByStandardizingPath.path;
+    if (resolvedUser.length) [roots addObject:resolvedUser];
+  }
+  NSURL *systemDir = [NSURL fileURLWithPath:@"/Library/Input Methods" isDirectory:YES];
+  NSString *resolvedSystem = systemDir.URLByResolvingSymlinksInPath.URLByStandardizingPath.path;
+  if (resolvedSystem.length) [roots addObject:resolvedSystem];
+
+  for (NSString *root in roots) {
+    NSString *prefix = [root hasSuffix:@"/"] ? root : [root stringByAppendingString:@"/"];
+    if ([resolvedBundle hasPrefix:prefix]) return true;
+  }
+  return false;
+}
+
+// Rebuilds AppleInputSourcesInUIOrderPasteboard from this unsandboxed process's fresh
+// IntlDataCache and disk prefs so agents holding a stale cache cannot re-poison a cleared
+// pasteboard. Never runs inside App Sandbox, where inaccessible peer bundles could be stripped.
+inline bool RebuildUIOrderPasteboardInProcess() {
+  if (getenv("APP_SANDBOX_CONTAINER_ID") != nullptr) return false;
+
+  using CopyUIOrderFn = CFArrayRef (*)(void);
+  void *symbol = dlsym(RTLD_DEFAULT, "_TSMCopySelectableInputSourcesInUIOrder");
+  if (!symbol) return false;
+
+  CopyUIOrderFn copyUIOrder = reinterpret_cast<CopyUIOrderFn>(symbol);
+  CFArrayRef sources = copyUIOrder();
+  if (sources) CFRelease(sources);
+  return true;
+}
 
 inline bool UIOrderPasteboardArrayContainsBundleID(NSArray *entries, NSString *bundleID) {
   if (![entries isKindOfClass:NSArray.class] || !bundleID.length) return false;
@@ -160,6 +230,16 @@ inline bool InvalidateUIOrderPasteboard(CFStringRef pasteboardName) {
   return status == noErr;
 }
 
+// Notifies running HIToolbox clients to drop their cached IntlDataCache index ('isin') before
+// reloading enabled sources, preventing stale-cache re-poisoning when the UI-order pasteboard is
+// rebuilt.
+inline void NotifyInstalledInputSourcesChanged() {
+  CFNotificationCenterRef center = CFNotificationCenterGetDistributedCenter();
+  if (!center) return;
+  CFNotificationCenterPostNotification(center, InstalledInputSourcesToolboxNotification(), nullptr,
+                                       nullptr, true);
+}
+
 // Notifies running HIToolbox clients (TextInputMenuAgent, imklaunchagent, TextInputSwitcher, apps)
 // to drop their in-process enabled-source caches and refresh the input menu from disk preferences.
 inline void NotifyEnabledInputSourcesChanged() {
@@ -171,31 +251,72 @@ inline void NotifyEnabledInputSourcesChanged() {
                                        nullptr, nullptr, true);
 }
 
-// Repairs a poisoned UI-order pasteboard and notifies running HIToolbox clients whenever the bundle
-// is enabled. Always notifying when enabled ensures agents holding a stale in-process UI-order
-// array drop it even if the pasteboard was already empty, invalidated, or rebuilt by another
-// process. Returns true when the pasteboard itself was invalidated.
-inline bool RepairUIOrderPasteboardIn(CFStringRef pasteboardName, NSString *bundleID,
-                                      bool isEnabled, const std::function<void()> &notify) {
-  if (!isEnabled || !pasteboardName || !bundleID.length) return false;
+// Repairs a poisoned UI-order pasteboard, optionally rebuilding it from this process's fresh
+// cache before notifying clients ('isin' before 'isen'/'iekc'), and returns before/after state.
+inline UIOrderRepairReport RepairUIOrderPasteboardDetailedIn(
+    CFStringRef pasteboardName, NSString *bundleID, bool isEnabled,
+    const std::function<bool()> &rebuildInProcess, const std::function<void()> &notifyInstalled,
+    const std::function<void()> &notifyEnabled) {
+  UIOrderRepairReport report;
+  report.isEnabled = isEnabled;
+  if (!isEnabled || !pasteboardName || !bundleID.length) return report;
 
-  bool hasValidArray = false;
-  bool present = UIOrderPasteboardContainsBundleID(pasteboardName, bundleID, &hasValidArray);
-  bool invalidated = false;
-  if (hasValidArray && !present) {
-    invalidated = InvalidateUIOrderPasteboard(pasteboardName);
-    if (!invalidated) {
+  report.beforePresent =
+      UIOrderPasteboardContainsBundleID(pasteboardName, bundleID, &report.beforeHasValidArray);
+  if (report.beforeHasValidArray && !report.beforePresent) {
+    report.invalidated = InvalidateUIOrderPasteboard(pasteboardName);
+    if (!report.invalidated) {
       fprintf(stderr, "ProjectKeyRegister: failed to clear poisoned UI-order pasteboard.\n");
+      os_log_error(RegistrationLog(), "failed to clear poisoned UI-order pasteboard");
     }
   }
-  if (notify) notify();
-  return invalidated;
+  if ((!report.beforeHasValidArray || !report.beforePresent) && rebuildInProcess) {
+    report.rebuiltInProcess = rebuildInProcess();
+  }
+  if (notifyInstalled) notifyInstalled();
+  if (notifyEnabled) notifyEnabled();
+
+  report.afterPresent =
+      UIOrderPasteboardContainsBundleID(pasteboardName, bundleID, &report.afterHasValidArray);
+  return report;
+}
+
+// Compatibility wrapper that clears a poisoned pasteboard and runs notify without active rebuild.
+inline bool RepairUIOrderPasteboardIn(CFStringRef pasteboardName, NSString *bundleID,
+                                      bool isEnabled, const std::function<void()> &notify) {
+  return RepairUIOrderPasteboardDetailedIn(pasteboardName, bundleID, isEnabled, nullptr, nullptr,
+                                           notify)
+      .invalidated;
+}
+
+inline UIOrderRepairReport RepairUIOrderPasteboardDetailed(NSString *bundleID) {
+  bool isEnabled = IsBundleInputSourceEnabled(bundleID);
+  auto notifyInstalledThenPause = []() {
+    NotifyInstalledInputSourcesChanged();
+    usleep(kPostInstalledNotifyDelayUsecs);
+  };
+
+  // Only invoke active in-process rebuild on the first attempt: HIToolbox caches
+  // sInputSourcesInUIOrder until 'isen' is processed on a run loop.
+  UIOrderRepairReport report = RepairUIOrderPasteboardDetailedIn(
+      UIOrderPasteboardName(), bundleID, isEnabled, RebuildUIOrderPasteboardInProcess,
+      notifyInstalledThenPause, NotifyEnabledInputSourcesChanged);
+
+  for (int attempt = 1; attempt < kUIOrderRepairVerifyAttempts; ++attempt) {
+    if (!report.isEnabled || !report.afterHasValidArray || report.afterPresent) break;
+    usleep(kUIOrderRepairVerifyDelayUsecs);
+    UIOrderRepairReport retry =
+        RepairUIOrderPasteboardDetailedIn(UIOrderPasteboardName(), bundleID, isEnabled, nullptr,
+                                          notifyInstalledThenPause, NotifyEnabledInputSourcesChanged);
+    report.invalidated = report.invalidated || retry.invalidated;
+    report.afterHasValidArray = retry.afterHasValidArray;
+    report.afterPresent = retry.afterPresent;
+  }
+  return report;
 }
 
 inline bool RepairUIOrderPasteboardIfNeeded(NSString *bundleID) {
-  return RepairUIOrderPasteboardIn(UIOrderPasteboardName(), bundleID,
-                                   detail::IsBundleInputSourceEnabled(bundleID),
-                                   NotifyEnabledInputSourcesChanged);
+  return RepairUIOrderPasteboardDetailed(bundleID).invalidated;
 }
 
 // Bundle ID, resolved bundle path, and visible input mode IDs that must appear in a sandboxed
@@ -267,6 +388,27 @@ inline OSStatus RegisterInputSourceAndRefreshCaches(NSBundle *fallbackBundle, NS
 
   NSBundle *target = [NSBundle bundleWithURL:bundleURL] ?: fallbackBundle;
   std::vector<std::string> markers = BuildIntlCacheMarkers(target, bundleURL);
+
+  // TISRegisterInputSource unconditionally returns noErr in HIToolbox, so verify the global
+  // cache index directly when installed under an Input Methods directory.
+  bool inInputMethodsDir = IsBundleInInputMethodsDirectory(bundleURL);
+  bool globalCacheUpToDate = !inInputMethodsDir || IsGlobalIntlCacheUpToDate(markers);
+  for (int attempt = 1; inInputMethodsDir && !globalCacheUpToDate && attempt < kGlobalCacheVerifyAttempts;
+       ++attempt) {
+    usleep(kGlobalCacheRetryDelayUsecs);
+    (void)TISRegisterInputSource((__bridge CFURLRef)bundleURL);
+    globalCacheUpToDate = IsGlobalIntlCacheUpToDate(markers);
+  }
+  if (inInputMethodsDir && !globalCacheUpToDate) {
+    fprintf(stderr,
+            "ProjectKeyRegister: global IntlDataCache still missing bundle markers after %d "
+            "attempts.\n",
+            kGlobalCacheVerifyAttempts);
+    os_log_error(RegistrationLog(),
+                 "global IntlDataCache missing bundle markers after %{public}d attempts",
+                 kGlobalCacheVerifyAttempts);
+  }
+
   IntlCacheInvalidationResult result = InvalidateStaleSandboxedIntlCachesDetailed(markers);
 
   // Restart KeyboardSettings.appex when its cache was stale or absent (e.g. first install or moved
@@ -282,7 +424,22 @@ inline OSStatus RegisterInputSourceAndRefreshCaches(NSBundle *fallbackBundle, NS
             "ProjectKeyRegister: KeyboardSettings cache remains stale and could not be cleared.\n");
   }
 
-  RepairUIOrderPasteboardIfNeeded(target.bundleIdentifier);
+  UIOrderRepairReport repair = RepairUIOrderPasteboardDetailed(target.bundleIdentifier);
+  os_log(RegistrationLog(),
+         "register globalCache=%{public}d inInputMethods=%{public}d sandboxedCleared=%{public}zu "
+         "enabled=%{public}d pbBefore=%{public}d/%{public}d cleared=%{public}d "
+         "rebuilt=%{public}d pbAfter=%{public}d/%{public}d",
+         globalCacheUpToDate ? 1 : 0, inInputMethodsDir ? 1 : 0, result.invalidated,
+         repair.isEnabled ? 1 : 0, repair.beforeHasValidArray ? 1 : 0,
+         repair.beforePresent ? 1 : 0, repair.invalidated ? 1 : 0, repair.rebuiltInProcess ? 1 : 0,
+         repair.afterHasValidArray ? 1 : 0, repair.afterPresent ? 1 : 0);
+  printf("ProjectKeyRegister: globalCache=%d sandboxedCleared=%zu enabled=%d pbBefore=%d/%d "
+         "cleared=%d rebuilt=%d pbAfter=%d/%d\n",
+         globalCacheUpToDate ? 1 : 0, result.invalidated, repair.isEnabled ? 1 : 0,
+         repair.beforeHasValidArray ? 1 : 0, repair.beforePresent ? 1 : 0,
+         repair.invalidated ? 1 : 0, repair.rebuiltInProcess ? 1 : 0,
+         repair.afterHasValidArray ? 1 : 0, repair.afterPresent ? 1 : 0);
+  fflush(stdout);
   return noErr;
 }
 

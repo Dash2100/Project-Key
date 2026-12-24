@@ -10,35 +10,16 @@
 #include "engines/Composer.h"
 #include "DiagLog.h"
 #include "InputSourceRegistration.h"
+#include "UIOrderPasteboardGuard.h"
 #include "model/MixedWords.h"
 #include "model/UserChoices.h"
-
-// Whether Project Key is already an enabled input source, checked without loading SwiftUI.
-// Only the input method itself counts: its Bopomofo mode reads enabled before it is added.
-static bool IsInputSourceEnabled(NSString *bundleID) {
-  if (!bundleID.length) return true;
-  NSDictionary *filter = @{(__bridge NSString *)kTISPropertyInputSourceID : bundleID};
-  CFArrayRef list = TISCreateInputSourceList((__bridge CFDictionaryRef)filter, true);
-  if (!list) return false;
-  bool enabled = false;
-  CFIndex count = CFArrayGetCount(list);
-  for (CFIndex i = 0; i < count; i++) {
-    TISInputSourceRef source = (TISInputSourceRef)CFArrayGetValueAtIndex(list, i);
-    CFBooleanRef flag = (CFBooleanRef)TISGetInputSourceProperty(source, kTISPropertyInputSourceIsEnabled);
-    if (flag && CFBooleanGetValue(flag)) {
-      enabled = true;
-      break;
-    }
-  }
-  CFRelease(list);
-  return enabled;
-}
 
 // Opening the running input method again (from Spotlight or Finder) shows the settings, which
 // stay reachable when the input menu is gone, for example after the source was removed.
 // shortcut: a first launch from Spotlight looks like the system's own and shows only the
 // welcome window; the system starts the input method with the session, so that is rare.
 @interface PKAppDelegate : NSObject <NSApplicationDelegate>
+@property(nonatomic, strong) PKUIOrderPasteboardGuard *uiOrderGuard;
 @end
 
 @implementation PKAppDelegate
@@ -254,7 +235,10 @@ int main(int argc, const char *argv[]) {
     PKStartInputServices();
     PKAppDelegate *delegate = [[PKAppDelegate alloc] init];  // NSApp holds its delegate weakly
     NSApp.delegate = delegate;
-    if (!IsInputSourceEnabled(bundle.bundleIdentifier)) PKLaunchSettingsApp(YES);
+    delegate.uiOrderGuard = [[PKUIOrderPasteboardGuard alloc]
+        initWithConfig:[PKUIOrderPasteboardGuardConfig defaultConfigForBundleID:bundle.bundleIdentifier]];
+    [delegate.uiOrderGuard start];
+    if (!ProjectKey::IsBundleInputSourceEnabled(bundle.bundleIdentifier)) PKLaunchSettingsApp(YES);
     [NSApp run];
   }
   return 0;

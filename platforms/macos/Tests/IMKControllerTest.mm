@@ -13,6 +13,7 @@
 #include "../Sources/DiagLog.h"
 #include "../Sources/InputSourceRegistration.h"
 #include "../Sources/IntlDataCache.h"
+#include "../Sources/UIOrderPasteboardGuard.h"
 #include "common/InputMenu.h"
 #include <cassert>
 #include <cstdio>
@@ -1745,6 +1746,301 @@ int main() {
 
       PasteboardClear(testPB);
       CFRelease(testPB);
+    }
+
+    // Issue #220: global IntlDataCache verification, RepairUIOrderPasteboardDetailedIn ordering,
+    // and PKUIOrderPasteboardGuard startup self-healing against isolated test pasteboards and
+    // private distributed notification names.
+    {
+      namespace fs = std::filesystem;
+      fs::path globalRoot = fs::temp_directory_path() /
+                            ("pk-global-intlcache-" + std::to_string(getpid()) + "-" +
+                             std::to_string(arc4random()));
+      fs::create_directories(globalRoot);
+      auto writeFile = [](const fs::path &path, const std::string &bytes) {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+      };
+      std::vector<std::string> markers = {
+        "org.projectkey.inputmethod.ProjectKey",
+        "/Users/test/Library/Input Methods/ProjectKey.app",
+      };
+      std::string validIndex =
+          std::string("org.projectkey.inputmethod.ProjectKey\0", 38) +
+          std::string("/Users/test/Library/Input Methods/ProjectKey.app\0", 49);
+      std::string prefixOnlyIndex =
+          std::string("org.projectkey.inputmethod.ProjectKey.Bopomofo\0", 47) +
+          std::string("/Users/test/Library/Input Methods/ProjectKey.app.staging\0", 57);
+
+      assert(!ProjectKey::IsGlobalIntlCacheUpToDateIn(globalRoot / "missing", markers));
+      writeFile(globalRoot / ProjectKey::kIntlDataCacheHeader, "hdr");
+      assert(!ProjectKey::IsGlobalIntlCacheUpToDateIn(globalRoot, markers));
+      fs::remove(globalRoot / ProjectKey::kIntlDataCacheHeader);
+      writeFile(globalRoot / ProjectKey::kIntlDataCacheIndex, validIndex);
+      assert(!ProjectKey::IsGlobalIntlCacheUpToDateIn(globalRoot, markers));
+      writeFile(globalRoot / ProjectKey::kIntlDataCacheHeader, "hdr");
+      assert(ProjectKey::IsGlobalIntlCacheUpToDateIn(globalRoot, markers));
+      writeFile(globalRoot / ProjectKey::kIntlDataCacheIndex, std::string("other.ime\0", 10));
+      assert(!ProjectKey::IsGlobalIntlCacheUpToDateIn(globalRoot, markers));
+      writeFile(globalRoot / ProjectKey::kIntlDataCacheIndex, prefixOnlyIndex);
+      assert(!ProjectKey::IsGlobalIntlCacheUpToDateIn(globalRoot, markers));
+      std::error_code globalEc;
+      fs::remove_all(globalRoot, globalEc);
+
+      NSString *bundleID = @"org.projectkey.inputmethod.ProjectKey";
+      NSDictionary *abcEntry = @{
+        @"InputSourceKind" : @"Keyboard Layout",
+        @"KeyboardLayout ID" : @252,
+        @"KeyboardLayout Name" : @"ABC",
+      };
+      NSDictionary *pkEntry = @{
+        @"Bundle ID" : bundleID,
+        @"Input Mode" : @"org.projectkey.inputmethod.ProjectKey.Bopomofo",
+        @"InputSourceKind" : @"Input Mode",
+      };
+      NSString *detailPBNameStr =
+          [NSString stringWithFormat:@"org.projectkey.test.UIOrderDetail.%d", (int)getpid()];
+      CFStringRef detailPBName = (__bridge CFStringRef)detailPBNameStr;
+      PasteboardRef detailPB = nullptr;
+      assert(PasteboardCreate(detailPBName, &detailPB) == noErr && detailPB != nullptr);
+      PasteboardItemID detailItemID =
+          reinterpret_cast<PasteboardItemID>(static_cast<uintptr_t>(0x4b62644e));
+      auto writeDetailPlist = [&](id plistObj) {
+        assert(PasteboardClear(detailPB) == noErr);
+        NSError *plistErr = nil;
+        NSData *data = [NSPropertyListSerialization dataWithPropertyList:plistObj
+                                                                  format:NSPropertyListBinaryFormat_v1_0
+                                                                 options:0
+                                                                   error:&plistErr];
+        assert(data != nil && plistErr == nil);
+        assert(PasteboardPutItemFlavor(detailPB, detailItemID, ProjectKey::UIOrderPasteboardFlavor(),
+                                       (__bridge CFDataRef)data, kPasteboardFlavorNoFlags) == noErr);
+      };
+
+      std::vector<std::string> events;
+      auto recordRebuild = [&]() -> bool {
+        events.push_back("rebuild");
+        writeDetailPlist(@[ abcEntry, pkEntry ]);
+        return true;
+      };
+      auto recordInstalled = [&]() { events.push_back("installed"); };
+      auto recordEnabled = [&]() { events.push_back("enabled"); };
+
+      // Poisoned + enabled + rebuild succeeds: clear -> rebuild -> installed -> enabled.
+      events.clear();
+      writeDetailPlist(@[ abcEntry ]);
+      auto rep = ProjectKey::RepairUIOrderPasteboardDetailedIn(
+          detailPBName, bundleID, true, recordRebuild, recordInstalled, recordEnabled);
+      assert(rep.isEnabled && rep.beforeHasValidArray && !rep.beforePresent);
+      assert(rep.invalidated && rep.rebuiltInProcess && rep.afterHasValidArray && rep.afterPresent);
+      assert((events == std::vector<std::string>{"rebuild", "installed", "enabled"}));
+
+      // Poisoned + enabled without rebuild (fallback): clears and notifies in order.
+      events.clear();
+      writeDetailPlist(@[ abcEntry ]);
+      rep = ProjectKey::RepairUIOrderPasteboardDetailedIn(detailPBName, bundleID, true, nullptr,
+                                                          recordInstalled, recordEnabled);
+      assert(rep.invalidated && !rep.rebuiltInProcess && !rep.afterHasValidArray && !rep.afterPresent);
+      assert((events == std::vector<std::string>{"installed", "enabled"}));
+
+      // Empty + enabled + rebuild: no clear needed, rebuilds and notifies in order.
+      events.clear();
+      assert(PasteboardClear(detailPB) == noErr);
+      rep = ProjectKey::RepairUIOrderPasteboardDetailedIn(
+          detailPBName, bundleID, true, recordRebuild, recordInstalled, recordEnabled);
+      assert(!rep.beforeHasValidArray && !rep.invalidated && rep.rebuiltInProcess &&
+             rep.afterHasValidArray && rep.afterPresent);
+      assert((events == std::vector<std::string>{"rebuild", "installed", "enabled"}));
+
+      // Healthy + enabled: keeps pasteboard, skips rebuild, still notifies in order.
+      events.clear();
+      writeDetailPlist(@[ abcEntry, pkEntry ]);
+      rep = ProjectKey::RepairUIOrderPasteboardDetailedIn(
+          detailPBName, bundleID, true, recordRebuild, recordInstalled, recordEnabled);
+      assert(rep.beforeHasValidArray && rep.beforePresent && !rep.invalidated &&
+             !rep.rebuiltInProcess && rep.afterHasValidArray && rep.afterPresent);
+      assert((events == std::vector<std::string>{"installed", "enabled"}));
+
+      // Disabled: no clear, no rebuild, no notifications.
+      events.clear();
+      writeDetailPlist(@[ abcEntry ]);
+      rep = ProjectKey::RepairUIOrderPasteboardDetailedIn(
+          detailPBName, bundleID, false, recordRebuild, recordInstalled, recordEnabled);
+      assert(!rep.isEnabled && !rep.invalidated && !rep.rebuiltInProcess && events.empty());
+      PasteboardClear(detailPB);
+      CFRelease(detailPB);
+
+      // PKUIOrderPasteboardGuard tests with isolated pasteboard and private notifications.
+      NSString *guardPBNameStr =
+          [NSString stringWithFormat:@"org.projectkey.test.StartupGuard.%d", (int)getpid()];
+      CFStringRef guardPBName = (__bridge CFStringRef)guardPBNameStr;
+      PasteboardRef guardPB = nullptr;
+      assert(PasteboardCreate(guardPBName, &guardPB) == noErr && guardPB != nullptr);
+      auto writeGuardPlist = [&](id plistObj) {
+        assert(PasteboardClear(guardPB) == noErr);
+        NSError *plistErr = nil;
+        NSData *data = [NSPropertyListSerialization dataWithPropertyList:plistObj
+                                                                  format:NSPropertyListBinaryFormat_v1_0
+                                                                 options:0
+                                                                   error:&plistErr];
+        assert(data != nil && plistErr == nil);
+        assert(PasteboardPutItemFlavor(guardPB, detailItemID, ProjectKey::UIOrderPasteboardFlavor(),
+                                       (__bridge CFDataRef)data, kPasteboardFlavorNoFlags) == noErr);
+      };
+      auto pumpRunLoopUntil = [](NSTimeInterval timeout, BOOL (^done)(void)) {
+        NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:timeout];
+        while (!done() && [deadline timeIntervalSinceNow] > 0) {
+          [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode
+                                 beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
+        }
+      };
+      auto makeGuardConfig = ^(NSString *token, BOOL (^enabledBlock)(void),
+                               NSMutableArray<NSString *> *log) {
+        PKUIOrderPasteboardGuardConfig *cfg = [[PKUIOrderPasteboardGuardConfig alloc] init];
+        cfg.bundleID = bundleID;
+        cfg.pasteboardName = guardPBNameStr;
+        cfg.enabledNotificationName =
+            [NSString stringWithFormat:@"org.projectkey.test.guard.%@.enabled.%d", token, (int)getpid()];
+        cfg.installedNotificationName =
+            [NSString stringWithFormat:@"org.projectkey.test.guard.%@.installed.%d", token, (int)getpid()];
+        cfg.windowDuration = 2.0;
+        cfg.checkDelays = @[];
+        cfg.eventDebounce = 0.04;
+        cfg.postInstalledDelay = 0.03;
+        cfg.selfNotifyIgnoreWindow = 0.25;
+        cfg.maxRepairs = 4;
+        cfg.maxInstalledNudges = 2;
+        cfg.isEnabledCheck = enabledBlock;
+        __weak PKUIOrderPasteboardGuardConfig *weakCfg = cfg;
+        cfg.notifyInstalled = ^{
+          [log addObject:@"installed"];
+          NSString *name = weakCfg.installedNotificationName;
+          if (!name) return;
+          [NSDistributedNotificationCenter.defaultCenter postNotificationName:name
+                                                                       object:nil
+                                                                     userInfo:nil
+                                                           deliverImmediately:YES];
+        };
+        cfg.notifyEnabled = ^{
+          [log addObject:@"enabled"];
+          NSString *name = weakCfg.enabledNotificationName;
+          if (!name) return;
+          [NSDistributedNotificationCenter.defaultCenter postNotificationName:name
+                                                                       object:nil
+                                                                     userInfo:nil
+                                                           deliverImmediately:YES];
+        };
+        return cfg;
+      };
+
+      // 1. Late poisoning via enabled notification clears pasteboard and posts installed -> enabled.
+      {
+        NSMutableArray<NSString *> *log = [NSMutableArray array];
+        PKUIOrderPasteboardGuardConfig *cfg = makeGuardConfig(@"late-enabled", ^BOOL { return YES; }, log);
+        PKUIOrderPasteboardGuard *guard = [[PKUIOrderPasteboardGuard alloc] initWithConfig:cfg];
+        writeGuardPlist(@[ abcEntry, pkEntry ]);
+        [guard start];
+        writeGuardPlist(@[ abcEntry ]);
+        [NSDistributedNotificationCenter.defaultCenter
+            postNotificationName:cfg.enabledNotificationName
+                          object:nil
+                        userInfo:nil
+              deliverImmediately:YES];
+        pumpRunLoopUntil(1.0, ^BOOL { return log.count >= 2; });
+        pumpRunLoopUntil(0.15, ^BOOL { return NO; });
+        bool valid = true;
+        assert(!ProjectKey::UIOrderPasteboardContainsBundleID(guardPBName, bundleID, &valid));
+        assert(!valid);
+        assert(guard.repairCount == 1);
+        assert([log isEqualToArray:(@[ @"installed", @"enabled" ])]);
+        [guard stop];
+      }
+
+      // 2. Silent late poisoning caught by scheduled timer check without any notification.
+      {
+        NSMutableArray<NSString *> *log = [NSMutableArray array];
+        PKUIOrderPasteboardGuardConfig *cfg = makeGuardConfig(@"scheduled", ^BOOL { return YES; }, log);
+        cfg.checkDelays = @[ @0.06 ];
+        PKUIOrderPasteboardGuard *guard = [[PKUIOrderPasteboardGuard alloc] initWithConfig:cfg];
+        writeGuardPlist(@[ abcEntry ]);
+        [guard start];
+        pumpRunLoopUntil(1.0, ^BOOL { return log.count >= 2; });
+        bool valid = true;
+        assert(!ProjectKey::UIOrderPasteboardContainsBundleID(guardPBName, bundleID, &valid));
+        assert(!valid);
+        assert(guard.repairCount == 1);
+        assert([log isEqualToArray:(@[ @"installed", @"enabled" ])]);
+        [guard stop];
+      }
+
+      // 3. Installed notification on healthy pasteboard sends bounded enabled nudges (cap = 2).
+      {
+        NSMutableArray<NSString *> *log = [NSMutableArray array];
+        PKUIOrderPasteboardGuardConfig *cfg = makeGuardConfig(@"nudge", ^BOOL { return YES; }, log);
+        cfg.selfNotifyIgnoreWindow = 0.0;
+        PKUIOrderPasteboardGuard *guard = [[PKUIOrderPasteboardGuard alloc] initWithConfig:cfg];
+        writeGuardPlist(@[ abcEntry, pkEntry ]);
+        [guard start];
+        for (int i = 0; i < 3; ++i) {
+          [NSDistributedNotificationCenter.defaultCenter
+              postNotificationName:cfg.installedNotificationName
+                            object:nil
+                          userInfo:nil
+                deliverImmediately:YES];
+          pumpRunLoopUntil(0.12, ^BOOL { return NO; });
+        }
+        assert(guard.repairCount == 0);
+        assert(guard.installedNudgeCount == 2);
+        assert([log isEqualToArray:(@[ @"enabled", @"enabled" ])]);
+        [guard stop];
+      }
+
+      // 4. Genuine user disable: never clears pasteboard and sends zero notifications.
+      {
+        NSMutableArray<NSString *> *log = [NSMutableArray array];
+        PKUIOrderPasteboardGuardConfig *cfg = makeGuardConfig(@"disabled", ^BOOL { return NO; }, log);
+        cfg.checkDelays = @[ @0.05 ];
+        PKUIOrderPasteboardGuard *guard = [[PKUIOrderPasteboardGuard alloc] initWithConfig:cfg];
+        writeGuardPlist(@[ abcEntry ]);
+        [guard start];
+        [NSDistributedNotificationCenter.defaultCenter
+            postNotificationName:cfg.enabledNotificationName
+                          object:nil
+                        userInfo:nil
+              deliverImmediately:YES];
+        pumpRunLoopUntil(0.2, ^BOOL { return NO; });
+        bool valid = false;
+        assert(!ProjectKey::UIOrderPasteboardContainsBundleID(guardPBName, bundleID, &valid));
+        assert(valid);
+        assert(guard.repairCount == 0 && log.count == 0);
+        [guard stop];
+      }
+
+      // 5. Auto-shutdown after windowDuration stops observing notifications.
+      {
+        NSMutableArray<NSString *> *log = [NSMutableArray array];
+        PKUIOrderPasteboardGuardConfig *cfg = makeGuardConfig(@"shutdown", ^BOOL { return YES; }, log);
+        cfg.windowDuration = 0.08;
+        PKUIOrderPasteboardGuard *guard = [[PKUIOrderPasteboardGuard alloc] initWithConfig:cfg];
+        writeGuardPlist(@[ abcEntry, pkEntry ]);
+        [guard start];
+        pumpRunLoopUntil(0.5, ^BOOL { return !guard.active; });
+        assert(!guard.active);
+        writeGuardPlist(@[ abcEntry ]);
+        [NSDistributedNotificationCenter.defaultCenter
+            postNotificationName:cfg.enabledNotificationName
+                          object:nil
+                        userInfo:nil
+              deliverImmediately:YES];
+        pumpRunLoopUntil(0.15, ^BOOL { return NO; });
+        bool valid = false;
+        assert(!ProjectKey::UIOrderPasteboardContainsBundleID(guardPBName, bundleID, &valid));
+        assert(valid);
+        assert(guard.repairCount == 0 && log.count == 0);
+      }
+
+      PasteboardClear(guardPB);
+      CFRelease(guardPB);
     }
 
     // Issue #119: SettingsApp main menu includes standard Edit shortcuts, and the custom-phrase

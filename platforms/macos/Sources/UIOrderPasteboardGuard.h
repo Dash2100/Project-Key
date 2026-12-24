@@ -1,0 +1,290 @@
+// Bounded main-thread guard that watches for delayed AppleInputSourcesInUIOrderPasteboard
+// poisoning right after ProjectKey.app launches (e.g. installd's post-postinstall Touched bundle
+// triggering imklaunchagent's 2s FSEvents rebuild, or a lock-free overwrite finishing after
+// ProjectKeyRegister exits). Never calls private HIToolbox rebuild symbols inside App Sandbox.
+#pragma once
+
+#import <Carbon/Carbon.h>
+#import <Foundation/Foundation.h>
+
+#include "InputSourceRegistration.h"
+
+namespace ProjectKey {
+
+constexpr NSTimeInterval kStartupGuardWindowSec = 12.0;
+constexpr NSTimeInterval kStartupGuardEventDebounceSec = 0.25;
+constexpr NSTimeInterval kStartupGuardSelfNotifyIgnoreSec = 0.50;
+constexpr NSTimeInterval kStartupGuardPostInstalledDelaySec = 0.05;
+constexpr int kStartupGuardMaxRepairs = 4;
+constexpr int kStartupGuardMaxInstalledNudges = 2;
+
+}  // namespace ProjectKey
+
+@interface PKUIOrderPasteboardGuardConfig : NSObject
+@property(nonatomic, copy) NSString *bundleID;
+@property(nonatomic, copy) NSString *pasteboardName;
+@property(nonatomic, copy) NSString *enabledNotificationName;
+@property(nonatomic, copy) NSString *installedNotificationName;
+@property(nonatomic) NSTimeInterval windowDuration;
+@property(nonatomic, copy) NSArray<NSNumber *> *checkDelays;
+@property(nonatomic) NSTimeInterval eventDebounce;
+@property(nonatomic) NSTimeInterval postInstalledDelay;
+@property(nonatomic) NSTimeInterval selfNotifyIgnoreWindow;
+@property(nonatomic) int maxRepairs;
+@property(nonatomic) int maxInstalledNudges;
+@property(nonatomic, copy) BOOL (^isEnabledCheck)(void);
+@property(nonatomic, copy) void (^notifyInstalled)(void);
+@property(nonatomic, copy) void (^notifyEnabled)(void);
+
++ (instancetype)defaultConfigForBundleID:(NSString *)bundleID;
+@end
+
+@implementation PKUIOrderPasteboardGuardConfig
+
++ (instancetype)defaultConfigForBundleID:(NSString *)bundleID {
+  PKUIOrderPasteboardGuardConfig *config = [[PKUIOrderPasteboardGuardConfig alloc] init];
+  NSString *copiedBundleID = [bundleID copy] ?: @"";
+  config.bundleID = copiedBundleID;
+  config.pasteboardName = (__bridge NSString *)ProjectKey::UIOrderPasteboardName();
+  config.enabledNotificationName =
+      (__bridge NSString *)kTISNotifyEnabledKeyboardInputSourcesChanged;
+  config.installedNotificationName =
+      (__bridge NSString *)ProjectKey::InstalledInputSourcesToolboxNotification();
+  config.windowDuration = ProjectKey::kStartupGuardWindowSec;
+  config.checkDelays = @[ @1.0, @3.0, @6.0, @10.0 ];
+  config.eventDebounce = ProjectKey::kStartupGuardEventDebounceSec;
+  config.postInstalledDelay = ProjectKey::kStartupGuardPostInstalledDelaySec;
+  config.selfNotifyIgnoreWindow = ProjectKey::kStartupGuardSelfNotifyIgnoreSec;
+  config.maxRepairs = ProjectKey::kStartupGuardMaxRepairs;
+  config.maxInstalledNudges = ProjectKey::kStartupGuardMaxInstalledNudges;
+  config.isEnabledCheck = ^BOOL {
+    return ProjectKey::IsBundleInputSourceEnabled(copiedBundleID);
+  };
+  config.notifyInstalled = ^{
+    ProjectKey::NotifyInstalledInputSourcesChanged();
+  };
+  config.notifyEnabled = ^{
+    ProjectKey::NotifyEnabledInputSourcesChanged();
+  };
+  return config;
+}
+
+@end
+
+@interface PKUIOrderPasteboardGuard : NSObject
+@property(nonatomic, readonly) BOOL active;
+@property(nonatomic, readonly) int repairCount;
+@property(nonatomic, readonly) int installedNudgeCount;
+
+- (instancetype)initWithConfig:(PKUIOrderPasteboardGuardConfig *)config;
+- (void)start;
+- (void)stop;
+@end
+
+@implementation PKUIOrderPasteboardGuard {
+  PKUIOrderPasteboardGuardConfig *_config;
+  NSMutableArray<NSTimer *> *_scheduledTimers;
+  NSTimer *_debounceTimer;
+  NSTimer *_shutdownTimer;
+  BOOL _active;
+  BOOL _pendingInstalledEvent;
+  BOOL _hasPostedSelfNotify;
+  NSTimeInterval _lastSelfNotifyTime;
+  NSUInteger _generation;
+  int _repairCount;
+  int _installedNudgeCount;
+}
+
+- (instancetype)initWithConfig:(PKUIOrderPasteboardGuardConfig *)config {
+  self = [super init];
+  if (self) {
+    _config = config;
+    _scheduledTimers = [NSMutableArray array];
+  }
+  return self;
+}
+
+- (void)dealloc {
+  [self stop];
+}
+
+- (BOOL)active {
+  return _active;
+}
+
+- (int)repairCount {
+  return _repairCount;
+}
+
+- (int)installedNudgeCount {
+  return _installedNudgeCount;
+}
+
+- (void)start {
+  if (_active || !_config || !_config.bundleID.length || !_config.pasteboardName.length) return;
+  _active = YES;
+  ++_generation;
+  _pendingInstalledEvent = NO;
+
+  NSDistributedNotificationCenter *center = NSDistributedNotificationCenter.defaultCenter;
+  if (_config.enabledNotificationName.length) {
+    [center addObserver:self
+                  selector:@selector(handleEnabledNotification:)
+                      name:_config.enabledNotificationName
+                    object:nil
+        suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
+  }
+  if (_config.installedNotificationName.length) {
+    [center addObserver:self
+                  selector:@selector(handleInstalledNotification:)
+                      name:_config.installedNotificationName
+                    object:nil
+        suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
+  }
+
+  for (NSNumber *delayNumber in _config.checkDelays) {
+    NSTimeInterval delay = delayNumber.doubleValue;
+    if (delay < 0.0 || delay > _config.windowDuration) continue;
+    NSTimer *timer = [NSTimer scheduledTimerWithTimeInterval:delay
+                                                      target:self
+                                                    selector:@selector(handleScheduledTimer:)
+                                                    userInfo:nil
+                                                     repeats:NO];
+    [_scheduledTimers addObject:timer];
+  }
+
+  _shutdownTimer = [NSTimer scheduledTimerWithTimeInterval:MAX(0.0, _config.windowDuration)
+                                                    target:self
+                                                  selector:@selector(handleShutdownTimer:)
+                                                  userInfo:nil
+                                                   repeats:NO];
+}
+
+- (void)stop {
+  if (!_active) return;
+  _active = NO;
+  ++_generation;
+  _pendingInstalledEvent = NO;
+
+  [NSDistributedNotificationCenter.defaultCenter removeObserver:self];
+  for (NSTimer *timer in _scheduledTimers) {
+    [timer invalidate];
+  }
+  [_scheduledTimers removeAllObjects];
+  [_debounceTimer invalidate];
+  _debounceTimer = nil;
+  [_shutdownTimer invalidate];
+  _shutdownTimer = nil;
+}
+
+- (BOOL)shouldIgnoreSelfNotification {
+  if (!_hasPostedSelfNotify) return NO;
+  NSTimeInterval elapsed = NSProcessInfo.processInfo.systemUptime - _lastSelfNotifyTime;
+  return elapsed >= 0.0 && elapsed < _config.selfNotifyIgnoreWindow;
+}
+
+- (void)recordSelfNotification {
+  _lastSelfNotifyTime = NSProcessInfo.processInfo.systemUptime;
+  _hasPostedSelfNotify = YES;
+}
+
+- (void)scheduleDebouncedCheck {
+  [_debounceTimer invalidate];
+  _debounceTimer = [NSTimer scheduledTimerWithTimeInterval:MAX(0.0, _config.eventDebounce)
+                                                    target:self
+                                                  selector:@selector(handleDebounceTimer:)
+                                                  userInfo:nil
+                                                   repeats:NO];
+}
+
+- (void)handleEnabledNotification:(NSNotification *)note {
+  (void)note;
+  if (!_active || [self shouldIgnoreSelfNotification]) return;
+  [self scheduleDebouncedCheck];
+}
+
+- (void)handleInstalledNotification:(NSNotification *)note {
+  (void)note;
+  if (!_active || [self shouldIgnoreSelfNotification]) return;
+  _pendingInstalledEvent = YES;
+  [self scheduleDebouncedCheck];
+}
+
+- (void)handleDebounceTimer:(NSTimer *)timer {
+  (void)timer;
+  [_debounceTimer invalidate];
+  _debounceTimer = nil;
+  if (!_active) return;
+  BOOL fromInstalled = _pendingInstalledEvent;
+  _pendingInstalledEvent = NO;
+  [self runCheckWithInstalledEvent:fromInstalled];
+}
+
+- (void)handleScheduledTimer:(NSTimer *)timer {
+  [_scheduledTimers removeObject:timer];
+  if (!_active) return;
+  [self runCheckWithInstalledEvent:NO];
+}
+
+- (void)handleShutdownTimer:(NSTimer *)timer {
+  (void)timer;
+  [self stop];
+}
+
+- (void)runCheckWithInstalledEvent:(BOOL)fromInstalledEvent {
+  if (!_active || !_config) return;
+  if (!_config.isEnabledCheck || !_config.isEnabledCheck()) {
+    os_log_debug(ProjectKey::RegistrationLog(),
+                 "startup guard skip: input source disabled installed=%{public}d",
+                 fromInstalledEvent ? 1 : 0);
+    return;
+  }
+
+  CFStringRef pasteboardName = (__bridge CFStringRef)_config.pasteboardName;
+  bool hasValidArray = false;
+  bool present =
+      ProjectKey::UIOrderPasteboardContainsBundleID(pasteboardName, _config.bundleID, &hasValidArray);
+
+  if (hasValidArray && !present) {
+    if (_repairCount >= _config.maxRepairs) {
+      os_log_error(ProjectKey::RegistrationLog(),
+                   "startup guard repair cap reached count=%{public}d", _repairCount);
+      return;
+    }
+    ++_repairCount;
+    bool cleared = ProjectKey::InvalidateUIOrderPasteboard(pasteboardName);
+    os_log(ProjectKey::RegistrationLog(),
+           "startup guard repaired attempt=%{public}d cleared=%{public}d installed=%{public}d",
+           _repairCount, cleared ? 1 : 0, fromInstalledEvent ? 1 : 0);
+    if (!cleared) return;
+
+    [self recordSelfNotification];
+    if (_config.notifyInstalled) _config.notifyInstalled();
+
+    NSUInteger expectedGeneration = _generation;
+    __weak PKUIOrderPasteboardGuard *weakSelf = self;
+    int64_t delayNs = static_cast<int64_t>(MAX(0.0, _config.postInstalledDelay) * NSEC_PER_SEC);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delayNs), dispatch_get_main_queue(), ^{
+      PKUIOrderPasteboardGuard *strongSelf = weakSelf;
+      if (!strongSelf || !strongSelf->_active || strongSelf->_generation != expectedGeneration) {
+        return;
+      }
+      [strongSelf recordSelfNotification];
+      if (strongSelf->_config.notifyEnabled) strongSelf->_config.notifyEnabled();
+    });
+    return;
+  }
+
+  // TextInputMenuAgent ignores kTISNotifyInstalledInputSourcesChanged, so nudge it once a delayed
+  // cache rebuild finishes while the pasteboard is already healthy.
+  if (hasValidArray && present && fromInstalledEvent &&
+      _installedNudgeCount < _config.maxInstalledNudges) {
+    ++_installedNudgeCount;
+    [self recordSelfNotification];
+    os_log(ProjectKey::RegistrationLog(),
+           "startup guard nudged after installed event count=%{public}d", _installedNudgeCount);
+    if (_config.notifyEnabled) _config.notifyEnabled();
+  }
+}
+
+@end
