@@ -150,6 +150,7 @@ class TextService : public ITfTextInputProcessorEx,
   // In an immersive app (TF_TMF_IMMERSIVEMODE), the server's windows shown again above the app's.
   bool immersive_ = false;
   bool secure_ = false;  // TF_TMF_SECUREMODE
+  int appearance_ = 0;
   Mirror mirror_;
   // On clickWindow_: asks the server to rerank (Protocol::Request::kRefine) right after a key's reply
   // (RefineMessage), or once the keys typed ahead are handled (kRefineTimer), and polls dictation (kDictationTimer).
