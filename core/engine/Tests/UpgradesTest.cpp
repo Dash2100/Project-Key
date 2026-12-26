@@ -828,6 +828,314 @@ void TestContextAwareKeyOdds(std::shared_ptr<Lexicon> lm) {
   std::printf("  [ok] Context-Aware iOS KeyOdds (ㄊ base=%.4f -> after 今=%.4f)\n", base["ㄊ"], afterJin["ㄊ"]);
 }
 
+void TestPkbmBidirectional(std::shared_ptr<Lexicon> lm, const std::string& dataPath) {
+  auto writePkbm = [](const std::string& path, const std::vector<std::string>& characters, uint32_t embd,
+                      uint32_t layers, uint32_t heads, const char* favored, float favoredBias,
+                      bool nonZeroWeights = false) {
+    const uint32_t context = 32;
+    const uint32_t vocab = 5 + static_cast<uint32_t>(characters.size());
+    std::ofstream out(path, std::ios::binary);
+    out.write("PKBM0001", 8);
+    for (uint32_t v : {vocab, layers, heads, embd, context, SentenceModel::kFlagBidirectional}) {
+      out.write(reinterpret_cast<const char*>(&v), 4);
+    }
+    std::vector<uint32_t> codePoints(5, 0);
+    for (const std::string& c : characters) codePoints.push_back(ProjectKey::CharModel::CodePoints(c)[0]);
+    out.write(reinterpret_cast<const char*>(codePoints.data()), static_cast<std::streamsize>(codePoints.size() * 4));
+
+    auto writeFloats = [&](size_t count, float val) {
+      std::vector<float> buf(count, val);
+      out.write(reinterpret_cast<const char*>(buf.data()), static_cast<std::streamsize>(buf.size() * sizeof(float)));
+    };
+    auto writeInt8Matrix = [&](size_t rows, size_t cols, int8_t fill) {
+      std::vector<float> scales(rows, fill ? 0.01f : 1.0f);
+      std::vector<int8_t> data(rows * cols, fill);
+      if (fill) {
+        for (size_t i = 0; i < data.size(); ++i) data[i] = static_cast<int8_t>(((i * 7 + 3) % 11) - 5);
+      }
+      out.write(reinterpret_cast<const char*>(scales.data()), static_cast<std::streamsize>(scales.size() * sizeof(float)));
+      out.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+    };
+
+    writeInt8Matrix(vocab, embd, nonZeroWeights ? 1 : 0);       // tokenEmbedding
+    writeFloats(static_cast<size_t>(context) * embd, 0.0f);     // positionEmbedding
+    writeFloats(embd, 1.0f);                                    // embLnW
+    writeFloats(embd, 0.0f);                                    // embLnB
+    for (uint32_t l = 0; l < layers; ++l) {
+      writeInt8Matrix(embd, 3 * embd, nonZeroWeights ? 1 : 0);  // attnW
+      writeFloats(3 * embd, 0.0f);                              // attnB
+      writeInt8Matrix(embd, embd, nonZeroWeights ? 1 : 0);      // projW
+      writeFloats(embd, 0.0f);                                  // projB
+      writeFloats(embd, 1.0f);                                  // ln1w
+      writeFloats(embd, 0.0f);                                  // ln1b
+      writeInt8Matrix(embd, 4 * embd, nonZeroWeights ? 1 : 0);  // fcW
+      writeFloats(4 * embd, 0.0f);                              // fcB
+      writeInt8Matrix(4 * embd, embd, nonZeroWeights ? 1 : 0);  // fcProjW
+      writeFloats(embd, 0.0f);                                  // fcProjB
+      writeFloats(embd, 1.0f);                                  // ln2w
+      writeFloats(embd, 0.0f);                                  // ln2b
+    }
+    writeInt8Matrix(embd, embd, nonZeroWeights ? 1 : 0);        // headW
+    writeFloats(embd, 0.0f);                                    // headB
+    writeFloats(embd, 1.0f);                                    // headLnW
+    writeFloats(embd, 0.0f);                                    // headLnB
+    std::vector<float> outB(vocab, 0.0f);
+    for (size_t v = 5; v < vocab; ++v) {
+      if (favored && characters[v - 5] == favored) outB[v] = favoredBias;
+    }
+    out.write(reinterpret_cast<const char*>(outB.data()), static_cast<std::streamsize>(outB.size() * sizeof(float)));
+  };
+
+  // 1. Exact log10 softmax math + malformed file rejection + wide SIMD path (embd=32, 2 layers, 4 heads).
+  std::string bidirPath = TempPath("UpgradesTest-bidir.bin");
+  std::string wideBidirPath = TempPath("UpgradesTest-bidir-wide.bin");
+  std::string truncatedPath = TempPath("UpgradesTest-bidir-trunc.bin");
+  writePkbm(bidirPath, {"我", "自", "字", "選", "候"}, /*embd=*/2, /*layers=*/1, /*heads=*/1, "自", 6.0f);
+  writePkbm(wideBidirPath, {"我", "自", "字", "選", "候"}, /*embd=*/32, /*layers=*/2, /*heads=*/4, "自", 6.0f, true);
+  {
+    std::ofstream trunc(truncatedPath, std::ios::binary);
+    trunc.write("PKBM0001", 8);
+    uint32_t bad[6] = {10, 2, 2, 16, 32, SentenceModel::kFlagBidirectional};
+    trunc.write(reinterpret_cast<const char*>(bad), sizeof(bad));
+  }
+
+  SentenceModel badModel;
+  assert(!badModel.load(truncatedPath));
+  assert(!badModel.isLoaded() && !badModel.isBidirectional());
+
+  auto bidir = std::make_shared<SentenceModel>();
+  assert(bidir->load(bidirPath));
+  assert(bidir->isLoaded() && bidir->isBidirectional());
+  assert(bidir->formatVersion() == 3 && bidir->flags() == SentenceModel::kFlagBidirectional);
+
+  // Causal APIs on a bidirectional model must safely return zeros / NaN without crashing.
+  SentenceModel::Cache dummyCache;
+  auto tidZi = *bidir->tokenId(ProjectKey::CharModel::CodePoints("自")[0]);
+  auto tidWord = *bidir->tokenId(ProjectKey::CharModel::CodePoints("字")[0]);
+  auto tidHou = *bidir->tokenId(ProjectKey::CharModel::CodePoints("候")[0]);
+  auto tidXuan = *bidir->tokenId(ProjectKey::CharModel::CodePoints("選")[0]);
+  assert(bidir->log10Probabilities({{tidHou, tidXuan, tidZi}}, dummyCache)[0] == 0.0);
+  assert(std::isnan(bidir->log10Next({tidHou, tidXuan, tidZi}, 1, tidZi, dummyCache)));
+
+  std::vector<uint32_t> maskedSeq = {SentenceModel::kStartToken, tidHou, tidXuan, SentenceModel::kMaskToken,
+                                     SentenceModel::kEndToken};
+  std::vector<uint32_t> allVocab;
+  for (uint32_t v = 0; v < 10; ++v) allVocab.push_back(v);
+  auto exactScores = bidir->scoreMaskedQueries({maskedSeq}, {3}, {allVocab});
+  double probSum = 0.0;
+  for (double s : exactScores[0]) probSum += std::pow(10.0, s);
+  assert(std::abs(probSum - 1.0) < 1e-4);
+  const double expectedDiff = 6.0 / std::log(10.0);
+  assert(std::abs((exactScores[0][tidZi] - exactScores[0][tidWord]) - expectedDiff) < 1e-4);
+
+  // Wide SIMD model (embd=32, 2 layers, 4 heads): normalized probabilities + CancelToken cancellation.
+  auto wideBidir = std::make_shared<SentenceModel>();
+  assert(wideBidir->load(wideBidirPath));
+  auto wideScores = wideBidir->scoreMaskedQueries({maskedSeq}, {3}, {allVocab});
+  double wideSum = 0.0;
+  for (double s : wideScores[0]) wideSum += std::pow(10.0, s);
+  assert(std::abs(wideSum - 1.0) < 1e-4);
+  assert(wideScores[0][tidZi] > wideScores[0][tidWord] + 2.0);
+
+  std::atomic<uint64_t> activeGen{2};
+  ProjectKey::CancelToken staleCancel{&activeGen, 1};
+  bool cancelled = false;
+  try {
+    (void)wideBidir->scoreMaskedQueries({maskedSeq}, {3}, {{tidZi, tidWord}}, &staleCancel);
+  } catch (const ProjectKey::Cancelled&) {
+    cancelled = true;
+  }
+  assert(cancelled);
+
+  // 2. End-to-end Composer integration (sync + deferred refine + distinct vocab with textBefore + Learn Guard).
+  std::string uniformPath = TempPath("UpgradesTest-uniform-v2.bin");
+  std::string bgPath = TempPath("UpgradesTest-bidir-bg.bin");
+  WriteSentenceModelV2(uniformPath, {"候", "選", "字", "自"}, nullptr, /*flags=*/1);
+  assert(ProjectKey::Bigram::save(bgPath, {"候選", "字", "自"}, {{0ull << 32 | 0, -1.0f}}));
+  auto uniformCausal = std::make_shared<SentenceModel>();
+  auto bg = std::make_shared<ProjectKey::Bigram>();
+  assert(uniformCausal->load(uniformPath) && !uniformCausal->isBidirectional());
+  assert(bg->load(bgPath));
+
+  Composer c(lm, bg);
+  c.setSentenceModel(uniformCausal);
+  c.setTextBefore("我");  // present in bidir vocab, absent from uniformCausal vocab -> tests independent vocab encoding
+  TypeKeys(c, "c.4vm03y4");  // 候選字 without bidir
+  assert(c.text() == "候選字");
+
+  // Passing a causal model as bidirectional (or vice versa) must be safely ignored.
+  c.setBidirectionalModel(uniformCausal);
+  assert(c.text() == "候選字");
+
+  // Enabling the wide PKBM0001 model flips 候選字 -> 候選自, and disabling flips back.
+  c.setBidirectionalModel(wideBidir);
+  assert(c.text() == "候選自");
+  assert(c.choose(c.segments().back(), "字", /*fromEnd=*/true));
+  assert(c.text() == "候選字");  // Learn Guard still holds with bidirectional rescoring enabled.
+
+  // Deferred rerank (refine) must produce the exact same result as sync.
+  Composer deferred(lm, bg);
+  deferred.setSentenceModel(uniformCausal);
+  deferred.setBidirectionalModel(wideBidir);
+  deferred.setDeferredRerank(true);
+  deferred.setTextBefore("我");
+  TypeKeys(deferred, "c.4vm03y4");
+  assert(deferred.text() == "候選字");
+  assert(deferred.refine());
+  assert(deferred.text() == "候選自");
+
+  // 3. UseNewestModels auto-loads optional bidir.bin and ReleaseModelPages releases it cleanly.
+  std::filesystem::path modelRoot = std::filesystem::temp_directory_path() / "UpgradesTest-bidir-models";
+  std::error_code ec;
+  std::filesystem::remove_all(modelRoot, ec);
+  std::filesystem::create_directories(modelRoot, ec);
+  std::filesystem::copy_file(dataPath, modelRoot / "data.txt", std::filesystem::copy_options::overwrite_existing);
+  std::filesystem::copy_file(uniformPath, modelRoot / "sentence.bin", std::filesystem::copy_options::overwrite_existing);
+  Environment env;
+  assert(ProjectKey::UseNewestModels(env, modelRoot.string(), ""));
+  assert(env.sentences && !env.bidirectional);
+  std::filesystem::copy_file(wideBidirPath, modelRoot / "bidir.bin", std::filesystem::copy_options::overwrite_existing);
+  assert(ProjectKey::UseNewestModels(env, modelRoot.string(), ""));
+  assert(env.sentences && env.bidirectional && env.bidirectional->isBidirectional());
+  ProjectKey::ReleaseModelPages(env);
+  env = {};
+
+  // 4. PKBM0002 Group-32 symmetric INT4 (18 bytes per 32 cols) numerical parity against PKBM0001 + Composer.
+  std::string q4Path = TempPath("UpgradesTest-bidir-q4.bin");
+  std::string refInt8Path = TempPath("UpgradesTest-bidir-q4ref.bin");
+  {
+    const uint32_t embd = 32, layers = 2, heads = 4, context = 32;
+    const std::vector<std::string> chars = {"我", "自", "字", "選", "候"};
+    const uint32_t vocab = 5 + static_cast<uint32_t>(chars.size());
+    std::vector<uint32_t> codePoints(5, 0);
+    for (const std::string& ch : chars) codePoints.push_back(ProjectKey::CharModel::CodePoints(ch)[0]);
+
+    std::ofstream outQ4(q4Path, std::ios::binary);
+    std::ofstream outI8(refInt8Path, std::ios::binary);
+    outQ4.write("PKBM0002", 8);
+    outI8.write("PKBM0001", 8);
+    for (uint32_t v : {vocab, layers, heads, embd, context, SentenceModel::kFlagBidirectional}) {
+      outQ4.write(reinterpret_cast<const char*>(&v), 4);
+      outI8.write(reinterpret_cast<const char*>(&v), 4);
+    }
+    outQ4.write(reinterpret_cast<const char*>(codePoints.data()), static_cast<std::streamsize>(codePoints.size() * 4));
+    outI8.write(reinterpret_cast<const char*>(codePoints.data()), static_cast<std::streamsize>(codePoints.size() * 4));
+
+    auto writeBothF32 = [&](const std::vector<float>& buf) {
+      outQ4.write(reinterpret_cast<const char*>(buf.data()), static_cast<std::streamsize>(buf.size() * sizeof(float)));
+      outI8.write(reinterpret_cast<const char*>(buf.data()), static_cast<std::streamsize>(buf.size() * sizeof(float)));
+    };
+    auto writeBothTok = [&]() {
+      std::vector<float> scales(vocab, 0.02f);
+      std::vector<int8_t> data(vocab * embd);
+      for (size_t i = 0; i < data.size(); ++i) data[i] = static_cast<int8_t>(((i * 5 + 1) % 13) - 6);
+      outQ4.write(reinterpret_cast<const char*>(scales.data()), static_cast<std::streamsize>(scales.size() * sizeof(float)));
+      outQ4.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+      outI8.write(reinterpret_cast<const char*>(scales.data()), static_cast<std::streamsize>(scales.size() * sizeof(float)));
+      outI8.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+    };
+    // Exact FP16 scale 0.0625 (2^-4 -> 0x2C00) so PKBM0002 Q4 and PKBM0001 INT8 represent identical weights!
+    auto writeExactQ4AndI8 = [&](size_t rows, size_t cols) {
+      const uint16_t scaleHalf = 0x2C00;  // 0.0625 exact in FP16
+      const float scaleF32 = 0.0625f;
+      const size_t groups = cols / 32;
+      std::vector<uint8_t> q4Buf(rows * groups * 18, 0);
+      std::vector<float> i8Scales(rows, scaleF32);
+      std::vector<int8_t> i8Data(rows * cols, 0);
+      for (size_t r = 0; r < rows; ++r) {
+        for (size_t g = 0; g < groups; ++g) {
+          uint8_t* blk = q4Buf.data() + (r * groups + g) * 18;
+          std::memcpy(blk, &scaleHalf, 2);
+          for (size_t i = 0; i < 16; ++i) {
+            int qLo = static_cast<int>(((r * 13 + g * 7 + i * 3) % 15) - 7);
+            int qHi = static_cast<int>(((r * 11 + g * 5 + i * 7 + 2) % 15) - 7);
+            blk[2 + i] = static_cast<uint8_t>((qLo + 8) | ((qHi + 8) << 4));
+            i8Data[r * cols + g * 32 + i] = static_cast<int8_t>(qLo);
+            i8Data[r * cols + g * 32 + 16 + i] = static_cast<int8_t>(qHi);
+          }
+        }
+      }
+      outQ4.write(reinterpret_cast<const char*>(q4Buf.data()), static_cast<std::streamsize>(q4Buf.size()));
+      outI8.write(reinterpret_cast<const char*>(i8Scales.data()), static_cast<std::streamsize>(i8Scales.size() * sizeof(float)));
+      outI8.write(reinterpret_cast<const char*>(i8Data.data()), static_cast<std::streamsize>(i8Data.size()));
+    };
+
+    writeBothTok();
+    writeBothF32(std::vector<float>(context * embd, 0.0f));
+    writeBothF32(std::vector<float>(embd, 1.0f));
+    writeBothF32(std::vector<float>(embd, 0.0f));
+    for (uint32_t l = 0; l < layers; ++l) {
+      writeExactQ4AndI8(embd, 3 * embd);
+      writeBothF32(std::vector<float>(3 * embd, 0.0f));
+      writeExactQ4AndI8(embd, embd);
+      writeBothF32(std::vector<float>(embd, 0.0f));
+      writeBothF32(std::vector<float>(embd, 1.0f));
+      writeBothF32(std::vector<float>(embd, 0.0f));
+      writeExactQ4AndI8(embd, 4 * embd);
+      writeBothF32(std::vector<float>(4 * embd, 0.0f));
+      writeExactQ4AndI8(4 * embd, embd);
+      writeBothF32(std::vector<float>(embd, 0.0f));
+      writeBothF32(std::vector<float>(embd, 1.0f));
+      writeBothF32(std::vector<float>(embd, 0.0f));
+    }
+    writeExactQ4AndI8(embd, embd);
+    writeBothF32(std::vector<float>(embd, 0.0f));
+    writeBothF32(std::vector<float>(embd, 1.0f));
+    writeBothF32(std::vector<float>(embd, 0.0f));
+    std::vector<float> outB(vocab, 0.0f);
+    outB[6] = 6.0f;  // "自"
+    writeBothF32(outB);
+  }
+  auto q4Model = std::make_shared<SentenceModel>();
+  auto q4Ref = std::make_shared<SentenceModel>();
+  assert(q4Model->load(q4Path) && q4Model->isBidirectional() && q4Model->formatVersion() == 4);
+  assert(q4Ref->load(refInt8Path) && q4Ref->isBidirectional() && q4Ref->formatVersion() == 3);
+  auto q4Scores = q4Model->scoreMaskedQueries({maskedSeq}, {3}, {allVocab});
+  auto refScores = q4Ref->scoreMaskedQueries({maskedSeq}, {3}, {allVocab});
+  for (size_t v = 0; v < allVocab.size(); ++v) {
+    assert(std::abs(q4Scores[0][v] - refScores[0][v]) < 1e-4);
+  }
+  Composer q4Comp(lm, bg);
+  q4Comp.setSentenceModel(uniformCausal);
+  q4Comp.setBidirectionalModel(q4Model);
+  TypeKeys(q4Comp, "c.4vm03y4");
+  assert(q4Comp.text() == "候選自");
+
+  // Minimum-length-3 guard: standalone 2-char input without left context skips bidirectional
+  // rescoring, whereas adding 1 char of left context brings targetLen + leftPrefix >= 3 and enables it.
+  {
+    Composer noCtx2(lm, bg);
+    noCtx2.setSentenceModel(uniformCausal);
+    noCtx2.setBidirectionalModel(q4Model);
+    TypeKeys(noCtx2, "vm03y4");  // 選字 (2 chars, no textBefore)
+    assert(noCtx2.text() == "選字");
+
+    Composer withCtx2(lm, bg);
+    withCtx2.setSentenceModel(uniformCausal);
+    withCtx2.setBidirectionalModel(q4Model);
+    withCtx2.setTextBefore("候");  // 1-char left context + 2-char target = 3 chars
+    TypeKeys(withCtx2, "vm03y4");
+    assert(withCtx2.text() == "選自");
+  }
+
+  q4Model.reset();
+  q4Ref.reset();
+  std::remove(q4Path.c_str());
+  std::remove(refInt8Path.c_str());
+
+  bidir.reset();
+  wideBidir.reset();
+  uniformCausal.reset();
+  bg.reset();
+  std::filesystem::remove_all(modelRoot, ec);
+  std::remove(bidirPath.c_str());
+  std::remove(wideBidirPath.c_str());
+  std::remove(truncatedPath.c_str());
+  std::remove(uniformPath.c_str());
+  std::remove(bgPath.c_str());
+  std::printf("  [ok] PKBM0001 Bidirectional MLM (exact softmax, wide SIMD, CancelToken, Composer/UseNewestModels)\n");
+}
+
 void TestWasmBridge(const std::string& dataPath, const std::string& mixedPath) {
   assert(pk_init(dataPath.c_str(), mixedPath.c_str()) == 1);
   for (char c : std::string("rup wu0 ")) assert(pk_type_key(c) == 1);
@@ -859,7 +1167,8 @@ int main(int argc, char** argv) {
   TestChoosingKeepsDeferredRerank(lm);
   TestTypingRowClickTakesShownWord(lm);
   TestContextAwareKeyOdds(lm);
+  TestPkbmBidirectional(lm, argv[1]);
   TestWasmBridge(argv[1], argv[2]);
-  std::printf("UpgradesTest passed (all 9 suites)!\n");
+  std::printf("UpgradesTest passed (all 10 suites)!\n");
   return 0;
 }

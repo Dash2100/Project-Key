@@ -187,6 +187,14 @@ int main(int argc, char** argv) {
   assert(!lm->readingPrior("ㄓㄤˇ", "長").rare);
   assert(!lm->readingPrior("ㄉㄜ˙", "得").rare);
   assert(!lm->readingPrior("ㄉㄜ˙", "地").rare);
+  // Mid-frequency characters' archaic floor readings (e.g. 摘 ㄓㄜˊ, 信 ㄕㄣ) must
+  // also be flagged rare, while colloquial single-char readings like 落 ㄌㄚˋ stay non-rare.
+  assert(lm->readingPrior("ㄓㄜˊ", "摘").rare);
+  assert(!lm->readingPrior("ㄓㄞ", "摘").rare);
+  assert(lm->readingPrior("ㄕㄣ", "信").rare);
+  assert(!lm->readingPrior("ㄌㄚˋ", "落").rare);
+  assert(!lm->readingPrior("ㄋㄟˇ", "哪").rare);
+  assert(!lm->readingPrior("ㄕㄨㄟˊ", "誰").rare);
   {
     ProjectKey::ZhuyinComposer fix(lm);
     assert(fix.typeKeys("su3cl4a87"));
@@ -2443,6 +2451,100 @@ int main(int argc, char** argv) {
       auto r4 = glide.decodeEnglish(synthPath(qwerty, "keyboard"), qwerty);
       assert(!r4.empty() && r4.front().text == "keyboard");
     }
+  }
+
+  // End-to-end regression guards for both rare-reading detection (Lexicon.cpp) and
+  // proposal readingPrior scoring (LatticeWalk::addProposal).
+  // (a) Mid-frequency exact-floor reading (摘 ㄓㄜˊ -6.80) must be flagged rare so a strong
+  //     SentenceModel (+7.8 weighted) cannot hijack 去折吧 -> 去摘吧.
+  // (b) Non-rare secondary reading ranked past kWordsPerNode (11th entry 讀 ㄓㄜˊ -5.50,
+  //     primary ㄉㄨˊ -2.00 -> readingBonus -2.45) enters via Walk::addProposal() and must
+  //     keep its readingPrior penalty so a moderate SentenceModel (+2.6 weighted) cannot hijack 折.
+  {
+    const std::string dictPath = tempPath("ComposerTest-rare-proposal-dict.txt");
+    {
+      std::ofstream out(dictPath, std::ios::binary);
+      out << "# format org.openvanilla.mcbopomofo.sorted\n"
+          << "ㄅㄚ˙ 吧 -3.00\n"
+          << "ㄉㄨˊ 讀 -2.00\n"
+          << "ㄉㄨˊ-ㄕㄨ 讀書 -3.00\n"
+          << "ㄑㄩˋ 去 -3.00\n"
+          << "ㄓㄜ 折 -6.00\n"
+          << "ㄓㄜˊ 折 -4.35\n"
+          << "ㄓㄜˊ 哲 -5.00\n"
+          << "ㄓㄜˊ 摺 -5.10\n"
+          << "ㄓㄜˊ 輒 -5.20\n"
+          << "ㄓㄜˊ 轍 -5.30\n"
+          << "ㄓㄜˊ 懾 -5.35\n"
+          << "ㄓㄜˊ 褶 -5.40\n"
+          << "ㄓㄜˊ 謫 -5.42\n"
+          << "ㄓㄜˊ 蜇 -5.44\n"
+          << "ㄓㄜˊ 蟄 -5.46\n"
+          << "ㄓㄜˊ 讀 -5.50\n"  // rank 11 (past kWordsPerNode): enters via addProposal()
+          << "ㄓㄜˊ 摘 -6.80\n"  // rank 12: exact-floor rare reading
+          << "ㄓㄞ 摘 -4.90\n"
+          << "ㄓㄞ-ㄧㄠˋ 摘要 -4.50\n";
+    }
+    auto synthLm = std::make_shared<ProjectKey::Lexicon>();
+    synthLm->loadLanguageModel(dictPath.c_str());
+    assert(synthLm->readingPrior("ㄓㄜˊ", "摘").rare);
+    assert(!synthLm->readingPrior("ㄓㄜˊ", "讀").rare);
+    assert(synthLm->readingPrior("ㄓㄜˊ", "讀").penalty <= -3.0);
+
+    // Bigram with a single non-interfering pair enables full multi-candidate rerank (isLoaded() == true).
+    auto bg = std::make_shared<ProjectKey::Bigram>();
+    {
+      const std::string bgPath = tempPath("ComposerTest-rare-proposal-bigram.bin");
+      assert(ProjectKey::Bigram::save(bgPath, {"去", "吧"}, {{1ull, -1.0f}}));
+      assert(bg->load(bgPath));
+    }
+
+    // (a) Strong neural preference for 摘 (fp16 6.0 -> ~+7.8 weighted) beats unigram+readingBonus
+    //     (3.78) but loses once rareReading adds kRareReadingSwap (6.0 -> 9.78).
+    {
+      const std::string sentPath = tempPath("ComposerTest-rare-midfreq.bin");
+      WriteSentenceModel(sentPath, {"去", "折", "哲", "摘", "吧"}, "摘", 0x4600);  // fp16 6.0
+      auto advSent = std::make_shared<ProjectKey::SentenceModel>();
+      assert(advSent->load(sentPath));
+      Composer zh(synthLm, bg);
+      zh.setSentenceModel(advSent);
+      type(zh, "fm45k6187");  // 去折吧 (ㄑㄩˋ ㄓㄜˊ ㄅㄚ˙)
+      assert(zh.text() == "去折吧");
+    }
+
+    // (b) Moderate neural preference for 讀 (fp16 2.0 -> ~+2.6 weighted) beats unigram gap (1.15)
+    //     when addProposal() drops readingBonus, but loses once addProposal() applies it (+2.45 -> 3.60).
+    {
+      const std::string sentPath = tempPath("ComposerTest-proposal-prior.bin");
+      WriteSentenceModel(sentPath, {"去", "折", "哲", "讀", "吧"}, "讀", 0x4000);  // fp16 2.0
+      auto advSent = std::make_shared<ProjectKey::SentenceModel>();
+      assert(advSent->load(sentPath));
+      Composer zh(synthLm, bg);
+      zh.setSentenceModel(advSent);
+      type(zh, "fm45k6187");  // 去折吧 (ㄑㄩˋ ㄓㄜˊ ㄅㄚ˙)
+      assert(zh.text() == "去折吧");
+    }
+  }
+
+  // Scored secondary readings above exact floor (-6.75), such as trained 血 ㄒㄩㄝˋ (-6.62),
+  // must NOT be marked rare by the mid-frequency floor rule, while exact-floor (-6.80) readings are.
+  {
+    const std::string synthPath = tempPath("ComposerTest-rare-floor.txt");
+    {
+      std::ofstream out(synthPath, std::ios::binary);
+      out << "# format org.openvanilla.mcbopomofo.sorted\n"
+          << "ㄒㄧㄝˇ 血 -3.99\n"
+          << "ㄒㄧㄝˇ-ㄧㄝˋ 血液 -4.00\n"
+          << "ㄒㄩㄝˋ 血 -6.62\n"
+          << "ㄓㄜˊ 摘 -6.80\n"
+          << "ㄓㄞ 摘 -4.90\n"
+          << "ㄓㄞ-ㄧㄠˋ 摘要 -4.50\n";
+    }
+    auto synthLm = std::make_shared<ProjectKey::Lexicon>();
+    synthLm->loadLanguageModel(synthPath.c_str());
+    assert(!synthLm->readingPrior("ㄒㄩㄝˋ", "血").rare);
+    assert(synthLm->readingPrior("ㄓㄜˊ", "摘").rare);
+    assert(!synthLm->readingPrior("ㄓㄞ", "摘").rare);
   }
 
   std::printf("ComposerTest passed\n");

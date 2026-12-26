@@ -90,6 +90,7 @@ class LatticeDecoder::Rerank {
   void addJoin(Trials& trials, Path joined) const;
 
   void tryProposals();
+  void applyBidirectional();
   std::vector<Proposal> proposals(const Path& current, const Tokens& currentTokens);
   // The try that proposal makes; false when it only reads a path already scored, which may become the best.
   void addTry(Trials& trials, const Proposal& proposal, const Path& current, size_t& functionBest);

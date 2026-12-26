@@ -78,6 +78,7 @@ void LatticeDecoder::Rerank::run(std::vector<bool>& doubtful, std::vector<Senten
   if (!scorePaths()) return;
   joinDifferences();
   tryProposals();
+  applyBidirectional();
   size_t chosen = best_;
   if (decoder_.bigram_ && best_ != walkScored_ &&
       (fused_[best_] - fused_[walkScored_] < kSentenceSwapMargin ||
@@ -663,6 +664,139 @@ void LatticeDecoder::Rerank::tryProposals() {
     limitTries(tries, *currentTokens);
     if (!acceptBest(tries, kSentenceProposalMargin)) break;
   }
+}
+
+void LatticeDecoder::Rerank::applyBidirectional() {
+  const SentenceModel* bidir = decoder_.bidirectional_.get();
+  if (!bidir || scored_.size() < 2) return;
+  walk_.checkCancel();
+
+  const size_t targetLen = uniquePaths_[scored_[best_]].text.size();
+  const int maxSeqChars = bidir->context() - 2;  // reserve [CLS] and [SEP]
+  if (targetLen == 0 || static_cast<int>(targetLen) > maxSeqChars) return;
+
+  std::vector<size_t> cands;
+  cands.reserve(scored_.size());
+  bool walkInCands = false;
+  for (size_t j = 0; j < scored_.size(); ++j) {
+    if (uniquePaths_[scored_[j]].text.size() != targetLen) continue;
+    if (j == best_ || fused_[best_] - fused_[j] <= kBidirectionalGap) {
+      cands.push_back(j);
+      if (j == walkScored_) walkInCands = true;
+    }
+  }
+  if (cands.size() < 2) return;
+  if (cands.size() > kBidirectionalTopK) {
+    std::sort(cands.begin(), cands.end(), [&](size_t a, size_t b) { return fused_[a] > fused_[b]; });
+    cands.resize(kBidirectionalTopK);
+    // Keep walkScored_ whenever it was within kBidirectionalGap so the bidirectional bonus
+    // cannot widen best_'s lead over an unscored walk path and bypass swap guards.
+    if (walkInCands && std::find(cands.begin(), cands.end(), walkScored_) == cands.end()) {
+      cands.back() = walkScored_;
+    }
+  }
+
+  std::vector<size_t> diffPos;
+  for (size_t p = 0; p < targetLen; ++p) {
+    char32_t firstCh = uniquePaths_[scored_[cands[0]]].text[p];
+    for (size_t k = 1; k < cands.size(); ++k) {
+      if (uniquePaths_[scored_[cands[k]]].text[p] != firstCh) {
+        diffPos.push_back(p);
+        break;
+      }
+    }
+  }
+  if (diffPos.empty() || diffPos.size() > kBidirectionalMaxDiff) return;
+
+  // Encode left context using the bidirectional model's own vocabulary, capped to keep attention bounded.
+  std::vector<uint32_t> leftPrefix;
+  const std::vector<uint32_t> bidirBefore = decoder_.tokensBefore(*bidir);
+  if (!bidirBefore.empty()) {
+    const size_t room = std::min(kBidirectionalContext, static_cast<size_t>(std::max(0, maxSeqChars - static_cast<int>(targetLen))));
+    const size_t take = std::min(bidirBefore.size(), room);
+    if (take > 0) {
+      leftPrefix.assign(bidirBefore.end() - static_cast<ptrdiff_t>(take), bidirBefore.end());
+    }
+  }
+  // Standalone 1-2 char inputs with no left context lack bidirectional signal and are prone to
+  // homophone over-correction (e.g., 試了->是了, 詞態->慈泰, 零股->鈴鼓).
+  if (targetLen + leftPrefix.size() < 3) return;
+  const size_t offset = 1 + leftPrefix.size();  // [CLS] + leftPrefix
+
+  struct Ref {
+    size_t candIdx;
+    size_t uniqIdx;
+    size_t tgtIdx;
+  };
+  std::unordered_map<std::u32string, size_t> uniqMap;
+  std::vector<std::vector<uint32_t>> uniqSeqs;
+  std::vector<int> uniqPos;
+  std::vector<std::vector<uint32_t>> uniqTargets;
+  std::vector<Ref> refs;
+  refs.reserve(cands.size() * diffPos.size());
+
+  std::vector<uint32_t> enc(targetLen);
+  for (size_t ci = 0; ci < cands.size(); ++ci) {
+    const std::u32string& txt = uniquePaths_[scored_[cands[ci]]].text;
+    for (size_t p = 0; p < targetLen; ++p) {
+      auto tid = bidir->tokenId(txt[p]);
+      enc[p] = tid ? *tid : UnreadToken(txt, p);
+    }
+    for (size_t p : diffPos) {
+      std::vector<uint32_t> seq;
+      seq.reserve(offset + targetLen + 1);
+      seq.push_back(SentenceModel::kStartToken);
+      seq.insert(seq.end(), leftPrefix.begin(), leftPrefix.end());
+      seq.insert(seq.end(), enc.begin(), enc.end());
+      seq.push_back(SentenceModel::kEndToken);
+      const uint32_t tgt = seq[offset + p];
+      seq[offset + p] = SentenceModel::kMaskToken;
+
+      std::u32string key(seq.begin(), seq.end());
+      auto [it, inserted] = uniqMap.emplace(std::move(key), uniqSeqs.size());
+      size_t uid = it->second;
+      if (inserted) {
+        uniqSeqs.push_back(std::move(seq));
+        uniqPos.push_back(static_cast<int>(offset + p));
+        uniqTargets.emplace_back();
+      }
+      auto& tgts = uniqTargets[uid];
+      size_t tidx = static_cast<size_t>(std::find(tgts.begin(), tgts.end(), tgt) - tgts.begin());
+      if (tidx == tgts.size()) tgts.push_back(tgt);
+      refs.push_back({ci, uid, tidx});
+    }
+  }
+
+  if (uniqSeqs.empty() || uniqSeqs.size() > kBidirectionalMaxQueries) return;
+  if (decoder_.sentenceCache_.cancel && decoder_.sentenceCache_.cancel->isBidirExpired()) return;
+
+  const bool normalize = uniqSeqs.size() > 1;
+  std::vector<std::vector<double>> scores;
+  try {
+    scores = bidir->scoreMaskedQueries(uniqSeqs, uniqPos, uniqTargets, decoder_.sentenceCache_.cancel,
+                                       normalize, &decoder_.sentenceCache_.scratch);
+  } catch (const BidirTimeout&) {
+    return;
+  }
+  std::vector<double> candMlm(cands.size(), 0.0);
+  for (const Ref& r : refs) candMlm[r.candIdx] += scores[r.uniqIdx][r.tgtIdx];
+
+  // Shift by minMlm so every scored candidate gets a non-negative bonus >= 0.
+  // Pairwise differences among cands stay exact while excluded lower-scoring paths cannot overtake them.
+  const double minMlm = *std::min_element(candMlm.begin(), candMlm.end());
+  size_t bestCand = cands[0];
+  double bestScore = -INFINITY;
+  for (size_t ci = 0; ci < cands.size(); ++ci) {
+    const size_t j = cands[ci];
+    const double delta = kBidirectionalWeight * (candMlm[ci] - minMlm);
+    fused_[j] += delta;
+    if (weight_ > 0.0) lm_[j] += delta / weight_;
+    if (fused_[j] > bestScore) {
+      bestScore = fused_[j];
+      bestCand = j;
+    }
+  }
+  best_ = bestCand;
 }
 
 // Compare only the region that changed. A fluent suffix can mask an

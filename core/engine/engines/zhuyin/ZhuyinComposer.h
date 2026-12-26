@@ -86,6 +86,7 @@ class ZhuyinComposer final : public GridComposer {
   void setTextBefore(const std::string& text) override;
   void clear() override;
   void setSentenceModel(std::shared_ptr<const SentenceModel> sentences) override;
+  void setBidirectionalModel(std::shared_ptr<const SentenceModel> bidirectional) override;
   void setRerankOpen(bool rerankOpen) override { rerankOpen_ = rerankOpen; }
   void setOpenWord(bool openWord) override { openWord_ = openWord; }
   bool refinePending() const override { return decoder_.refinePending() && !refined_; }
@@ -243,6 +244,7 @@ class ZhuyinComposer final : public GridComposer {
 
   std::shared_ptr<const CharModel> chars_;
   std::shared_ptr<const SentenceModel> sentences_;
+  std::shared_ptr<const SentenceModel> bidirectional_;
   // The sentence model's reranks (refine, refineJob), apart from the key walks' decoder_: a rerank can then run on
   // another thread while keys are typed. Shared with a job, which can outlive the composer.
   std::shared_ptr<LatticeDecoder> refiner_;

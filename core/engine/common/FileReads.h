@@ -15,6 +15,7 @@
 
 #include "common/ScratchBuffer.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -108,19 +109,23 @@ class FileReads {
 #endif
     const int64_t offset = mapped - mapping_;
     if (size > kBlockSize) return buffer && read(buffer, size, offset) ? buffer : mapped;
-    ScratchBuffer<Block>& blocks = Blocks();
-    if (blocks.empty()) blocks.resize(kBlocks);
+    ScratchBuffer<BlockSet>& sets = Sets();
+    if (sets.empty()) sets.resize(kSets);
     const uint64_t hash = (static_cast<uint64_t>(offset) ^ static_cast<uint64_t>(size) << 40 ^ file_ << 52) * 0x9E3779B97F4A7C15ull;
-    Block& block = blocks[hash >> (64 - kBlockBits)];
-    if (block.file != file_ || block.offset != offset || block.size != size) {
-      block.file = 0;
-      if (!read(block.bytes, size, offset)) return mapped;
-      block.file = file_;
-      block.offset = offset;
-      block.size = size;
+    BlockSet& set = sets[hash >> (64 - kSetBits)];
+    Block* const end = set.blocks + kWays;
+    Block* block = std::find_if(set.blocks, end, [&](const Block& b) { return b.file == file_ && b.offset == offset && b.size == size; });
+    const bool cached = block != end;
+    if (!cached) block--;
+    char* const bytes = set.bytes[block->slot];
+    if (!cached) {
+      block->file = 0;
+      if (!read(bytes, size, offset)) return mapped;
+      *block = {file_, offset, size, block->slot};
     }
-    if (!buffer) return block.bytes;
-    std::memcpy(buffer, block.bytes, size);
+    std::rotate(set.blocks, block, block + 1);
+    if (!buffer) return bytes;
+    std::memcpy(buffer, bytes, size);
     return buffer;
 #else
     (void)size;
@@ -131,7 +136,7 @@ class FileReads {
   // Frees the calling thread's cache of reads, as a composition ends.
   static void DropCache() {
 #ifdef PROJECTKEY_FILE_READS
-    ScratchBuffer<Block>().swap(Blocks());
+    ScratchBuffer<BlockSet>().swap(Sets());
 #endif
   }
   // On Apple platforms (macOS and iOS) composers keep the pages they read when a composition ends, and the front
@@ -175,20 +180,29 @@ class FileReads {
  private:
 #ifdef PROJECTKEY_FILE_READS
 #if defined(__linux__) || defined(__APPLE__)
-  static constexpr int kBlockBits = 7;  // 512 KiB per thread, shared by all model files
+  static constexpr int kSetBits = 5;  // 512 KiB per thread, shared by all model files
 #else
-  static constexpr int kBlockBits = 9;  // 2 MiB per thread on Windows (512 blocks of 4 KiB)
+  static constexpr int kSetBits = 7;  // 2 MiB per thread on Windows
 #endif
-  static constexpr size_t kBlocks = size_t{1} << kBlockBits, kBlockSize = 4096;
+  // One composition returns to the same blocks over and over. With a single place for each, blocks that share it
+  // evict each other, and a composition reads the file 1.7 times as often.
+  static constexpr size_t kSets = size_t{1} << kSetBits, kWays = 4, kBlockSize = 4096;
   struct Block {
     uint64_t file = 0;
     int64_t offset = 0;
     size_t size = 0;
-    char bytes[kBlockSize];
+    size_t slot = 0;
   };
-  static ScratchBuffer<Block>& Blocks() {
-    thread_local ScratchBuffer<Block> blocks;
-    return blocks;
+  struct BlockSet {
+    BlockSet() {
+      for (size_t i = 0; i < kWays; i++) blocks[i].slot = i;
+    }
+    Block blocks[kWays];  // the last one used first
+    char bytes[kWays][kBlockSize];
+  };
+  static ScratchBuffer<BlockSet>& Sets() {
+    thread_local ScratchBuffer<BlockSet> sets;
+    return sets;
   }
   // Reads `size` bytes at `offset` into `buffer`: whether it got them all. Safe on several threads at once.
   bool read(char* buffer, size_t size, int64_t offset) const {

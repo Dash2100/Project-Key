@@ -93,10 +93,16 @@ int main(int argc, const char *argv[]) {
       NSString *sentPath = [resDir stringByAppendingPathComponent:@"sentence.bin"];
       bool hasSentences = [NSFileManager.defaultManager fileExistsAtPath:sentPath] &&
                           sentences->load(sentPath.fileSystemRepresentation);
+      auto bidirectional = std::make_shared<ProjectKey::SentenceModel>();
+      NSString *bidirPath = [resDir stringByAppendingPathComponent:@"bidir.bin"];
+      bool hasBidirectional = [NSFileManager.defaultManager fileExistsAtPath:bidirPath] &&
+                              bidirectional->load(bidirPath.fileSystemRepresentation) &&
+                              bidirectional->isBidirectional();
 
       ProjectKey::Composer composer(lm, hasBigram ? bigram : nullptr, nullptr, ProjectKey::Composer::kContextWeight,
                                     ProjectKey::Composer::kTrigramWeight, hasChars ? chars : nullptr);
       if (hasSentences) composer.setSentenceModel(sentences);
+      if (hasBidirectional) composer.setBidirectionalModel(bidirectional);
 
       // 1. Basic Zhuyin decoding.
       typeKeys(composer, "rup wu0 ");

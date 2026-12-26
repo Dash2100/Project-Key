@@ -109,6 +109,7 @@ python3 ../../tools/compile-lexicon.py "$APP/Contents/Resources/data.txt" "$APP/
 if [ -f "$TRAINED/bigram.bin" ]; then cp "$TRAINED/bigram.bin" "$APP/Contents/Resources/"; else echo "no $TRAINED/bigram.bin: building without context ranking"; fi
 if [ -f "$TRAINED/chars.bin" ]; then cp "$TRAINED/chars.bin" "$APP/Contents/Resources/"; fi
 if [ -f "$TRAINED/sentence.bin" ]; then cp "$TRAINED/sentence.bin" "$APP/Contents/Resources/"; fi  # optional: tools/lm-trainer
+if [ -f "$TRAINED/bidir.bin" ]; then cp "$TRAINED/bidir.bin" "$APP/Contents/Resources/"; fi  # optional: PKBM0001 bidirectional MLM
 # optional: 日's lexicon and its notices (tools/bigram-trainer/japanese.py)
 if [ -f "$TRAINED/japanese.txt" ]; then cp ../../core/data/japanese-context.bin ../../core/data/japanese-sentence.bin ../../core/data/JAPANESE-SENTENCE-NOTICE.txt ../../core/data/japanese-postal.txt ../../core/data/jmnedict.tsv ../../core/data/JMNEDICT-NOTICE.txt "$TRAINED"/japanese.txt "$TRAINED"/japanese-bigram.bin "$TRAINED"/japanese-readings.tsv "$TRAINED"/JAPANESE-NOTICE.txt "$APP/Contents/Resources/"; fi
 if [ -f "$TRAINED/models-version.txt" ]; then cp "$TRAINED/models-version.txt" "$APP/Contents/Resources/"; fi

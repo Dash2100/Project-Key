@@ -113,9 +113,16 @@ bool UseNewestModels(Environment& env, const std::string& bundled, const std::st
   env.chars = chars->load(Utf8(dir / "chars.bin")) ? chars : nullptr;
   // Optional, and not in model releases yet: the bundled one serves when the newest release lacks it.
   auto sentences = std::make_shared<SentenceModel>();
-  env.sentences = sentences->load(Utf8(dir / "sentence.bin")) || sentences->load(Utf8(Path(bundled) / "sentence.bin"))
+  env.sentences = (sentences->load(Utf8(dir / "sentence.bin")) || sentences->load(Utf8(Path(bundled) / "sentence.bin"))) &&
+                          !sentences->isBidirectional()
                       ? sentences
                       : nullptr;
+  auto bidirectional = std::make_shared<SentenceModel>();
+  env.bidirectional = (bidirectional->load(Utf8(dir / "bidir.bin")) ||
+                       bidirectional->load(Utf8(Path(bundled) / "bidir.bin"))) &&
+                              bidirectional->isBidirectional()
+                          ? bidirectional
+                          : nullptr;
   FileReads::DropCache();  // what the loads read; typing reads its own
   ++env.models;
   env.userPhrasesStamp.reset();  // the new lexicon has none yet
@@ -138,6 +145,7 @@ void ReleaseModelPages(const Environment& env) {
   if (env.bigram) env.bigram->releasePages();
   if (env.chars) env.chars->releasePages();
   if (env.sentences) env.sentences->releasePages();
+  if (env.bidirectional) env.bidirectional->releasePages();
   if (env.japanese) env.japanese->releasePages();
   if (env.japaneseBigram) env.japaneseBigram->releasePages();
   if (env.japaneseSentences) env.japaneseSentences->releasePages();
