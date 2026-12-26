@@ -406,7 +406,7 @@ struct WelcomeForm: View {
                 .padding(.leading, 6)
             }
             if !(isZhuyin && boBan) {
-              Text(ui("關閉「中英混打」可改為純中文組字與手動切換"))
+              Text(ui("習慣手動切換中英時，可關閉「中英混打」"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
             }

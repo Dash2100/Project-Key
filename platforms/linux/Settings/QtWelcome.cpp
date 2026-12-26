@@ -312,7 +312,7 @@ class WelcomeWindow {
     styleRow->addWidget(chkMixed);
     styleRow->addStretch();
     styleOuter->addLayout(styleRow);
-    styleHint = DimLabel("關閉「中英混打」可改為純中文組字與手動切換");
+    styleHint = DimLabel("習慣手動切換中英時，可關閉「中英混打」");
     QFont hintFont = styleHint->font();
     hintFont.setPointSizeF(hintFont.pointSizeF() * 0.88);
     styleHint->setFont(hintFont);
@@ -480,7 +480,7 @@ class WelcomeWindow {
       btnBoBan->setChecked(dir.boBan);
       chkDigit->setChecked(dir.digitPicks);
       bool mixedDisabled = isZh && dir.boBan;
-      styleHint->setText(QString::fromUtf8(Interface::Tr("關閉「中英混打」可改為純中文組字與手動切換")));
+      styleHint->setText(QString::fromUtf8(Interface::Tr("習慣手動切換中英時，可關閉「中英混打」")));
       styleHint->setVisible(!mixedDisabled);
       chkMixed->setEnabled(!mixedDisabled);
       chkMixed->setChecked(!mixedDisabled && dir.mixedInput);

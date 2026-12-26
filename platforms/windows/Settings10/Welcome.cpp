@@ -431,7 +431,7 @@ class WelcomeWindow : public XamlWindow {
       Find<CheckBox>(L"ChkDigit").IsChecked(digitPicks_);
       bool mixedDisabled = isZh && boBan_;
       auto styleSub = Find<TextBlock>(L"StyleSub");
-      styleSub.Text(Tr("關閉「中英混打」可改為純中文組字與手動切換"));
+      styleSub.Text(Tr("習慣手動切換中英時，可關閉「中英混打」"));
       styleSub.Visibility(mixedDisabled ? Visibility::Collapsed : Visibility::Visible);
       Find<CheckBox>(L"ChkMixed").IsEnabled(!mixedDisabled);
       Find<CheckBox>(L"ChkMixed").IsChecked(!mixedDisabled && mixedInput_);
