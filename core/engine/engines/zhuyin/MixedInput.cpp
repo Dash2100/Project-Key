@@ -65,6 +65,7 @@ bool IsValidDomainPrefix(std::string_view domain) {
 void ZhuyinComposer::setMixedConfig(ZhuyinMixedConfig config) {
   mixedConfig_ = std::move(config);
   englishCache_.clear();
+  englishPrefixCache_.clear();
 }
 
 void ZhuyinComposer::setLeadingCapital(char capital) {
@@ -103,6 +104,21 @@ bool ZhuyinComposer::cachedIsEnglish(const std::string& text) const {
   bool ok = mixedConfig_.isEnglish(text);
   if (englishCache_.size() >= kMaxEnglishCache) englishCache_.clear();
   return englishCache_.emplace(text, ok).first->second;
+}
+
+bool ZhuyinComposer::cachedIsEnglishPrefix(const std::string& prefix) const {
+  if (!mixedConfig_.isEnglishPrefix || prefix.empty()) return false;
+  auto it = englishPrefixCache_.find(prefix);
+  if (it != englishPrefixCache_.end()) return it->second;
+  bool ok = mixedConfig_.isEnglishPrefix(prefix);
+  if (englishPrefixCache_.size() >= kMaxEnglishCache) englishPrefixCache_.clear();
+  return englishPrefixCache_.emplace(prefix, ok).first->second;
+}
+
+bool ZhuyinComposer::hasEnglishPrefix(const std::string& prefix) const {
+  if (prefix.empty()) return false;
+  if (mixedConfig_.mixedWords && mixedConfig_.mixedWords->hasOfficialCasePrefix(prefix)) return true;
+  return cachedIsEnglishPrefix(prefix);
 }
 
 bool ZhuyinComposer::isZhuyinOnly(const std::string& keys) const {
@@ -1204,6 +1220,69 @@ void ZhuyinComposer::addWordEdge(KeyRun& run, size_t i, size_t j, const std::str
   run.edges.push_back(std::move(ee));
 }
 
+// Keeps an in-progress English word or brand from flashing Zhuyin while the user is still typing it
+// (e.g. git -> gith -> githu -> GitHub, app -> appl -> apple, chat -> chatg -> chatgp -> ChatGPT).
+void ZhuyinComposer::addEnglishPrefixEdge(KeyRun& run, size_t i, char cap) const {
+  if (run.ending || abbreviated_ || omitTones_ || !mixedConfig_.englishEnabled) return;
+  const std::string& rawKeys = run.rawKeys;
+  const size_t N = run.N;
+  const size_t len = N - i;
+  const size_t fullLen = len + (cap ? 1 : 0);
+  if (len == 0 || fullLen < 3 || fullLen > 32) return;
+  bool hasUpper = false;
+  for (size_t k = i; k < N; ++k) {
+    char c = rawKeys[k];
+    if (c >= 'A' && c <= 'Z') {
+      hasUpper = true;
+    } else if (c < 'a' || c > 'z') {
+      return;
+    }
+  }
+  std::string slice = rawKeys.substr(i, len);
+  if (englishOf(slice, cap)) return;
+  std::string full = LeadingLowercase(cap) + (hasUpper ? LowercaseAscii(slice) : slice);
+  if (!hasEnglishPrefix(full)) return;
+
+  double bestWordScore = kNegInf;
+  for (const Edge& e : run.edges) {
+    if (e.from != i || e.to >= N || e.kind != EdgeKind::kEnglish || e.offerOnly || e.mixed.fallback ||
+        e.score <= -2.0) {
+      continue;
+    }
+    if ((run.hasSingleZhuyin[e.to] && run.singleZhuyin[e.to].toned && !run.singleZhuyin[e.to].overwritten) ||
+        run.reorderedAt[e.to] >= 0) {
+      continue;
+    }
+    if (e.score > bestWordScore) bestWordScore = e.score;
+  }
+
+  double score = kNegInf;
+  if (bestWordScore > kNegInf) {
+    if (!cap && spellsCleanZhuyin(slice)) return;
+    // Sits above `bestWordScore + kOpenZhuyin (-0.05)` while staying below `bestWordScore + toned Zhuyin (+0.08+)`.
+    score = bestWordScore - 0.01;
+  } else if (fullLen == 3) {
+    if (run.hasSingleZhuyin[i] && run.singleZhuyin[i].toned && !run.singleZhuyin[i].overwritten) return;
+    if (!cap && (isSingleCorrectedOpen(slice) || spellsCleanZhuyin(slice))) return;
+    score = -8.0;
+  } else {
+    return;
+  }
+
+  Edge ee;
+  ee.from = i;
+  ee.to = N;
+  ee.kind = EdgeKind::kEnglish;
+  ee.score = score;
+  ee.mixed.rawKeys = slice;
+  ee.mixed.pureEnglish = true;
+  ee.mixed.hasLeadingCapital = (cap != 0);
+  ee.mixed.fallback = true;
+  ee.mixed.alternatives.push_back(cap ? std::string(1, cap) + slice : slice);
+  applyMixedAlternatives(ee.mixed, cap);
+  run.edges.push_back(std::move(ee));
+}
+
 // English edges (from state 0 -> state 1).
 void ZhuyinComposer::addEnglishEdges(KeyRun& run) const {
   if (!mixedConfig_.englishEnabled) return;
@@ -1267,6 +1346,7 @@ void ZhuyinComposer::addEnglishEdges(KeyRun& run) const {
       if (typed.find_first_of(".-") != std::string::npos) addPunctuatedEdge(run, i, j, typed, cap);
       else addWordEdge(run, i, j, typed, cap);
     }
+    addEnglishPrefixEdge(run, i, cap);
   }
 }
 

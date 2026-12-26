@@ -288,7 +288,10 @@ class WelcomeWindow {
 
   void addTypingStyle(QFormLayout* fineForm) {
     styleRowWidget = new QWidget;
-    auto* styleRow = new QHBoxLayout(styleRowWidget);
+    auto* styleOuter = new QVBoxLayout(styleRowWidget);
+    styleOuter->setContentsMargins(0, 0, 0, 0);
+    styleOuter->setSpacing(4);
+    auto* styleRow = new QHBoxLayout;
     styleRow->setContentsMargins(0, 0, 0, 0);
     styleRow->setSpacing(6);
     btnSentence = new QPushButton("整句選字");
@@ -308,6 +311,13 @@ class WelcomeWindow {
     styleRow->addSpacing(6);
     styleRow->addWidget(chkMixed);
     styleRow->addStretch();
+    styleOuter->addLayout(styleRow);
+    styleHint = DimLabel("關閉「中英混打」可改為純中文組字與手動切換");
+    QFont hintFont = styleHint->font();
+    hintFont.setPointSizeF(hintFont.pointSizeF() * 0.88);
+    styleHint->setFont(hintFont);
+    styleHint->setWordWrap(true);
+    styleOuter->addWidget(styleHint);
     styleLabel = new QLabel("注音手感：");
     fineForm->addRow(styleLabel, styleRowWidget);
   }
@@ -470,6 +480,8 @@ class WelcomeWindow {
       btnBoBan->setChecked(dir.boBan);
       chkDigit->setChecked(dir.digitPicks);
       bool mixedDisabled = isZh && dir.boBan;
+      styleHint->setText(QString::fromUtf8(Interface::Tr("關閉「中英混打」可改為純中文組字與手動切換")));
+      styleHint->setVisible(!mixedDisabled);
       chkMixed->setEnabled(!mixedDisabled);
       chkMixed->setChecked(!mixedDisabled && dir.mixedInput);
     }
@@ -630,7 +642,7 @@ class WelcomeWindow {
   QPushButton* presetBtns[4] = {};
   QPushButton *btnTrad, *btnSimp, *btnJa;
   QComboBox* jaMode;
-  QLabel *methodLabel, *styleLabel;
+  QLabel *methodLabel, *styleLabel, *styleHint;
   QWidget *methodRowWidget, *styleRowWidget;
   QComboBox *familyCombo, *layoutCombo;
   QPushButton *btnSentence, *btnBoBan;

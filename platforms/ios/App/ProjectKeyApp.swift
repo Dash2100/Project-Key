@@ -101,7 +101,7 @@ struct ContentView: View {
           }
           Toggle(isOn: $mixedInput) {
             Text("中英混打")
-            Text("中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub")
+            Text("中文模式直接輸入英文與混合詞（如 USB線、CP值、GitHub）；關閉後僅做中文組字並手動切換中英，仍可用 Tab 互轉")
           }
           Toggle("中英間加空格", isOn: $cjkSpacing)
         }

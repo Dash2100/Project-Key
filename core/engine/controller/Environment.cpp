@@ -100,6 +100,9 @@ bool UseNewestModels(Environment& env, const std::string& bundled, const std::st
     auto english = std::make_shared<EnglishWords>();
     if (english->load(Utf8(Path(bundled) / "english-words.txt"))) {
       env.isEnglish = [english](const std::string& text) { return english->contains(text); };
+      if (!env.isEnglishPrefix) {
+        env.isEnglishPrefix = [english](const std::string& prefix) { return english->hasPrefix(prefix); };
+      }
     }
   }
   env.japanesePath = Utf8(Path(bundled) / "japanese.txt");  // likewise, and read when 日 is first switched to

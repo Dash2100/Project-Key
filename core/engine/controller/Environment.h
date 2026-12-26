@@ -105,6 +105,8 @@ struct Environment {
   Settings* settings = nullptr;
   // Whether text (letters and spaces) is English words; UseNewestModels makes it the bundled english-words.txt's.
   std::function<bool(const std::string&)> isEnglish;
+  // Whether any English word starts with prefix (used to keep an in-progress English word from flashing Zhuyin).
+  std::function<bool(const std::string&)> isEnglishPrefix;
   // Grid columns a candidate takes, 1 to kMaxGridColumns.
   std::function<int(const std::string&)> columnsSpannedBy;
   DictationState dictation;

@@ -144,7 +144,10 @@ constexpr wchar_t kWelcomeMarkup[] = LR"(
         <ComboBox x:Name="LayoutCombo" />
       </StackPanel>
 
-      <TextBlock x:Name="StyleLabel" Grid.Row="1" VerticalAlignment="Center" />
+      <StackPanel x:Name="StyleHeading" Grid.Row="1" VerticalAlignment="Center">
+        <TextBlock x:Name="StyleLabel" />
+        <TextBlock x:Name="StyleSub" Style="{StaticResource Caption}" TextWrapping="Wrap" />
+      </StackPanel>
       <StackPanel x:Name="StyleControls" Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
         <ToggleButton x:Name="BtnSentence" />
         <ToggleButton x:Name="BtnBoBan" />
@@ -409,7 +412,7 @@ class WelcomeWindow : public XamlWindow {
     auto chVis = hasCh ? Visibility::Visible : Visibility::Collapsed;
     Find<TextBlock>(L"MethodLabel").Visibility(chVis);
     Find<StackPanel>(L"MethodControls").Visibility(chVis);
-    Find<TextBlock>(L"StyleLabel").Visibility(chVis);
+    Find<StackPanel>(L"StyleHeading").Visibility(chVis);
     Find<StackPanel>(L"StyleControls").Visibility(chVis);
     if (hasCh) {
       int fam = FamilyIndex();
@@ -427,6 +430,9 @@ class WelcomeWindow : public XamlWindow {
       Find<ToggleButton>(L"BtnBoBan").IsChecked(boBan_);
       Find<CheckBox>(L"ChkDigit").IsChecked(digitPicks_);
       bool mixedDisabled = isZh && boBan_;
+      auto styleSub = Find<TextBlock>(L"StyleSub");
+      styleSub.Text(Tr("關閉「中英混打」可改為純中文組字與手動切換"));
+      styleSub.Visibility(mixedDisabled ? Visibility::Collapsed : Visibility::Visible);
       Find<CheckBox>(L"ChkMixed").IsEnabled(!mixedDisabled);
       Find<CheckBox>(L"ChkMixed").IsChecked(!mixedDisabled && mixedInput_);
     }
