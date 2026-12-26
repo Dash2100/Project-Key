@@ -577,7 +577,14 @@ int main() {
                       : [controller handleEvent:Key(@"\t", kVK_Tab) client:discord]);
         [discord endKey];
         assert([discord.marked isEqualToString:@"你好"]);  // else Chromium lets Tab move the focus
-        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+        // The keys are replaced in a block on the main queue; a busy machine delivers it later than a fixed wait.
+        for (NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:5];
+             ![discord.committed isEqualToString:before] && limit.timeIntervalSinceNow > 0;) {
+          [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+        }
+        if (![discord.committed isEqualToString:before] || ![discord.marked isEqualToString:@"你好"]) {
+          NSLog(@"Discord, tapped %d: committed \"%@\", marked \"%@\"", tapped, discord.committed, discord.marked);
+        }
         assert([discord.committed isEqualToString:before] && [discord.marked isEqualToString:@"你好"]);
         assert([controller handleEvent:Key(@"\r", kVK_Return) client:discord]);
         assert([discord.committed isEqualToString:[before stringByAppendingString:@"你好"]] && discord.marked.length == 0);
