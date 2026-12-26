@@ -1502,7 +1502,7 @@ inline const std::vector<Group>& Groups() {
            Row::Heading("中文共用", Row::Section::Shared),
            {Row::kToggle, "Abbreviated", "簡拼", "ㄨㄇ 成「我們」"},
            {Row::kToggle, "FuzzySounds", "近似音", "ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出"},
-           {Row::kToggle, "MixedInput", "中英混打", "中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub"},
+           {Row::kToggle, "MixedInput", "中英混打", "中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub。關閉後不自動辨識英文"},
            {Row::kToggle, "CjkSpacing", "中英間加空格"},
        }, "語言"},
       {"英文", "Ａ",

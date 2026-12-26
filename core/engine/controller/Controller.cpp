@@ -222,7 +222,8 @@ std::unique_ptr<IComposer> Controller::makeMandarin() const {
                                                    spec_.omitTones, spec_.fuzzy, KeyboardLayout(spec_.keyboardLayout));
     if (!spec_.boBan && spec_.mixedInput) {
       zhuyin->setMixedConfig(ZhuyinMixedConfig{env_.mixedWords, env_.isEnglish,
-                                               spec_.zhuyinToEnglish, spec_.englishPhraseFirst});
+                                               spec_.zhuyinToEnglish, spec_.englishPhraseFirst,
+                                               env_.isEnglishPrefix});
     }
     composer = std::move(zhuyin);
   }

@@ -8765,6 +8765,7 @@ int main(int argc, char** argv) {
     local.lm = env.lm;
     local.mixedWords = mw;
     local.isEnglish = [ew](const std::string& text) { return ew->contains(text); };
+    local.isEnglishPrefix = [ew](const std::string& prefix) { return ew->hasPrefix(prefix); };
     FakeClient host;
     Controller ctrl(local, host);
 
@@ -8958,6 +8959,67 @@ int main(int argc, char** argv) {
     ctrl.setFieldKind(Controller::FieldKind::kNormal);
     local.fullWidth = false;
     assert(!ctrl.englishMode() && !local.englishMode);
+
+    // 4. Live English prefix continuation avoids Zhuyin flicker (git -> gith -> githu -> GitHub).
+    assert(ew->hasPrefix("appl") && ew->hasPrefix("APPL") && ew->hasPrefix("typesc"));
+    assert(!ew->hasPrefix("") && !ew->hasPrefix("app le") && !ew->hasPrefix("zzzzqq"));
+    assert(mw->hasOfficialCasePrefix("gith") && mw->hasOfficialCasePrefix("chatgp") &&
+           mw->hasOfficialCasePrefix("typesc") && !mw->hasOfficialCasePrefix("zzzzqq"));
+
+    auto checkTrace = [&](const std::string& keys, const std::vector<std::pair<size_t, std::string>>& checks) {
+      ctrl.reset();
+      host.committed.clear();
+      host.marked.clear();
+      for (size_t idx = 0; idx < keys.size(); ++idx) {
+        char c = keys[idx];
+        KeyEvent ev = c == ' ' ? Special(ProjectKey::Key::kSpace)
+                      : std::isupper(static_cast<unsigned char>(c)) ? Shifted(std::string(1, c))
+                                                                     : Press(std::string(1, c));
+        if (!ctrl.handleKey(ev)) host.committed += c;
+        for (const auto& [stepLen, expected] : checks) {
+          if (idx + 1 == stepLen) {
+            std::string shown = host.committed + host.marked;
+            if (shown != expected) {
+              std::fprintf(stderr, "Prefix trace mismatch: keys='%s' at %zu got='%s' expected='%s'\n",
+                           keys.c_str(), stepLen, shown.c_str(), expected.c_str());
+            }
+            assert(shown == expected);
+          }
+        }
+      }
+    };
+    checkTrace("github", {{3, "git"}, {4, "gith"}, {5, "githu"}, {6, "GitHub"}});
+    checkTrace("apple", {{3, "app"}, {4, "appl"}, {5, "apple"}});
+    checkTrace("chatgpt", {{4, "chat"}, {5, "chatg"}, {6, "chatgp"}, {7, "ChatGPT"}});
+    checkTrace("hello", {{2, "he"}, {3, "hel"}, {4, "hell"}, {5, "hello"}});
+    checkTrace("typescript", {{4, "type"}, {5, "types"}, {6, "typesc"}, {10, "TypeScript"}});
+    checkTrace("chrome", {{3, "chr"}, {6, "chrome"}});
+    checkTrace("swift", {{3, "swi"}, {5, "Swift"}});
+    checkTrace("react", {{3, "rea"}, {5, "React"}});
+    checkTrace("GitHub", {{3, "Git"}, {4, "GitH"}, {5, "GitHu"}, {6, "GitHub"}});
+    checkTrace("Claude", {{3, "Cla"}, {6, "Claude"}});
+    checkTrace("ji3m/4github", {{9, "我用git"}, {10, "我用gith"}, {11, "我用githu"}, {12, "我用GitHub"}});
+
+    // Clean untoned Zhuyin and single-corrected open Zhuyin must not be hijacked as English prefixes.
+    checkTrace("rup", {{3, "ㄐㄧㄣ"}});
+    checkTrace("sul", {{3, "ㄋㄧㄠ"}});
+    checkTrace("wru", {{3, "ㄐㄧ"}});
+
+    // Chinese continuing after a live English prefix still resolves on tone / next Zhuyin key.
+    assert(typeAndCommit("appl4") == "app奧");
+    assert(typeAndCommit("appl ") == "app凹");
+    assert(typeAndCommit("gith4") == "git次");
+    assert(typeAndCommit("githj/6") == "git從");
+    assert(typeAndCommit("appt/6g4") == "App程式");
+
+    // Backspace from a live prefix returns cleanly to the recognized word.
+    ctrl.reset();
+    host.committed.clear();
+    typeRaw("gith");
+    assert(host.marked == "gith");
+    assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)) && host.marked == "git");
+    ctrl.reset();
+    host.committed.clear();
 
     // Entering a password field cancels active hands-free / transcribing dictation and discards late results.
     {
