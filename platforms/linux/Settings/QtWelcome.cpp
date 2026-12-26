@@ -480,7 +480,10 @@ class WelcomeWindow {
       btnBoBan->setChecked(dir.boBan);
       chkDigit->setChecked(dir.digitPicks);
       bool mixedDisabled = isZh && dir.boBan;
-      styleHint->setText(QString::fromUtf8(Interface::Tr("習慣手動切換中英時，可關閉「中英混打」")));
+      const char* hintSrc = "習慣手動切換中英時，可關閉「中英混打」";
+      styleHint->setProperty("sourceText", QString::fromUtf8(hintSrc));
+      styleHint->setProperty("translated", true);
+      styleHint->setText(QString::fromUtf8(Interface::Tr(hintSrc)));
       styleHint->setVisible(!mixedDisabled);
       chkMixed->setEnabled(!mixedDisabled);
       chkMixed->setChecked(!mixedDisabled && dir.mixedInput);

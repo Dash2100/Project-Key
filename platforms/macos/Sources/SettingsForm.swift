@@ -588,7 +588,7 @@ struct SettingsForm: View {
     add(.inputs, "雙拼顯示按鍵", "拼音與雙拼\t組字區顯示按下的雙拼鍵，不展開為漢語拼音")
     add(.inputs, "簡拼", "中文共用\tㄨㄇ 成「我們」")
     add(.inputs, "近似音", "中文共用\tㄓ/ㄗ、ㄣ/ㄥ 等的字也列出")
-    add(.inputs, "中英混打", "中文共用\t中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub。關閉後需手動切換中英，仍可按 Tab 互轉")
+    add(.inputs, "中英混打", "中文共用\t中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub。關閉後需手動切換中英")
     add(.inputs, "中英間加空格", "中文共用")
     add(.english, "啟用", "英文\t關閉後，切換語言時會略過英文")
     add(.english, "⇪ 切換英文", "英文\t切換英文與上次使用的語言。關閉 ⇧ 切換時可輪流切換所有語言", englishMode)
@@ -1130,7 +1130,7 @@ struct SettingsForm: View {
       .disabled(!chinese)
       Toggle(isOn: $mixedInput) {
         SettingTitle("中英混打", color: sentenceLabel)
-        Text(ui("中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub。關閉後需手動切換中英，仍可按 Tab 互轉"))
+        Text(ui("中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub。關閉後需手動切換中英"))
       }
       .disabled(!chineseSentence)
       Toggle(isOn: $cjkSpacing) { SettingTitle("中英間加空格") }
@@ -3456,7 +3456,7 @@ private let interfaceMessages: [String: [String]] = [
   "組字區顯示按下的雙拼鍵，不展開為漢語拼音": ["组字区显示按下的双拼键，不展开为汉语拼音", "Show typed keys instead of expanded Pinyin", "ピンインに展開せず、押したキーを表示します"],
   "ㄨㄇ 成「我們」": ["ㄨㄇ 成“我们”", "Type ㄨㄇ for 我們", "ㄨㄇ で「我們」を入力"],
   "ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出": ["ㄓ/ㄗ、ㄣ/ㄥ 等的字也显示", "Include similar sounds such as ㄓ/ㄗ and ㄣ/ㄥ", "ㄓ/ㄗ、ㄣ/ㄥ などの類似音も表示します"],
-  "中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub。關閉後需手動切換中英，仍可按 Tab 互轉": ["中文模式直接输入英语与中英混合词，如 USB线、CP值、GitHub。关闭后需手动切换中英，仍可按 Tab 互转", "Type English and mixed terms such as USB線, CP值 and GitHub in Chinese mode. When off, switch languages manually; Tab still converts typed text.", "中国語モードで英語や USB線、CP值、GitHub などを入力できます。オフの場合は手動で切り替えます（Tab での変換は使えます）"],
+  "中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub。關閉後需手動切換中英": ["中文模式直接输入英语与中英混合词，如 USB线、CP值、GitHub。关闭后需手动切换中英", "Type English and mixed terms such as USB線, CP值 and GitHub in Chinese mode. When off, switch languages manually.", "中国語モードで英語や USB線、CP值、GitHub などを入力できます。オフの場合は手動で切り替えます"],
   "習慣手動切換中英時，可關閉「中英混打」": ["习惯手动切换中英时，可关闭“中英混打”", "If you prefer to switch languages manually, turn off Mixed Chinese and English.", "中国語と英語を手動で切り替える場合は、「中国語と英語の混在入力」をオフにします"],
   "送出後重選注音詞（Shift+Backspace）": ["提交后重选注音词（Shift+Backspace）", "Reselect a committed Zhuyin word (Shift+Backspace)", "確定した注音の単語を再選択（Shift+Backspace）"],
   "中英間加空格": ["中英间加空格", "Space between Chinese and English", "中英文の間にスペース"],

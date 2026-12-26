@@ -165,7 +165,7 @@ public sealed partial class MainWindow {
     FuzzySounds.OffContent = tr("關閉");
     FuzzySounds.OnContent = tr("開啟");
     MixedInputCard.Header = tr("中英混打");
-    MixedInputCard.Description = tr("中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub。關閉後需手動切換中英，仍可按 Tab 互轉");
+    MixedInputCard.Description = tr("中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub。關閉後需手動切換中英");
     MixedInput.OffContent = tr("關閉");
     MixedInput.OnContent = tr("開啟");
     ZhuyinReconversionCard.Header = tr("送出後重選注音詞（Shift+Backspace）");

@@ -144,15 +144,15 @@ constexpr wchar_t kWelcomeMarkup[] = LR"(
         <ComboBox x:Name="LayoutCombo" />
       </StackPanel>
 
-      <StackPanel x:Name="StyleHeading" Grid.Row="1" VerticalAlignment="Center">
-        <TextBlock x:Name="StyleLabel" />
-        <TextBlock x:Name="StyleSub" Style="{StaticResource Caption}" TextWrapping="Wrap" />
-      </StackPanel>
-      <StackPanel x:Name="StyleControls" Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
-        <ToggleButton x:Name="BtnSentence" />
-        <ToggleButton x:Name="BtnBoBan" />
-        <CheckBox x:Name="ChkDigit" MinWidth="0" Visibility="Collapsed" />
-        <CheckBox x:Name="ChkMixed" MinWidth="0" />
+      <TextBlock x:Name="StyleLabel" Grid.Row="1" VerticalAlignment="Center" />
+      <StackPanel x:Name="StyleControls" Grid.Row="1" Grid.Column="1" Spacing="4">
+        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+          <ToggleButton x:Name="BtnSentence" />
+          <ToggleButton x:Name="BtnBoBan" />
+          <CheckBox x:Name="ChkDigit" MinWidth="0" Visibility="Collapsed" />
+          <CheckBox x:Name="ChkMixed" MinWidth="0" />
+        </StackPanel>
+        <TextBlock x:Name="StyleSub" Style="{StaticResource Caption}" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" />
       </StackPanel>
 
       <TextBlock x:Name="SwitchOptLabel" Grid.Row="2" VerticalAlignment="Center" />
@@ -412,7 +412,7 @@ class WelcomeWindow : public XamlWindow {
     auto chVis = hasCh ? Visibility::Visible : Visibility::Collapsed;
     Find<TextBlock>(L"MethodLabel").Visibility(chVis);
     Find<StackPanel>(L"MethodControls").Visibility(chVis);
-    Find<StackPanel>(L"StyleHeading").Visibility(chVis);
+    Find<TextBlock>(L"StyleLabel").Visibility(chVis);
     Find<StackPanel>(L"StyleControls").Visibility(chVis);
     if (hasCh) {
       int fam = FamilyIndex();
