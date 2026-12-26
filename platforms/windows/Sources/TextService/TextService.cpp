@@ -1471,7 +1471,6 @@ void TextService::apply(ITfContext* context, const Protocol::Reply& reply, bool 
 }
 
 void TextService::placeReply(const Protocol::Reply& reply, ITfContext* context, const RECT* anchor, HWND window) {
-  appearance_ = reply.appearance;
   const Protocol::Operation* panel = nullptr;
   bool hasWindows = false;
   for (const Protocol::Operation& o : reply.operations) {
@@ -1499,10 +1498,6 @@ void TextService::place(const RECT* anchor, HWND window, bool appDraws) {
   // The field's own window, which the server checks is this process's: in WebView2 and UWP apps
   // its root belongs to another process.
   message.place.window = reinterpret_cast<uintptr_t>(window ? window : owner);
-  DWORD ownerProcess = 0;
-  if (immersive_ && !secure_ && window && GetWindowThreadProcessId(owner, &ownerProcess) && ownerProcess == GetCurrentProcessId()) {
-    mirror_.follow(owner, engine_.serverProcess(), !HasSystemBackdrops() && MaterialOf(appearance_) != 0);
-  }
   message.place.appDraws = appDraws;
   message.place.clicks = reinterpret_cast<uintptr_t>(clickWindow_);
   message.place.scrolls = true;
@@ -1519,7 +1514,11 @@ void TextService::place(const RECT* anchor, HWND window, bool appDraws) {
     message.place.right = corners[1].x;
     message.place.bottom = corners[1].y;
   }
-  engine_.send(message);
+  std::optional<Protocol::Reply> reply = engine_.send(message);
+  DWORD ownerProcess = 0;
+  if (reply && immersive_ && !secure_ && window && GetWindowThreadProcessId(owner, &ownerProcess) && ownerProcess == GetCurrentProcessId()) {
+    mirror_.follow(owner, engine_.serverProcess(), !HasSystemBackdrops() && MaterialOf(reply->appearance) != 0);
+  }
 }
 
 void TextService::hideWindows() {

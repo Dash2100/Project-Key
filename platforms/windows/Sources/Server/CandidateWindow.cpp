@@ -187,6 +187,7 @@ void ApplyAppearance(HWND hwnd, int material, bool light, DWM_WINDOW_CORNER_PREF
     DWM_SYSTEMBACKDROP_TYPE backdrop = kBackdrops[material];
     DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &backdrop, sizeof(backdrop));
   } else {
+    // All but clear: the window paints its own tint (Fill) over the blur.
     SetWindowAccent(hwnd, material != 0 ? 4 : 0, 0x01000000);
   }
   MARGINS margins = material ? MARGINS{-1, -1, -1, -1} : MARGINS{0, 0, 0, 0};
