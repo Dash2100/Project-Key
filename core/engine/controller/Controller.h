@@ -50,7 +50,7 @@ class Controller {
   void setCapsLock(bool on) { env_.capsLock = on; }
   void handleCapsLock(std::optional<bool> on = std::nullopt);
   // The system opened or closed the input method (Ctrl+Space on Windows, or the app): closed is 英, open is 中 or
-  // 日 as last typed in. Nothing changes when the mode is already that, or 英 is off.
+  // 日 as last typed in. Nothing changes when the mode is already that, or 英 is off. In a game, open starts its chat, closed ends it.
   void setOpen(bool open);
   // Another modifier (Control, Alt, Windows) pressed; it ends a lone Shift.
   void handleOtherModifier();
@@ -113,6 +113,12 @@ class Controller {
   // Dynamically enables or pauses personal learning/ranking (e.g. Secure Input or password manager).
   void setPersonalEnabled(bool enabled);
   bool personalEnabled() const { return personal_; }
+  // Semantic hint of the focused text field (common/Client.h).
+  using FieldKind = ProjectKey::FieldKind;
+  void setFieldKind(FieldKind kind);
+  FieldKind fieldKind() const { return fieldKind_; }
+  // True while the focused field itself forces temporary half-width direct ASCII (password, or Latin before manual toggle).
+  bool fieldDirect() const { return fieldKind_ == FieldKind::kPassword || fieldLatin_; }
   // App-aware decoding profile (chat apps vs formal writing).
   void setProfile(Composer::Profile profile);
   Composer::Profile profile() const { return profile_; }
@@ -172,15 +178,17 @@ class Controller {
   bool isTypingSyllable() const { return composer_->hasPendingReading(); }
   // The syllable being typed, its Zhuyin without a tone; empty when none is.
   std::string typingReading() const { return composer_->pendingReading() + composer_->shownReading(); }
-  bool englishMode() const { return EnglishModeActive(env_); }
+  bool englishMode() const { return fieldKind_ == FieldKind::kPassword || fieldLatin_ || EnglishModeActive(env_); }
   // The candidate window's last content, if shown; for tests.
   const std::optional<PanelContent>& panel() const { return panel_; }
   // While choosing, every candidate, and picking one by its index there: for a
   // touch screen grid that shows them all, past the rows the panel holds.
   const std::vector<std::string>& candidates() const { return candidates_; }
   void choose(int index);
-  // A touch screen's pick: the candidate at that index, then the whole composition committed.
+  // A touch screen's pick: commits the picked prefix (or the full composition when it covers all syllables).
   void chooseAndCommit(int index);
+  // Context-based next-word predictions following `textBefore` (for touch prediction bar).
+  std::vector<std::string> nextWordPredictions(const std::string& textBefore, size_t maxCount = 16) const;
   // A click on the candidate window: the candidate at PanelContent::rows[row][index], picked
   // as the keypad's digits pick from the row shown while typing, or the chevron.
   void clickCandidate(int row, int index);
@@ -205,7 +213,7 @@ class Controller {
   bool typeEnglish(const KeyEvent& event, bool capsLetter);
   // Follows the English after an automatic space, and takes the space out once the key makes it an address (true).
   bool takeBackSpace(const KeyEvent& event);
-  void trackEnglish(const KeyEvent& event);
+  char trackEnglish(const KeyEvent& event);
   // What Tab makes of the end of the English run (englishRunOffer): its keys and the spaces after them,
   // as a composition in `mode` that shows `text`.
   struct RunOffer {
@@ -215,7 +223,7 @@ class Controller {
     std::string text;
   };
   std::optional<RunOffer> englishRunOffer();
-  void showEnglishHint();
+  void showEnglishHint(char deleted);
   void trackZhuyin(const KeyEvent& event);
   // The words typed before the English, and the English, for each reading of the keys.
   std::vector<std::pair<std::string, std::string>> englishTyped();
@@ -254,12 +262,21 @@ class Controller {
   // The composer spells syllables in a romanization: Space commits, Return sends the letters.
   bool boBan() const { return !japanese_ && !romanized() && env_.settings->flag(Setting::kBoBan); }
   bool romanized() const { return !japanese_ && RomanizationOf(spec_.keyboardLayout) != Romanization::kNone; }
+  // In romanized mode, a lone pending multi-candidate punctuation mark awaiting optional Down selection.
+  bool hasPendingRomanPunctuation() const {
+    if (!romanized() || composer_->isEmpty() || composer_->segments().size() != 1) return false;
+    const std::string& r = composer_->segments().front().reading;
+    return (r.starts_with("_punctuation_") && !r.starts_with("_punctuation_list")) ||
+           r.starts_with("_ctrl_punctuation_");
+  }
   // Reads 日's lexicon the first time, and with `pairs` its word pairs; false without the lexicon.
   bool loadJapanese(bool pairs);
   // Switches to `mode`; 日 reads its lexicon the first time, and is 中 without it.
   void setMode(InputMode mode);
   // 中 or 日, whichever was typed in last: where a switch between 英 and the other mode goes back to.
   InputMode modeBeforeEnglish() const;
+  // Leaves temporary direct-ASCII mode on a kLatin field and switches to the non-English mode.
+  void exitFieldLatin();
   // F6 to F10 while 日 composes: the composition shows as convertKanaForm's text until Return sends it,
   // Escape goes back to the words, or any other key acts on them again.
   bool handleKanaForm(const KeyEvent& event);
@@ -335,9 +352,9 @@ class Controller {
   // The rest are of a printable ASCII `key`, which punctuation may take as another one's.
   bool typeIntoComposition(const KeyEvent& event, char& key, bool empty);
   void beginComposition();     // tells the composer what is before it
-  void typeReading(char key);  // a key of a syllable
+  void typeReading(char key, char altKey = 0, float altPenalty = 0.0f);  // a key of a syllable
   void typeRoman(char key);    // a letter of a romanization's run (roman_)
-  bool typePunctuation(char& key, bool control, bool empty);
+  bool typePunctuation(char& key, bool control, bool empty, bool hadEmptyComposition);
   bool startsNumber(const KeyEvent& event, char key) const;
   // The key as the character it is, after the composition is sent; with 中英間加空格, a letter or digit after
   // the Han sent just before it is spaced from it.
@@ -453,6 +470,9 @@ class Controller {
   void insertText(const std::string& text);
   Environment& env_;
   bool personal_;
+  FieldKind fieldKind_ = FieldKind::kNormal;
+  bool fieldLatin_ = false;  // temporary direct-ASCII state for a kLatin field, without mutating env_.englishMode
+  bool fieldRestoreEnglish_ = false;  // env_.englishMode was true before manual toggle inside kLatin; restored on leave
   Composer::Profile profile_ = Composer::Profile::kDefault;
   bool deferRerank_ = false;
   std::string app_;
@@ -479,6 +499,14 @@ class Controller {
   size_t activeEnd_ = SIZE_MAX;  // where it ends, when only its part before the cursor is chosen
   std::vector<std::string> candidates_;
   int readingIndex_ = -1;  // where the syllables' Zhuyin sits in candidates_; -1 for none
+  // Touch progressive mode (candidatesAlwaysOpen): candidate 0 is the full decoded sentence
+  // when multiple segments exist, and an optional multi-segment prefix shortcut sits right after it.
+  size_t progressiveFullSpan_ = 0;
+  int progressivePrefixIndex_ = -1;
+  size_t progressivePrefixSpan_ = 0;
+  bool progressiveTouch() const { return env_.candidatesAlwaysOpen && !japanese_ && !boBan() && !roman_.preferred; }
+  bool buildProgressiveCandidates(std::vector<std::string>& out, int* readingIndex);
+  void commitProgressivePrefix(size_t count, const std::string& text, const std::string& learnChunk);
   int selection_ = 0;
   // Candidates packed into grid rows of columns() columns: where each row
   // starts, and the column each candidate starts at.

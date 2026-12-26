@@ -16,6 +16,8 @@ int Settings::DefaultValue(Setting setting) {
       return 3;  // 自動, as macOS registers it
 #endif
     case Setting::kCapsLockToggle:
+    case Setting::kFullWidthToggle:
+    case Setting::kShowWidthFill:
     case Setting::kAbbreviated:
     case Setting::kBoBan:
     case Setting::kOmitTones:
@@ -56,6 +58,10 @@ int Settings::DefaultValue(Setting setting) {
     case Setting::kBackslashKey:
     case Setting::kCjkSpacing:
     case Setting::kZhuyinReconversion:
+    case Setting::kGameMode:
+    case Setting::kOcr:
+    case Setting::kOcrAction:
+    case Setting::kOcrEngine:
       return 0;
     case Setting::kControlPunctuation:
 #ifdef __APPLE__
@@ -136,6 +142,11 @@ const char* Settings::Name(Setting setting) {
     case Setting::kSpeechEnglish: return "SpeechEnglish";
     case Setting::kSpeechJapanese: return "SpeechJapanese";
     case Setting::kGameMode: return "GameMode";
+    case Setting::kOcr: return "Ocr";
+    case Setting::kOcrAction: return "OcrAction";
+    case Setting::kOcrKeepLineBreaks: return "OcrKeepLineBreaks";
+    case Setting::kOcrQrCode: return "OcrQrCode";
+    case Setting::kOcrEngine: return "OcrEngine";
     case Setting::kSpaceAction: return "SpaceAction";
     case Setting::kReturnAction: return "ReturnAction";
     case Setting::kEmojiList: return "EmojiList";

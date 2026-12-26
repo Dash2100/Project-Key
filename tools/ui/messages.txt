@@ -179,7 +179,7 @@ Space 選字　　Enter 送出　　單按 Shift 切換語言|Space: choose    E
 單按回到上次使用的語言，連按可輪流切換已啟用的語言|Tap to return to the previous language. Tap repeatedly to cycle through enabled languages.|一度押すと前の言語に戻り、連打すると有効な言語を順に切り替えます
 繁體中文與簡體中文都啟用時可用|Requires both Traditional and Simplified Chinese.|繁体字と簡体字の両方を有効にしてください
 全形時英數與符號打成全形|Use full-width letters, numbers and symbols.|英数字と記号を全角で入力します
-中文模式下搭配標點鍵輸入全形標點；選 Ctrl 時，Shift+標點鍵輸入半形|Hold this key for full-width punctuation. With Ctrl selected, Shift produces half-width punctuation.|このキーで全角の句読点を入力します。Ctrl 選択時は Shift で半角になります
+中文模式下搭配標點鍵輸入全形標點；選 Ctrl 時，注音的 Shift+標點鍵輸入半形|Hold this key for full-width punctuation. With Ctrl selected, Shift produces half-width punctuation in Zhuyin.|このキーで全角の句読点を入力します。Ctrl 選択時は注音の Shift で半角になります
 標點寬度|Punctuation width|句読点の幅
 中文模式的標點打成全形或半形；選「自訂」可逐個指定|Full-width or half-width marks in Chinese mode. Choose Custom to set each mark.|中国語モードの句読点を全角か半角で入力します。「カスタム」では記号ごとに選べます
 自訂標點寬度|Custom punctuation width|句読点の幅のカスタマイズ
@@ -191,8 +191,8 @@ Space 選字　　Enter 送出　　單按 Shift 切換語言|Space: choose    E
 %s：全形|%s: full width|%s：全角
 %s：半形|%s: half width|%s：半角
 引號、書名號、頓號和刪節號沒有半形，一律是全形。|Quotation marks, title marks, enumeration commas and ellipses have no half-width form and stay full width.|かぎ括弧、二重山括弧、読点（、）、三点リーダーは半角がないため、常に全角です。
-標點組合鍵是 Ctrl，所以 Shift+標點鍵仍直接打出半形的 < > ? : ! "。|The punctuation modifier is Ctrl, so Shift still types < > ? : ! " in half width.|句読点の修飾キーが Ctrl のため、Shift では < > ? : ! " を半角のまま入力します。
-標點組合鍵是 ⌃，所以 ⇧ 加標點鍵仍直接打出半形的 < > ? : ! "。|The punctuation modifier is ⌃, so ⇧ still types < > ? : ! " in half width.|句読点の修飾キーが ⌃ のため、⇧ では < > ? : ! " を半角のまま入力します。
+標點組合鍵是 Ctrl，注音模式下 Shift+標點鍵仍直接打出半形的 < > ? : ! "。|The punctuation modifier is Ctrl, so in Zhuyin mode Shift still types < > ? : ! " in half width.|句読点の修飾キーが Ctrl のため、注音モードでは Shift で < > ? : ! " を半角のまま入力します。
+標點組合鍵是 ⌃，注音模式下 ⇧ 加標點鍵仍直接打出半形的 < > ? : ! "。|The punctuation modifier is ⌃, so in Zhuyin mode ⇧ still types < > ? : ! " in half width.|句読点の修飾キーが ⌃ のため、注音モードでは ⇧ で < > ? : ! " を半角のまま入力します。
 逗號|Comma|コンマ
 句號|Period|句点
 分號|Semicolon|セミコロン
@@ -487,7 +487,7 @@ Homebrew 從原始碼建置，約需幾分鐘…|Homebrew is building from sourc
 無法儲存：Fcitx5 沒有回應，設定沒有改變。|Couldn’t save. Fcitx5 didn’t respond. Settings are unchanged.|Fcitx5 が応答しないため、設定を保存できませんでした。
 清除所有打字統計？此操作無法復原。|Clear all typing statistics? This can’t be undone.|入力統計をすべて消去しますか？この操作は取り消せません。
 ⇧ Space 切換全形|Toggle character width with ⇧ Space|⇧ Space で全角・半角を切り替え
-中文模式下搭配標點鍵輸入全形標點；選 ⌃ 時，⇧ 加標點鍵輸入半形|Hold this key for full-width punctuation. With ⌃ selected, ⇧ produces half-width punctuation.|このキーで全角の句読点を入力します。⌃ 選択時は ⇧ で半角になります。
+中文模式下搭配標點鍵輸入全形標點；選 ⌃ 時，注音的 ⇧ 加標點鍵輸入半形|Hold this key for full-width punctuation. With ⌃ selected, ⇧ produces half-width punctuation in Zhuyin.|このキーで全角の句読点を入力します。⌃ 選択時は注音の ⇧ で半角になります
 macOS 27.3 不支援直接拖進清單；請先在系統設定按「+」，再把右側圖示拖進選檔視窗，或按 ⌘⇧G 貼上路徑|On macOS 27.3, click + in System Settings, then drag the icon into the file dialog or press ⌘⇧G and paste the path.|macOS 27.3 ではシステム設定で「+」をクリックし、右のアイコンをファイル選択画面にドラッグするか、⌘⇧G でパスを貼り付けてください。
 若清單中找不到 Project Key，可直接將右側圖示拖進系統設定清單，或在 Finder 顯示|If Project Key is missing, drag the icon into the list in System Settings or reveal it in Finder.|Project Key が見つからない場合は、右のアイコンをシステム設定のリストにドラッグするか、Finder に表示してください。
 繁體中文輸入方式|Traditional Chinese input method|繁体字中国語の入力方式
@@ -606,3 +606,38 @@ Project Key 與所用軟體、詞庫、模型的授權條文|Licenses for Projec
 無法讀取授權內容|Unable to read the licenses|ライセンスを読み込めません
 檔案可能已損壞，請重新安裝 Project Key|The file may be damaged. Reinstall Project Key.|ファイルが壊れている可能性があります。Project Key を再インストールしてください
 在 GitHub 查看原始檔案|View the original file on GitHub|GitHub で元のファイルを見る
+螢幕取字（OCR）|Screen OCR|画面 OCR
+螢幕取字|Screen OCR|画面 OCR
+啟用螢幕取字（OCR）|Enable Screen OCR|画面 OCR を有効にする
+框選螢幕區域辨識文字或 QR Code，放開後自動複製到剪貼簿|Capture a screen area to recognize text or QR codes and copy it to the clipboard.|画面の範囲を選択して文字や QR コードを認識し、クリップボードにコピーします
+螢幕取字快捷鍵|Screen OCR shortcut|画面 OCR ショートカット
+按下快捷鍵後框選螢幕區域（Esc 或右鍵取消）|Press the shortcut, then drag to select an area (Esc or right-click cancels).|ショートカットを押して範囲を選択します（Esc または右クリックでキャンセル）
+辨識後動作|After recognition|認識後の動作
+複製到剪貼簿|Copy to clipboard|クリップボードにコピー
+複製並輸入至游標處|Copy and insert at cursor|コピーしてカーソル位置に入力
+僅輸入至游標處|Insert at cursor only|カーソル位置に入力のみ
+保留換行|Keep line breaks|改行を保持
+移除換行|Remove line breaks|改行を削除
+辨識多行文字時保留原有換行；仍可在結果通知中單次切換|Preserve line breaks in multi-line text. You can still toggle per capture in the toast.|複数行の改行を保持します。結果通知から 1 回ごとに切り替えることもできます
+同時辨識 QR Code|Detect QR codes|QR コードも認識
+框選區域內含 QR Code 時自動解碼內容，網址可在通知中開啟|Automatically decode QR codes in the selected area and offer opening links.|選択範囲に QR コードがある場合、内容をデコードしてリンクを開けます
+辨識引擎|Recognition engine|認識エンジン
+系統內建|System built-in|システム内蔵
+本機離線模型|Local offline model|ローカルオフラインモデル
+使用作業系統內建的文字辨識，或切換為下載的本機離線模型|Use the OS built-in OCR or switch to the downloaded local model.|OS 標準の文字認識、またはダウンロードしたローカルモデルを使用します
+本機 OCR 模型|Local OCR model|ローカル OCR モデル
+可選下載，提供跨平台一致的中文、英文與日文辨識；約 25 MB|Optional download for consistent CJK and English OCR across platforms. About 25 MB.|任意のダウンロード。クロスプラットフォーム対応の日中英 OCR モデル（約 25 MB）
+移除本機 OCR 模型？|Remove local OCR model?|ローカル OCR モデルを削除しますか？
+螢幕錄製權限|Screen Recording access|画面収録の許可
+需要「螢幕錄製」權限才能擷取畫面文字，影像僅在本機處理，不會儲存或上傳|Screen Recording access is needed to capture screen text. Images stay on-device and are never saved or uploaded.|画面の文字を取得するには「画面収録」の許可が必要です。画像はローカル処理のみで保存・送信されません
+已複製 %s 字|Copied %s chars|%s 文字をコピーしました
+已輸入 %s 字|Inserted %s chars|%s 文字を入力しました
+已複製並輸入 %s 字|Copied and inserted %s chars|%s 文字をコピーして入力しました
+已複製 QR Code|Copied QR code|QR コードをコピーしました
+開啟連結|Open link|リンクを開く
+插入|Insert|挿入
+未偵測到文字|No text detected|文字が検出されませんでした
+尚無可用的 OCR 引擎，請在設定下載並切換至本機離線模型|No OCR engine available. Download and switch to the local offline model in Settings.|利用可能な OCR エンジンがありません。設定からローカルオフラインモデルをダウンロードして切り替えてください
+拖曳框選文字或 QR Code · 按住空白鍵移動 · Esc 取消|Drag to select text or QR code · Hold Space to move · Esc cancels|ドラッグで文字や QR コードを選択・Space で移動・Esc でキャンセル
+螢幕擷取|Screen capture|画面キャプチャ
+尚未發布|Not yet released|未公開

@@ -44,6 +44,7 @@ using ProjectKey::Key;
 
 @interface PKInputController : IMKInputController
 - (void)refreshPanelAnchor:(NSUInteger)revision;
+- (void)retakeTypedKeys;
 - (void)clickCandidateRow:(NSInteger)row index:(NSInteger)index;  // row -1: the chevron
 - (BOOL)scrollCandidates:(NSInteger)rows;
 - (BOOL)dictate:(ProjectKey::DictationStep)step;
@@ -136,6 +137,128 @@ ProjectKey::HotkeyBinding SimplifiedHotkey() {
   return ReadHotkeyBinding(PKSimplifiedKeyCodeKey, PKSimplifiedModifiersKey, kVK_ANSI_F,
                            NSEventModifierFlagControl | NSEventModifierFlagShift);
 }
+
+ProjectKey::HotkeyBinding OcrHotkey() {
+  return ReadHotkeyBinding(PKOcrKeyCodeKey, PKOcrModifiersKey, kVK_ANSI_2,
+                           NSEventModifierFlagOption | NSEventModifierFlagShift);
+}
+
+void LaunchOcrHelper();
+void InsertOcrTextIfFocused(NSString *text, PKInputController *origin, uint64_t generation);
+
+std::atomic<uint64_t> gOcrGeneration{0};
+
+bool ReadAllOcrFd(int fd, void *data, size_t bytes) {
+  auto *p = static_cast<uint8_t *>(data);
+  while (bytes > 0) {
+    ssize_t n = read(fd, p, bytes);
+    if (n < 0) {
+      if (errno == EINTR) continue;
+      return false;
+    }
+    if (n == 0) return false;
+    p += n;
+    bytes -= static_cast<size_t>(n);
+  }
+  return true;
+}
+
+void LaunchOcrHelper() {
+  if (![PKDefaults() boolForKey:PKOcrKey] || IsSecureEventInputEnabled()) return;
+  NSURL *helperURL = [NSBundle.mainBundle.bundleURL URLByAppendingPathComponent:@"Contents/Helpers/ProjectKeyOCR"];
+  if (!helperURL || access(helperURL.fileSystemRepresentation, X_OK) != 0) return;
+
+  PKInputController *__weak origin = gFocused;
+  uint64_t generation = ++gOcrGeneration;
+
+  NSTask *task = [[NSTask alloc] init];
+  task.executableURL = helperURL;
+  NSPipe *outPipe = [NSPipe pipe];
+  task.standardOutput = outPipe;
+  NSError *error = nil;
+  if (![task launchAndReturnError:&error]) return;
+
+  NSFileHandle *reader = outPipe.fileHandleForReading;
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    int fd = reader.fileDescriptor;
+    uint8_t hdr[4]{};
+    while (ReadAllOcrFd(fd, hdr, sizeof(hdr))) {
+      uint32_t len = static_cast<uint32_t>(hdr[0]) | (static_cast<uint32_t>(hdr[1]) << 8) |
+                     (static_cast<uint32_t>(hdr[2]) << 16) | (static_cast<uint32_t>(hdr[3]) << 24);
+      if (len == 0 || len > (1u << 20)) break;
+      std::string payload(len, '\0');
+      if (!ReadAllOcrFd(fd, payload.data(), len)) break;
+      NSString *text = [[NSString alloc] initWithBytes:payload.data() length:len encoding:NSUTF8StringEncoding];
+      if (text.length > 0) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+          InsertOcrTextIfFocused(text, origin, generation);
+        });
+      }
+    }
+    [reader closeFile];
+    [task waitUntilExit];
+  });
+}
+
+// Global Carbon hotkey for custom OCR shortcut (works even when no text field is focused).
+class OcrGlobalHotkey {
+ public:
+  static OcrGlobalHotkey &Shared() {
+    static OcrGlobalHotkey *instance = new OcrGlobalHotkey();
+    return *instance;
+  }
+
+  void sync(bool enabled) {
+    paused_ = false;
+    unregister();
+    if (!enabled || !NSBundle.mainBundle.bundleIdentifier) return;
+    ensureHandler();
+    ProjectKey::HotkeyBinding binding = OcrHotkey();
+    UInt32 carbonMods = 0;
+    if (binding.modifiers & NSEventModifierFlagCommand) carbonMods |= cmdKey;
+    if (binding.modifiers & NSEventModifierFlagOption) carbonMods |= optionKey;
+    if (binding.modifiers & NSEventModifierFlagControl) carbonMods |= controlKey;
+    if (binding.modifiers & NSEventModifierFlagShift) carbonMods |= shiftKey;
+    EventHotKeyID keyId = {'PKOC', 1};
+    RegisterEventHotKey(static_cast<UInt32>(binding.keyCode), carbonMods, keyId, GetApplicationEventTarget(), 0, &hotKeyRef_);
+  }
+
+  void pause() {
+    paused_ = true;
+    unregister();
+  }
+
+  bool isPaused() const { return paused_; }
+
+ private:
+  void ensureHandler() {
+    if (handlerRef_) return;
+    EventTypeSpec spec = {kEventClassKeyboard, kEventHotKeyPressed};
+    InstallApplicationEventHandler(&HandleHotKey, 1, &spec, nullptr, &handlerRef_);
+  }
+
+  void unregister() {
+    if (hotKeyRef_) {
+      UnregisterEventHotKey(hotKeyRef_);
+      hotKeyRef_ = nullptr;
+    }
+  }
+
+  static OSStatus HandleHotKey(EventHandlerCallRef, EventRef event, void *) {
+    EventHotKeyID keyId{};
+    if (GetEventParameter(event, kEventParamDirectObject, typeEventHotKeyID, nullptr, sizeof(keyId), nullptr, &keyId) == noErr &&
+        keyId.signature == 'PKOC' && keyId.id == 1) {
+      dispatch_async(dispatch_get_main_queue(), ^{
+        LaunchOcrHelper();
+      });
+    }
+    return noErr;
+  }
+
+  bool paused_ = false;
+  EventHotKeyRef hotKeyRef_ = nullptr;
+  EventHandlerRef handlerRef_ = nullptr;
+};
 
 ProjectKey::HotkeyBinding EmojiHotkey() {
   return ReadHotkeyBinding(PKEmojiKeyCodeKey, PKEmojiModifiersKey, kVK_ANSI_Grave, NSEventModifierFlagShift);
@@ -929,6 +1052,7 @@ class ClientAdapter : public ProjectKey::Client {
     tracker_ = {};
     markedText_ = nil;
     markedLength_ = 0;
+    retake_.reset();
     lastLine_ = sampledLine_ = NSZeroRect;
     previousCharacter_ = 0;
     panelCaret_ = 0;
@@ -961,6 +1085,7 @@ class ClientAdapter : public ProjectKey::Client {
 
   void setComposition(const ProjectKey::Composition &composition) override {
     if (!client) return;
+    retake_.reset();
     NSString *text = String(composition.text);
     // The marked text replaces a converted word or an interrupted reading. Apps
     // honor a replacement range there more widely than an empty insertText.
@@ -981,6 +1106,8 @@ class ClientAdapter : public ProjectKey::Client {
             replacementRange:kNoReplacementRange];
         replacing = kNoReplacementRange;
       }
+      const bool retakes = composition.replaceBefore && text.length && replacing.location != NSNotFound && inDiscord();
+      if (retakes) retake_ = Retake{std::exchange(replacing, kNoReplacementRange)};
       if (!text.length) {
         clearMarked();
         [client setMarkedText:@"" selectionRange:NSMakeRange(0, 0) replacementRange:replacing];
@@ -1001,6 +1128,12 @@ class ClientAdapter : public ProjectKey::Client {
       NSUInteger caret = std::min<NSUInteger>(composition.caret, text.length);
       if (caretBeforeLoneSymbol && composition.pendingZhuyin == 1 && text.length == 1 && !markedLength_) caret = 0;
       [client setMarkedText:marked selectionRange:NSMakeRange(caret, 0) replacementRange:replacing];
+      if (retakes) {
+        retake_->marked = marked;
+        retake_->caret = caret;
+        __weak PKInputController *owner = controller_;
+        dispatch_async(dispatch_get_main_queue(), ^{ [owner retakeTypedKeys]; });
+      }
       ++revision_;
       tracker_.edit(composition);
       markedText_ = text;
@@ -1010,6 +1143,27 @@ class ClientAdapter : public ProjectKey::Client {
       previousCharacter_ = panelCaret_ ? [text rangeOfComposedCharacterSequenceAtIndex:panelCaret_ - 1].location : 0;
     } @catch (NSException *exception) {
       NSLog(@"Project Key: setMarkedText failed: %@", exception);
+    }
+  }
+
+  // Discord's editor (Slate) deletes from its own caret, not the replacement range, and draws the typed keys
+  // again beside the marked text. An empty marked text over one character is a Backspace to it. Chromium
+  // keeps only the last marked text set during a key, and lets Tab move the focus without one: the
+  // composition is marked during the key, and taken off, the keys deleted and it marked again after it.
+  // shortcut: a Backspace for each UTF-16 unit, right for typed keys; go by character to replace other text.
+  // Slate editors in browsers and other apps still keep the keys; widen inDiscord() as they turn up.
+  void retakeTypedKeys() {
+    if (!retake_ || !client) return;
+    const Retake retake = *std::exchange(retake_, std::nullopt);
+    @try {
+      const NSRange none = NSMakeRange(0, 0);
+      [client setMarkedText:@"" selectionRange:none replacementRange:kNoReplacementRange];
+      for (NSUInteger end = NSMaxRange(retake.typed); end > retake.typed.location; --end) {
+        [client setMarkedText:@"" selectionRange:none replacementRange:NSMakeRange(end - 1, 1)];
+      }
+      [client setMarkedText:retake.marked selectionRange:NSMakeRange(retake.caret, 0) replacementRange:kNoReplacementRange];
+    } @catch (NSException *exception) {
+      NSLog(@"Project Key: replacing the typed keys failed: %@", exception);
     }
   }
 
@@ -1194,6 +1348,8 @@ class ClientAdapter : public ProjectKey::Client {
  private:
   NSString *clientBundleId() const { return hasBundleId ? bundleId : SafeBundleIdentifier(client); }
 
+  bool inDiscord() const { return [clientBundleId() hasPrefix:@"com.hnc.Discord"]; }  // PTB and Canary too
+
   // iTerm2's text fields and composer are AppKit's or WebKit's, which mark clauses; its terminal view does not.
   bool inITerm2Terminal() const {
     if (![clientBundleId() isEqualToString:kITerm2BundleIdentifier]) return false;
@@ -1343,6 +1499,13 @@ class ClientAdapter : public ProjectKey::Client {
 
   __weak PKInputController *controller_;
   ProjectKey::CaretTracker tracker_;
+  // The typed keys a composition takes the place of, until retakeTypedKeys.
+  struct Retake {
+    NSRange typed;
+    NSAttributedString *marked = nil;
+    NSUInteger caret = 0;
+  };
+  std::optional<Retake> retake_;
   NSUInteger revision_ = 0;
   NSString *markedText_ = nil;
   NSUInteger markedLength_ = 0;
@@ -1423,6 +1586,16 @@ ProjectKey::KeyEvent KeyEventFrom(NSEvent *event) {
   key.characters = characters.UTF8String ?: "";
   // A dead key brings no characters; the layout types them with the next key.
   key.dead = key.key == Key::kCharacter && key.characters.empty();
+  if (flags & NSEventModifierFlagNumericPad) key.numpad = true;  // arrows carry it too; handleComposing handles them before characters
+  // On non-US macOS layouts (e.g. German ⌥5/6/8/9/⇧7, French ⌥(), Option is the third-level
+  // character layer for ASCII punctuation (\ [ ] { } | ~ @ # ^). Main-block US Option chords never
+  // produce printable ASCII (0x21..0x7E), so clearing alt treats those characters as typed text
+  // while keeping Option shortcuts, numpad chords, and non-ASCII symbols untouched.
+  if (key.key == Key::kCharacter && key.alt && !key.control && !key.win && !key.dead && !key.numpad &&
+      key.characters.size() == 1 && static_cast<unsigned char>(key.characters[0]) >= 0x21 &&
+      static_cast<unsigned char>(key.characters[0]) <= 0x7e) {
+    key.alt = false;
+  }
   static constexpr unsigned short kDigitKeys[] = {kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5,
                                                   kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9};
   for (int i = 0; i < 9; i++) {
@@ -1436,7 +1609,6 @@ ProjectKey::KeyEvent KeyEventFrom(NSEvent *event) {
       key.emojiList = true;
     }
   }
-  if (flags & NSEventModifierFlagNumericPad) key.numpad = true;  // arrows carry it too; handleComposing handles them before characters
   return key;
 }
 
@@ -1559,9 +1731,11 @@ static bool BrowserClient(NSString *bundle) {
     bundleId = SafeBundleIdentifier(client);
     if (client == _client->client) _client->cacheBundleId(bundleId);
   }
-  bool sensitive = IsSensitiveContext(bundleId);
+  bool secureInput = IsSecureEventInputEnabled();
+  bool sensitive = secureInput || IsSensitiveContext(bundleId);
   bool wasEnabled = _controller->personalEnabled();
   _controller->setPersonalEnabled(!sensitive);
+  _controller->setFieldKind(secureInput ? ProjectKey::FieldKind::kPassword : ProjectKey::FieldKind::kNormal);
   std::string bundle = bundleId.UTF8String ?: "";
   if (wasEnabled && sensitive) {
     ProjectKey::DiagLog::Shared().record(ProjectKey::DiagEvent::kPrivacyPause, bundle);
@@ -1694,6 +1868,7 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
     case ProjectKey::MenuCommand::kSettings: return @selector(showSettings:);
     case ProjectKey::MenuCommand::kEditPhrases: return @selector(editUserPhrases:);
     case ProjectKey::MenuCommand::kEditExcluded: return @selector(editExcludedPhrases:);
+    case ProjectKey::MenuCommand::kOcr: return @selector(triggerOcr:);
     case ProjectKey::MenuCommand::kGameMode:  // not offered here yet
     case ProjectKey::MenuCommand::kSeparator: return nil;
   }
@@ -1713,7 +1888,8 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
   for (const ProjectKey::MenuItem &item : ProjectKey::InputMenu(ProjectKey::SwitchesScript(settings),
                                                                 ProjectKey::WritesSimplified(SharedEnvironment()), SharedEnvironment().fullWidth, release,
                                                                 settings.flag(ProjectKey::Setting::kFullWidthToggle), /*keyboardOffered=*/true,
-                                                                PKOnScreenKeyboard.shared.visible)) {
+                                                                PKOnScreenKeyboard.shared.visible, ProjectKey::GameState::kNotOffered,
+                                                                settings.flag(ProjectKey::Setting::kOcr))) {
     if (item.command == ProjectKey::MenuCommand::kSeparator) {
       [menu addItem:NSMenuItem.separatorItem];
       continue;
@@ -1731,6 +1907,19 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
 
 - (void)authorizeStorage:(id)sender {
   PrepareLearning(&SharedEnvironment(), YES);
+}
+
+- (void)insertOcrText:(NSString *)text {
+  if (!_client || !_client->client || IsSecureEventInputEnabled()) return;
+  @try {
+    [_client->client insertText:text replacementRange:NSMakeRange(NSNotFound, NSNotFound)];
+  } @catch (NSException *exception) {
+    NSLog(@"Project Key: OCR insertText failed: %@", exception);
+  }
+}
+
+- (void)triggerOcr:(id)sender {
+  LaunchOcrHelper();
 }
 
 - (void)toggleOnScreenKeyboard:(id)sender {
@@ -1952,6 +2141,10 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
   _client->refreshPanelAnchor(revision);
 }
 
+- (void)retakeTypedKeys {
+  _client->retakeTypedKeys();
+}
+
 // The key's text is on its way to the app: the sentence model reads it after, in the background (Controller::refine).
 - (void)refineAfterKey {
   if (!_controller->refinePending()) return;
@@ -2100,6 +2293,12 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
                           self->_controller->toggleSimplified();
                           return YES;
                         }
+                        if (SharedEnvironment().settings->flag(ProjectKey::Setting::kOcr) &&
+                            !IsSecureEventInputEnabled() &&
+                            ProjectKey::MatchesShortcut(OcrHotkey(), event.keyCode, event.modifierFlags)) {
+                          [self triggerOcr:nil];
+                          return YES;
+                        }
                         if (event.keyCode == kVK_Tab) {
                           if (TabEventTap::Shared().consumeLeakedTabIfDuplicate(event.timestamp)) {
                             if (NSBundle.mainBundle.bundleIdentifier) {
@@ -2173,6 +2372,14 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
 
 @end
 
+namespace {
+void InsertOcrTextIfFocused(NSString *text, PKInputController *origin, uint64_t generation) {
+  if (generation != gOcrGeneration.load() || ![PKDefaults() boolForKey:PKOcrKey]) return;
+  PKInputController *target = gFocused;
+  if (target && origin && target == origin) [target insertOcrText:text];
+}
+}  // namespace
+
 void PKStartInputServices(void) {
   if (NSBundle.mainBundle.bundleIdentifier) {
     CheckForUpdate();
@@ -2183,6 +2390,22 @@ void PKStartInputServices(void) {
       object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *) {
         PublishMicrophones();
       }];
+  [NSDistributedNotificationCenter.defaultCenter addObserverForName:PKReloadOcrNotification
+      object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *) {
+        OcrGlobalHotkey::Shared().sync([PKDefaults() boolForKey:PKOcrKey]);
+      }];
+  [NSDistributedNotificationCenter.defaultCenter addObserverForName:PKPauseOcrHotkeyNotification
+      object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *) {
+        OcrGlobalHotkey::Shared().pause();
+      }];
+  [NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:NSWorkspaceDidTerminateApplicationNotification
+      object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+        NSRunningApplication *app = note.userInfo[NSWorkspaceApplicationKey];
+        if ([app.bundleIdentifier isEqualToString:PKSettingsAppBundleID] && OcrGlobalHotkey::Shared().isPaused()) {
+          OcrGlobalHotkey::Shared().sync([PKDefaults() boolForKey:PKOcrKey]);
+        }
+      }];
+  OcrGlobalHotkey::Shared().sync([PKDefaults() boolForKey:PKOcrKey]);
   TabEventTap::Shared().startObservers();
 }
 

@@ -165,6 +165,169 @@ bool UseNewestModels() {
   return UseNewestModels(gEnvironment, Narrow(ModuleDirectory(nullptr)), UserData().empty() ? "" : Narrow(UserData() + L"models"));
 }
 
+// On-demand Shottr-style screen OCR launcher & global hotkey (Setting::kOcr).
+// Launching ProjectKeyOcr.exe keeps WinRT and screen capture memory out of ProjectKeyServer.exe.
+void LaunchOcr() {
+  static std::atomic<std::chrono::steady_clock::rep> lastLaunch{0};
+  auto now = std::chrono::steady_clock::now().time_since_epoch().count();
+  auto prev = lastLaunch.load();
+  auto minGap = std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::milliseconds(300)).count();
+  if (prev != 0 && now - prev < minGap) return;
+  if (!lastLaunch.compare_exchange_strong(prev, now)) return;
+
+  std::wstring exe = ModuleDirectory(nullptr) + L"ProjectKeyOcr.exe";
+  STARTUPINFOW si{sizeof(si)};
+  PROCESS_INFORMATION pi{};
+  std::wstring cmd = L"\"" + exe + L"\"";
+  if (CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+  }
+}
+
+class OcrHotkey {
+ public:
+  static OcrHotkey& Shared() {
+    static OcrHotkey* instance = new OcrHotkey();
+    return *instance;
+  }
+
+  void start() {
+    bool expected = false;
+    if (!started_.compare_exchange_strong(expected, true)) return;
+    std::thread([this] { run(); }).detach();
+  }
+
+  void reload() {
+    HWND hwnd = hwnd_.load();
+    if (hwnd) PostMessageW(hwnd, kReloadMsg, 0, 0);
+  }
+
+ private:
+  static constexpr UINT kReloadMsg = WM_APP + 11;
+  static constexpr int kHotkeyId = 1;
+
+  static UINT WinModifiers(uint32_t mods) {
+    UINT out = MOD_NOREPEAT;
+    if (mods & kModControl) out |= MOD_CONTROL;
+    if (mods & kModAlt) out |= MOD_ALT;
+    if (mods & kModShift) out |= MOD_SHIFT;
+    if (mods & kModWin) out |= MOD_WIN;
+    return out;
+  }
+
+  struct BindingState {
+    bool active = false;
+    UINT mods = 0;
+    UINT vk = 0;
+  };
+
+  static BindingState& CurrentBinding() {
+    static BindingState state;
+    return state;
+  }
+
+  static void ApplyBinding(HWND hwnd) {
+    BindingState& cur = CurrentBinding();
+    DWORD enabled = 0, size = sizeof(enabled);
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\ProjectKey", L"Ocr", RRF_RT_REG_DWORD, nullptr, &enabled, &size) != ERROR_SUCCESS ||
+        enabled == 0) {
+      if (cur.active) {
+        UnregisterHotKey(hwnd, kHotkeyId);
+        cur = {};
+      }
+      return;
+    }
+    DWORD vk = kDefaultOcrVk, mods = kDefaultOcrMods;
+    size = sizeof(vk);
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\ProjectKey", kOcrKeyValue, RRF_RT_REG_DWORD, nullptr, &vk, &size) != ERROR_SUCCESS ||
+        vk == 0) {
+      vk = kDefaultOcrVk;
+    }
+    size = sizeof(mods);
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\ProjectKey", kOcrModifiersValue, RRF_RT_REG_DWORD, nullptr, &mods, &size) !=
+        ERROR_SUCCESS) {
+      mods = kDefaultOcrMods;
+    }
+    UINT winMods = WinModifiers(mods & kOcrModMask);
+    if (cur.active && cur.mods == winMods && cur.vk == vk) return;
+
+    BindingState prev = cur;
+    if (cur.active) {
+      UnregisterHotKey(hwnd, kHotkeyId);
+      cur.active = false;
+    }
+    if (RegisterHotKey(hwnd, kHotkeyId, winMods, vk)) {
+      cur = {true, winMods, vk};
+    } else if (prev.active && RegisterHotKey(hwnd, kHotkeyId, prev.mods, prev.vk)) {
+      // Keep the last working hotkey active when the requested combination is taken by another app.
+      cur = prev;
+    }
+  }
+
+  static LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    if (msg == WM_HOTKEY && wParam == kHotkeyId) {
+      if (HWND fg = GetForegroundWindow(); fg && GetPropW(fg, kRecordingKeyProp)) return 0;
+      LaunchOcr();
+      return 0;
+    }
+    if (msg == kReloadMsg) {
+      ApplyBinding(hwnd);
+      return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+  }
+
+  void run() {
+    WNDCLASSEXW wc{sizeof(wc)};
+    wc.lpfnWndProc = Proc;
+    wc.hInstance = GetModuleHandleW(nullptr);
+    wc.lpszClassName = L"ProjectKeyOcrHotkey";
+    RegisterClassExW(&wc);
+    HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, wc.hInstance, nullptr);
+    if (!hwnd) return;
+    hwnd_.store(hwnd);
+    ApplyBinding(hwnd);
+
+    // Watch HKCU\Software\ProjectKey so hotkey changes take effect immediately even before pipe messages arrive.
+    HKEY regKey = nullptr;
+    HANDLE regEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    auto watchRegistry = [&] {
+      if (!regEvent) return;
+      if (!regKey) {
+        RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\ProjectKey", 0, nullptr, 0, KEY_NOTIFY, nullptr, &regKey, nullptr);
+      }
+      if (regKey) {
+        RegNotifyChangeKeyValue(regKey, FALSE, REG_NOTIFY_CHANGE_LAST_SET, regEvent, TRUE);
+      }
+    };
+    watchRegistry();
+
+    for (;;) {
+      MSG msg{};
+      while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+        if (msg.message == WM_QUIT) {
+          if (regKey) RegCloseKey(regKey);
+          if (regEvent) CloseHandle(regEvent);
+          return;
+        }
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+      }
+      DWORD waitCount = regEvent && regKey ? 1u : 0u;
+      HANDLE waitHandles[1] = {regEvent};
+      DWORD waited = MsgWaitForMultipleObjects(waitCount, waitHandles, FALSE, INFINITE, QS_ALLINPUT);
+      if (waitCount == 1 && waited == WAIT_OBJECT_0) {
+        ApplyBinding(hwnd);
+        watchRegistry();
+      }
+    }
+  }
+
+  std::atomic<bool> started_{false};
+  std::atomic<HWND> hwnd_{nullptr};
+};
+
 // Dictation (Request::kDictationKey, kDictated): the microphone records while the right Alt is held
 // in whichever app has it, and the speech model (core/engine/speech/SpeechModel.h) the settings app
 // downloads transcribes on a thread of its own. Built without llama.cpp, there is never a model,
@@ -518,6 +681,14 @@ class Connection : public Session {
         if (message.type == Protocol::Request::kReloadModels && !UseNewestModels()) Log(L"cannot load the downloaded models");
         Dictation::Shared().reload(gSettings.flag(Setting::kDictation));  // after the speech model was downloaded or removed, or dictation toggled
         break;
+      case Protocol::Request::kReloadOcr:
+        if (!FromSettings(pipe_)) break;
+        gSettings.invalidate();
+        OcrHotkey::Shared().reload();
+        break;
+      case Protocol::Request::kTriggerOcr:
+        if (plainApp_ && gSettings.flag(Setting::kOcr)) LaunchOcr();
+        break;
       case Protocol::Request::kDictationKey: dictationKey(message.down); break;
       case Protocol::Request::kDictated: tickDictation(/*previews=*/message.down); break;
       case Protocol::Request::kShowMode:
@@ -544,9 +715,10 @@ class Connection : public Session {
 
   void dictationKey(bool down) {
     // A sandboxed app has no microphone permission of its own, so it cannot have the server record for it.
-    // A game's keys are its own; one held as the chat ends is still let go here.
-    const bool playing = down && controller_->gameState() == GameState::kSuspended;
-    if (!kDictates || !plainApp_ || playing || !gSettings.flag(Setting::kDictation)) {
+    // A game's keys and password fields are their own; one held as the chat ends is still let go here.
+    const bool blocked = down && (controller_->gameState() == GameState::kSuspended ||
+                                  controller_->fieldKind() == Controller::FieldKind::kPassword);
+    if (!kDictates || !plainApp_ || blocked || !gSettings.flag(Setting::kDictation)) {
       if (down) controller_->handleOtherModifier();  // an ordinary Alt
       return;
     }
@@ -710,6 +882,43 @@ int SelfTest() {
   return failure.empty() ? 0 : 1;
 }
 
+constexpr DWORD kRetryMs = 50;
+constexpr DWORD kLegacyPipeRetryMs = 10000;
+
+// Serves the clients of one pipe name; returns when another server has it.
+void Listen(const std::wstring& name, SECURITY_ATTRIBUTES* security) {
+  auto create = [&](DWORD flags) {
+    return CreateNamedPipeW(name.c_str(), PIPE_ACCESS_DUPLEX | flags,
+                            PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+                            PIPE_UNLIMITED_INSTANCES, 65536, 65536, 0, security);
+  };
+  HANDLE pipe = create(FILE_FLAG_FIRST_PIPE_INSTANCE);  // no one else may own the name
+  while (pipe != INVALID_HANDLE_VALUE) {
+    const bool connected = ConnectNamedPipe(pipe, nullptr) || GetLastError() == ERROR_PIPE_CONNECTED;
+    // Before this one closes, so the name is never free for another server. Out of resources: once there are some.
+    HANDLE next;
+    while ((next = create(0)) == INVALID_HANDLE_VALUE) Sleep(kRetryMs);
+    if (!connected) {
+      CloseHandle(pipe);
+    } else if (gConnections.fetch_add(1) >= kMaxConnections) {
+      gConnections--;
+      DisconnectNamedPipe(pipe);
+      CloseHandle(pipe);
+      Sleep(kRetryMs);  // a client that keeps reconnecting does not keep this loop busy
+    } else {
+      try {
+        std::thread(Serve, pipe).detach();
+      } catch (const std::system_error&) {  // out of threads: this client goes without, the others keep theirs
+        gConnections--;
+        DisconnectNamedPipe(pipe);
+        CloseHandle(pipe);
+        Log(L"cannot start a thread for a connection");
+      }
+    }
+    pipe = next;
+  }
+}
+
 constexpr std::wstring_view kNoBreakawayArg = L"--no-breakaway";
 
 // If an older DLL (still loaded in a running MSIX app across an upgrade) or another packaged
@@ -806,6 +1015,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR arguments, int) {
   gFonts = std::make_unique<Layout::Fonts>();
   ConfigureEnvironment(gEnvironment, gSettings, *gFonts);
   Dictation::Shared().turn(gSettings.flag(Setting::kDictation));
+  OcrHotkey::Shared().start();
   std::thread(CheckForUpdates).detach();
   // Starting up read the whole dictionary and much else once; typing reads back the little it needs.
   SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1));
@@ -815,37 +1025,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR arguments, int) {
     Log(L"cannot build pipe security descriptor");
     return 1;
   }
-  std::wstring name = PipeName();
-  DWORD first = FILE_FLAG_FIRST_PIPE_INSTANCE;  // no one else may own the name
-  for (;;) {
-    HANDLE pipe = CreateNamedPipeW(name.c_str(), PIPE_ACCESS_DUPLEX | first,
-                                   PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
-                                   PIPE_UNLIMITED_INSTANCES, 65536, 65536, 0, security);
-    if (pipe == INVALID_HANDLE_VALUE) {
-      Log(L"cannot create " + name);
-      return 1;
+  // Apps that still have an older text service. While another session's server holds that name it
+  // serves them, on its own desktop; once it is gone they need this one.
+  std::thread([security] {
+    for (;;) {
+      Listen(LegacyPipeName(), security);
+      Sleep(kLegacyPipeRetryMs);
     }
-    first = 0;
-    if (!ConnectNamedPipe(pipe, nullptr) && GetLastError() != ERROR_PIPE_CONNECTED) {
-      CloseHandle(pipe);
-      continue;
-    }
-    if (gConnections >= kMaxConnections) {
-      DisconnectNamedPipe(pipe);
-      CloseHandle(pipe);
-      Sleep(50);  // a client that keeps reconnecting does not keep this loop busy
-      continue;
-    }
-    gConnections++;
-    try {
-      std::thread(Serve, pipe).detach();
-    } catch (const std::system_error&) {  // out of threads: this client goes without, the others keep theirs
-      gConnections--;
-      DisconnectNamedPipe(pipe);
-      CloseHandle(pipe);
-      Log(L"cannot start a thread for a connection");
-    }
-  }
+  }).detach();
+  Listen(PipeName(), security);
+  Log(L"cannot create " + PipeName());
   CloseHandle(instance);
-  return 0;
+  return 1;
 }

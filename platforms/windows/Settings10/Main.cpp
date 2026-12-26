@@ -129,6 +129,9 @@ constexpr wchar_t kMarkup[] = LR"(
     <NavigationViewItem x:Name="VoiceItem" Tag="VoicePage" Visibility="Collapsed">
       <NavigationViewItem.Icon><FontIcon Glyph="&#xE720;" /></NavigationViewItem.Icon>
     </NavigationViewItem>
+    <NavigationViewItem x:Name="OcrItem" Tag="OcrPage">
+      <NavigationViewItem.Icon><FontIcon Glyph="&#xE8FE;" /></NavigationViewItem.Icon>
+    </NavigationViewItem>
     <NavigationViewItem x:Name="ChooseItem" Tag="ChoosePage">
       <NavigationViewItem.Icon><FontIcon Glyph="&#xE8FD;" /></NavigationViewItem.Icon>
     </NavigationViewItem>
@@ -158,6 +161,7 @@ constexpr wchar_t kMarkup[] = LR"(
       <StackPanel x:Name="GeneralPage" Spacing="12" Visibility="Collapsed" />
       <StackPanel x:Name="ModePage" Spacing="12" Visibility="Collapsed" />
       <StackPanel x:Name="VoicePage" Spacing="12" Visibility="Collapsed" />
+      <StackPanel x:Name="OcrPage" Spacing="12" Visibility="Collapsed" />
       <StackPanel x:Name="ChoosePage" Spacing="12" Visibility="Collapsed" />
       <StackPanel x:Name="WindowPage" Spacing="12" Visibility="Collapsed" />
       <StackPanel x:Name="WordsPage" Spacing="12" Visibility="Collapsed" />
@@ -173,6 +177,7 @@ constexpr wchar_t kMarkup[] = LR"(
 constexpr std::pair<const wchar_t*, const char*> kNavigation[] = {
     {L"LanguagesHeader", "語言"}, {L"InputsItem", "中文"},     {L"EnglishItem", "英文"},     {L"JapaneseItem", "日文"},
     {L"SharedHeader", "共用設定"}, {L"GeneralItem", "一般設定"}, {L"ModeItem", "快捷鍵"},     {L"VoiceItem", "語音輸入"},
+    {L"OcrItem", "螢幕取字"},
     {L"ChooseItem", "組字與選字"}, {L"WindowItem", "外觀與顯示"}, {L"PersonalHeader", "個人化"}, {L"WordsItem", "詞庫與學習"},
     {L"StatsItem", "打字統計"},   {L"SystemHeader", "系統"},     {L"UpdatesItem", "更新"},     {L"AboutItem", "關於"},
 };
@@ -300,6 +305,7 @@ SettingsWindow::SettingsWindow(const wchar_t* editFile) : XamlWindow(kSettingsCl
   BuildGeneral();
   BuildMode();
   BuildVoice();
+  BuildOcr();
   BuildWindow();
   BuildChoose();
   BuildWords(editFile);
@@ -375,8 +381,9 @@ Card SettingsWindow::AddCard(Panel parent, const char* header, const char* descr
     settings_.push_back({header, Find<NavigationViewItem>(page_->first), card, {header, page_->second, group_, description ? description : ""}});
     if (auto element = control.try_as<FrameworkElement>()) AddOptions(card, {to_string(unbox_value_or<hstring>(element.Tag(), L""))});
   }
-  Localize([card, header, description] {
+  Localize([card, header, description, toggle = control.try_as<ToggleSwitch>()] {
     if (header) card.header.Text(Tr(header));
+    if (header && toggle) Automation::AutomationProperties::SetName(toggle, Tr(header));  // for screen readers
     if (description) card.description.Text(Tr(description));
     card.header.Visibility(card.header.Text().empty() ? Visibility::Collapsed : Visibility::Visible);
     card.description.Visibility(card.description.Text().empty() ? Visibility::Collapsed : Visibility::Visible);
@@ -867,6 +874,10 @@ void SettingsWindow::BuildGeneral() {
   Bind(modePerApp, L"ModePerApp", false);
   Bind(showModeOnFocus, L"ShowModeOnFocus", true);
   Bind(juche, L"Juche", false);
+  Group(page, "遊戲");
+  auto gameMode = Toggle();
+  AddCard(page, "遊戲模式（Alpha）", "在遊戲中停用輸入法，僅於聊天時恢復。此功能仍在 Alpha 測試階段，部分遊戲可能偵測有誤。", gameMode);
+  Bind(gameMode, L"GameMode", false);
 }
 
 static void Slide(const Media::TranslateTransform& what, double to, bool animated) {
@@ -981,7 +992,7 @@ void SettingsWindow::BindWidthMarks(StackPanel panel, ComboBox controlPunctuatio
     panel.Children().Append(boxes);
   }
   addText(panel, "引號、書名號、頓號和刪節號沒有半形，一律是全形。", L"Secondary");
-  TextBlock control = addText(panel, "標點組合鍵是 Ctrl，所以 Shift+標點鍵仍直接打出半形的 < > ? : ! \"。", L"Secondary");
+  TextBlock control = addText(panel, "標點組合鍵是 Ctrl，注音模式下 Shift+標點鍵仍直接打出半形的 < > ? : ! \"。", L"Secondary");
   parts->push_back([control, controlPunctuation] {
     control.Visibility(controlPunctuation.SelectedIndex() == 1 ? Visibility::Visible : Visibility::Collapsed);
   });
@@ -1011,7 +1022,7 @@ void SettingsWindow::BuildMode() {
   AddCard(page, "Shift+Space 切換全形", "全形時英數與符號打成全形", fullWidthToggle);
   Group(page, "標點符號");
   auto controlPunctuation = Combo({"Shift", "Ctrl"});
-  AddCard(page, "標點組合鍵", "中文模式下搭配標點鍵輸入全形標點；選 Ctrl 時，Shift+標點鍵輸入半形", controlPunctuation);
+  AddCard(page, "標點組合鍵", "中文模式下搭配標點鍵輸入全形標點；選 Ctrl 時，注音的 Shift+標點鍵輸入半形", controlPunctuation);
   auto halfWidthPunctuation = Combo({"全形", "半形", "自訂"});
   StackPanel widthMarks;
   cards_[L"HalfWidthPunctuation"] = AddCard(page, "標點寬度", "中文模式的標點打成全形或半形；選「自訂」可逐個指定", halfWidthPunctuation);
@@ -1034,7 +1045,7 @@ void SettingsWindow::BuildMode() {
   Bind(shiftSide, L"ShiftSide", 0);
   Bind(simplifiedToggle, L"SimplifiedToggle", false);
   BindHotkey(simplifiedKey, kSimplifiedKeyValue, kSimplifiedModifiersValue, kDefaultSimplifiedVk, kDefaultSimplifiedMods, false);
-  Bind(fullWidthToggle, L"FullWidthToggle");
+  Bind(fullWidthToggle, L"FullWidthToggle", false);
   Bind(controlPunctuation, L"ControlPunctuation", 1);
   Bind(halfWidthPunctuation, L"HalfWidthPunctuation", 0);
   auto showWidthMarks = [halfWidthPunctuation, widthMarksCard] { widthMarksCard.Show(halfWidthPunctuation.SelectedIndex() == 2); };
@@ -1118,6 +1129,50 @@ void SettingsWindow::BuildVoice() {
   ListMicrophones(microphone, cards_[L"Microphone"]);
   showDefaults_.push_back([microphone] { microphone.SelectedIndex(0); });
 #endif
+}
+
+void SettingsWindow::BuildOcr() {
+  StackPanel page = BeginPage(L"OcrItem");
+  Group(page, "螢幕擷取");
+  auto ocr = Toggle();
+  ToggleButton ocrKey;
+  ocrKey.MinWidth(160);
+  Button ocrKeyReset = TextButton("重設");
+  StackPanel ocrKeyRow;
+  ocrKeyRow.Orientation(Orientation::Horizontal);
+  ocrKeyRow.Spacing(8);
+  ocrKeyRow.Children().Append(ocrKey);
+  ocrKeyRow.Children().Append(ocrKeyReset);
+  auto action = Combo({"複製到剪貼簿", "複製並輸入至游標處", "僅輸入至游標處"});
+  auto keepBreaks = Toggle();
+  auto qrCode = Toggle();
+  AddCard(page, "啟用螢幕取字（OCR）", "框選螢幕區域辨識文字或 QR Code，放開後自動複製到剪貼簿", ocr);
+  cards_[L"OcrKey"] = AddCard(page, "螢幕取字快捷鍵", "點擊後按下想設定的組合鍵或功能鍵（Esc 取消）", ocrKeyRow);
+  cards_[L"OcrAction"] = AddCard(page, "辨識後動作", nullptr, action);
+  cards_[L"OcrKeepLineBreaks"] = AddCard(page, "保留換行", "辨識多行文字時保留原有換行；仍可在結果通知中單次切換", keepBreaks);
+  cards_[L"OcrQrCode"] = AddCard(page, "同時辨識 QR Code", "框選區域內含 QR Code 時自動解碼內容，網址可在通知中開啟", qrCode);
+  Group(page, "辨識引擎");
+  auto engine = Combo({"系統內建", "本機離線模型"});
+  cards_[L"OcrEngine"] = AddCard(page, "辨識引擎", "使用作業系統內建的文字辨識，或切換為下載的本機離線模型", engine);
+  Card modelCard = AddCard(page, "本機 OCR 模型", "可選下載，提供跨平台一致的中文、英文與日文辨識；約 25 MB");
+  Bind(ocr, L"Ocr", false);
+  Bind(action, L"OcrAction", 0);
+  Bind(keepBreaks, L"OcrKeepLineBreaks", true);
+  Bind(qrCode, L"OcrQrCode", true);
+  Bind(engine, L"OcrEngine", 0);
+  ocr.Toggled([this](auto&&, auto&&) {
+    if (!quiet_) SendToServer(Request::kReloadOcr);
+  });
+  engine.SelectionChanged([this](auto&&, auto&&) {
+    if (!quiet_) SendToServer(Request::kReloadOcr);
+  });
+  auto resetOcrKey = BindHotkey(ocrKey, kOcrKeyValue, kOcrModifiersValue, kDefaultOcrVk, kDefaultOcrMods, false,
+                                [this] {
+                                  if (!quiet_) SendToServer(Request::kReloadOcr);
+                                },
+                                /*allowGlobalKeys=*/true);
+  ocrKeyReset.Click([resetOcrKey](auto&&, auto&&) { resetOcrKey(); });
+  CheckForReleases(AddOnRow(*this, modelCard.slot, kOcrModel));
 }
 
 // 麥克風: 跟隨系統, saved as no value, then the microphones by the name the server opens them by
@@ -1218,7 +1273,7 @@ void SettingsWindow::BuildWindow() {
   BindSwatches(themeColors, themeColorName, false);
   Bind(showModeBadge, L"ShowModeBadge", true);
   BindSwatches(badgeColors, badgeColorName, true);
-  Bind(showWidthFill, L"ShowWidthFill", true);
+  Bind(showWidthFill, L"ShowWidthFill", false);
   Bind(proofPreview, L"ProofPreview", 2);
   Bind(choosingProof, L"ChoosingProof", 2);
   Bind(inputWindow, L"InputWindow", false);
@@ -1469,6 +1524,10 @@ void SettingsWindow::BindAvailability() {
       card(L"Microphone").Enable(on(L"Dictation"));
       for (auto key : {L"SpeechChinese", L"SpeechEnglish", L"SpeechJapanese"}) card(key).Enable(!on(L"AutomaticSpeech"));
     }
+    bool ocrOn = on(L"Ocr");
+    for (const wchar_t* name : {L"OcrAction", L"OcrKeepLineBreaks", L"OcrQrCode", L"OcrEngine"}) {
+      card(name).Enable(ocrOn);
+    }
     card(L"FuzzySounds").Enable(chinese);
     card(L"HalfWidthPunctuation").Enable(chinese);
     card(L"HalfWidthMarks").Enable(chinese);
@@ -1492,7 +1551,7 @@ void SettingsWindow::BindAvailability() {
     card(L"RowWidth").Enable(combos_.at(L"Vertical").SelectedIndex() == 0);
   };
   for (const wchar_t* name : {L"TraditionalChinese", L"Simplified", L"SimplifiedToggle", L"ShiftToggle", L"EnglishMode", L"BoBan", L"Abbreviated",
-                              L"MixedInput", L"FullWidthToggle", L"Dictation", L"AutomaticSpeech", L"TypingCandidates",
+                              L"MixedInput", L"FullWidthToggle", L"Dictation", L"Ocr", L"AutomaticSpeech", L"TypingCandidates",
                               L"InputWindow", L"ZhuyinToEnglish", L"EnglishToZhuyin", L"ShowModeBadge"}) {
     if (auto toggle = toggles_.find(name); toggle != toggles_.end()) toggle->second.Toggled([update](auto&&, auto&&) { update(); });
   }
@@ -1522,6 +1581,7 @@ fire_and_forget SettingsWindow::Restore() {
   for (auto& showDefault : showDefaults_) showDefault();
   quiet_ = false;
   co_await SendToServer(Request::kReloadSpeech);  // which drops dictation, off by default
+  co_await SendToServer(Request::kReloadOcr);     // which drops OCR hotkey, off by default
   if (result != ContentDialogResult::Secondary) co_return;
   bool failed = false;
   for (const wchar_t* name : {L"phrases.txt", L"exclude-phrases.txt", L"japanese-phrases.txt", L"japanese-exclude-phrases.txt",

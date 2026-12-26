@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cctype>
 #include <string_view>
+#include <unordered_map>
+#include <unordered_set>
 
 #include "common/TypingStats.h"
 #include "common/PhraseFile.h"
@@ -12,6 +14,7 @@
 #include "engines/japanese/JapaneseComposer.h"
 #include "engines/pinyin/PinyinComposer.h"
 #include "engines/zhuyin/ZhuyinComposer.h"
+#include "model/Punctuation.h"
 
 namespace ProjectKey {
 
@@ -116,6 +119,27 @@ void Controller::setPersonalEnabled(bool enabled) {
       makeComposer();
     }
   }
+}
+
+void Controller::setFieldKind(FieldKind kind) {
+  if (fieldKind_ == kind) return;
+  if (kind != FieldKind::kNormal) {
+    finishReview(false);
+    endLookup();
+    forgetEnglishRun();
+    if (kind == FieldKind::kPassword) {
+      dictation_.stop();
+      dictated_.clear();
+    }
+    commit();
+    clearTransientState();
+    recentText_.clear();
+  } else if (fieldRestoreEnglish_) {
+    fieldRestoreEnglish_ = false;
+    if (env_.settings->flag(Setting::kEnglishMode)) env_.englishMode = true;
+  }
+  fieldKind_ = kind;
+  fieldLatin_ = kind == FieldKind::kLatin;
 }
 
 void Controller::setProfile(Composer::Profile profile) {
@@ -379,6 +403,10 @@ void Controller::deactivate() {
   dictation_.interrupt();
   commit();  // learns the text, so it is saved after
   if (game_.chatting()) endChat(/*wrongKey=*/false);
+  if (fieldRestoreEnglish_) {
+    fieldRestoreEnglish_ = false;
+    if (env_.settings->flag(Setting::kEnglishMode)) env_.englishMode = true;
+  }
   clearTransientState();
   recentText_.clear();
   if (env_.typingStats) env_.typingStats->flush(true);
@@ -406,11 +434,13 @@ void Controller::reset() {
 
 void Controller::dictationKey(bool down, std::chrono::steady_clock::time_point now) {
   shiftAlone_ = false;
+  if (fieldKind_ == FieldKind::kPassword) return;
   dictation_.key(down, now);
 }
 
 void Controller::dictationUnavailable(bool loading) {
   shiftAlone_ = false;
+  if (fieldKind_ == FieldKind::kPassword) return;
   dictation_.unavailable(loading);
 }
 
@@ -432,6 +462,11 @@ bool Controller::dictationPreviewEnded() {
 }
 
 void Controller::insertDictation(const std::string& text) {
+  if (fieldKind_ == FieldKind::kPassword) {
+    dictation_.stop();
+    dictated_.clear();
+    return;
+  }
   std::string said = dictation_.finish(text);
   if (said.empty()) return;
   dictated_ += said;
@@ -441,6 +476,10 @@ void Controller::insertDictation(const std::string& text) {
 void Controller::dictationFailed() { dictation_.failed(); }
 
 void Controller::flushDictation() {
+  if (fieldKind_ == FieldKind::kPassword) {
+    dictated_.clear();
+    return;
+  }
   if (dictated_.empty() || !composer_->isEmpty() || choosing_) return;
   std::string text = std::exchange(dictated_, {});
   client_.insertText(text);
@@ -481,6 +520,32 @@ bool Controller::resumeZhuyin(const std::string& initial, char next, bool replac
 
 bool Controller::handleKey(const KeyEvent& event) {
   if (review_) finishReview(false);
+  if (fieldKind_ == FieldKind::kPassword) {
+    shiftAlone_ = false;
+    return false;
+  }
+  // Escape takes back a composition or a row first, then dictation (including in Latin fields).
+  if (event.key == Key::kEscape && !event.control && !event.alt && !event.win && composer_->isEmpty() &&
+      dictation_.escape(std::chrono::steady_clock::now())) {
+    shiftAlone_ = false;
+    return true;
+  }
+  if (fieldLatin_) {
+    shiftAlone_ = false;
+    dictation_.interrupt();
+    forgetEnglishRun();
+    recentText_.clear();
+    env_.capsLock = event.capsLock;
+    if (!event.control && !event.alt && !event.win && !event.dead) {
+      std::string lowered = Lowercase(event.characters);
+      if (event.capsLock && !event.shift && lowered != event.characters &&
+          SwitchesMode(*env_.settings, Setting::kCapsLockToggle)) {
+        insertText(lowered);
+        return true;
+      }
+    }
+    return false;
+  }
   if (game_.chatting() && game_.leftChat(client_.pointerHidden())) endChat(/*wrongKey=*/false);
   if (game_.suspended()) {
     shiftAlone_ = false;
@@ -503,11 +568,6 @@ bool Controller::handleKey(const KeyEvent& event) {
   // A key ends a run of Shift taps, and the mode it is typed in is the one the next tap leaves.
   env_.shiftWalk.reset();
   if (InputMode now = CurrentMode(env_); now != env_.typedIn) env_.typedBefore = std::exchange(env_.typedIn, now);
-  // Escape takes back a composition or a row first, then dictation.
-  if (event.key == Key::kEscape && !event.control && !event.alt && !event.win && composer_->isEmpty() &&
-      dictation_.escape(std::chrono::steady_clock::now())) {
-    return true;
-  }
   lastKey_ = std::exchange(thisKey_, NumberKey::kNone);
   keyDeadline_ = std::chrono::steady_clock::now() + kRefineJoinLimit;
   bool handled = handleKeyEvent(event);
@@ -798,6 +858,12 @@ bool Controller::handleKeyEvent(const KeyEvent& original) {
   }
   if (!romanized()) trackZhuyin(event);
   if (handleKanaForm(event)) return true;
+  // The app's text wins where its quotes are not those last sent, as after it was cleared. Only here: Windows TSF
+  // and Fcitx5 show the text as it was before the key, and none while a composition is open.
+  if (romanized() && composer_->isEmpty() && event.key == Key::kCharacter && !event.control && client_.knowsTextBeforeCaret()) {
+    std::string before = client_.textBeforeCaret();
+    if (Punctuation::LeavesQuoteOpen(before) != Punctuation::LeavesQuoteOpen(recentText_)) recentText_ = std::move(before);
+  }
   bool handled = choosing_ ? handleChoosing(event) : handleComposing(event);
   if (!handled) {
     recentText_.clear();
@@ -919,6 +985,106 @@ void Controller::commitOverflow() {
   roman_.keys = KeysAfter(roman_.keys, sent, RomanizationOf(spec_.keyboardLayout) >= Romanization::kMicrosoft);
   updateRomanOffers();
   pinnedRow_.reset();
+}
+
+void Controller::commitProgressivePrefix(size_t count, const std::string& text, const std::string& learnChunk) {
+  std::vector<std::string> sent;
+  if (romanized()) {
+    for (size_t i = 0; i < count; ++i) sent.push_back(composer_->typedLetters(i));
+  }
+  const std::string beforeHan = client_.knowsTextBeforeCaret() ? client_.textBeforeCaret() : recentText_;
+  std::string popped = composer_->popFront(count);
+  if (popped != text) composer_->setTextBefore(beforeHan + text);
+  sendComposed(text);
+  pendingLearn_ += learnChunk;
+  if (romanized()) {
+    roman_.keys = KeysAfter(roman_.keys, sent, RomanizationOf(spec_.keyboardLayout) >= Romanization::kMicrosoft);
+    updateRomanOffers();
+  }
+  choosing_ = false;
+  pinnedRow_.reset();
+  refresh();
+}
+
+std::vector<std::string> Controller::nextWordPredictions(const std::string& textBefore, size_t maxCount) const {
+  if (maxCount == 0 || textBefore.empty()) return {};
+  std::vector<uint32_t> cps = CharModel::CodePoints(textBefore);
+  size_t hanStart = cps.size();
+  while (hanStart > 0 && CharModel::IsHan(cps[hanStart - 1]) && cps.size() - hanStart < 4) --hanStart;
+  if (hanStart == cps.size()) return {};
+
+  auto encodeRange = [&](size_t from, size_t to) {
+    std::string s;
+    for (size_t i = from; i < to; ++i) {
+      uint32_t cp = cps[i];
+      if (cp < 0x80) {
+        s.push_back(static_cast<char>(cp));
+      } else if (cp < 0x800) {
+        s.push_back(static_cast<char>(0xC0 | (cp >> 6)));
+        s.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+      } else if (cp < 0x10000) {
+        s.push_back(static_cast<char>(0xE0 | (cp >> 12)));
+        s.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+        s.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+      } else {
+        s.push_back(static_cast<char>(0xF0 | (cp >> 18)));
+        s.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+        s.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+        s.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+      }
+    }
+    return s;
+  };
+
+  std::vector<std::string> results;
+  std::unordered_set<std::string> seen;
+  const bool simplify = WritesSimplified(env_);
+  auto pushWord = [&](const std::string& word) {
+    if (word.empty() || results.size() >= maxCount) return;
+    std::string display = simplify ? composedText(word) : word;
+    if (seen.insert(display).second) results.push_back(std::move(display));
+  };
+
+  if (env_.bigram && env_.bigram->isLoaded()) {
+    for (size_t from = hanStart; from < cps.size() && results.size() < maxCount; ++from) {
+      for (const std::string& w : env_.bigram->nextWords(encodeRange(from, cps.size()), maxCount)) {
+        pushWord(w);
+      }
+    }
+  }
+  if (results.size() < maxCount && env_.chars && env_.chars->isLoaded()) {
+    const uint32_t c2 = cps.back();
+    const uint32_t c1 = (cps.size() - hanStart >= 2) ? cps[cps.size() - 2] : CharModel::kBoundary;
+    std::vector<CharModel::Continuation> deltas;
+    env_.chars->continuations(c1, c2, deltas);
+    std::unordered_map<uint32_t, double> byChar;
+    for (const auto& d : deltas) {
+      if (CharModel::IsHan(d.codePoint)) byChar[d.codePoint] += d.delta;
+    }
+    std::vector<std::pair<double, uint32_t>> ranked;
+    ranked.reserve(byChar.size());
+    for (const auto& [cp, score] : byChar) ranked.emplace_back(score, cp);
+    const size_t need = std::min(ranked.size(), maxCount - results.size());
+    std::partial_sort(ranked.begin(), ranked.begin() + static_cast<ptrdiff_t>(need), ranked.end(),
+                      [](const auto& a, const auto& b) { return a.first > b.first; });
+    for (size_t i = 0; i < need; ++i) {
+      std::vector<uint32_t> one{ranked[i].second};
+      uint32_t cp = one[0];
+      std::string ch;
+      if (cp < 0x10000) {
+        ch.push_back(static_cast<char>(0xE0 | (cp >> 12)));
+        ch.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+        ch.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+      } else {
+        ch.push_back(static_cast<char>(0xF0 | (cp >> 18)));
+        ch.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+        ch.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+        ch.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+      }
+      pushWord(ch);
+    }
+  }
+  return results;
 }
 
 void Controller::commit(std::string_view suffix) {
