@@ -1184,6 +1184,7 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
   PKVoiceBars *_bars;
   NSUInteger _generation;
   BOOL _glass;
+  NSUInteger _recoveryGeneration;
   BOOL _dictating;  // showing dictation, which stays until hideDictation
   NSString *_said;  // dictation's state as VoiceOver last heard it
 }
@@ -1214,7 +1215,6 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
     _labelHost.wantsLayer = YES;
     _labelHost.layer.cornerRadius = kPillRadius;
     _label = [NSTextField labelWithString:@""];
-    _label.font = [NSFont fontWithName:@"PingFang TC Medium" size:15] ?: [NSFont systemFontOfSize:15 weight:NSFontWeightMedium];
     _label.alignment = NSTextAlignmentCenter;
     _label.wantsLayer = YES;  // to breathe
     [_labelHost addSubview:_label];
@@ -1244,18 +1244,52 @@ static NSRect Beside(NSRect badge, NSRect rect) {
   if (_panel.visible) [_panel setFrame:Beside(_panel.frame, rect) display:NO];
 }
 
+// After ABC takes over, the last IMK caret may belong to a different app.
+// Use only window geometry, without asking for Accessibility access.
+static NSRect FrontWindowFrame() {
+  pid_t pid = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+  NSArray *windows = CFBridgingRelease(CGWindowListCopyWindowInfo(
+      kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
+  for (NSDictionary *window in windows) {
+    if ([window[(id)kCGWindowOwnerPID] intValue] != pid || [window[(id)kCGWindowLayer] intValue] != 0) continue;
+    CGRect rect;
+    if (!CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)window[(id)kCGWindowBounds], &rect) ||
+        CGRectIsEmpty(rect)) continue;
+    rect.origin.y = NSMaxY(NSScreen.screens.firstObject.frame) - CGRectGetMaxY(rect);
+    return rect;
+  }
+  return NSZeroRect;
+}
+
+static NSRect RecoveryFrame(NSRect window, CGFloat width, CGFloat height) {
+  NSPoint center = NSMakePoint(NSMidX(window), NSMidY(window));
+  NSRect visible = NSIsEmptyRect(window) ? NSScreen.mainScreen.visibleFrame : VisibleFrame((NSRect){center, NSZeroSize});
+  NSRect area = NSIntersectionRect(window, visible);
+  if (NSIsEmptyRect(area)) area = visible;
+  CGFloat x = round(NSMidX(area) - width / 2);
+  // Stay outside small dialogs. In a large editor, leave the bottom rows clear for typing.
+  CGFloat y = NSMinY(area) - height - 8;
+  if (NSHeight(area) > NSHeight(visible) / 2) y = NSMinY(area) + NSHeight(area) / 4;
+  else if (y < NSMinY(visible)) y = NSMaxY(area) + 8;
+  return NSMakeRect(MAX(NSMinX(visible), MIN(x, NSMaxX(visible) - width)),
+                    MAX(NSMinY(visible), MIN(round(y), NSMaxY(visible) - height)), width, height);
+}
+
 // Styles the badge, lays out the label after the bars (levels, none when empty), and places it under the line.
-- (void)setLabel:(NSString *)label levels:(NSArray<NSNumber *> *)levels below:(NSRect)lineRect {
-  constexpr CGFloat kSide = kBadgeSide;
+- (void)setLabel:(NSString *)label levels:(NSArray<NSNumber *> *)levels below:(NSRect)lineRect detail:(NSString *)detail {
+  BOOL recovery = detail.length > 0;
+  CGFloat kSide = kBadgeSide;
   BOOL glass = UsesGlass(), light = !glass && UsesLight();
   _labelHost.layer.backgroundColor = glass ? nil : (light ? kLightBackground : kBackground).CGColor;
   _labelHost.layer.borderColor = glass ? nil : (light ? kLightEdge : kEdge).CGColor;
   _labelHost.layer.borderWidth = glass ? 0 : 0.5;
   _label.textColor = glass ? NSColor.labelColor : light ? kLightText : kText;
-  if (glass != _glass) {
+  CGFloat radius = recovery ? 12 : kPillRadius;
+  if (glass != _glass || _labelHost.layer.cornerRadius != radius) {
     _glass = glass;
+    _labelHost.layer.cornerRadius = radius;
     [_labelHost removeFromSuperview];
-    _panel.contentView = Container(_labelHost, glass, kPillRadius);
+    _panel.contentView = Container(_labelHost, glass, radius);
   }
   std::optional<ProjectKey::ModeGlyph> mode = levels.count ? std::nullopt : ProjectKey::ModeGlyphOf(label.UTF8String ?: "");
   _mode.hidden = !mode;
@@ -1269,21 +1303,44 @@ static NSRect Beside(NSRect badge, NSRect rect) {
     _mode.frame = NSMakeRect(0, 0, kSide, kSide);
     _mode.needsDisplay = YES;
   }
-  _label.stringValue = label;
-  [_label sizeToFit];
+  _label.usesSingleLineMode = !recovery;
+  if (recovery) {
+    NSMutableParagraphStyle *style = [[NSMutableParagraphStyle alloc] init];
+    style.alignment = NSTextAlignmentLeft;
+    style.lineSpacing = 4;
+    NSFont *headline = [NSFont preferredFontForTextStyle:NSFontTextStyleHeadline options:@{}];
+    NSFont *body = [NSFont preferredFontForTextStyle:NSFontTextStyleBody options:@{}];
+    NSMutableAttributedString *message = [[NSMutableAttributedString alloc]
+        initWithString:[NSString stringWithFormat:@"%@\n%@", label, detail]
+            attributes:@{NSFontAttributeName: body, NSForegroundColorAttributeName: _label.textColor,
+                         NSParagraphStyleAttributeName: style}];
+    [message addAttribute:NSFontAttributeName value:headline range:NSMakeRange(0, label.length)];
+    NSColor *secondary = glass ? NSColor.secondaryLabelColor : [_label.textColor colorWithAlphaComponent:0.8];
+    [message addAttribute:NSForegroundColorAttributeName value:secondary range:NSMakeRange(label.length + 1, detail.length)];
+    _label.attributedStringValue = message;
+    [_label setFrameSize:NSMakeSize(ceil(message.size.width) + 6, ceil(message.size.height) + 2)];
+    kSide = NSHeight(_label.frame) + 24;
+  } else {
+    _label.alignment = NSTextAlignmentCenter;
+    _label.font = [NSFont fontWithName:@"PingFang TC Medium" size:15] ?: [NSFont systemFontOfSize:15 weight:NSFontWeightMedium];
+    _label.stringValue = label;
+    [_label sizeToFit];
+  }
   CGFloat labelWidth = label.length && !mode ? NSWidth(_label.frame) : 0;
   CGFloat content = levels.count ? DictationWidth(true, labelWidth) : labelWidth;
-  CGFloat width = mode ? kSide : MAX(kSide, content + 2 * kCellSide);
+  CGFloat width = mode ? kSide : MAX(kSide, content + 2 * (recovery ? 16 : kCellSide));
   CGFloat left = (width - content) / 2;
   _bars.hidden = levels.count == 0;
   _bars.levels = levels;
   _bars.color = _label.textColor;
   _bars.frame = NSMakeRect(left, 0, kBarsWidth, kSide);
   _bars.needsDisplay = YES;
-  CGFloat labelLeft = levels.count ? left + kBarsWidth + kBarLabelGap : 0;
-  _label.frame = NSMakeRect(labelLeft, (kSide - NSHeight(_label.frame)) / 2, levels.count ? labelWidth : width, NSHeight(_label.frame));
+  CGFloat labelLeft = levels.count ? left + kBarsWidth + kBarLabelGap : recovery ? left : 0;
+  _label.frame = NSMakeRect(labelLeft, (kSide - NSHeight(_label.frame)) / 2, (levels.count || recovery) ? labelWidth : width, NSHeight(_label.frame));
   NSRect frame;
-  if (HasValidLineRect(lineRect)) {
+  if (recovery) {
+    frame = RecoveryFrame(FrontWindowFrame(), width, kSide);
+  } else if (HasValidLineRect(lineRect)) {
     frame = NSMakeRect(NSMinX(lineRect), NSMinY(lineRect) - kGapToText - kSide, width, kSide);
     NSScreen *screen = NSScreen.mainScreen;
     for (NSScreen *candidate in NSScreen.screens) {
@@ -1300,9 +1357,9 @@ static NSRect Beside(NSRect badge, NSRect rect) {
   [_panel setFrame:frame display:YES];
 }
 
-// Fades the badge in, and out after the hold unless it holds: a newer showing restarts it.
-- (void)fadeInHolding:(BOOL)holds {
-  constexpr CGFloat kHold = kBadgeHoldMs / 1000.0, kFadeIn = kBadgeFadeInMs / 1000.0;
+// A zero hold keeps the badge visible until explicitly dismissed.
+- (void)fadeInFor:(NSTimeInterval)hold {
+  constexpr CGFloat kFadeIn = kBadgeFadeInMs / 1000.0;
   BOOL still = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
   NSUInteger generation = ++_generation;
   _panel.alphaValue = still ? 1 : 0;
@@ -1313,8 +1370,8 @@ static NSRect Beside(NSRect badge, NSRect rect) {
       self->_panel.animator.alphaValue = 1;
     }];
   }
-  if (holds) return;
-  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((kFadeIn + kHold) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+  if (hold == 0) return;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((kFadeIn + hold) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
     if (generation == self->_generation) [self fadeOut];
   });
 }
@@ -1375,12 +1432,24 @@ static NSRect Beside(NSRect badge, NSRect rect) {
   if (!HasValidLineRect(lineRect) && ProjectKey::ModeGlyphOf(label.UTF8String ?: "").has_value()) return;
   _dictating = NO;
   [self breathe:NO];
-  [self setLabel:label levels:@[] below:lineRect];
-  [self fadeInHolding:NO];
+  [self setLabel:label levels:@[] below:lineRect detail:nil];
+  [self fadeInFor:kBadgeHoldMs / 1000.0];
+}
+
+- (void)showRecoveryHint:(NSString *)label detail:(NSString *)detail {
+  if (_dictating) return;
+  [self breathe:NO];
+  [self setLabel:label levels:@[] below:NSZeroRect detail:detail];
+  [self fadeInFor:4];
+  _recoveryGeneration = _generation;
+}
+
+- (void)hideRecoveryHint {
+  if (_recoveryGeneration && _recoveryGeneration == _generation) [self hide];
 }
 
 - (void)showDictationLevels:(NSArray<NSNumber *> *)levels label:(NSString *)label below:(NSRect)lineRect {
-  [self setLabel:label levels:levels below:lineRect];
+  [self setLabel:label levels:levels below:lineRect detail:nil];
   [self breathe:levels.count == 0];  // transcribing
   // VoiceOver says what dictation is doing as it starts and as it transcribes.
   NSString *said = levels.count ? @"錄音中" : label;
@@ -1391,7 +1460,7 @@ static NSRect Beside(NSRect badge, NSRect rect) {
   }
   if (_dictating && _panel.visible) return;
   _dictating = YES;
-  [self fadeInHolding:YES];
+  [self fadeInFor:0];
 }
 
 - (void)hideDictation {

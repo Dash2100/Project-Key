@@ -11,6 +11,7 @@
 #import "../Sources/SettingsWindow.h"
 
 #include "../Sources/DiagLog.h"
+#include "../Sources/SecureInputRecovery.h"
 #include "../Sources/InputSourceRegistration.h"
 #include "../Sources/IntlDataCache.h"
 #include "../Sources/UIOrderPasteboardGuard.h"
@@ -321,6 +322,49 @@ static void CheckCandidateAnchor() {
   [panel hide];
 }
 
+static void CheckSecureInputRecovery() {
+  using Recovery = ProjectKey::SecureInputRecovery;
+  using Source = Recovery::Source;
+  using Action = Recovery::Action;
+  Recovery recovery;
+  auto update = [&](Source source, bool secure, double now, Action expected = Action::None) {
+    assert(recovery.update(source, secure, now) == expected);
+  };
+  update(Source::ABC, true, 0);  // Already in ABC at startup.
+  update(Source::ProjectKey, false, 1);
+  update(Source::ABC, false, 2);  // Deliberate switch.
+  assert(!recovery.watching());
+  update(Source::ProjectKey, false, 3);
+  update(Source::ABC, true, 4);
+  assert(recovery.watching());
+  update(Source::ABC, true, 40);
+  update(Source::ABC, false, 41);
+  update(Source::Other, false, 42);
+  assert(!recovery.watching());
+  update(Source::ProjectKey, false, 43);
+  update(Source::ABC, true, 44);
+  update(Source::ABC, false, 45);
+  update(Source::ABC, false, 47.9);
+  update(Source::ABC, true, 48);  // Secure input restarted during the grace period.
+  update(Source::ABC, false, 49);
+  update(Source::ABC, false, 51.9);
+  update(Source::ABC, false, 52, Action::Show);
+  update(Source::ABC, false, 53);
+  update(Source::ProjectKey, false, 54, Action::Hide);
+  update(Source::ABC, true, 55);
+  update(Source::ABC, false, 56);
+  update(Source::ABC, false, 59, Action::Show);
+  update(Source::ABC, false, 64);
+  assert(!recovery.watching());
+  update(Source::ABC, false, 65);
+  update(Source::ProjectKey, false, 66);
+  update(Source::ABC, true, 67);
+  update(Source::ABC, false, 68);
+  update(Source::ABC, false, 71, Action::Show);
+  update(Source::ABC, true, 72, Action::Hide);
+  assert(!recovery.watching());
+}
+
 // Mode badge skips invalid caret rects (e.g. Chrome window activation before an input box is
 // focused) so it never flashes at the bottom-left corner, while non-mode status messages and
 // dictation fall back to bottom-center of the visible screen.
@@ -353,7 +397,19 @@ static void CheckModeIndicatorAnchor() {
   assert(badge.visible && NSMinX(badge.frame) > NSMinX(screen) && NSMinY(badge.frame) >= NSMinY(screen) + 48);
   [badge hide];
 
+  [badge showRecoveryHint:@"ABC" detail:@"Switch back"];
+  assert(badge.visible && NSHeight(badge.frame) > NSHeight(line));
+  [badge hideRecoveryHint];
+  assert(!badge.visible);
+  [badge showRecoveryHint:@"ABC" detail:@"Switch back"];
+  [badge show:@"ㄅ繁" below:line];
+  [badge hideRecoveryHint];
+  assert(badge.visible);  // A late cancellation must not dismiss a newer badge.
+  [badge hide];
+
   [badge showDictationLevels:@[@0.5] label:@"" below:NSZeroRect];
+  [badge showRecoveryHint:@"ABC" detail:@"Switch back"];
+  [badge hideRecoveryHint];
   assert(badge.visible && NSMinX(badge.frame) > NSMinX(screen) && NSMinY(badge.frame) >= NSMinY(screen) + 48);
   [badge hide];
 }
@@ -366,6 +422,7 @@ int main() {
     }
     [NSApplication sharedApplication];
     CheckCandidateAnchor();
+    CheckSecureInputRecovery();
     CheckModeIndicatorAnchor();
     // These steps choose after the cursor; macOS defaults to before it.
     [NSUserDefaults.standardUserDefaults setInteger:0 forKey:@"CandidatePosition"];

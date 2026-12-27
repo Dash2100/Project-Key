@@ -3931,5 +3931,7 @@ private let interfaceMessages: [String: [String]] = [
   "拖曳框選文字或 QR Code · 按住空白鍵移動 · Esc 取消": ["拖曳框选文字或 QR Code · 按住空格键移动 · Esc 取消", "Drag to select text or QR code · Hold Space to move · Esc cancels", "ドラッグで文字や QR コードを選択・Space で移動・Esc でキャンセル"],
   "螢幕擷取": ["屏幕撷取", "Screen capture", "画面キャプチャ"],
   "尚未發布": ["尚未发布", "Not yet released", "未公開"],
+  "macOS 因安全輸入暫時切換到英文": ["macOS 因安全输入暂时切换到英语", "macOS switched to English for secure input", "セキュア入力のため、macOS が一時的に英字入力に切り替わりました"],
+  "請切到其他 App 再切回來，恢復中文輸入。": ["请切到其他 App 再切回来，恢复中文输入。", "Switch to another app and back to restore Chinese input.", "別のアプリに切り替えてから戻り、中国語入力を再開してください"],
 // End generated messages
 ]

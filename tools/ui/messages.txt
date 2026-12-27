@@ -642,3 +642,5 @@ Project Key 與所用軟體、詞庫、模型的授權條文|Licenses for Projec
 拖曳框選文字或 QR Code · 按住空白鍵移動 · Esc 取消|Drag to select text or QR code · Hold Space to move · Esc cancels|ドラッグで文字や QR コードを選択・Space で移動・Esc でキャンセル
 螢幕擷取|Screen capture|画面キャプチャ
 尚未發布|Not yet released|未公開
+macOS 因安全輸入暫時切換到英文|macOS switched to English for secure input|セキュア入力のため、macOS が一時的に英字入力に切り替わりました
+請切到其他 App 再切回來，恢復中文輸入。|Switch to another app and back to restore Chinese input.|別のアプリに切り替えてから戻り、中国語入力を再開してください
