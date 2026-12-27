@@ -2120,7 +2120,8 @@ int main(int argc, char** argv) {
 
     // 7. typeKeys walks once, after the last key (#85): the same composition and candidates as walking after each.
     for (bool abbreviated : {false, true}) {
-      for (const char* keys : {"ji3m/4github", "up next", "cp56", "su3ja", "ji3m/4githubej/ n m/4gitlab", "hello world"}) {
+      for (const char* keys : {"ji3m/4github", "up next", "cp56", "su3ja", "ji3m/4githubej/ n m/4gitlab", "hello world",
+                               ".....", "0..0", "2026-12-27", "12/27", "1,000", "ji3...su3"}) {
         auto make = [&] {
           auto composer = std::make_unique<ProjectKey::ZhuyinComposer>(
               lm, nullptr, nullptr, Composer::kContextWeight, Composer::kTrigramWeight, nullptr, Composer::kCharWeight,
@@ -2134,6 +2135,46 @@ int main(int argc, char** argv) {
         assert(once->text() == each->text() && once->segments() == each->segments());
         for (const ProjectKey::Segment& segment : once->segments()) assert(once->candidates(segment) == each->candidates(segment));
       }
+    }
+
+    // 8. #250: consecutive half-width punctuation, digit+punct runs, editing, and runner-ups in ZhuyinComposer.
+    {
+      z.setUserChoices(nullptr);
+      z.setMixedConfig({mixed, isEng, /*englishEnabled=*/true, /*englishPhraseFirst=*/false});
+      for (const char* seq : {".....", "...", "---", ",,,", ";;;", "///", "0..0", "1..10", "2026-12-27", "12/27", "1,000"}) {
+        z.clear();
+        typeZh(z, seq);
+        assert(z.text() == seq && !z.hasPendingReading());
+      }
+      // Space after literal punctuation run uses insertEnglishSpace() rather than turning into first-tone Zhuyin.
+      z.clear();
+      typeZh(z, ".....");
+      assert(z.trailingPureEnglish());
+      assert(z.completeWithFirstTone() == ProjectKey::IComposer::KeyResult::kInvalid);
+      assert(z.insertEnglishSpace());
+      typeZh(z, "hello");
+      assert(z.text() == "..... hello");
+
+      // Backspacing a long punctuation run keeps remaining dots while allowing following Zhuyin words (284 -> 大).
+      z.clear();
+      typeZh(z, ".....");
+      assert(z.backspace() && z.text() == "....");
+      typeZh(z, "284");
+      assert(z.text() == "....大");
+
+      // Forward-delete inside a formatted date keeps the remaining characters literal.
+      z.clear();
+      typeZh(z, "2026-12-27");
+      z.setCursor(4);
+      assert(z.deleteForward() && z.text() == "202612-27");
+
+      // Clean toned Zhuyin wins on 1/4 (蹦) while offering 1/4 as a runner-up candidate.
+      z.clear();
+      typeZh(z, "1/4");
+      assert(z.text() == "蹦");
+      auto cands = z.candidates(z.segments().back(), /*fromEnd=*/true);
+      assert(std::find(cands.begin(), cands.end(), "1/4") != cands.end());
+      assert(z.choose(z.segments().back(), "1/4", /*fromEnd=*/true) && z.text() == "1/4");
     }
   }
 

@@ -213,10 +213,16 @@ class ZhuyinComposer final : public GridComposer {
   void addZhuyinEdges(KeyRun& run) const;
   void addPhraseEdges(KeyRun& run) const;
   void addReorderedEdges(KeyRun& run) const;
-  void addNumberEdges(KeyRun& run) const;
+  void addPunctuationRunEdges(KeyRun& run, const std::vector<bool>* starts = nullptr) const;
+  void addNumberEdges(KeyRun& run, const std::vector<bool>* starts = nullptr) const;
+  void addFormattedNumberEdges(KeyRun& run, const std::vector<bool>* starts = nullptr) const;
   void addTrailingNumberEdges(KeyRun& run, const std::vector<bool>& englishEnds) const;
-  void addMixedWordEdges(KeyRun& run) const;
-  void addEnglishEdges(KeyRun& run) const;
+  void addMixedWordEdges(KeyRun& run, const std::vector<bool>* starts = nullptr) const;
+  void addEnglishEdges(KeyRun& run, const std::vector<bool>* starts = nullptr) const;
+  bool isZhuyinPunct(char key) const;
+  bool isDigitJoinPunct(char key) const;
+  bool isLiteralRunKey(char key) const;
+  bool splitsDigitField(const KeyRun& run, size_t i) const;
   bool isCleanZhuyinSpan(const KeyRun& run, size_t from, size_t to) const;
   bool isSingleCorrectedOpen(std::string_view token) const;
   bool spellsCleanZhuyin(std::string_view token) const;
@@ -232,9 +238,11 @@ class ZhuyinComposer final : public GridComposer {
   void insertPath(const KeyRun& run, const std::vector<Edge>& bestEdges);
   void offerRunnerUps(const KeyRun& run, const std::vector<Edge>& bestEdges, bool hasMixedEdge);
   bool isNumberSlot(size_t cursor) const;
+  bool isLiteralRunSlot(size_t cursor) const;
   bool numberSpells(char tone) const;
-  bool insertNumberKey(char key, bool kept = false);
-  void keepNumber(size_t cursor);
+  bool tryReparseWithKey(char key, const std::function<bool()>& accept);
+  bool insertLiteralKey(char key, bool kept = false);
+  void keepLiteralRun(size_t cursor);
   std::optional<std::pair<std::string, Candidate>> numberOffer(size_t at) const;
 
   std::shared_ptr<const CharModel> chars_;
