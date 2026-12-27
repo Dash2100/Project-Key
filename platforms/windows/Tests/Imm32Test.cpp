@@ -230,7 +230,10 @@ void Activate() {
 bool Types(const char* name, const std::vector<WORD>& keys, const std::wstring& expected) {
   gText.clear();
   std::printf("  %s\n", name);
-  for (WORD key : keys) Press(key);
+  for (WORD key : keys) {
+    if (GetForegroundWindow() != gWindow) Fail("another window came to the front, and would get the keys");
+    Press(key);
+  }
   for (const auto end = steady_clock::now() + kPatience; gText.empty() && steady_clock::now() < end;) Pump(milliseconds(20));
   Pump(kSettle);
   const bool passed = gText == expected;
