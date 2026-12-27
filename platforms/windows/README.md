@@ -62,7 +62,7 @@ platforms\windows\install.ps1    # 安裝到 C:\Program Files\Project Key 並註
 
 ### 句子模型記憶體（Windows）
 
-句子模型在 Windows 上採逐層串流：每層計算完成即歸還該層的權重頁並預取下一層（對齊 Linux／Apple 路徑），避免整份權重檔常駐於工作集。預設開啟；若要關閉，可在啟動引擎前設定環境變數 `PROJECTKEY_LAYER_STREAM=0`。
+逐層串流是指每層計算完成即歸還該層的權重頁並預取下一層，避免整份權重檔常駐於工作集。Windows 預設只有雙向模型（`bidir.bin`）採逐層串流；單向模型（`sentence.bin`）的權重頁在打字期間保留，閒置 60 秒後才歸還。可在啟動引擎前以環境變數 `PROJECTKEY_LAYER_STREAM` 變更：設為 `1` 時兩個模型都逐層串流，設為 `0` 時兩個模型的權重頁都保留至閒置。
 
 ## 測試
 

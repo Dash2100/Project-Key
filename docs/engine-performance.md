@@ -484,7 +484,7 @@ Windows 的等待放在延後的 refine 請求，釋放伺服器鎖後最多等 
 
 後續為進一步壓低極端句延遲，將雙向重排門檻收斂為 `kBidirectionalGap = 2.5`、`TopK = 3`、`MaxDiff = 4`、`MaxQueries = 4`、`Context = 16` 並加上軟逾時退回單向重排（第三批 5,700 句盲測關閉學習：Primary `5,137 / 90.12%`、Typed `5,162 / 90.56%`、Context `5,246 / 92.04%`；11 組非盲測 `3,196/3,362` 5/5 PASS）。在同機純淨閒置 CPU 下比較三種 Windows 唯讀權重分頁策略（300 句 `--candidates` 與 `RefineReplay` 300 句，三組輸出完全一致）：
 
-| Windows 分頁策略 | `PeakWS`（含唯讀 mmap） | `PeakCommit`（私有） | `refine` P50 / P95 / max | 300 句耗時 | `wide` Enter ≥30ms | `pause` ≥30ms |
+| Windows 分頁策略 | `PeakWS`（含唯讀 mmap） | `PeakCommit`（提交量） | `refine` P50 / P95 / max | 300 句耗時 | `wide` Enter ≥30ms | `pause` ≥30ms |
 |---|---:|---:|---|---:|---:|---:|
 | `PROJECTKEY_LAYER_STREAM=0`（雙模型常駐） | 123.42 MiB（129.4 MB） | 25.46 MiB | 4.58 / 18.64 / 70.99 ms | 40.5 s | 6 / 300 | 0 / 300 |
 | **預設（單向常駐 + 僅雙向逐層串流）** | **74.22 MiB（77.8 MB）** | **25.37 MiB** | **4.87 / 42.25 / 102.56 ms** | **57.2 s** | **27 / 300** | **0 / 300** |
@@ -509,9 +509,9 @@ Windows 的等待放在延後的 refine 請求，釋放伺服器鎖後最多等 
 
 ### macOS 與 Windows 記憶體用量總覽（對照現行正式版）
 
-下表區分「私有實體記憶體（Windows 工作管理員「記憶體」欄／`PeakCommit`、macOS 活動監視器 `phys_footprint`）」與「含可回收唯讀 `mmap` 權重檔頁的總常駐量（Windows `PeakWS`、macOS `RSS`）」：
+下表第一欄數值在兩個平台上是不同的指標：Windows 為 `PeakCommit`，即峰值提交量（commit charge，取自 `PeakPagefileUsage`），不是實體記憶體，也不是工作管理員「記憶體」欄的數值；macOS 為 `phys_footprint`。兩者不能直接比較。第二欄是含可回收唯讀 `mmap` 權重檔頁的總常駐量（Windows `PeakWS`、macOS `RSS`）：
 
-| 平台與版本／組態 | 私有記憶體（`PeakCommit` / `footprint`） | 總工作集／常駐（`PeakWS` / `RSS`） | 備註 |
+| 平台與版本／組態 | `PeakCommit`（提交量，Windows）／`footprint`（macOS） | 總工作集／常駐（`PeakWS` / `RSS`） | 備註 |
 |---|---:|---:|---|
 | **Windows x64 正式版 `v0.21.5`**（8L 單模型 `28.77 MiB`） | `21.9 – 26.5 MiB`（`23 – 28 MB`） | `61.0 – 63.6 MiB`（`64 – 67 MB`） | CI 300 句 `RefineReplay`（逐層串流模式 `PeakWS 31.5 MB`） |
 | **Windows x64 雙模型預設（方案 A）**<br>單向常駐 + 僅雙向逐層串流 | **`25.4 – 29.6 MiB`**（**`26.6 – 31.0 MB`**） | **`74.2 – 78.2 MiB`**（**`77.8 – 82.0 MB`**） | `load_only` 為 `16.9 / 54.5 MiB`；停打 60 秒由 `ReleaseModelPages()` 歸還至 `~25 MiB` |

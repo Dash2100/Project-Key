@@ -218,6 +218,8 @@ class SentenceModel {
   Node& root(Cache& cache) const;
   void computeRoot();
   std::pair<size_t, size_t> weightByteRange(const WeightMatrix& w) const;
+  // Readies input[begin..end) for the column kernels to multiply by `w`: once for each input, where it is produced.
+  static void scaleInput(float* input, const WeightMatrix& w, int begin, int end);
   void matMul(const float* x, int rows, const WeightMatrix& weight, const std::vector<float>& bias, float* y,
               ScratchBuffer<float>* scratch) const;
   void matMulTransposedSlice(const float* x, int rows, const WeightMatrix& weight, int fromRow, int countRows, float* y,

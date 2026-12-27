@@ -484,13 +484,11 @@ void MatMulColsRangeQ4(const float* x, int rows, int in, int out, const uint8_t*
   for (int col = from; col + 32 <= to; col += 32) {
     const int g = col >> 5;
     for (int b = 0; b < rows; ++b) {
-      std::memcpy(y + static_cast<size_t>(b) * out + col, bias + col, 32 * sizeof(float));
+      std::copy_n(bias + col, 32, y + static_cast<size_t>(b) * out + col);
     }
     for (int k = 0; k < in; ++k) {
       const uint8_t* blk = q4 + (static_cast<size_t>(k) * groups + g) * kQ4BlockBytes;
-      uint16_t sBits;
-      std::memcpy(&sBits, blk, 2);
-      const float s = halves[sBits];
+      const float s = halves[Q4ScaleBits(blk)];
       for (int i = 0; i < 16; ++i) {
         const uint8_t byte = blk[2 + i];
         row[i] = s * static_cast<float>(static_cast<int>(byte & 0x0F) - 8);
@@ -549,6 +547,18 @@ std::pair<size_t, size_t> SentenceModel::weightByteRange(const WeightMatrix& w) 
                               : w.q4 ? static_cast<size_t>(w.rows) * static_cast<size_t>(w.cols >> 5) * kQ4BlockBytes
                                      : static_cast<size_t>(w.rows) * w.cols * sizeof(int8_t);
   return {from, from + bytes};
+}
+
+// The AVX INT8 kernels MatMulColsRange picks take each input already multiplied by its weight row's scale. Doing it
+// where the input is produced, before the existing barrier, does it once instead of once per output strip. The other
+// kernels scale the weights instead.
+void SentenceModel::scaleInput([[maybe_unused]] float* input, [[maybe_unused]] const WeightMatrix& w,
+                               [[maybe_unused]] int begin, [[maybe_unused]] int end) {
+#if PK_X86_SIMD
+  if (w.int8 && X86Features().avx2Fma) {
+    for (int i = begin; i < end; ++i) input[i] *= w.scales[i];
+  }
+#endif
 }
 
 void SentenceModel::matMul(const float* x, int rows, const WeightMatrix& weight, const std::vector<float>& bias,
@@ -939,22 +949,6 @@ bool SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
   auto releaseLayerPages = [](const Layer&, const Layer*) {};
 #endif
 
-  // AVX projections multiply each input by its weight row scale before FMA.
-  // Do this once where the input is produced, before the existing barrier,
-  // instead of once per output strip. Scalar kernels scale the weights instead.
-  auto prepare = [](float* input, const WeightMatrix& w, int begin, int end) {
-#if PK_X86_SIMD
-    if (w.int8 && X86Features().avx2Fma) {
-      for (int i = begin; i < end; ++i) input[i] *= w.scales[i];
-    }
-#else
-    (void)input;
-    (void)w;
-    (void)begin;
-    (void)end;
-#endif
-  };
-
   // One wakeup for the whole forward pass and the fused vocab logSumExp; each stage splits its work into `chunks`.
   constexpr int kStagesPerLayer = 8;
   BurstStages stages(1 + layers_ * kStagesPerLayer + 1);
@@ -970,7 +964,7 @@ bool SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
       for (int r = rFrom; r < rTo; r++) {
         LayerNormRow(x.data() + static_cast<size_t>(r) * e, e, blocks_[0].ln1w.data(), blocks_[0].ln1b.data(),
                      a.data() + static_cast<size_t>(r) * e);
-        prepare(a.data() + static_cast<size_t>(r) * e, blocks_[0].attnW, 0, e);
+        scaleInput(a.data() + static_cast<size_t>(r) * e, blocks_[0].attnW, 0, e);
       }
     });
 
@@ -1018,7 +1012,7 @@ bool SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
                                   static_cast<size_t>(h) * headSize;
             AddScaledFp16(o, valueSlab + kvBase, localWeights[k] * invSum, headSize);
           }
-          prepare(attended.data() + static_cast<size_t>(r) * e, layer.projW, h * headSize, (h + 1) * headSize);
+          scaleInput(attended.data() + static_cast<size_t>(r) * e, layer.projW, h * headSize, (h + 1) * headSize);
         }
       });
 
@@ -1036,7 +1030,7 @@ bool SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
           const float* orow = out.data() + static_cast<size_t>(r) * e;
           for (int i = 0; i < e; i++) xr[i] += orow[i];
           LayerNormRow(xr, e, layer.ln2w.data(), layer.ln2b.data(), a.data() + static_cast<size_t>(r) * e);
-          prepare(a.data() + static_cast<size_t>(r) * e, layer.fcW, 0, e);
+          scaleInput(a.data() + static_cast<size_t>(r) * e, layer.fcW, 0, e);
         }
       });
 
@@ -1050,7 +1044,7 @@ bool SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
           for (int r = 0; r < rows; r++) {
             float* row = hidden.data() + static_cast<size_t>(r) * 4 * e;
             GeluRange(row + from, to - from);
-            prepare(row, layer.fcProjW, from, to);
+            scaleInput(row, layer.fcProjW, from, to);
           }
         }
       });
@@ -1071,7 +1065,7 @@ bool SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
           const float* orow = out.data() + static_cast<size_t>(r) * e;
           for (int i = 0; i < e; i++) xr[i] += orow[i];
           LayerNormRow(xr, e, nextLnW.data(), nextLnB.data(), a.data() + static_cast<size_t>(r) * e);
-          if (l + 1 < layers_) prepare(a.data() + static_cast<size_t>(r) * e, blocks_[l + 1].attnW, 0, e);
+          if (l + 1 < layers_) scaleInput(a.data() + static_cast<size_t>(r) * e, blocks_[l + 1].attnW, 0, e);
         }
         if (c == 0) releaseLayerPages(layer, l + 1 < layers_ ? &blocks_[l + 1] : nullptr);
         if (c == 0 && cache.cancel) stale.store(cache.cancel->isStale(), std::memory_order_relaxed);
@@ -1540,18 +1534,6 @@ std::vector<std::vector<double>> SentenceModel::scoreMaskedQueries(
   std::vector<float>& maskedIn = buf.headIn;
   std::vector<float>& maskedOut = buf.headOut;
 #else
-  auto prepare = [](float* input, const WeightMatrix& w, int begin, int end) {
-#if PK_X86_SIMD
-    if (w.int8 && X86Features().avx2Fma) {
-      for (int i = begin; i < end; ++i) input[i] *= w.scales[i];
-    }
-#else
-    (void)input;
-    (void)w;
-    (void)begin;
-    (void)end;
-#endif
-  };
   buf.headIn.resize(kChunkSeqs * static_cast<size_t>(e));
   buf.headOut.resize(kChunkSeqs * static_cast<size_t>(e));
   std::vector<float>& headInBatch = buf.headIn;
@@ -1597,8 +1579,9 @@ std::vector<std::vector<double>> SentenceModel::scoreMaskedQueries(
         const uint32_t tok = s[t] < static_cast<uint32_t>(vocab_) ? s[t] : kUnknownToken;
         DequantizeInt8Row(tokenEmbedding_.int8 + static_cast<size_t>(tok) * e, tokenEmbedding_.scales[tok],
                           tokRow.data(), e);
-        std::memcpy(posRow.data(), head.posEmbBytes + static_cast<size_t>(t) * e * sizeof(float),
-                    static_cast<size_t>(e) * sizeof(float));
+        // As bytes: the file does not align its floats.
+        std::copy_n(head.posEmbBytes + static_cast<size_t>(t) * e * sizeof(float), static_cast<size_t>(e) * sizeof(float),
+                    reinterpret_cast<uint8_t*>(posRow.data()));
         float* dst = x.data() + static_cast<size_t>(r) * e;
         for (int i = 0; i < e; ++i) dst[i] = tokRow[i] + posRow[i];
       }
@@ -1669,7 +1652,7 @@ std::vector<std::vector<double>> SentenceModel::scoreMaskedQueries(
         const float* orow = out.data() + static_cast<size_t>(r) * e;
         for (int i = 0; i < e; ++i) xr[i] += orow[i];
         LayerNormRow(xr, e, layer.ln1w.data(), layer.ln1b.data(), xr, 1e-12f);
-        if (last) std::memcpy(ar, xr, static_cast<size_t>(e) * sizeof(float));
+        if (last) std::copy_n(xr, e, ar);
       }
       matMul(last ? a.data() : x.data(), rows, layer.fcW, layer.fcB, hidden.data(), &widened);
 #if !PK_KEEP_COMPOSITION_PAGES
@@ -1776,8 +1759,8 @@ std::vector<std::vector<double>> SentenceModel::scoreMaskedQueries(
           float* xr = x.data() + static_cast<size_t>(r) * e;
           float* ar = a.data() + static_cast<size_t>(r) * e;
           LayerNormRow(xr, e, head.embLnW.data(), head.embLnB.data(), xr, 1e-12f);
-          std::memcpy(ar, xr, static_cast<size_t>(e) * sizeof(float));
-          prepare(ar, blocks_[0].attnW, 0, e);
+          std::copy_n(xr, e, ar);
+          scaleInput(ar, blocks_[0].attnW, 0, e);
         }
       });
 
@@ -1827,7 +1810,7 @@ std::vector<std::vector<double>> SentenceModel::scoreMaskedQueries(
               const float* vh = qkv + static_cast<size_t>(s0 + k) * 3 * e + 2 * e + static_cast<size_t>(h) * headSize;
               AddScaled(o, vh, localWeights[k] * invSum, headSize);
             }
-            prepare(attended + static_cast<size_t>(i) * e, layer.projW, h * headSize, (h + 1) * headSize);
+            scaleInput(attended + static_cast<size_t>(i) * e, layer.projW, h * headSize, (h + 1) * headSize);
           }
         });
 
@@ -1854,8 +1837,8 @@ std::vector<std::vector<double>> SentenceModel::scoreMaskedQueries(
             const float* orow = out.data() + static_cast<size_t>(r) * e;
             for (int i = 0; i < e; ++i) xr[i] += orow[i];
             LayerNormRow(xr, e, layer.ln1w.data(), layer.ln1b.data(), xr, 1e-12f);
-            std::memcpy(ar, xr, static_cast<size_t>(e) * sizeof(float));
-            prepare(ar, layer.fcW, 0, e);
+            std::copy_n(xr, e, ar);
+            scaleInput(ar, layer.fcW, 0, e);
           }
         });
 
@@ -1872,7 +1855,7 @@ std::vector<std::vector<double>> SentenceModel::scoreMaskedQueries(
             for (int r = 0; r < rows; ++r) {
               float* row = hidden.data() + static_cast<size_t>(r) * 4 * e;
               GeluRange(row + from, to - from);
-              prepare(row, layer.fcProjW, from, to);
+              scaleInput(row, layer.fcProjW, from, to);
             }
           }
         });
@@ -1902,8 +1885,8 @@ std::vector<std::vector<double>> SentenceModel::scoreMaskedQueries(
               const float* orow = out.data() + static_cast<size_t>(r) * e;
               for (int i = 0; i < e; ++i) xr[i] += orow[i];
               LayerNormRow(xr, e, layer.ln2w.data(), layer.ln2b.data(), xr, 1e-12f);
-              std::memcpy(ar, xr, static_cast<size_t>(e) * sizeof(float));
-              prepare(ar, blocks_[l + 1].attnW, 0, e);
+              std::copy_n(xr, e, ar);
+              scaleInput(ar, blocks_[l + 1].attnW, 0, e);
             }
             if (c == 0) {
               if (isQ4) {
@@ -1925,7 +1908,7 @@ std::vector<std::vector<double>> SentenceModel::scoreMaskedQueries(
               for (int i = 0; i < e; ++i) xr[i] += orow[i];
               float* hi = headInBatch.data() + b * static_cast<size_t>(e);
               LayerNormRow(xr, e, layer.ln2w.data(), layer.ln2b.data(), hi, 1e-12f);
-              prepare(hi, head.headW, 0, e);
+              scaleInput(hi, head.headW, 0, e);
             }
             if (head.headW.q4) {
               MatMulColsRangeQ4(headInBatch.data(), static_cast<int>(B), e, e, head.headW.q4, head.headB.data(),

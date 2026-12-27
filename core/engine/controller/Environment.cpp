@@ -111,18 +111,16 @@ bool UseNewestModels(Environment& env, const std::string& bundled, const std::st
   env.lm = lm;
   env.bigram = bigram->load(Utf8(dir / "bigram.bin")) ? bigram : nullptr;
   env.chars = chars->load(Utf8(dir / "chars.bin")) ? chars : nullptr;
-  // Optional, and not in model releases yet: the bundled one serves when the newest release lacks it.
-  auto sentences = std::make_shared<SentenceModel>();
-  env.sentences = (sentences->load(Utf8(dir / "sentence.bin")) || sentences->load(Utf8(Path(bundled) / "sentence.bin"))) &&
-                          !sentences->isBidirectional()
-                      ? sentences
-                      : nullptr;
-  auto bidirectional = std::make_shared<SentenceModel>();
-  env.bidirectional = (bidirectional->load(Utf8(dir / "bidir.bin")) ||
-                       bidirectional->load(Utf8(Path(bundled) / "bidir.bin"))) &&
-                              bidirectional->isBidirectional()
-                          ? bidirectional
-                          : nullptr;
+  // Optional: the bundled one serves when the newest release lacks it, or has one of the other direction.
+  auto loadSentences = [&](const char* file, bool bidirectional) -> std::shared_ptr<SentenceModel> {
+    for (const std::filesystem::path& from : {dir, Path(bundled)}) {
+      auto model = std::make_shared<SentenceModel>();
+      if (model->load(Utf8(from / file)) && model->isBidirectional() == bidirectional) return model;
+    }
+    return nullptr;
+  };
+  env.sentences = loadSentences("sentence.bin", false);
+  env.bidirectional = loadSentences("bidir.bin", true);
   FileReads::DropCache();  // what the loads read; typing reads its own
   ++env.models;
   env.userPhrasesStamp.reset();  // the new lexicon has none yet

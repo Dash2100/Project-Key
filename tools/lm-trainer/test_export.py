@@ -6,7 +6,13 @@ from pathlib import Path
 
 import numpy as np
 from export import MAGIC_V1, MAGIC_V2, convert_v1_to_v2, quantize_per_row_int8
-from export_bidir import MAGIC_PKBM1, MAGIC_PKBM2, convert_pkbm1_to_pkbm2, pack_int8_rowwise, pack_q4_g32
+from export_bidir import (
+    MAGIC_PKBM1,
+    MAGIC_PKBM2,
+    convert_pkbm1_to_pkbm2,
+    pack_int8_rowwise,
+    pack_q4_g32,
+)
 
 
 def make_synthetic_pkbm1(path, vocab=8, layers=1, heads=2, embd=32, context=8):

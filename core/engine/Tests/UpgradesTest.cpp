@@ -89,7 +89,7 @@ class MockClient : public ProjectKey::Client {
 
 // Writes a synthetic PKSM0002 (per-row INT8) SentenceModel mirroring ComposerTest's WriteSentenceModel.
 void WriteSentenceModelV2(const std::string& path, const std::vector<std::string>& characters, const char* favored,
-                          uint32_t flags = 1) {
+                          uint32_t flags = 1, float favoredLogit = 8.0f) {
   const uint32_t embd = 2, context = 16, vocab = 5 + static_cast<uint32_t>(characters.size());
   std::ofstream out(path, std::ios::binary);
   out.write("PKSM0002", 8);
@@ -109,12 +109,12 @@ void WriteSentenceModelV2(const std::string& path, const std::vector<std::string
     out.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
   };
 
-  // tokenEmbedding [vocab][embd]: favored row has [8.0, 0.0] -> scale = 8.0/127.0, q = [127, 0]
+  // tokenEmbedding [vocab][embd]: favored row has [favoredLogit, 0.0] -> scale = favoredLogit/127.0, q = [127, 0]
   std::vector<float> tokScales(vocab, 1.0f);
   std::vector<int8_t> tokData(vocab * embd, 0);
   for (size_t v = 5; v < vocab; v++) {
     if (favored && characters[v - 5] == favored) {
-      tokScales[v] = 8.0f / 127.0f;
+      tokScales[v] = favoredLogit / 127.0f;
       tokData[v * embd] = 127;
     }
   }
@@ -951,7 +951,7 @@ void TestPkbmBidirectional(std::shared_ptr<Lexicon> lm, const std::string& dataP
   std::string uniformPath = TempPath("UpgradesTest-uniform-v2.bin");
   std::string bgPath = TempPath("UpgradesTest-bidir-bg.bin");
   WriteSentenceModelV2(uniformPath, {"候", "選", "字", "自"}, nullptr, /*flags=*/1);
-  assert(ProjectKey::Bigram::save(bgPath, {"候選", "字", "自"}, {{0ull << 32 | 0, -1.0f}}));
+  assert(ProjectKey::Bigram::save(bgPath, {"候選", "字", "自"}, {{uint64_t{0} /* 候選 after 候選 */, -1.0f}}));
   auto uniformCausal = std::make_shared<SentenceModel>();
   auto bg = std::make_shared<ProjectKey::Bigram>();
   assert(uniformCausal->load(uniformPath) && !uniformCausal->isBidirectional());
@@ -997,6 +997,16 @@ void TestPkbmBidirectional(std::shared_ptr<Lexicon> lm, const std::string& dataP
   std::filesystem::copy_file(wideBidirPath, modelRoot / "bidir.bin", std::filesystem::copy_options::overwrite_existing);
   assert(ProjectKey::UseNewestModels(env, modelRoot.string(), ""));
   assert(env.sentences && env.bidirectional && env.bidirectional->isBidirectional());
+  // A download whose files are of the other direction leaves both roles to the bundled models.
+  std::filesystem::path download = modelRoot / "downloaded" / "2026-02-01";
+  std::filesystem::create_directories(download, ec);
+  std::filesystem::copy_file(dataPath, download / "data.txt", std::filesystem::copy_options::overwrite_existing);
+  std::filesystem::copy_file(wideBidirPath, download / "sentence.bin", std::filesystem::copy_options::overwrite_existing);
+  std::filesystem::copy_file(uniformPath, download / "bidir.bin", std::filesystem::copy_options::overwrite_existing);
+  std::ofstream(download / "models-version.txt") << "2026-02-01\n";
+  assert(ProjectKey::UseNewestModels(env, modelRoot.string(), (modelRoot / "downloaded").string()));
+  assert(env.sentences && !env.sentences->isBidirectional());
+  assert(env.bidirectional && env.bidirectional->isBidirectional());
   ProjectKey::ReleaseModelPages(env);
   env = {};
 
@@ -1045,7 +1055,8 @@ void TestPkbmBidirectional(std::shared_ptr<Lexicon> lm, const std::string& dataP
       for (size_t r = 0; r < rows; ++r) {
         for (size_t g = 0; g < groups; ++g) {
           uint8_t* blk = q4Buf.data() + (r * groups + g) * 18;
-          std::memcpy(blk, &scaleHalf, 2);
+          blk[0] = static_cast<uint8_t>(scaleHalf & 0xFF);
+          blk[1] = static_cast<uint8_t>(scaleHalf >> 8);
           for (size_t i = 0; i < 16; ++i) {
             int qLo = static_cast<int>(((r * 13 + g * 7 + i * 3) % 15) - 7);
             int qHi = static_cast<int>(((r * 11 + g * 5 + i * 7 + 2) % 15) - 7);
@@ -1116,6 +1127,42 @@ void TestPkbmBidirectional(std::shared_ptr<Lexicon> lm, const std::string& dataP
     withCtx2.setTextBefore("候");  // 1-char left context + 2-char target = 3 chars
     TypeKeys(withCtx2, "vm03y4");
     assert(withCtx2.text() == "選自");
+  }
+
+  // The pronoun guard holds when the walk's 他 is too far behind for the bidirectional model to compare: that model's
+  // preference for 她 over 它 is no evidence against 他. Close enough to be compared, 她 wins.
+  {
+    const std::vector<std::string> chars = {"他", "她", "它", "候", "選", "字"};
+    std::string guardBidirPath = TempPath("UpgradesTest-guard-bidir.bin");
+    std::string guardPath = TempPath("UpgradesTest-guard-causal.bin");
+    std::string charsPath = TempPath("UpgradesTest-guard-chars.bin");
+    writePkbm(guardBidirPath, chars, /*embd=*/2, /*layers=*/1, /*heads=*/1, "她", 6.0f);
+    auto guardBidir = std::make_shared<SentenceModel>();
+    assert(guardBidir->load(guardBidirPath));
+    ProjectKey::CharModel::Tables tables;
+    for (const std::string& ch : chars) tables.unigrams.push_back({ProjectKey::CharModel::CodePoints(ch)[0], 0.01f});
+    std::sort(tables.unigrams.begin(), tables.unigrams.end(), [](const auto& a, const auto& b) { return a.key < b.key; });
+    assert(ProjectKey::CharModel::save(charsPath, tables));
+    auto charModel = std::make_shared<ProjectKey::CharModel>();
+    assert(charModel->load(charsPath));
+    // What ㄊㄚ ㄏㄡˋ ㄒㄩㄢˇ ㄗˋ gives when the causal model holds 他 this far below 她 and 它.
+    auto typed = [&](float below, bool rescored) {
+      WriteSentenceModelV2(guardPath, chars, "他", /*flags=*/1, -below);
+      auto causal = std::make_shared<SentenceModel>();
+      assert(causal->load(guardPath));
+      Composer guarded(lm, bg, nullptr, Composer::kContextWeight, Composer::kTrigramWeight, charModel);
+      guarded.setSentenceModel(causal);
+      if (rescored) guarded.setBidirectionalModel(guardBidir);
+      TypeKeys(guarded, "w8 c.4vm03y4");
+      return guarded.text();
+    };
+    const float compared = 2.0f, tooFarToCompare = 3.5f;
+    assert(typed(compared, false) == "他候選字" && typed(tooFarToCompare, false) == "他候選字");
+    assert(typed(compared, true) == "她候選字");
+    assert(typed(tooFarToCompare, true) == "他候選字");
+    std::remove(guardBidirPath.c_str());
+    std::remove(guardPath.c_str());
+    std::remove(charsPath.c_str());
   }
 
   q4Model.reset();

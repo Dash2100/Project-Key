@@ -19,7 +19,6 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <memory>
 
 #ifdef _WIN32
@@ -108,7 +107,7 @@ class FileReads {
     if (fd_ < 0) return mapped;
 #endif
     const int64_t offset = mapped - mapping_;
-    if (size > kBlockSize) return buffer && read(buffer, size, offset) ? buffer : mapped;
+    if (size > kBlockSize) return buffer && readExact(buffer, size, offset) ? buffer : mapped;
     ScratchBuffer<BlockSet>& sets = Sets();
     if (sets.empty()) sets.resize(kSets);
     const uint64_t hash = (static_cast<uint64_t>(offset) ^ static_cast<uint64_t>(size) << 40 ^ file_ << 52) * 0x9E3779B97F4A7C15ull;
@@ -120,12 +119,12 @@ class FileReads {
     char* const bytes = set.bytes[block->slot];
     if (!cached) {
       block->file = 0;
-      if (!read(bytes, size, offset)) return mapped;
+      if (!readExact(bytes, size, offset)) return mapped;
       *block = {file_, offset, size, block->slot};
     }
     std::rotate(set.blocks, block, block + 1);
     if (!buffer) return bytes;
-    std::memcpy(buffer, bytes, size);
+    std::copy_n(bytes, size, buffer);
     return buffer;
 #else
     (void)size;
@@ -205,7 +204,7 @@ class FileReads {
     return sets;
   }
   // Reads `size` bytes at `offset` into `buffer`: whether it got them all. Safe on several threads at once.
-  bool read(char* buffer, size_t size, int64_t offset) const {
+  bool readExact(char* buffer, size_t size, int64_t offset) const {
     if (offset < 0 || size > INT32_MAX) return false;
 #ifdef _WIN32
     // OVERLAPPED's layout: a synchronous read at the offset it gives, which leaves no shared file position to race on.

@@ -7,7 +7,6 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
-#include <cstring>
 #include <utility>
 #include <vector>
 
@@ -106,6 +105,9 @@ uint16_t FloatToHalf(float f) {
   }
   return static_cast<uint16_t>(half | sign >> 16);
 }
+
+// The scale a Q4 block starts with: a little-endian half, at any alignment.
+inline uint16_t Q4ScaleBits(const uint8_t* blk) { return static_cast<uint16_t>(blk[0] | blk[1] << 8); }
 
 // HalfToFloat of every half, so the matrix products can widen the weights as they read them.
 const float* Halves() {
@@ -653,11 +655,9 @@ PK_TARGET_512 void UnpackQ4TileAvx512(const uint8_t* PK_RESTRICT blk, size_t str
                                       const float* PK_RESTRICT halves) {
   const __m512 levels = _mm512_setr_ps(-8, -7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7);
   for (int kk = 0; kk < kLen; ++kk, blk += stride, dst += 32) {
-    uint16_t sBits;
     // The last byte: the block before has fetched the line this one starts in.
     _mm_prefetch(reinterpret_cast<const char*>(blk + kPrefetchRows * stride + 17), _MM_HINT_T0);
-    std::memcpy(&sBits, blk, 2);
-    const __m512 scaled = _mm512_mul_ps(_mm512_set1_ps(halves[sBits]), levels);
+    const __m512 scaled = _mm512_mul_ps(_mm512_set1_ps(halves[Q4ScaleBits(blk)]), levels);
     // The lookup reads only the low 4 bits of each index.
     const __m512i packed = _mm512_cvtepu8_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i*>(blk + 2)));
     _mm512_store_ps(dst, _mm512_permutexvar_ps(packed, scaled));
@@ -724,10 +724,8 @@ PK_TARGET_AVX2_FMA void MatMulBlockQ4Avx2(const float* PK_RESTRICT x, int rows, 
       }
       for (int kk = 0; kk < kLen; ++kk) {
         const uint8_t* blk = q4 + (static_cast<size_t>(k0 + kk) * groups + g) * 18;
-        uint16_t sBits;
         _mm_prefetch(reinterpret_cast<const char*>(blk + static_cast<size_t>(kPrefetchRows) * groups * 18 + 17), _MM_HINT_T0);
-        std::memcpy(&sBits, blk, 2);
-        const __m256 vscale = _mm256_set1_ps(halves[sBits]);
+        const __m256 vscale = _mm256_set1_ps(halves[Q4ScaleBits(blk)]);
         const __m128i packed = _mm_loadu_si128(reinterpret_cast<const __m128i*>(blk + 2));
         const __m128i lo = _mm_sub_epi8(_mm_and_si128(packed, mask0f), bias8);
         const __m128i hi = _mm_sub_epi8(_mm_and_si128(_mm_srli_epi16(packed, 4), mask0f), bias8);
@@ -1273,9 +1271,7 @@ void MatMulStrip32Q4Neon(const float* PK_RESTRICT x, int in, int out, const uint
   const int8x16_t bias8 = vdupq_n_s8(8);
   for (int k = k0; k < kEnd; ++k) {
     const uint8_t* blk = q4 + (static_cast<size_t>(k) * groups + g) * 18;
-    uint16_t sBits;
-    std::memcpy(&sBits, blk, 2);
-    const float scale = halves[sBits];
+    const float scale = halves[Q4ScaleBits(blk)];
     const uint8x16_t packed = vld1q_u8(blk + 2);
     const int8x16_t lo = vsubq_s8(vreinterpretq_s8_u8(vandq_u8(packed, mask0f)), bias8);
     const int8x16_t hi = vsubq_s8(vreinterpretq_s8_u8(vshrq_n_u8(packed, 4)), bias8);
@@ -1599,9 +1595,7 @@ void DequantizeQ4Row(const uint8_t* PK_RESTRICT src, int cols, float* PK_RESTRIC
   const int8x16_t bias8 = vdupq_n_s8(8);
   for (int g = 0; g < groups; ++g) {
     const uint8_t* blk = src + static_cast<size_t>(g) * 18;
-    uint16_t sBits;
-    std::memcpy(&sBits, blk, 2);
-    const float32x4_t vscale = vcvt_f32_f16(vreinterpret_f16_u16(vdup_n_u16(sBits)));
+    const float32x4_t vscale = vcvt_f32_f16(vreinterpret_f16_u16(vdup_n_u16(Q4ScaleBits(blk))));
     const uint8x16_t packed = vld1q_u8(blk + 2);
     const int8x16_t lo = vsubq_s8(vreinterpretq_s8_u8(vandq_u8(packed, mask0f)), bias8);
     const int8x16_t hi = vsubq_s8(vreinterpretq_s8_u8(vshrq_n_u8(packed, 4)), bias8);
@@ -1623,9 +1617,7 @@ void DequantizeQ4Row(const uint8_t* PK_RESTRICT src, int cols, float* PK_RESTRIC
   const float* halves = Halves();
   for (int g = 0; g < groups; ++g) {
     const uint8_t* blk = src + static_cast<size_t>(g) * 18;
-    uint16_t sBits;
-    std::memcpy(&sBits, blk, 2);
-    const float s = halves[sBits];
+    const float s = halves[Q4ScaleBits(blk)];
     float* out = dst + static_cast<size_t>(g) * 32;
     for (int i = 0; i < 16; ++i) {
       const uint8_t b = blk[2 + i];

@@ -8,8 +8,8 @@
 
 - **第三批 5,700 句（19 領域）**：主要條件 **`90.12%`**（5,137 句，CER `1.16%`，較現行 `v0.21.5` 88.65% 提升 **+1.47% / +84 句**）、打字習慣 **`90.56%`**（5,162 句，CER `1.11%`，較 `v0.21.5` **+1.45% / +83 句**）、帶前文 **`92.04%`**（5,246 句，CER `0.91%`，字正確率 **`99.09%`**，較 `v0.21.5` **+1.72% / +98 句**）。
 - **全部三批 7,329 句合計**：主要條件 **`90.91%`**（6,663 句，CER `1.10%`）、打字習慣 **`91.32%`**（6,693 句，CER `1.06%`）、帶前文 **`92.65%`**（6,790 句，CER `0.87%`，字正確率 **`99.13%`**）。
-- **引擎延遲與記憶體（Windows x64，Ryzen 9 9900X，定版預設 `Gap=2.5` + 雙向逐層串流）**：前景聲調鍵（`RefineReplay strict`）**`P50 0.62 ms / P95 1.59 ms / max 5.23 ms`**；停頓提交（`pause` Enter）**`P50 0.97 ms / P95 1.48 ms / max 2.08 ms`**（`≥30ms: 0`）；零停頓 `wide` Enter **`P50 1.61 ms / P95 40.59 ms`**（`91.0% < 30ms`；雙常駐 `PROJECTKEY_LAYER_STREAM=0` 可進一步降至 `P50 1.19 / P95 15.24 ms`、`98.7% < 30ms`）；私有提交記憶體 `PeakCommit` 維持 **`25.4 – 29.6 MiB`**，總工作集 `PeakWS` 由雙常駐 `~123 MiB` 壓低至 **`74.2 – 78.2 MiB`**。
-- **跨平台驗證**：macOS Apple Silicon（M1 Pro，macOS 27.3）實機原生建置與 Accelerate／NEON 雙路徑全部測試通過，300 句折合正確率 `291/300（97.00%）` 與 Windows 完全一致、峰值 footprint `25.83 MiB`。
+- **引擎延遲與記憶體（Windows x64，Ryzen 9 9900X，定版預設 `Gap=2.5` + 雙向逐層串流）**：前景聲調鍵（`RefineReplay strict`）**`P50 0.62 ms / P95 1.59 ms / max 5.23 ms`**；停頓提交（`pause` Enter）**`P50 0.97 ms / P95 1.48 ms / max 2.08 ms`**（`≥30ms: 0`）；零停頓 `wide` Enter **`P50 1.61 ms / P95 40.59 ms`**（`91.0% < 30ms`；雙常駐 `PROJECTKEY_LAYER_STREAM=0` 可進一步降至 `P50 1.19 / P95 15.24 ms`、`98.7% < 30ms`）；峰值提交量 `PeakCommit` 維持 **`25.4 – 29.6 MiB`**，總工作集 `PeakWS` 由雙常駐 `~123 MiB` 壓低至 **`74.2 – 78.2 MiB`**。
+- **跨平台驗證**：macOS Apple Silicon（M1 Pro，macOS 27.3）實機原生建置與 Accelerate／NEON 雙路徑全部測試通過。300 句折合正確率 `291/300（97.00%）`，與當時的 Windows 結果一致，峰值 footprint `25.83 MiB`；這次抽測在套用 `Gap=2.5` 與 Accelerate 最佳化之前進行，不是定版組態的跨平台驗證。
 
 ## 測試環境與模型雜湊
 
@@ -17,7 +17,7 @@
 - 模型發行版：`models-2026-12-27`（`data.txt` `b5c46556...`、`bigram.bin` `496cd873...`、`chars.bin` `b36c6bb8...` 均沿用 `models-2026-12-25`）。
 - 單向句模型：`v7orth-a0.50` 12 層 INT8（`PKSM0002`，`40.93 MiB`，`SHA-256: 0aa23f56069c92a943c0d04620cc62414ecceb55db0fb51088061356183935d6`）。
 - 雙向遮罩模型：`bidir-s11a2-a0.20` Group-32 INT4 QAT（`PKBM0002`，`53.03 MiB`，`SHA-256: 3d1bc301a57f3adbca9a97ddc4f115313051025a11d3bfb676398b4ae476370a`）。
-- 訓練語料與評測合規性：100% Apache-2.0／可釋出授權語料（`bidir.bin` 由 `google-bert/bert-base-chinese` 初始並以 `Breeze-7B-Instruct-v1_0` 蒸餾），已對所有 `tests/fair/` 凍結盲測句與 11 組開發集完成折疊 6-gram 零重疊去污；所有超參數、WiSE-FT 混合係數與雙向門檻皆僅依非盲測開發集決定，且全部盲測皆於關閉學習下執行。
+- 訓練語料與評測合規性：語料授權各不相同，包括 MIT、CC-BY-SA-4.0 與政府資料開放授權等，其中 OPUS 字幕語料未標示授權，逐項列於 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md#上下文語言模型)。`bidir.bin` 由 `google-bert/bert-base-chinese` 初始並以 `Breeze-7B-Instruct-v1_0` 蒸餾。`sentence.bin` 的訓練語料與 `bidir.bin` 的語域適應語料已對所有 `tests/fair/` 凍結盲測句與 11 組開發集完成折疊 6-gram 零重疊去污；`bert-base-chinese` 的預訓練語料未經這項掃描。所有超參數、WiSE-FT 混合係數與雙向門檻皆僅依非盲測開發集決定，且全部盲測皆於關閉學習下執行。
 
 ## 一、全凍結盲測結果（`tests/fair/`，共 7,329 句，關閉學習，定版 `Gap=2.5`）
 
@@ -76,7 +76,7 @@
 
 ### 3.1 定版預設（`Gap=2.5` + Windows 單向常駐／雙向逐層串流）
 
-| 項目 | P50 | P95 | P99 / max | 私有 `PeakCommit` / 含唯讀頁 `PeakWS` |
+| 項目 | P50 | P95 | P99 / max | 提交量 `PeakCommit` / 含唯讀頁 `PeakWS` |
 |---|---:|---:|---:|---:|
 | 前景單鍵（`RefineReplay strict`，3,320 鍵） | **0.62 ms** | **1.59 ms** | `2.90` / `5.23 ms` | 27.18 / **77.59 MiB** |
 | 停頓提交（`RefineReplay pause`，300 句） | **0.97 ms** | **1.48 ms** | `1.73` / `2.08 ms`（≥30ms：0） | 27.05 / **77.50 MiB** |
@@ -86,7 +86,7 @@
 
 ### 3.2 雙模型常駐模式（`PROJECTKEY_LAYER_STREAM=0`，純淨閒置 CPU）
 
-| 項目 | P50 | P95 | P99 / max | 私有 `PeakCommit` / 含唯讀頁 `PeakWS` |
+| 項目 | P50 | P95 | P99 / max | 提交量 `PeakCommit` / 含唯讀頁 `PeakWS` |
 |---|---:|---:|---:|---:|
 | 300 句 `--candidates`（`refine`） | **5.10 ms** | **19.95 ms** | max `53.10 ms` | 25.36 / 122.94 MiB |
 | 100 句 `--context`（`refine`） | **5.57 ms** | **22.93 ms** | max `49.54 ms` | 24.05 / 121.59 MiB |
@@ -95,7 +95,9 @@
 
 ### 3.3 macOS 與 Windows 記憶體用量對照（對比現行正式版）
 
-| 平台與版本／組態 | 私有記憶體（`PeakCommit` / `footprint`） | 總工作集／常駐（`PeakWS` / `RSS`） | 說明 |
+Windows 的 `PeakCommit` 是峰值提交量（commit charge），macOS 的 `footprint` 是實體記憶體用量，兩者不能直接比較。
+
+| 平台與版本／組態 | `PeakCommit`（提交量，Windows）／`footprint`（macOS） | 總工作集／常駐（`PeakWS` / `RSS`） | 說明 |
 |---|---:|---:|---|
 | **Windows x64 正式版 `v0.21.5`**（8L 單模型 `28.77 MiB`） | `21.9 – 26.5 MiB`（`23 – 28 MB`） | `61.0 – 63.6 MiB`（`64 – 67 MB`） | 單模型；逐層串流模式 `PeakWS 31.5 MB` |
 | **Windows x64 雙模型預設（方案 A）** | **`25.4 – 29.6 MiB`**（**`26.6 – 31.0 MB`**） | **`74.2 – 78.2 MiB`**（**`77.8 – 82.0 MB`**） | 單向常駐 + 雙向逐層串流；閒置 60 秒釋放回 `~25 MiB` |

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Exports bidirectional masked LM weights to PKBM0002 Group-32 symmetric INT4.
 
 Supports converting either a PKBM0001 INT8 binary or a PyTorch QAT checkpoint (.pt)
@@ -107,7 +106,12 @@ def convert_pkbm1_to_pkbm2(src: Path, dst: Path) -> None:
 def export_checkpoint_to_pkbm2(src: Path, dst: Path) -> None:
     import torch
 
-    ckpt = torch.load(src, map_location="cpu", weights_only=False)
+    # Tensors and plain values only, plus what meta["codepoints"] is: a uint32 array, from NumPy 1 or 2.
+    rebuild = np.empty(0).__reduce__()[0]
+    array_types = [np.ndarray, np.dtype, type(np.dtype("<u4"))]
+    array_types += [(rebuild, f"numpy.{core}.multiarray._reconstruct") for core in ("core", "_core")]
+    with torch.serialization.safe_globals(array_types):
+        ckpt = torch.load(src, map_location="cpu", weights_only=True)
     sd = ckpt["state_dict"]
     meta = ckpt["meta"]
     vocab, layers, heads, embd, ctx = meta["vocab"], meta["layers"], meta["heads"], meta["embd"], meta["ctx"]

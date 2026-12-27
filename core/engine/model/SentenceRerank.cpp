@@ -785,7 +785,7 @@ void LatticeDecoder::Rerank::applyBidirectional() {
   // Pairwise differences among cands stay exact while excluded lower-scoring paths cannot overtake them.
   const double minMlm = *std::min_element(candMlm.begin(), candMlm.end());
   size_t bestCand = cands[0];
-  double bestScore = -INFINITY;
+  double bestScore = -INFINITY, bestDelta = 0.0;
   for (size_t ci = 0; ci < cands.size(); ++ci) {
     const size_t j = cands[ci];
     const double delta = kBidirectionalWeight * (candMlm[ci] - minMlm);
@@ -793,8 +793,15 @@ void LatticeDecoder::Rerank::applyBidirectional() {
     if (weight_ > 0.0) lm_[j] += delta / weight_;
     if (fused_[j] > bestScore) {
       bestScore = fused_[j];
+      bestDelta = delta;
       bestCand = j;
     }
+  }
+  if (!walkInCands) {
+    // The walk was not compared, so the bonus says nothing against it: the winner keeps the lead over it
+    // that it had before, which is what the swap guards in run() judge.
+    fused_[walkScored_] += bestDelta;
+    if (weight_ > 0.0) lm_[walkScored_] += bestDelta / weight_;
   }
   best_ = bestCand;
 }

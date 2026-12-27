@@ -53,7 +53,7 @@ flowchart TD
 
 權重留在唯讀映射中，標頭、偏差值與縮放係數則複製到記憶體。若模型目錄同時存在 `bidir.bin`，重排器在單向模型找出相近候選（分數差在門檻內且輸入含左文達 3 字以上）後，會再對差異字位以雙向語境評分並加權融合；最後一層僅針對遮罩列執行投影與前饋層，僅單一差異字位時更直接省略全詞表 Softmax。Apple 平台使用 Accelerate，其他平台使用 `ThreadPool.h` 的執行緒池，以及 `SentenceKernels.h` 中依 CPU 指令集選擇的矩陣核心（AVX2、AVX-512、NEON 或一般 C++）。
 
-Linux 執行模型時逐層讀入頁面，跑完一層就釋放，常駐記憶體不必容納整個檔案。Apple 晶片的 macOS 桌面版在組字期間保留可回收的唯讀權重頁，停止打字（60 秒閒置）或記憶體不足時才呼叫 `ReleaseModelPages()` 釋放；Windows 桌面版預設將單向 `sentence.bin` 權重頁保留至閒置 60 秒才釋放，同時對可選的 `bidir.bin` 預設逐層串流並即刻歸還頁面（兼顧一般鍵延遲與約 74 MiB 總工作集上限），並保留 `PROJECTKEY_LAYER_STREAM=0`（雙模型常駐）與 `PROJECTKEY_LAYER_STREAM=1`（雙模型全串流）覆寫開關。
+Linux 執行模型時逐層讀入頁面，跑完一層就釋放，常駐記憶體不必容納整個檔案。Apple 晶片的 macOS 桌面版在組字期間保留可回收的唯讀權重頁，停止打字（60 秒閒置）或記憶體不足時才呼叫 `ReleaseModelPages()` 釋放；Windows 桌面版預設將單向 `sentence.bin` 權重頁保留至閒置 60 秒才釋放，同時對可選的 `bidir.bin` 預設逐層串流並即刻歸還頁面。以第三批 300 句在 Windows x64（Ryzen 9 9900X）引擎回放，預設分頁策略在各測試模式下的總工作集峰值為 74.2–78.2 MiB；這是量測值，不是程式設定的上限。另保留 `PROJECTKEY_LAYER_STREAM=0`（雙模型常駐）與 `PROJECTKEY_LAYER_STREAM=1`（雙模型全串流）覆寫開關。
 
 來源：[core/engine/model/SentenceModel.cpp:32-48]() [core/engine/model/SentenceModel.cpp:131-212]() [core/engine/model/SentenceModel.cpp:214-336]() [core/engine/model/SentenceKernels.h:1-49]() [core/engine/model/ThreadPool.h:1-38]() [core/engine/model/SentenceModel.cpp:664-701]() [core/engine/model/SentenceModel.cpp:836-864]() [platforms/macos/Sources/InputController.mm:778-784]()
 

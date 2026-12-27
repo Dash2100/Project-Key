@@ -69,7 +69,9 @@
 
 ## 雙模型重排開發版引擎補測（v7orth 12L + PKBM0002 Q4-QAT）
 
-2026 年 12 月 27 日以開發分支核心引擎（Windows x64 `projectkey.exe`，Ryzen 9 9900X，全程關閉學習）搭配 `models-2026-12-27` 雙神經模型——12 層單向 INT8 句模型 `v7orth-a0.50`（40.93 MiB）與 12 層 Group-32 INT4 QAT 雙向遮罩模型 `bidir-s11a2-a0.20`（`PKBM0002`，53.03 MiB，兩顆神經模型合計 93.96 MiB，語料 100% Apache-2.0 且與所有盲測／開發集零 6-gram 重疊），採用定版雙向門檻（`kBidirectionalGap = 2.5`、`TopK = 3`、`MaxDiff = 4`、`MaxQueries = 4`、`Context = 16`），對 `tests/fair/` 全部三批凍結盲測集（共 7,329 句 / 81,327 字）進行完整引擎回放。因直接驅動跨平台核心引擎、未經 macOS 實裝版前端，結果與上表實裝版排名分列。
+2026 年 12 月 27 日以開發分支核心引擎（Windows x64 `projectkey.exe`，Ryzen 9 9900X，全程關閉學習）搭配 `models-2026-12-27` 雙神經模型——12 層單向 INT8 句模型 `v7orth-a0.50`（40.93 MiB）與 12 層 Group-32 INT4 QAT 雙向遮罩模型 `bidir-s11a2-a0.20`（`PKBM0002`，53.03 MiB，兩顆神經模型合計 93.96 MiB），採用定版雙向門檻（`kBidirectionalGap = 2.5`、`TopK = 3`、`MaxDiff = 4`、`MaxQueries = 4`、`Context = 16`），對 `tests/fair/` 全部三批凍結盲測集（共 7,329 句 / 81,327 字）進行完整引擎回放。因直接驅動跨平台核心引擎、未經 macOS 實裝版前端，結果與上表實裝版排名分列。
+
+訓練語料的授權各不相同，包括 MIT、CC-BY-SA-4.0 與政府資料開放授權等，其中 OPUS 字幕語料未標示授權；逐項清單見 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md#上下文語言模型)。這些語料與所有盲測／開發集沒有 6-gram 重疊；`bidir.bin` 的起始權重 `google-bert/bert-base-chinese` 所用的預訓練語料未經這項掃描。
 
 ### 第三批（5,700 句，19 類）
 
@@ -91,4 +93,4 @@
 | **全部三批合計** | **7,329** | **6,663（90.91% / 1.10%）** | **6,693（91.32% / 1.06%）** | **6,790（92.65% / 0.87%）** |
 
 - **拼音與注音重排（`tests/rerank-900`）**：漢語拼音（無聲調）由重排前 `461/900（51.22%）` 提升至 **`698/900（77.56%`, CER `3.02%`）**；注音由 `704/900（78.22%）` 提升至 **`828/900（92.00%`, CER `0.70%`）**。
-- **延遲與記憶體**：兩顆神經模型磁碟合計 `93.96 MiB`（`40.93 MiB` 單向 + `53.03 MiB` 雙向）；Windows 預設單向常駐搭配雙向逐層串流，私有記憶體 `PeakCommit` **`25.4 – 29.6 MiB`**（`26.6 – 31.0 MB`，僅比 `v0.21.5` 多 ~3 MiB）、含唯讀頁總工作集 `PeakWS` **`74.2 – 78.2 MiB`**（`77.8 – 82.0 MB`，閒置 60 秒自動歸還 OS；`PROJECTKEY_LAYER_STREAM=0` 雙常駐為 `122.9 – 126.7 MiB`、`=1` 全串流為 `34.1 MiB`）；macOS Apple M1 Pro 原生引擎 300 句實機峰值 `footprint` **`25.83 MiB`**（`27.1 MB`，較舊版引擎 `20.63 MiB` 多 `+5.2 MiB`，折合正確率 `291/300 = 97.00%`）。完整 `compare-engine`、`RefineReplay` 全 5 模式與跨平台記憶體對照見 [引擎效能與輸出驗證](engine-performance.md#雙模型重排v7orth-12l--pkbm0002-int4-qat與深度-csimd分頁最佳化)。
+- **延遲與記憶體**：兩顆神經模型磁碟合計 `93.96 MiB`（`40.93 MiB` 單向 + `53.03 MiB` 雙向）；Windows 預設單向常駐搭配雙向逐層串流，峰值提交量 `PeakCommit` **`25.4 – 29.6 MiB`**（`26.6 – 31.0 MB`，僅比 `v0.21.5` 多 ~3 MiB）、含唯讀頁總工作集 `PeakWS` **`74.2 – 78.2 MiB`**（`77.8 – 82.0 MB`，閒置 60 秒自動歸還 OS；`PROJECTKEY_LAYER_STREAM=0` 雙常駐為 `122.9 – 126.7 MiB`、`=1` 全串流為 `34.1 MiB`）；macOS Apple M1 Pro 原生引擎 300 句實機峰值 `footprint` **`25.83 MiB`**（`27.1 MB`，較舊版引擎 `20.63 MiB` 多 `+5.2 MiB`，折合正確率 `291/300 = 97.00%`；量測時尚未套用 `Gap = 2.5` 與 Accelerate 最佳化，不是定版組態的驗證）。完整 `compare-engine`、`RefineReplay` 全 5 模式與跨平台記憶體對照見 [引擎效能與輸出驗證](engine-performance.md#雙模型重排v7orth-12l--pkbm0002-int4-qat與深度-csimd分頁最佳化)。
