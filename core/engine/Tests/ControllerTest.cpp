@@ -4486,6 +4486,8 @@ int main(int argc, char** argv) {
     assert(starting.isEnglish && starting.isEnglish("hello world") && !starting.isEnglish("helo"));
     fs::remove_all(downloaded / "2026-04-01");
     release(downloaded / "2026-02-01", "2026-02-01", true);
+    // Non-YYYY-MM-DD folders (e.g., from an old install matching a bad tag) must be ignored even if they sort higher.
+    release(downloaded / "v2-2026-12-28", "v2-2026-12-28", true);
     assert(ModelsDirectory(bundled, downloaded) == downloaded / "2026-02-01");
     assert(NewestDownload(downloaded) == downloaded / "2026-02-01");
     assert(NewestDownload(root / "none").empty());

@@ -49,13 +49,12 @@ struct Cancelled {};
 struct BidirTimeout {};
 
 #ifdef _WIN32
-// Whether the causal or bidirectional sentence models stream layer pages on Windows (see
-// SentenceModel::run / scoreMaskedQueries); both are off by default now that the compact
-// dual-Q4 models stay resident during active typing (~109–114 MiB PeakWS, as on macOS desktop,
+// Whether sentence models (causal and bidirectional) stream layer pages on Windows (see
+// SentenceModel::run / scoreMaskedQueries); off by default now that the compact dual-Q4
+// models stay resident during active typing (~109–114 MiB PeakWS, as on macOS desktop,
 // released when idle via ReleaseModelPages). PROJECTKEY_LAYER_STREAM=1 enables streaming for
 // both models (~35–37 MiB PeakWS); PROJECTKEY_LAYER_STREAM=0 explicitly disables streaming.
 bool LayerStreamActive();
-bool BidirLayerStreamActive();
 #endif
 
 class SentenceModel {

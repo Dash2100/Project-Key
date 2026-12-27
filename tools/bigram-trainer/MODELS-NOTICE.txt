@@ -21,8 +21,8 @@ bigram.bin, chars.bin
     Data Commons Attribution License (ODC-By) v1.0, which covers the
     collection; the pages come from Common Crawl, are also subject to its
     Terms of Use (https://commoncrawl.org/terms-of-use), and remain under
-    their authors' copyright. These two files use about 14.9M characters of
-    it.
+    their authors' copyright. chars.bin uses about 14.9M characters of it;
+    bigram.bin and the neural models include additional cleaned .tw passages.
   - Taiwan Traditional Chinese Q&A from twinkle-ai/tw-reasoning-instruct-50k
     (https://huggingface.co/datasets/twinkle-ai/tw-reasoning-instruct-50k),
     under the MIT License; its dataset card states that the reasoning content
@@ -59,6 +59,19 @@ bigram.bin, chars.bin
   a news byline (such as 記者…／ or 中央社) were removed, and so was any line
   that also appears on such a page. Openly licensed news (Wikinews, above) and the
   government press releases are kept.
+  In addition to the shared base sources above (164M characters for chars.bin),
+  bigram.bin (~267M characters, strictly 6-gram folded-decontaminated against
+  all evaluation sets) also draws from the expanded multi-domain sources listed
+  under sentence.bin below (except Tatoeba and colloquial.py): Wikimedia sister
+  projects (Chinese Wikibooks, Wikivoyage, and Wikinews dumps under CC BY-SA 4.0
+  / CC BY 2.5 & 4.0), MOE dictionary definitions and example sentences,
+  OpenSubtitles v2018 zh_tw, YODAS2 zh-TW transcripts (espnet/yodas2,
+  https://huggingface.co/datasets/espnet/yodas2, CC BY 3.0), g0v Slack #rand0m,
+  author-authorized blog texts by Elvis Dragon Mao, and Traditional Chinese
+  open-source technical documentation (MDN Web Docs, Python, Rust Book, Godot,
+  VS Code, Chromium, AOSP, Laravel, React, Rails, Elixir School, Astro, Hexo,
+  Node.js, Roslyn, Gitea, tldr, MozTW, and McBopomofo under their respective
+  open-source / CC documentation licenses).
   No source text is included. These two files are licensed under CC BY-SA 4.0.
 
 sentence.bin
@@ -88,9 +101,17 @@ sentence.bin
     the Wikipedia page is also under CC BY-SA 4.0.
   - Chinese Wikipedia (wikimedia/wikipedia 20231101.zh,
     https://huggingface.co/datasets/wikimedia/wikipedia, second and third of
-    its six shards), by Wikipedia contributors, under CC BY-SA 4.0
-    (https://creativecommons.org/licenses/by-sa/4.0/), converted to Taiwan
-    Traditional Chinese with OpenCC.
+    its six shards) and Chinese Wikimedia sister projects (Wikibooks,
+    Wikivoyage, Wikinews, https://dumps.wikimedia.org/), by Wikimedia
+    contributors, under CC BY-SA 4.0 (Wikinews under CC BY 2.5 / CC BY 4.0),
+    converted to Taiwan Traditional Chinese with OpenCC.
+  - YODAS2 Traditional Chinese speech transcripts (espnet/yodas2,
+    https://huggingface.co/datasets/espnet/yodas2), under CC BY 3.0.
+  - Traditional Chinese open-source developer documentation (MDN Web Docs,
+    Python, Rust Book, Godot, VS Code, Chromium, AOSP, Laravel, React, Rails,
+    Elixir School, Astro, Hexo, Node.js, Roslyn, Gitea, tldr, MozTW,
+    McBopomofo) under their respective open-source or CC documentation
+    licenses.
   - Definitions and example sentences of 《重編國語辭典修訂本》
     (dict_revised_2015_20260929) and 《國語辭典簡編本》
     (dict_concised_2014_20260929), 中華民國教育部 (Ministry of Education,
@@ -194,7 +215,8 @@ bigram.bin、chars.bin
     檔案（https://huggingface.co/datasets/HuggingFaceFW/fineweb-2），採
     ODC-By 1.0 授權，該授權涵蓋資料集本身；網頁來自 Common Crawl，另受其
     使用條款約束（https://commoncrawl.org/terms-of-use），網頁內容的著作權
-    仍屬原作者。這兩個檔案只用其中約 1,490 萬字。
+    仍屬原作者。chars.bin 使用其中約 1,490 萬字；bigram.bin 與神經模型另依
+    配額納入清洗後 .tw 網頁段落。
   - 臺灣繁體中文問答語料：twinkle-ai/tw-reasoning-instruct-50k
     （https://huggingface.co/datasets/twinkle-ai/tw-reasoning-instruct-50k），
     採 MIT 授權；依其資料集說明，推理內容由語言模型生成。
@@ -224,6 +246,16 @@ bigram.bin、chars.bin
   兩個網頁來源皆已排除新聞與雜誌媒體網站的頁面、帶有新聞署名（如「記者…／」、
   「中央社」）的頁面，以及也出現在這類頁面上的文字行；採開放授權的維基新聞
   （見上）與政府新聞稿保留。
+  除上列共用基礎來源（chars.bin 約 1.64 億字）外，bigram.bin（約 2.67 億字，
+  對所有評測集執行折疊 6-gram 去污）亦納入下列 sentence.bin 所列之擴充多領域
+  來源（不含 Tatoeba 與 colloquial.py）：中文維基姊妹計畫（Wikibooks、
+  Wikivoyage、Wikinews，CC BY-SA 4.0／CC BY 2.5 與 4.0）、教育部辭典釋義與
+  例句、OpenSubtitles v2018 zh_tw、YODAS2 臺灣華語轉錄文字（espnet/yodas2，
+  https://huggingface.co/datasets/espnet/yodas2，CC BY 3.0）、g0v Slack
+  #rand0m、毛哥EM 授權教學語料，以及繁體中文開源技術文件（MDN Web Docs、
+  Python、Rust Book、Godot、VS Code、Chromium、AOSP、Laravel、React、Rails、
+  Elixir School、Astro、Hexo、Node.js、Roslyn、Gitea、tldr、MozTW、
+  McBopomofo，各依原專案開源或 CC 文件授權）。
   不含原文。這兩個檔案以 CC BY-SA 4.0 授權。
 
 sentence.bin
@@ -245,9 +277,16 @@ sentence.bin
     經作者毛哥EM（Elvis Dragon Mao，https://github.com/elvisdragonmao）授權
     用於模型訓練（維基百科頁面另採 CC BY-SA 4.0 授權）。
   - 中文維基百科（wikimedia/wikipedia 20231101.zh 六個分片中的第二、第三個，
-    https://huggingface.co/datasets/wikimedia/wikipedia），維基百科貢獻者，
-    採 CC BY-SA 4.0 授權（https://creativecommons.org/licenses/by-sa/4.0/），
+    https://huggingface.co/datasets/wikimedia/wikipedia）與中文維基姊妹計畫
+    （Wikibooks、Wikivoyage、Wikinews，https://dumps.wikimedia.org/），
+    維基媒體貢獻者，採 CC BY-SA 4.0 授權（Wikinews 採 CC BY 2.5／CC BY 4.0），
     經 OpenCC 轉為臺灣正體。
+  - YODAS2 臺灣華語語音轉錄文字（espnet/yodas2，
+    https://huggingface.co/datasets/espnet/yodas2），採 CC BY 3.0 授權。
+  - 開源軟體與開發者繁體中文技術文件（MDN Web Docs、Python、Rust Book、
+    Godot、VS Code、Chromium、AOSP、Laravel、React、Rails、Elixir School、
+    Astro、Hexo、Node.js、Roslyn、Gitea、tldr、MozTW、McBopomofo），各依
+    其原專案開源或創用 CC 文件授權，僅用於統計與權重訓練，不含原文。
   - 《重編國語辭典修訂本》（dict_revised_2015_20260929）與《國語辭典簡編本》
     （dict_concised_2014_20260929）的釋義與例句，中華民國教育部，
     https://language.moe.gov.tw/001/Upload/Files/site_content/M0001/respub/dict_reviseddict_download.html

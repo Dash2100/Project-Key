@@ -17,17 +17,14 @@ using namespace ProjectKey;
 int main(int argc, char** argv) {
   if (argc >= 2 && std::strcmp(argv[1], "--expect-default") == 0) {
     assert(!LayerStreamActive());
-    assert(!BidirLayerStreamActive());
     return 0;
   }
   if (argc >= 2 && std::strcmp(argv[1], "--expect-disabled") == 0) {
     assert(!LayerStreamActive());
-    assert(!BidirLayerStreamActive());
     return 0;
   }
   if (argc >= 2 && std::strcmp(argv[1], "--expect-enabled") == 0) {
     assert(LayerStreamActive());
-    assert(BidirLayerStreamActive());
     return 0;
   }
 

@@ -17,10 +17,10 @@
 #      mv .cache/curated.txt .cache/data.txt
 # 2. Publish them as a pre-release under a new date tag, so the settings window's update check
 #    (GitHub's latest release) never finds it:
-#    gh release create models-v2-YYYY-MM-DD --prerelease --latest=false --title "Models v2 YYYY-MM-DD" \
+#    gh release create modelsv2-YYYY-MM-DD --prerelease --latest=false --title "Models v2 YYYY-MM-DD" \
 #      .cache/data.txt .cache/bigram.bin .cache/chars.bin .cache/sentence.bin .cache/bidir.bin MODELS-NOTICE.txt LICENSE-LGPL-2.1.txt
 #    From then on the settings windows offer it to anyone with older models: they take the newest
-#    models-v2-* release with data.txt, bigram.bin and chars.bin, check each file against the SHA-256
+#    modelsv2-* release with data.txt, bigram.bin and chars.bin, check each file against the SHA-256
 #    GitHub lists, and the engine switches to it (core/engine/model/Models.h). The models' file formats
 #    must stay readable by the releases already installed; a format change needs a new tag prefix.
 # 3. Set TAG below to the new tag, so new installs bundle it, update the checksums with
@@ -30,7 +30,7 @@
 # japanese.sha256, which the update check does not look at: they change only with a new program.
 set -eu
 cd "$(dirname "$0")"
-TAG=models-v2-2026-12-28
+TAG=modelsv2-2026-12-28
 URL=https://github.com/KoukeNeko/Project-Key/releases/download/$TAG
 mkdir -p .cache
 for file in data.txt bigram.bin chars.bin sentence.bin bidir.bin; do  # sentence.bin / bidir.bin: tools/lm-trainer
@@ -44,4 +44,4 @@ cd .cache
 # Git Bash on Windows has sha256sum but no shasum; macOS has shasum.
 cat ../models.sha256 ../japanese.sha256 | if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi
 # The builds install it with the models; the settings window shows it.
-echo "${TAG#models-v2-}" > models-version.txt
+echo "${TAG#modelsv2-}" > models-version.txt

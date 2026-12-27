@@ -112,10 +112,6 @@ bool LayerStreamActive() {
   }();
   return enabled;
 }
-
-bool BidirLayerStreamActive() {
-  return LayerStreamActive();
-}
 #endif
 
 void SentenceModel::SetWorkerStart(void (*start)(), bool wideBatches) {
@@ -130,7 +126,7 @@ void SentenceModel::releasePages() const {
 
 void SentenceModel::releaseComposedPages() const {
 #ifdef _WIN32
-  if (!(isBidirectional() ? BidirLayerStreamActive() : LayerStreamActive())) return;
+  if (!LayerStreamActive()) return;
 #endif
   releasePages();
 }
@@ -1450,7 +1446,7 @@ std::vector<std::vector<double>> SentenceModel::scoreMaskedQueries(
   const BidirectionalHead& head = *bidir_;
 
 #if defined(_WIN32)
-  const bool streamLayers = BidirLayerStreamActive();
+  const bool streamLayers = LayerStreamActive();
 #endif
 #if (!PK_KEEP_COMPOSITION_PAGES && (defined(__linux__) || defined(__APPLE__))) || defined(_WIN32)
   auto pageSize = []() -> size_t {

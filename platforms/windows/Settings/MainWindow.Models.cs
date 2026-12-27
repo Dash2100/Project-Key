@@ -30,7 +30,7 @@ public sealed partial class MainWindow {
     string newest = InstalledModels;
     foreach (string dir in Directory.Exists(DownloadedModels) ? Directory.GetDirectories(DownloadedModels) : []) {
       string version = ModelsVersion(dir);
-      if (version != "" && version == Path.GetFileName(dir) && string.CompareOrdinal(version, ModelsVersion(newest)) > 0) newest = dir;
+      if (IsReleaseDate(version) && version == Path.GetFileName(dir) && string.CompareOrdinal(version, ModelsVersion(newest)) > 0) newest = dir;
     }
     return newest;
   }
@@ -55,6 +55,11 @@ public sealed partial class MainWindow {
   [System.Runtime.InteropServices.DefaultDllImportSearchPaths(System.Runtime.InteropServices.DllImportSearchPath.AssemblyDirectory)]
   [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPUTF8Str)]
   private static extern string? OcrModelManifest();
+
+  [System.Runtime.InteropServices.DllImport("ProjectKeyStats.dll", ExactSpelling = true)]
+  [System.Runtime.InteropServices.DefaultDllImportSearchPaths(System.Runtime.InteropServices.DllImportSearchPath.AssemblyDirectory)]
+  [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPUTF8Str)]
+  private static extern string? ModelsReleasePrefix();
 
   private static AddOn LoadOcrModel() {
     string[] parts = (OcrModelManifest() ?? throw new InvalidOperationException("OcrModelManifest")).Split('\t');
@@ -101,8 +106,9 @@ public sealed partial class MainWindow {
   internal sealed record Releases(CommunityToolkit.WinUI.Controls.SettingsCard Card, string Prefix, string[] Required, string Folder, Func<string> InUse,
                                  Func<UIElement> Installed, Func<UIElement, UIElement> Around);
 
-  // Matches ProjectKey::kModelsReleasePrefix in core/engine/model/Models.h.
-  private const string ModelsPrefix = "models-v2-";
+  // Loaded from core/engine/model/Models.h via ProjectKeyStats.dll.
+  private static readonly string ModelsPrefix =
+      ModelsReleasePrefix() ?? throw new InvalidOperationException("ModelsReleasePrefix");
 
   internal static Releases ModelsReleases(CommunityToolkit.WinUI.Controls.SettingsCard card) =>
       new(card, ModelsPrefix, ["data.txt", "bigram.bin", "chars.bin"], DownloadedModels, () => ModelsVersion(ModelsInUse()),

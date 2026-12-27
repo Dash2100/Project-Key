@@ -125,6 +125,7 @@ class LatticeDecoder::Rerank {
   std::vector<size_t> scored_;
   std::vector<double> lm_;
   std::vector<double> fused_;
+  std::vector<bool> runnerUp_;  // retained below unidirectional margin; only bidirectional preference may promote it
   size_t best_ = 0;
   size_t walkScored_ = 0;  // the walk's own, whose words and tokens are kept too
   Path walked_;

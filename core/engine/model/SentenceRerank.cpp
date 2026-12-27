@@ -51,8 +51,9 @@ uint32_t UnreadToken(std::u32string_view text, size_t i) {
   if (digit(i)) {
     return i + 1 < text.size() && !digit(i + 1) ? SentenceModel::kStartToken : SentenceModel::kEndToken;
   }
-  // Clause-ending punctuation matches prepare.py's BREAK boundary ([SEP]) so sentence-final
-  // particles (e.g. 嗎/呢/吧/啊 before ？/！/。/；) are scored as clause ends rather than before [UNK].
+  // Sentence-ending punctuation matches prepare.py's BREAK boundary ([SEP]); trailing pause
+  // punctuation at the end of the composition is also mapped to [SEP] so clause-final particles
+  // (e.g. 嗎/呢/吧/啊 before ？/！/。/， at composition end) are not penalized as before [UNK].
   constexpr std::u32string_view kSentenceEndPunct = U"。！？；!?;";
   if (Holds(kSentenceEndPunct, text[i])) return SentenceModel::kEndToken;
   constexpr std::u32string_view kTrailingClausePunct = U"，、：,:";
@@ -398,6 +399,7 @@ bool LatticeDecoder::Rerank::scorePaths() {
   for (int c : walked_) walk_.clearRareReading(c);
   for (CandidatePath& path : uniquePaths_) path.adjusted -= rareSwaps(path.indices);
   fused_.resize(scored_.size());
+  runnerUp_.assign(scored_.size(), false);
   for (size_t j = 0; j < scored_.size(); j++) fused_[j] = uniquePaths_[scored_[j]].adjusted + weight_ * lm_[j];
   best_ = static_cast<size_t>(std::max_element(fused_.begin(), fused_.end()) - fused_.begin());
   return true;
@@ -421,7 +423,9 @@ void LatticeDecoder::Rerank::prune(Trials& trials, double margin) const {
 }
 
 bool LatticeDecoder::Rerank::acceptBest(Trials& trials, double margin) {
-  prune(trials, margin);
+  // Keep every trial that could fall within kBidirectionalGap of best_ regardless of prefix cache warmth,
+  // so retained bidirectional runner-ups never depend on what was typed earlier.
+  prune(trials, decoder_.bidirectional_ ? -kBidirectionalGap : margin);
   std::vector<CandidatePath>& paths = trials.paths;
   if (paths.empty()) return false;
   std::vector<double> lm = sentences_.log10Probabilities(trials.tokens, decoder_.sentenceCache_, /*ephemeral=*/true);
@@ -452,6 +456,7 @@ bool LatticeDecoder::Rerank::acceptBest(Trials& trials, double margin) {
       uniquePaths_.push_back(paths[idx]);
       lm_.push_back(lm[idx]);
       fused_.push_back(f);
+      runnerUp_.push_back(true);
       ++keptRunners;
     }
   }
@@ -461,6 +466,7 @@ bool LatticeDecoder::Rerank::acceptBest(Trials& trials, double margin) {
   uniquePaths_.push_back(std::move(paths[top]));
   lm_.push_back(lm[top]);
   fused_.push_back(fused);
+  runnerUp_.push_back(false);
   best_ = scored_.size() - 1;
   return true;
 }
@@ -848,8 +854,32 @@ bool LatticeDecoder::Rerank::applyLocalSpanBidirectional(const SentenceModel& bi
   for (size_t k = 0; k < activeClusters; ++k) clMlm[k].assign(1 + clusters[k].alts.size(), 0.0);
   for (const Ref& r : refs) clMlm[r.clIdx][r.optIdx] += scores[r.uniqIdx][r.tgtIdx];
 
-  bool walkCompared = (best_ == walkScored_);
+  // Track walkScored_'s bidirectional score per cluster so shared edits never inflate lead over walk_.
+  const std::u32string& walkText = uniquePaths_[scored_[walkScored_]].text;
+  std::vector<bool> walkClusterMatched(activeClusters, false);
+  std::vector<double> walkClusterBonus(activeClusters, 0.0);
+  for (size_t k = 0; k < activeClusters; ++k) {
+    const Cluster& cl = clusters[k];
+    const size_t spanLen = cl.to - cl.from;
+    if (walkText.size() == targetLen) {
+      if (walkText.compare(cl.from, spanLen, bestText, cl.from, spanLen) == 0) {
+        walkClusterMatched[k] = true;
+        walkClusterBonus[k] = 0.0;
+      } else {
+        for (size_t ai = 0; ai < cl.alts.size(); ++ai) {
+          const std::u32string& altTxt = uniquePaths_[scored_[cl.alts[ai]]].text;
+          if (walkText.compare(cl.from, spanLen, altTxt, cl.from, spanLen) == 0) {
+            walkClusterMatched[k] = true;
+            walkClusterBonus[k] = std::max(0.0, kBidirectionalWeight * (clMlm[k][ai + 1] - clMlm[k][0]));
+            break;
+          }
+        }
+      }
+    }
+  }
+
   struct WinEdit {
+    size_t clIdx;
     size_t candIdx;
     size_t bFrom, bTo, cFrom, cTo;
     double bidirGain;
@@ -857,6 +887,7 @@ bool LatticeDecoder::Rerank::applyLocalSpanBidirectional(const SentenceModel& bi
   };
   std::vector<WinEdit> wins;
   size_t bestSingle = best_;
+  size_t bestSingleCluster = 0;
   double bestSingleGain = 0.0;
   double bestSingleDelta = 0.0;
   for (size_t k = 0; k < activeClusters; ++k) {
@@ -866,8 +897,9 @@ bool LatticeDecoder::Rerank::applyLocalSpanBidirectional(const SentenceModel& bi
     double localBestBidir = 0.0;
     for (size_t ai = 0; ai < cl.alts.size(); ++ai) {
       const size_t j = cl.alts[ai];
-      if (j == walkScored_) walkCompared = true;
       const double bidirDelta = kBidirectionalWeight * (clMlm[k][ai + 1] - clMlm[k][0]);
+      // A runner-up that missed the unidirectional margin may win only if bidir actually favors it.
+      if (runnerUp_[j] && bidirDelta <= 0.0) continue;
       const double net = (fused_[j] - fused_[best_]) + bidirDelta;
       if (net > localBestGain) {
         localBestGain = net;
@@ -880,6 +912,7 @@ bool LatticeDecoder::Rerank::applyLocalSpanBidirectional(const SentenceModel& bi
       if (localBestGain > bestSingleGain) {
         bestSingleGain = localBestGain;
         bestSingle = j;
+        bestSingleCluster = k;
         bestSingleDelta = std::max(0.0, localBestBidir);
       }
       // Compute exact word-index diff range against bestPath for multi-edit splicing.
@@ -891,7 +924,7 @@ bool LatticeDecoder::Rerank::applyLocalSpanBidirectional(const SentenceModel& bi
         ++tail;
       }
       if (head < bestPath.size() - tail) {
-        wins.push_back({j, head, bestPath.size() - tail, head, candPath.size() - tail, localBestBidir, localBestGain});
+        wins.push_back({k, j, head, bestPath.size() - tail, head, candPath.size() - tail, localBestBidir, localBestGain});
       }
     }
   }
@@ -912,6 +945,7 @@ bool LatticeDecoder::Rerank::applyLocalSpanBidirectional(const SentenceModel& bi
       Path composed;
       size_t cursor = 0;
       double totalBidirDelta = 0.0;
+      double walkComposedDelta = 0.0;
       for (const WinEdit& w : wins) {
         const Path& cp = uniquePaths_[scored_[w.candIdx]].indices;
         composed.insert(composed.end(), bestPath.begin() + static_cast<ptrdiff_t>(cursor),
@@ -919,31 +953,53 @@ bool LatticeDecoder::Rerank::applyLocalSpanBidirectional(const SentenceModel& bi
         composed.insert(composed.end(), cp.begin() + static_cast<ptrdiff_t>(w.cFrom),
                         cp.begin() + static_cast<ptrdiff_t>(w.cTo));
         cursor = w.bTo;
-        totalBidirDelta += std::max(0.0, w.bidirGain);
+        const double wGain = std::max(0.0, w.bidirGain);
+        totalBidirDelta += wGain;
+        walkComposedDelta += walkClusterMatched[w.clIdx] ? walkClusterBonus[w.clIdx] : wGain;
       }
       composed.insert(composed.end(), bestPath.begin() + static_cast<ptrdiff_t>(cursor), bestPath.end());
       if (honorsProtected(composed)) {
         auto composedText = textOf(composed);
-        if (composedText.size() == targetLen && !seenText_.count(composedText)) {
-          std::optional<Tokens> tok = encode(composedText);
-          if (tok) {
-            addPrefix(*tok);
-            const double adj = walkScoreOf(composed) - rareSwaps(composed);
-            const double lm = sentences_.log10Probabilities({*tok}, decoder_.sentenceCache_, /*ephemeral=*/true)[0];
-            const double compFused = adj + weight_ * lm + totalBidirDelta;
-            if (compFused > fused_[best_] + bestSingleGain) {
-              const size_t newIdx = uniquePaths_.size();
-              seenText_[composedText] = newIdx;
-              scored_.push_back(newIdx);
-              uniquePaths_.push_back({adj, std::move(composed), std::move(composedText)});
-              lm_.push_back(lm + (weight_ > 0.0 ? totalBidirDelta / weight_ : 0.0));
-              fused_.push_back(compFused);
-              if (!walkCompared) {
-                fused_[walkScored_] += totalBidirDelta;
-                if (weight_ > 0.0) lm_[walkScored_] += totalBidirDelta / weight_;
+        if (composedText.size() == targetLen) {
+          auto seenIt = seenText_.find(composedText);
+          if (seenIt != seenText_.end()) {
+            // Adopt an already-scored candidate when the composed edits match it.
+            auto scIt = std::find(scored_.begin(), scored_.end(), seenIt->second);
+            if (scIt != scored_.end()) {
+              const size_t existingScored = static_cast<size_t>(scIt - scored_.begin());
+              if (fused_[existingScored] + totalBidirDelta > fused_[best_] + bestSingleGain) {
+                fused_[existingScored] += totalBidirDelta;
+                if (weight_ > 0.0) lm_[existingScored] += totalBidirDelta / weight_;
+                if (existingScored != walkScored_ && walkComposedDelta > 0.0) {
+                  fused_[walkScored_] += walkComposedDelta;
+                  if (weight_ > 0.0) lm_[walkScored_] += walkComposedDelta / weight_;
+                }
+                best_ = existingScored;
+                return true;
               }
-              best_ = scored_.size() - 1;
-              return true;
+            }
+          } else {
+            std::optional<Tokens> tok = encode(composedText);
+            if (tok) {
+              addPrefix(*tok);
+              const double adj = walkScoreOf(composed) - rareSwaps(composed);
+              const double lm = sentences_.log10Probabilities({*tok}, decoder_.sentenceCache_, /*ephemeral=*/true)[0];
+              const double compFused = adj + weight_ * lm + totalBidirDelta;
+              if (compFused > fused_[best_] + bestSingleGain) {
+                const size_t newIdx = uniquePaths_.size();
+                seenText_[composedText] = newIdx;
+                scored_.push_back(newIdx);
+                uniquePaths_.push_back({adj, std::move(composed), std::move(composedText)});
+                lm_.push_back(lm + (weight_ > 0.0 ? totalBidirDelta / weight_ : 0.0));
+                fused_.push_back(compFused);
+                runnerUp_.push_back(false);
+                if (walkComposedDelta > 0.0) {
+                  fused_[walkScored_] += walkComposedDelta;
+                  if (weight_ > 0.0) lm_[walkScored_] += walkComposedDelta / weight_;
+                }
+                best_ = scored_.size() - 1;
+                return true;
+              }
             }
           }
         }
@@ -954,9 +1010,13 @@ bool LatticeDecoder::Rerank::applyLocalSpanBidirectional(const SentenceModel& bi
   // Fallback: adopt the strongest single winning cluster candidate.
   fused_[bestSingle] += bestSingleDelta;
   if (weight_ > 0.0) lm_[bestSingle] += bestSingleDelta / weight_;
-  if (!walkCompared) {
-    fused_[walkScored_] += bestSingleDelta;
-    if (weight_ > 0.0) lm_[walkScored_] += bestSingleDelta / weight_;
+  if (bestSingle != walkScored_) {
+    const double walkSingleDelta =
+        walkClusterMatched[bestSingleCluster] ? walkClusterBonus[bestSingleCluster] : bestSingleDelta;
+    if (walkSingleDelta > 0.0) {
+      fused_[walkScored_] += walkSingleDelta;
+      if (weight_ > 0.0) lm_[walkScored_] += walkSingleDelta / weight_;
+    }
   }
   best_ = bestSingle;
   return true;
@@ -1085,13 +1145,22 @@ void LatticeDecoder::Rerank::applyBidirectional() {
   // Shift by minMlm so every scored candidate gets a non-negative bonus >= 0.
   // Pairwise differences among cands stay exact while excluded lower-scoring paths cannot overtake them.
   const double minMlm = *std::min_element(candMlm.begin(), candMlm.end());
-  size_t bestCand = cands[0];
+  double bestMlm = minMlm;
+  for (size_t ci = 0; ci < cands.size(); ++ci) {
+    if (cands[ci] == best_) {
+      bestMlm = candMlm[ci];
+      break;
+    }
+  }
+  size_t bestCand = best_;
   double bestScore = -INFINITY, bestDelta = 0.0;
   for (size_t ci = 0; ci < cands.size(); ++ci) {
     const size_t j = cands[ci];
     const double delta = kBidirectionalWeight * (candMlm[ci] - minMlm);
     fused_[j] += delta;
     if (weight_ > 0.0) lm_[j] += delta / weight_;
+    // A runner-up that missed the unidirectional margin may win only if bidir actually favors it over best_.
+    if (runnerUp_[j] && candMlm[ci] <= bestMlm) continue;
     if (fused_[j] > bestScore) {
       bestScore = fused_[j];
       bestDelta = delta;

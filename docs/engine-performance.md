@@ -502,22 +502,52 @@ Windows 的等待放在延後的 refine 請求，釋放伺服器鎖後最多等 
 | `wide`（8 核） | 2.47 / 11.51 / 16.59 / 20.47 | **1.61 / 40.59 / 66.32 / 66.61** | 27（91.0% <30ms） | 29.61 / 78.23 |
 | `cancel` | — | cancel to idle **0.45 / 1.04 / 2.22 / 3.33**（84 筆於中斷前完成） | — | — |
 
-### 跨平台實機驗證（macOS Apple Silicon 與 Linux x64）
+### 雙 Q4 模型定版（`modelsv2-2026-12-28`：`PKSM0003` + `PKBM0002`，78.04 MiB）跨平台完整實測
 
-- **macOS Apple Silicon（Apple M1 Pro，macOS 27.3，原生 `arm64` `build.sh`）**：`fetch-models.sh` 9 檔雜湊全過，`UpgradesTest` 10/10 套件於 **Accelerate 與獨立 ARM64 NEON 雙路徑**皆通過（含 `min_len = 3` 與 INT8/Q4 核驗），`ComposerTest`、`ControllerTest`、`StorageTest`、`IMKControllerTest`、`RegisterHelperTest` 全過。於 `fresh-2026-12-typed.tsv` 前 300 句（零學習）實測：折合正確率 **`291/300（97.00%）`**（與 Windows 完全一致），峰值實體記憶體 footprint **`25.83 MiB`**，`refine` `P50 7.31 / P95 37.57 / max 172.78 ms`（為套用 `Gap=2.5` 與 Apple Accelerate 末層遮罩列／Q4 解包加速前之雙模型量測）。
-- **Linux x64（WSL GCC `-std=c++20 -O2 -Wall -Wextra`）**：全部 50 支核心與相依物件零警告編譯通過，並全數通過 `UpgradesTest`（10/10 套件）、`ComposerTest`、`ControllerTest`（`891/900, 0 differ`）與 `OcrTest`。
+2026 年 12 月 28 日，核心引擎新增單向 12 層 Group-32 INT4 格式（`PKSM0003`，`sentence.bin` 由 `40.93 MiB` 壓至 **`25.01 MiB`**，`-38.9%`），搭配 12 層 Group-32 INT4 QAT 雙向模型（`PKBM0002`，`53.03 MiB`，兩顆神經模型合計 **`78.04 MiB`**，`-17.0%`）、純台灣雙層《樂詞網》v4 詞庫（`data.txt` `24.17 MiB`／`data.txt.pklx` `15.21 MiB`）、重訓 `bigram.bin`（`min_count=4`，`122.96 MiB`，比舊版小 `6.5 MiB`），以及 [SentenceRerank.cpp](../core/engine/model/SentenceRerank.cpp) 句尾標點 `UnreadToken()` 修正（`。！？；!?;` 與句尾 `，、：,:` 改映射為 `[SEP]` 邊界標記）。因雙 Q4 權重精簡，Windows 預設改採雙模型常駐至閒置 60 秒歸還（消除約 20 ms 雙向缺頁延遲，`PROJECTKEY_LAYER_STREAM=1` 可選配雙模型逐層串流）。模型釋出改用 `modelsv2-` 前綴（不以 `models-` 開頭），確保已安裝之舊版（含未做日期驗證之 `v0.4.0–v0.13.0` 與 `v0.14.0–v0.21.5`）均不會誤下載無法讀取的 `PKSM0003`。
 
-### macOS 與 Windows 記憶體用量總覽（對照現行正式版）
+> **`bigram.bin` 門檻與 2 MiB 快取實測取捨**：另測 `min_count=3` 版 `bigram.bin`（`188.18 MiB`）於非盲測 11 集多 2 句（`3,208` vs `3,206`），但因檔案增大導致固定 2 MiB 4-way 讀取快取 miss 上升，Windows `pause` 聲調 P50/P95 由 `0.64 / 1.66 ms` 退化至 `0.94 / 3.34 ms`、`wide` Enter P95 由 `18.04` 升至 `24.90 ms`、`strict` 超時由 `70` 增至 `80`；故定版採用體積更小且無快取抖動的 `min_count=4`（`122.96 MiB`）。
 
-下表第一欄數值在兩個平台上是不同的指標：Windows 為 `PeakCommit`，即峰值提交量（commit charge，取自 `PeakPagefileUsage`），不是實體記憶體，也不是工作管理員「記憶體」欄的數值；macOS 為 `phys_footprint`。兩者不能直接比較。第二欄是含可回收唯讀 `mmap` 權重檔頁的總常駐量（Windows `PeakWS`、macOS `RSS`）：
+#### Windows x64（Ryzen 9 9900X，MSVC Release，純淨空載 CPU）
 
-| 平台與版本／組態 | `PeakCommit`（提交量，Windows）／`footprint`（macOS） | 總工作集／常駐（`PeakWS` / `RSS`） | 備註 |
+| 測試項目與組態 | `refine`／`tone` P50 / P95 / max（ms） | Enter P50 / P95 / P99 / max（ms） | Enter ≥ 30 ms | `PeakCommit` / `PeakWS`（MiB） |
+|---|---|---|---:|---:|
+| Part 1：300 句 `--candidates`（預設雙常駐） | refine **4.10 / 17.99 / 92.97**（tone 4.76 / 18.78） | — | — | `27.09 / 109.25` |
+| Part 2：100 句 `--context`（預設雙常駐） | refine **5.55 / 24.98 / 125.88**（tone 6.34 / 26.09） | — | — | `26.91 / 109.21` |
+| Part 3：`load_only` / `walk_only` / `full_no_cand` | walk tone **0.62 / 1.77**；full refine **4.52 / 19.56 / 54.18** | — | — | load `17.23 / 38.66`（0.147 s）<br>walk `13.52 / 21.30`；full `26.60 / 109.02` |
+| Part 4：300 句 `sync` / `pause`（預設） | sync `5.19 / 19.78`；pause **`0.64 / 1.66 / 5.76`** | pause **`0.93 / 1.44 / 1.63 / 1.75`** | **`0 / 300`** | `27.46–27.67 / 109.34–109.76` |
+| Part 4：300 句 `strict`（4 核）/ `wide`（8 核） | strict **`0.67 / 1.59 / 5.73`**；wide `2.55 / 10.62 / 35.78` | strict `19.40 / 52.47 / 69.33 / 71.81`<br>wide **`1.45 / 18.04 / 35.63 / 36.56`** | strict `70`<br>wide **`4 / 300`** | strict `27.96 / 109.32`<br>wide `30.62 / 114.41` |
+| Part 4：300 句 `cancel` | — | cancel to idle **`0.31 / 0.71 / 0.93 / 1.18`**（122 句先完成） | — | `26.75 / 99.90` |
+| Part 4B：混打 541 筆 `strict` / `wide` | strict `0.58 / 1.61`；wide `0.59 / 4.65` | strict `4.92 / 18.84`；wide **`1.01 / 8.67 / 16.10 / 35.10`** | strict `4`；wide **`1 / 541`** | `24.47–25.50 / 105.43–106.01` |
+| 選配 `PROJECTKEY_LAYER_STREAM=1`（300 句） | refine `16.49 / 66.45 / 143.75`；pause tone `0.50 / 1.26` | pause **`0.86 / 1.22 / 1.62`**；wide `29.47 / 129.21` | pause **`0`**；wide `145` | **`26.05–27.74 / 34.92–36.50`** |
+
+300 句 `sync / pause / strict / wide` 逐句送出全數一致（`All 300 commits match sync`），混打 541 筆 `strict / wide` 與 `sync` 皆 0 差異。
+
+#### macOS Apple Silicon（Apple M1 Pro，macOS 27.3，原生 `arm64` `-O3` Accelerate）與 Linux x64（WSL GCC `-O3`）
+
+兩平台均以同一 `modelsv2-2026-12-28`（`fetch-models.sh` 9 檔雜湊全過）循序量測，且 Part 1（`290/300 = 96.67%`，嚴格 `274`）、Part 2（`95/100 = 95.00%`，嚴格 `92`）與 `RefineReplay` 300 句／混打 541 筆均與 Windows **100% 逐句一致**；macOS `UpgradesTest` 10/10 套件於 **Accelerate 與獨立 ARM64 NEON 雙路徑**皆全數通過，`StorageTest`、`ComposerTest`、`ControllerTest`、`OcrTest`、`IMKControllerTest`、`RegisterHelperTest` 全過；Linux 103/103 目標（含 `RowsTest` `modelsv2-` 防護、`PoolStressTest` 699,649 calls、`FlatLexiconTest` 436,507 keys）全過。
+
+| 平台與模式 | `refine`／`tone` P50 / P95 / max（ms） | Enter P50 / P95 / P99 / max（ms） | Enter ≥ 30 ms | 記憶體（macOS `footprint / RSS`；Linux `RSS`） |
+|---|---|---|---:|---:|
+| **macOS M1 Pro** Part 1（300 句 `--candidates`） | refine **`6.78 / 27.43 / 105.78`**（tone 6.95 / 27.57） | — | — | `33.86 MiB` / `336.53 MiB`（`load_only 10.97`、`walk_only 14.03 MiB`） |
+| **macOS M1 Pro** Part 2（100 句 `--context`） | refine **`7.72 / 34.74 / 96.67`**（tone 7.90 / 34.92） | — | — | `33.66 MiB` / `327.05 MiB` |
+| **macOS M1 Pro** `RefineReplay` `pause` / `wide` | pause **`0.14 / 0.38 / 1.15`**；wide `1.09 / 12.67 / 15.73` | pause **`0.16 / 0.28 / 0.42 / 0.51`**<br>wide **`0.28 / 27.13 / 44.21 / 67.48`** | pause **`0`**<br>wide **`11 / 300`** | pause `32.20` / `338.33 MiB`<br>wide `32.31` / `337.78 MiB` |
+| **macOS M1 Pro** `RefineReplay` `strict` / `cancel` | strict `0.14 / 0.37 / 1.07` | strict `20.06 / 60.28 / 81.67 / 82.10`<br>cancel **`0.38 / 0.83 / 1.07 / 1.17`** | strict `83` | strict `30.67` / `337.05 MiB`<br>cancel `23.74` / `297.80 MiB` |
+| **macOS M1 Pro** 混打 541 筆 `strict` / `wide` | strict `0.16 / 0.47`；wide `0.17 / 7.73` | strict `7.40 / 28.29`；wide **`0.28 / 20.79 / 35.86 / 59.60`** | strict `25`；wide **`8 / 541`** | `29.33–30.41 MiB` / `283.0–284.5 MiB` |
+| **Linux x64（WSL）** Part 1（300 句 `--candidates`） | refine **`6.68 / 26.34 / 60.46`**（tone 7.08 / 26.90） | — | — | Peak RSS **`31.04 MiB`**（`31,784 KiB`） |
+| **Linux x64（WSL）** `RefineReplay` `pause` / `wide` | pause **`0.36 / 0.82 / 8.07`**；wide `4.08 / 4.63 / 5.80` | pause **`0.84 / 1.29 / 1.52 / 1.67`**<br>wide `16.34 / 57.10 / 75.67 / 79.35` | pause **`0`**<br>wide `69` | pause **`29.70 MiB`**；wide **`24.35 MiB`**（cancel **`23.86 MiB`**） |
+
+### macOS、Windows 與 Linux 記憶體用量總覽（對照現行正式版）
+
+下表第一欄數值在不同平台上為不同指標：Windows 為 `PeakCommit`（提交量，取自 `PeakPagefileUsage`），macOS 為 `phys_footprint`，Linux 為 `/usr/bin/time` 峰值 RSS（因逐層 `madvise` 歸還唯讀頁，數值接近私有常駐量）；三者不可直接跨平台相減。第二欄為含可回收唯讀 `mmap` 權重檔頁的總常駐量（Windows `PeakWS`、macOS `RSS`）：
+
+| 平台與版本／組態 | `PeakCommit`（Windows）／`footprint`（macOS）／`RSS`（Linux） | 總工作集／常駐（`PeakWS` / `RSS`） | 備註 |
 |---|---:|---:|---|
 | **Windows x64 正式版 `v0.21.5`**（8L 單模型 `28.77 MiB`） | `21.9 – 26.5 MiB`（`23 – 28 MB`） | `61.0 – 63.6 MiB`（`64 – 67 MB`） | CI 300 句 `RefineReplay`（逐層串流模式 `PeakWS 31.5 MB`） |
-| **Windows x64 雙模型預設（方案 A）**<br>單向常駐 + 僅雙向逐層串流 | **`25.4 – 29.6 MiB`**（**`26.6 – 31.0 MB`**） | **`74.2 – 78.2 MiB`**（**`77.8 – 82.0 MB`**） | `load_only` 為 `16.9 / 54.5 MiB`；停打 60 秒由 `ReleaseModelPages()` 歸還至 `~25 MiB` |
-| Windows x64 雙模型 `PROJECTKEY_LAYER_STREAM=0`（雙常駐） | `25.4 – 28.9 MiB`（`26.6 – 30.3 MB`） | `122.9 – 126.7 MiB`（`128.9 – 132.9 MB`） | 兩顆神經模型（`40.93 + 53.03 MiB`）留駐至閒置 60 秒 |
-| Windows x64 雙模型 `PROJECTKEY_LAYER_STREAM=1`（全串流） | `24.8 MiB`（`26.0 MB`） | `34.1 MiB`（`35.7 MB`） | 總工作集最低，但同步 `refine` P50 升至 `27.04 ms` |
+| **Windows x64 雙 Q4 預設（`modelsv2-2026-12-28`，`78.04 MiB`）** | **`24.4 – 30.6 MiB`**（**`25.6 – 32.1 MB`**） | **`104.9 – 114.4 MiB`**（**`110 – 120 MB`**） | 雙 Q4 常駐消除缺頁；`load_only 17.2 / 38.7 MiB`；停打 60 秒歸還 OS |
+| Windows x64 雙 Q4 `PROJECTKEY_LAYER_STREAM=1`（全串流） | **`26.1 – 27.7 MiB`**（`27.3 – 29.1 MB`） | **`34.9 – 36.5 MiB`**（`36.6 – 38.3 MB`） | 最低工作集；同步 `refine` P50 `16.49 ms`、`pause` 0 超時 |
+| **Linux x64（WSL）雙 Q4 引擎（`78.04 MiB`）** | **`23.9 – 31.0 MiB`**（峰值 RSS） | **`23.9 – 31.0 MiB`** | 逐層 `madvise(MADV_DONTNEED)` 歸還唯讀頁，與 8L 單模型（`24.0 MiB`）相近 |
 | **macOS M1 Pro 正式版引擎**（8L 單模型，5,700 句） | `20.63 MiB`（`21.6 MB`） | `290.27 MiB` | 核心引擎（不含 IMK 前端） |
 | **macOS M1 Pro 正式版實裝輸入法**（`v0.19.3`／`072c1a4`） | `28.1 – 28.2 MB` | `82.5 – 87.5 MB` | 含 IMK 系統輸入法行程 |
-| **macOS M1 Pro 雙模型引擎**（`93.96 MiB`，300 句實機） | **`25.83 MiB`**（**`27.1 MB`**） | — | 較舊版引擎 `+5.2 MiB`；停打 60 秒歸還唯讀頁；含 IMK 實裝版待發版補測 |
+| **macOS M1 Pro 雙 Q4 引擎（`modelsv2-2026-12-28`，`78.04 MiB`）** | **`23.7 – 35.1 MiB`**（**`24.9 – 36.8 MB`**） | **`283.0 – 338.3 MiB`** | 含 12L 雙 Q4 與擴充詞庫狀態；`load_only 10.97 MiB`；停打 60 秒歸還乾淨頁 |
 
