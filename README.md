@@ -6,7 +6,6 @@
 
 <p align="center">
   <strong>免費的注音、拼音、雙拼與日文（Beta）輸入法，支援 macOS、Windows 與 Linux。</strong><br>
-  整句打完再檢查，可能選錯的字詞會加上底線。選字在本機完成。
 </p>
 
 <p align="center">
