@@ -185,16 +185,16 @@ int main() {
         {"chars.bin", "sha256:ccc", "https://example.com/chars.bin", 1},
     };
     const std::vector<ModelsRelease> legacyOnly = {
-        {"models-2026-12-29", false, req},
-        {"models-v2-2026-12-29", false, req},
+        {"models-2099-12-29", false, req},
+        {"models-v2-2099-12-29", false, req},
     };
     assert(FindNewerModels(legacyOnly).date.empty());
     const std::vector<ModelsRelease> mixed = {
-        {"models-2026-12-29", false, req},
-        {"models-v2-2026-12-29", false, req},
-        {"modelsv2-2026-12-28", false, req},
+        {"models-2099-12-29", false, req},
+        {"models-v2-2099-12-29", false, req},
+        {"modelsv2-2099-12-28", false, req},
     };
-    assert(FindNewerModels(mixed).date == "2026-12-28");
+    assert(FindNewerModels(mixed).date == "2099-12-28");
     // NewestDownload must ignore non-YYYY-MM-DD folders (recovers installs with stale non-date names).
     const auto badDir = UserData() / "models" / "v2-2026-12-28";
     std::filesystem::create_directories(badDir);
