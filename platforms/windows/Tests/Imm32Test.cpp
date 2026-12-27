@@ -182,6 +182,18 @@ void OpenWindow() {
   SetFocus(gWindow);
 }
 
+// Into the user's keyboards, as the welcome window does; it stays there. TSF activates no other.
+void AddKeyboard() {
+  wchar_t clsid[39], profile[39], tip[96];
+  StringFromGUID2(kClsid, clsid, ARRAYSIZE(clsid));
+  StringFromGUID2(kProfile, profile, ARRAYSIZE(profile));
+  swprintf_s(tip, L"%04x:%s%s", kLangId, clsid, profile);
+  using Install = BOOL(WINAPI*)(LPCWSTR, DWORD);
+  const HMODULE input = LoadLibraryExW(L"input.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+  const auto install = input ? reinterpret_cast<Install>(GetProcAddress(input, "InstallLayoutOrTip")) : nullptr;
+  if (!install || !install(tip, 0)) Fail("the keyboard could not be added");
+}
+
 // Makes this program's text service the keyboard of this process only.
 void Activate() {
   IClassFactory* factory = nullptr;
@@ -208,7 +220,7 @@ void Activate() {
     const HRESULT known = profiles->GetProfile(TF_PROFILETYPE_INPUTPROCESSOR, kLangId, kClsid, kProfile, nullptr, &profile);
     std::printf("ActivateProfile: %lx, GetProfile: %lx, flags: %lx\n", static_cast<unsigned long>(result), static_cast<unsigned long>(known),
                 static_cast<unsigned long>(profile.dwFlags));
-    Fail("the text service could not be activated; is it registered, and among the user's keyboards?");
+    Fail("the text service could not be activated; is it registered?");
   }
   Pump(milliseconds(700));
   if (GetModuleHandleW(L"ProjectKey.dll")) Fail("the registered text service was loaded instead of this program's");
@@ -234,6 +246,7 @@ int main() {
   std::setvbuf(stdout, nullptr, _IONBF, 0);  // ExitProcess flushes nothing
   std::thread(Listen, CreateInstance(FILE_FLAG_FIRST_PIPE_INSTANCE)).detach();
   if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) Fail("no COM");
+  AddKeyboard();
   OpenWindow();
   Activate();
 

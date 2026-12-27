@@ -104,11 +104,6 @@ jobs:
           $dll = "$PWD\platforms\windows\build\out\ProjectKey.dll"
           $register = Start-Process regsvr32.exe -ArgumentList '/s', "`"$dll`"" -Wait -PassThru
           if ($register.ExitCode) { throw "regsvr32 failed with exit code $($register.ExitCode)" }
-          # Into the user's keyboards, as the welcome window does.
-          Add-Type -Namespace ProjectKeyTest -Name Native -MemberDefinition '[DllImport("input.dll", CharSet = CharSet.Unicode)] public static extern bool InstallLayoutOrTip(string profile, uint flags);'
-          $tip = '0404:{A11BBC41-85CF-449F-96B0-F1C5DBDB2213}{570A6239-8C24-43D1-A2E9-C7C45C7512DA}'
-          if (-not [ProjectKeyTest.Native]::InstallLayoutOrTip($tip, 0)) { throw 'the keyboard could not be added' }
-          Get-WinUserLanguageList | Format-List LanguageTag, InputMethodTips
           platforms\windows\build\obj\imm32test\ProjectKeyServer.exe
       - name: Package Windows artifact
         shell: pwsh
