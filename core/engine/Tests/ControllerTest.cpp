@@ -9472,6 +9472,12 @@ int main(int argc, char** argv) {
         assert(typeAndCommit(rep14) == expectBeng);
         std::string longNum = "1,234,567,890,123,456,789,012,345,678,901,234,567,890,123,456,789,012,345";
         assert(typeAndCommit(longNum) == longNum);
+        std::string chainIn, chainExpect;
+        for (int i = 0; i < 12; ++i) {
+          chainIn += "github...gitlab...";
+          chainExpect += "GitHub...GitLab...";
+        }
+        assert(typeAndCommit(chainIn) == chainExpect);
       }
 
       prefs.set(Setting::kMixedInput, 0);
