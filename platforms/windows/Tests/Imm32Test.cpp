@@ -1,0 +1,247 @@
+// Types with the real text service, and a scripted engine behind it, into a window that takes text through IMM32
+// as SDL 3 does (Minecraft): each WM_IME_COMPOSITION with a result adds the result there is when it is handled,
+// so a composition ended twice types its text twice.
+// Needs a desktop it can bring its window to the front of, and Project Key registered (regsvr32), whose
+// class this program replaces with its own for itself. The text service talks only to a ProjectKeyServer.exe
+// beside it, so this program is built under that name, in a folder of its own; no other server may be running.
+#include <windows.h>
+#include <imm.h>
+#include <msctf.h>
+#include <objbase.h>
+
+#include <atomic>
+#include <chrono>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "Common/Protocol.h"
+#include "Common/Win.h"
+#include "TextService/Globals.h"
+
+using namespace ProjectKey;
+using std::chrono::milliseconds;
+using std::chrono::steady_clock;
+
+STDAPI DllGetClassObject(REFCLSID clsid, REFIID riid, void** ppv);
+
+namespace {
+
+constexpr DWORD kBufferBytes = 65536;
+constexpr milliseconds kSettle{300};   // for a second copy of the text to arrive
+constexpr milliseconds kPatience{5000};
+
+HWND gWindow = nullptr;
+std::wstring gText;  // what the window was given
+
+void Log(const char* format, ...) {
+  va_list arguments;
+  va_start(arguments, format);
+  std::vprintf(format, arguments);
+  va_end(arguments);
+  std::putchar('\n');
+  std::fflush(stdout);
+}
+
+[[noreturn]] void Fail(const char* what) {
+  Log("Imm32Test: %s (error %lu)", what, GetLastError());
+  std::exit(1);
+}
+
+// MARK: The scripted engine: gg composes ッg, Tab makes it GG and switches to English, Enter and Shift commit it.
+
+std::atomic<bool> gAsked{false};  // the text service is active: it asks for the state first
+std::atomic<bool> gEnglish{false};
+std::string gComposed;  // the pipe thread's
+
+void Commit(Protocol::Reply& reply, const std::string& text) {
+  Protocol::Operation insert;
+  insert.op = Protocol::Op::kInsertText;
+  insert.text = text;
+  reply.operations.push_back(insert);
+  gComposed.clear();  // last: text may be it
+}
+
+Protocol::Reply Answer(const Protocol::Message& message) {
+  Protocol::Reply reply;
+  if (message.type == Protocol::Request::kKeyDown) {
+    if (!gEnglish && message.key.characters == "g") {
+      gComposed = gComposed.empty() ? "g" : "ッg";
+      Protocol::Operation compose;
+      compose.op = Protocol::Op::kSetComposition;
+      compose.composition.text = gComposed;
+      compose.composition.caret = static_cast<uint32_t>(Widen(gComposed).size());
+      reply.operations.push_back(compose);
+      reply.handled = true;
+    } else if (!gComposed.empty() && (message.key.key == Key::kTab || message.key.key == Key::kReturn)) {
+      const bool converts = message.key.key == Key::kTab;
+      Commit(reply, converts ? "GG" : gComposed);
+      if (converts) gEnglish = true;
+      reply.handled = true;
+    }
+  } else if (message.type == Protocol::Request::kShift && !message.down) {
+    if (!gComposed.empty()) Commit(reply, gComposed);
+    gEnglish = !gEnglish;
+  } else if (message.type == Protocol::Request::kReset) {
+    gComposed.clear();
+  }
+  reply.englishMode = gEnglish;
+  reply.japanese = !gEnglish;
+  return reply;
+}
+
+void Serve(HANDLE pipe) {
+  std::string buffer(kBufferBytes, '\0');
+  DWORD read = 0, written = 0;
+  while (ReadFile(pipe, buffer.data(), kBufferBytes, &read, nullptr)) {
+    Protocol::Message message;
+    if (!Protocol::ReadMessage(buffer.substr(0, read), message)) break;
+    gAsked = true;
+    const std::string reply = Protocol::WriteReply(Answer(message));
+    if (!WriteFile(pipe, reply.data(), static_cast<DWORD>(reply.size()), &written, nullptr)) break;
+  }
+  CloseHandle(pipe);
+}
+
+HANDLE CreateInstance(DWORD flags) {
+  HANDLE pipe = CreateNamedPipeW(PipeName().c_str(), PIPE_ACCESS_DUPLEX | flags, PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT,
+                                 PIPE_UNLIMITED_INSTANCES, kBufferBytes, kBufferBytes, 0, nullptr);
+  if (pipe == INVALID_HANDLE_VALUE) Fail("no pipe; is a ProjectKeyServer running?");
+  return pipe;
+}
+
+void Listen(HANDLE pipe) {
+  for (;; pipe = CreateInstance(0)) {
+    if (ConnectNamedPipe(pipe, nullptr) || GetLastError() == ERROR_PIPE_CONNECTED) std::thread(Serve, pipe).detach();
+    else CloseHandle(pipe);
+  }
+}
+
+// MARK: The window
+
+LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+  switch (message) {
+    case WM_IME_SETCONTEXT:
+      return DefWindowProcW(window, message, wParam, lParam & ~ISC_SHOWUIALL);
+    case WM_IME_STARTCOMPOSITION:
+    case WM_IME_ENDCOMPOSITION:
+      return 0;
+    case WM_IME_COMPOSITION: {
+      if (!(lParam & GCS_RESULTSTR)) return 0;
+      HIMC context = ImmGetContext(window);
+      const LONG bytes = ImmGetCompositionStringW(context, GCS_RESULTSTR, nullptr, 0);
+      std::wstring result(bytes > 0 ? bytes / sizeof(wchar_t) : 0, L'\0');
+      if (bytes > 0) ImmGetCompositionStringW(context, GCS_RESULTSTR, result.data(), bytes);
+      ImmReleaseContext(window, context);
+      Log("    result: %s", Narrow(result).c_str());
+      gText += result;
+      return 0;
+    }
+    case WM_CHAR:
+      if (wParam >= L' ') gText += static_cast<wchar_t>(wParam);
+      return 0;
+  }
+  return DefWindowProcW(window, message, wParam, lParam);
+}
+
+void Pump(milliseconds time) {
+  const auto end = steady_clock::now() + time;
+  do {
+    MSG message;
+    while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+      TranslateMessage(&message);
+      DispatchMessageW(&message);
+    }
+    Sleep(5);
+  } while (steady_clock::now() < end);
+}
+
+void Press(WORD key) {
+  INPUT inputs[2]{};
+  for (INPUT& input : inputs) {
+    input.type = INPUT_KEYBOARD;
+    input.ki.wVk = key;
+    input.ki.wScan = static_cast<WORD>(MapVirtualKeyW(key, MAPVK_VK_TO_VSC));
+  }
+  inputs[1].ki.dwFlags = KEYEVENTF_KEYUP;
+  if (SendInput(2, inputs, sizeof(INPUT)) != 2) Fail("no key could be sent");
+  Pump(milliseconds(100));
+}
+
+void OpenWindow() {
+  WNDCLASSW windowClass{};
+  windowClass.lpfnWndProc = WindowProc;
+  windowClass.hInstance = GetModuleHandleW(nullptr);
+  windowClass.lpszClassName = L"ProjectKeyImm32Test";
+  RegisterClassW(&windowClass);
+  gWindow = CreateWindowW(windowClass.lpszClassName, L"Project Key IMM32 test", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 100, 100, 500, 300,
+                          nullptr, nullptr, windowClass.hInstance, nullptr);
+  SetForegroundWindow(gWindow);
+  Pump(milliseconds(300));
+  if (GetForegroundWindow() != gWindow) {
+    // A background process may not take the foreground; an Alt press lifts that lock, and Escape leaves the menu it opens.
+    Press(VK_MENU);
+    SetForegroundWindow(gWindow);
+    Pump(milliseconds(300));
+    if (GetForegroundWindow() != gWindow) Fail("the window could not come to the front");
+    Press(VK_ESCAPE);
+  }
+  SetFocus(gWindow);
+}
+
+// Makes this program's text service the keyboard of this process only.
+void Activate() {
+  IClassFactory* factory = nullptr;
+  DWORD cookie = 0;
+  if (FAILED(DllGetClassObject(kClsid, IID_IClassFactory, reinterpret_cast<void**>(&factory))) ||
+      FAILED(CoRegisterClassObject(kClsid, factory, CLSCTX_INPROC_SERVER, REGCLS_MULTIPLEUSE, &cookie))) {
+    Fail("the text service's class could not be replaced");
+  }
+  ITfInputProcessorProfileMgr* profiles = nullptr;
+  if (FAILED(CoCreateInstance(CLSID_TF_InputProcessorProfiles, nullptr, CLSCTX_INPROC_SERVER, IID_ITfInputProcessorProfileMgr,
+                              reinterpret_cast<void**>(&profiles)))) {
+    Fail("no input processor profiles");
+  }
+  // In another input language TSF would keep the profile for when this one is switched to.
+  if (!LoadKeyboardLayoutW(L"00000404", KLF_ACTIVATE)) Fail("no Traditional Chinese keyboard layout");
+  const HRESULT result = profiles->ActivateProfile(TF_PROFILETYPE_INPUTPROCESSOR, kLangId, kClsid, kProfile, nullptr,
+                                                   TF_IPPMF_FORPROCESS | TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE);
+  Log("ActivateProfile: %lx", static_cast<unsigned long>(result));
+  if (result != S_OK) Fail("the text service could not be activated; is it registered?");
+  Pump(milliseconds(700));
+  if (GetModuleHandleW(L"ProjectKey.dll")) Fail("the registered text service was loaded instead of this program's");
+  if (!gAsked) Fail("the text service did not start");
+}
+
+bool Types(const char* name, const std::vector<WORD>& keys, const std::wstring& expected) {
+  gText.clear();
+  Log("  %s", name);
+  for (WORD key : keys) Press(key);
+  for (const auto end = steady_clock::now() + kPatience; gText.empty() && steady_clock::now() < end;) Pump(milliseconds(20));
+  Pump(kSettle);
+  const bool passed = gText == expected;
+  Log("  %s: typed %s, expected %s", passed ? "ok" : "FAILED", Narrow(gText).c_str(), Narrow(expected).c_str());
+  if (gEnglish) Press(VK_SHIFT);  // back to Japanese
+  return passed;
+}
+
+}  // namespace
+
+int main() {
+  SetConsoleOutputCP(CP_UTF8);
+  std::thread(Listen, CreateInstance(FILE_FLAG_FIRST_PIPE_INSTANCE)).detach();
+  if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) Fail("no COM");
+  OpenWindow();
+  Activate();
+
+  bool passed = Types("Enter commits the composition", {'G', 'G', VK_RETURN}, L"ッg");
+  passed &= Types("Tab converts it and switches to English", {'G', 'G', VK_TAB}, L"GG");
+  passed &= Types("Shift commits it and switches to English", {'G', 'G', VK_SHIFT}, L"ッg");
+  passed &= Types("Enter still commits after switching back", {'G', 'G', VK_RETURN}, L"ッg");
+  std::puts(passed ? "Imm32Test passed" : "Imm32Test FAILED");
+  std::fflush(stdout);
+  ExitProcess(passed ? 0 : 1);  // the text service's threads may still run
+}
