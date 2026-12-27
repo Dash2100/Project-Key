@@ -253,6 +253,10 @@ $dllObjects = @(Compile 'textservice' $dllSources)
 Invoke-Native link.exe @LinkFlags /DLL "/DEF:$PSScriptRoot\Sources\TextService\ProjectKey.def" "/OUT:$Out\ProjectKey.dll" `
   @dllObjects @commonObjects "$Obj\ProjectKey.res" @SystemLibs imm32.lib
 
+# Types into a window of its own, so it is only built here: CI runs it, and developers by hand (Tests\Imm32Test.cpp).
+$imm32Objects = @(Compile 'imm32test' @("$PSScriptRoot\Tests\Imm32Test.cpp"))
+Invoke-Native link.exe @LinkFlags "/OUT:$Obj\imm32test\ProjectKeyServer.exe" @imm32Objects @dllObjects @commonObjects @SystemLibs imm32.lib
+
 # The engine inside the app for the secure desktop, loaded by the text service only there.
 $secureObjects = @(Compile 'secure' @("$PSScriptRoot\Sources\Secure\SecureEngine.cpp"))
 Invoke-Native link.exe @LinkFlags /DLL "/DEF:$PSScriptRoot\Sources\Secure\ProjectKeySecure.def" "/OUT:$Out\ProjectKeySecure.dll" "/IMPLIB:$Obj\ProjectKeySecure.lib" `
