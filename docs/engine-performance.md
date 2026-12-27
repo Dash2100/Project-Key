@@ -507,3 +507,17 @@ Windows 的等待放在延後的 refine 請求，釋放伺服器鎖後最多等 
 - **macOS Apple Silicon（Apple M1 Pro，macOS 27.3，原生 `arm64` `build.sh`）**：`fetch-models.sh` 9 檔雜湊全過，`UpgradesTest` 10/10 套件於 **Accelerate 與獨立 ARM64 NEON 雙路徑**皆通過（含 `min_len = 3` 與 INT8/Q4 核驗），`ComposerTest`、`ControllerTest`、`StorageTest`、`IMKControllerTest`、`RegisterHelperTest` 全過。於 `fresh-2026-12-typed.tsv` 前 300 句（零學習）實測：折合正確率 **`291/300（97.00%）`**（與 Windows 完全一致），峰值實體記憶體 footprint **`25.83 MiB`**，`refine` `P50 7.31 / P95 37.57 / max 172.78 ms`（為套用 `Gap=2.5` 與 Apple Accelerate 末層遮罩列／Q4 解包加速前之雙模型量測）。
 - **Linux x64（WSL GCC `-std=c++20 -O2 -Wall -Wextra`）**：全部 50 支核心與相依物件零警告編譯通過，並全數通過 `UpgradesTest`（10/10 套件）、`ComposerTest`、`ControllerTest`（`891/900, 0 differ`）與 `OcrTest`。
 
+### macOS 與 Windows 記憶體用量總覽（對照現行正式版）
+
+下表區分「私有實體記憶體（Windows 工作管理員「記憶體」欄／`PeakCommit`、macOS 活動監視器 `phys_footprint`）」與「含可回收唯讀 `mmap` 權重檔頁的總常駐量（Windows `PeakWS`、macOS `RSS`）」：
+
+| 平台與版本／組態 | 私有記憶體（`PeakCommit` / `footprint`） | 總工作集／常駐（`PeakWS` / `RSS`） | 備註 |
+|---|---:|---:|---|
+| **Windows x64 正式版 `v0.21.5`**（8L 單模型 `28.77 MiB`） | `21.9 – 26.5 MiB`（`23 – 28 MB`） | `61.0 – 63.6 MiB`（`64 – 67 MB`） | CI 300 句 `RefineReplay`（逐層串流模式 `PeakWS 31.5 MB`） |
+| **Windows x64 雙模型預設（方案 A）**<br>單向常駐 + 僅雙向逐層串流 | **`25.4 – 29.6 MiB`**（**`26.6 – 31.0 MB`**） | **`74.2 – 78.2 MiB`**（**`77.8 – 82.0 MB`**） | `load_only` 為 `16.9 / 54.5 MiB`；停打 60 秒由 `ReleaseModelPages()` 歸還至 `~25 MiB` |
+| Windows x64 雙模型 `PROJECTKEY_LAYER_STREAM=0`（雙常駐） | `25.4 – 28.9 MiB`（`26.6 – 30.3 MB`） | `122.9 – 126.7 MiB`（`128.9 – 132.9 MB`） | 兩顆神經模型（`40.93 + 53.03 MiB`）留駐至閒置 60 秒 |
+| Windows x64 雙模型 `PROJECTKEY_LAYER_STREAM=1`（全串流） | `24.8 MiB`（`26.0 MB`） | `34.1 MiB`（`35.7 MB`） | 總工作集最低，但同步 `refine` P50 升至 `27.04 ms` |
+| **macOS M1 Pro 正式版引擎**（8L 單模型，5,700 句） | `20.63 MiB`（`21.6 MB`） | `290.27 MiB` | 核心引擎（不含 IMK 前端） |
+| **macOS M1 Pro 正式版實裝輸入法**（`v0.19.3`／`072c1a4`） | `28.1 – 28.2 MB` | `82.5 – 87.5 MB` | 含 IMK 系統輸入法行程 |
+| **macOS M1 Pro 雙模型引擎**（`93.96 MiB`，300 句實機） | **`25.83 MiB`**（**`27.1 MB`**） | — | 較舊版引擎 `+5.2 MiB`；停打 60 秒歸還唯讀頁；含 IMK 實裝版待發版補測 |
+
