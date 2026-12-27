@@ -2000,13 +2000,41 @@ int main(int argc, char** argv) {
     assert(!controller.handleKey(copy));
     assert(HasSuffix(client.committed, "，。、；？！？：") && client.marked.empty());
   }
-  // With Ctrl's punctuation, Shift's marks type themselves, on their own or after a composition.
-  for (const char* mark : {"<", ">", "\"", "?", ":", "!"}) {
-    assert(!controller.handleKey(Shifted(mark)) && client.marked.empty());
-    Type(controller, "rup ");
-    std::string word = client.marked;
-    bool handled = controller.handleKey(Shifted(mark));
-    assert(client.marked.empty() && HasSuffix(client.committed, handled ? word + mark : word));
+  // With Ctrl's punctuation, Shift's marks are the keycaps' in every Zhuyin layout, on their own or after a
+  // composition, as wide as 標點寬度 has them: 全形 in the composition, 半形 typing themselves, 自訂 each its own way.
+  {
+    const std::pair<const char*, const char*> marks[] = {{"<", "＜"}, {">", "＞"}, {"\"", "＂"}, {"?", "？"}, {":", "："}, {"!", "！"}};
+    auto check = [&](const char* mark, const std::string& full, bool half) {
+      for (bool after : {false, true}) {
+        if (after) Type(controller, "rup ");
+        const std::string word = client.marked;
+        assert(word.empty() != after);
+        size_t before = client.committed.size();
+        bool handled = controller.handleKey(Shifted(mark));
+        if (half) {
+          assert(client.marked.empty() && client.committed.substr(before) == (handled ? word + mark : word));
+          continue;
+        }
+        assert(handled && HasSuffix(client.committed.substr(before) + client.marked, full));
+        if (!client.marked.empty()) assert(controller.handleKey(Special(ProjectKey::Key::kReturn)) && client.marked.empty());
+        assert(HasSuffix(client.committed, full));
+        if (!after) assert(client.committed.substr(before) == full);
+      }
+    };
+    for (int layout = 0; layout < 5; layout++) {
+      settings.set(Setting::kKeyboardLayout, layout);
+      for (int width : {0, 1}) {
+        settings.set(Setting::kHalfWidthPunctuation, width);
+        for (const auto& [mark, full] : marks) check(mark, full, width == 1);
+      }
+      settings.set(Setting::kHalfWidthPunctuation, 2);  // 標點 full-width and 符號 half-width until chosen otherwise
+      for (const auto& [mark, full] : marks) check(mark, full, std::string_view("<>\"").find(mark) != std::string_view::npos);
+      settings.set(Setting::kHalfWidthMarks, 1 << 4);  // only ？
+      for (const auto& [mark, full] : marks) check(mark, full, std::string_view(mark) == "?");
+      settings.remove(Setting::kHalfWidthMarks);
+    }
+    settings.remove(Setting::kKeyboardLayout);
+    settings.remove(Setting::kHalfWidthPunctuation);
   }
   // #115: standalone marks commit immediately unless there is another choice.
   settings.set(Setting::kControlPunctuation, 0);
@@ -2131,12 +2159,14 @@ int main(int argc, char** argv) {
   settings.set(Setting::kAbbreviated, 0);
   settings.set(Setting::kMixedInput, 0);
   settings.set(Setting::kControlPunctuation, 1);
+  settings.set(Setting::kHalfWidthPunctuation, 1);
   for (const KeyEvent& key : {Press("\\"), Shifted("<")}) {
     Type(controller, "su");
     size_t before = client.committed.size();
     bool handled = controller.handleKey(key);
     assert(client.marked.empty() && client.committed.substr(before) == (handled ? "你" + key.characters : "你"));
   }
+  settings.remove(Setting::kHalfWidthPunctuation);
   settings.remove(Setting::kMixedInput);
   settings.set(Setting::kAbbreviated, 1);
   // 日 keeps its own mark whatever the setting; a romanization's open syllable takes 、 with the setting off.
@@ -7412,12 +7442,15 @@ int main(int argc, char** argv) {
     typed("8");
     assert(engCtrl.handleKey(Numpad(".")) && engCtrl.handleKey(Numpad("5")) && engClient.marked == "8.5");
     int previousPunctuation = settings.get(Setting::kControlPunctuation);
-    settings.set(Setting::kControlPunctuation, 1);  // ':' types itself
+    settings.set(Setting::kControlPunctuation, 1);
+    assert(typed("8:30") == "8：30" && typed("y948?") == "在啊？");
+    settings.set(Setting::kHalfWidthPunctuation, 1);  // ':' types itself
     for (std::string digit : {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9"}) {
       assert(typed(digit + ":30") == digit + ":30");
       assert(typed("y94" + digit + ":30") == "在" + digit + ":30");
     }
     assert(typed("y948?") == "在啊?");
+    settings.remove(Setting::kHalfWidthPunctuation);
     settings.set(Setting::kControlPunctuation, previousPunctuation);
     // A mark that ends a clause leaves the word the key reads, if it reads one.
     assert(typed("su38?") == "你啊？");

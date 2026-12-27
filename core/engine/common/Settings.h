@@ -78,7 +78,7 @@ enum class Setting {
   kSwitchLife,          // presses per key before a reminder, 0 disables it
   kControlPunctuation,  // 標點組合鍵: 0 Shift, as macOS' Zhuyin; 1 Ctrl, as Microsoft 注音: in 中, Ctrl with , . ' ; /
                         // and Ctrl+Shift with 1 / ; type full-width punctuation (Composer::insertPunctuation),
-                        // and Shift's < > " ? : ! type themselves
+                        // and in Zhuyin Shift's < > " ? : ! are those marks, as wide as kHalfWidthPunctuation has them
   kAddWordCursor,       // 加詞後游標: after Shift+arrow + Enter adds a word: 0 移到選取尾端, 1 移到句尾, 2 停在原地
   kShuangpinKeys,       // 雙拼顯示按鍵: the composition shows 雙拼's keys as typed, run together, not their 漢語拼音
   kSelectionKeys,       // 選字鍵, the keys picking from the selection's row while choosing: 0 123456789, 1 asdfghjkl,
@@ -143,14 +143,14 @@ inline constexpr const char* kWidthMarks[][3] = {
     {"！", "!", "驚嘆號"}, {"（）", "()", "括號"},
     {"＠", "@", "At 符號"}, {"＃", "#", "井號"}, {"＄", "$", "錢號"}, {"％", "%", "百分號"}, {"＆", "&", "And 符號"},
     {"＊", "*", "星號"}, {"＋", "+", "加號"}, {"＝", "=", "等號"}, {"｜", "|", "直線"}, {"～", "~", "波浪號"},
-    {"＿", "_", "底線"},
+    {"＿", "_", "底線"}, {"＜＞", "<>", "角括號"}, {"＂", "\"", "雙引號"},
 };
-// The nth character of a mark, half-width or full: （ and ） have a button each, which switch together.
+// The nth character of a mark, half-width or full: （ and ） have a button each, which switch together, as ＜ and ＞.
 inline std::string WidthMarkCharacter(const char* const (&mark)[3], bool half, size_t n) {
   return half ? std::string(1, mark[1][n]) : std::string(mark[0] + 3 * n, 3);  // full-width ones are 3 bytes of UTF-8
 }
 inline constexpr int kPunctuationMarks = 7;
-inline constexpr int kDefaultHalfWidthMarks = 0x3ff80;  // 符號
+inline constexpr int kDefaultHalfWidthMarks = 0xfff80;  // 符號
 
 // Whether 標點寬度 types a mark as half, its half-width form. 自訂 leaves one not in kWidthMarks full-width.
 inline bool TypesHalfWidth(const Settings& settings, std::string_view half) {
