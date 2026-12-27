@@ -101,8 +101,11 @@ public sealed partial class MainWindow {
   internal sealed record Releases(CommunityToolkit.WinUI.Controls.SettingsCard Card, string Prefix, string[] Required, string Folder, Func<string> InUse,
                                  Func<UIElement> Installed, Func<UIElement, UIElement> Around);
 
+  // Matches ProjectKey::kModelsReleasePrefix in core/engine/model/Models.h.
+  private const string ModelsPrefix = "models-v2-";
+
   internal static Releases ModelsReleases(CommunityToolkit.WinUI.Controls.SettingsCard card) =>
-      new(card, "models-", ["data.txt", "bigram.bin", "chars.bin"], DownloadedModels, () => ModelsVersion(ModelsInUse()),
+      new(card, ModelsPrefix, ["data.txt", "bigram.bin", "chars.bin"], DownloadedModels, () => ModelsVersion(ModelsInUse()),
           InstalledModelsText, shown => shown);
 
   // Its version or the newer one offered, and 移除 once one is downloaded.
@@ -165,7 +168,7 @@ public sealed partial class MainWindow {
   }
 
   private static void ShowRetry(Releases release, bool checking) {
-    if (checking && (release.Prefix == "models-" || release.InUse() != "")) return;
+    if (checking && (release.Prefix == ModelsPrefix || release.InUse() != "")) return;
     var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
     if (checking) panel.Children.Add(release.Installed());
     var retry = new Button { Content = InterfaceLanguage.Text(checking ? "檢查失敗，重試" : "下載失敗，重試") };
@@ -212,7 +215,7 @@ public sealed partial class MainWindow {
       }
       string date = newestTag.Length > 0 ? newestTag[releasesOf.Prefix.Length..] : "";
       if (date == "") {
-        if (releasesOf.Prefix != "models-" && releasesOf.InUse() == "") {
+        if (releasesOf.Prefix != ModelsPrefix && releasesOf.InUse() == "") {
           releasesOf.Card.Content = releasesOf.Around(new TextBlock { Text = InterfaceLanguage.Text("尚未發布") });
         }
         return;
@@ -268,7 +271,7 @@ public sealed partial class MainWindow {
         throw;
       }
       if (Directory.Exists(previous)) Directory.Delete(previous, true);
-      await SendToServer((byte)(releasesOf.Prefix == "models-" ? 11 : releasesOf.Prefix == OcrModel.Prefix ? 32 : 29));  // Protocol.h: Request::kReloadModels, kReloadOcr, kReloadSpeech
+      await SendToServer((byte)(releasesOf.Prefix == ModelsPrefix ? 11 : releasesOf.Prefix == OcrModel.Prefix ? 32 : 29));  // Protocol.h: Request::kReloadModels, kReloadOcr, kReloadSpeech
       releasesOf.Card.Content = releasesOf.Around(releasesOf.Installed());
     } catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException
                                     or UnauthorizedAccessException or InvalidDataException) {

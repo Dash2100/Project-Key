@@ -45,6 +45,7 @@ namespace {
 
 constexpr char kMagicV1[8] = {'P', 'K', 'S', 'M', '0', '0', '0', '1'};
 constexpr char kMagicV2[8] = {'P', 'K', 'S', 'M', '0', '0', '0', '2'};
+constexpr char kMagicV3[8] = {'P', 'K', 'S', 'M', '0', '0', '0', '3'};
 constexpr char kMagicPkbm[8] = {'P', 'K', 'B', 'M', '0', '0', '0', '1'};
 constexpr char kMagicPkbmV2[8] = {'P', 'K', 'B', 'M', '0', '0', '0', '2'};
 constexpr size_t kQ4BlockBytes = 18;  // 2-byte FP16 scale + 16-byte packed 32x4-bit weights (low=0..15, high=16..31)
@@ -100,11 +101,10 @@ bool ValidateDimensions(int vocab, int layers, int heads, int embd, int context)
 }  // namespace
 
 #ifdef _WIN32
-// On Windows desktop keep the unidirectional model's clean, read-only pages resident during active
-// typing (as macOS desktop does) and release them when typing pauses (ReleaseModelPages), avoiding
-// per-keystroke VirtualUnlock TLB shootdowns. The optional bidirectional model streams per-layer by
-// default to keep PeakWS near ~74 MiB unless PROJECTKEY_LAYER_STREAM=0 opts into keeping both
-// resident; PROJECTKEY_LAYER_STREAM=1 opts into per-layer streaming for both models.
+// On Windows desktop keep both compact Q4 models' clean, read-only pages resident during active
+// typing (as macOS desktop does, ~109–114 MiB PeakWS while eliminating ~20 ms soft page faults
+// on ambiguous sentences) and release them when typing pauses (ReleaseModelPages).
+// PROJECTKEY_LAYER_STREAM=1 opts into per-layer streaming for both models (~35–37 MiB PeakWS).
 bool LayerStreamActive() {
   static const bool enabled = [] {
     const char* value = std::getenv("PROJECTKEY_LAYER_STREAM");
@@ -114,11 +114,7 @@ bool LayerStreamActive() {
 }
 
 bool BidirLayerStreamActive() {
-  static const bool enabled = [] {
-    const char* value = std::getenv("PROJECTKEY_LAYER_STREAM");
-    return !(value && value[0] == '0');
-  }();
-  return enabled;
+  return LayerStreamActive();
 }
 #endif
 
@@ -245,7 +241,7 @@ bool SentenceModel::loadFp16(const uint8_t* base, size_t size) {
   return true;
 }
 
-bool SentenceModel::loadInt8(const uint8_t* base, size_t size) {
+bool SentenceModel::loadQuantized(const uint8_t* base, size_t size, bool q4) {
   size_t offset = sizeof(kMagicV2);
   auto readBytes = [&](void* dst, size_t bytes) -> bool {
     if (bytes > size - offset) return false;
@@ -260,6 +256,7 @@ bool SentenceModel::loadInt8(const uint8_t* base, size_t size) {
       context = static_cast<int>(header[4]);
   uint32_t flags = header[5];
   if (!ValidateDimensions(vocab, layers, heads, embd, context)) return false;
+  if (q4 && (embd % 32 != 0)) return false;
 
   std::vector<uint32_t> codePoints(vocab);
   if (!readBytes(codePoints.data(), static_cast<size_t>(vocab) * sizeof(uint32_t))) return false;
@@ -290,6 +287,20 @@ bool SentenceModel::loadInt8(const uint8_t* base, size_t size) {
     offset += bytes;
     return matrix;
   };
+  auto takeBlockMatrix = [&](int rows, int cols) -> WeightMatrix {
+    if (!q4) return takeInt8Matrix(rows, cols);
+    WeightMatrix matrix;
+    matrix.rows = rows;
+    matrix.cols = cols;
+    size_t bytes = static_cast<size_t>(rows) * static_cast<size_t>(cols >> 5) * kQ4BlockBytes;
+    if (!ok || bytes > size - offset) {
+      ok = false;
+      return {};
+    }
+    matrix.q4 = base + offset;
+    offset += bytes;
+    return matrix;
+  };
 
   size_t e = static_cast<size_t>(embd);
   tokenEmbedding_ = takeInt8Matrix(vocab, embd);
@@ -300,15 +311,15 @@ bool SentenceModel::loadInt8(const uint8_t* base, size_t size) {
     Layer layer;
     layer.ln1w = takeFloatVec(e);
     layer.ln1b = takeFloatVec(e);
-    layer.attnW = takeInt8Matrix(embd, 3 * embd);
+    layer.attnW = takeBlockMatrix(embd, 3 * embd);
     layer.attnB = takeFloatVec(3 * e);
-    layer.projW = takeInt8Matrix(embd, embd);
+    layer.projW = takeBlockMatrix(embd, embd);
     layer.projB = takeFloatVec(e);
     layer.ln2w = takeFloatVec(e);
     layer.ln2b = takeFloatVec(e);
-    layer.fcW = takeInt8Matrix(embd, 4 * embd);
+    layer.fcW = takeBlockMatrix(embd, 4 * embd);
     layer.fcB = takeFloatVec(4 * e);
-    layer.fcProjW = takeInt8Matrix(4 * embd, embd);
+    layer.fcProjW = takeBlockMatrix(4 * embd, embd);
     layer.fcProjB = takeFloatVec(e);
     blocks_.push_back(std::move(layer));
   }
@@ -328,7 +339,7 @@ bool SentenceModel::loadInt8(const uint8_t* base, size_t size) {
   embd_ = embd;
   context_ = context;
   layers_ = layers;
-  formatVersion_ = 2;
+  formatVersion_ = q4 ? 5 : 2;
   flags_ = flags;
   selfNormLogZ_ = selfNormLogZ;
   return true;
@@ -355,7 +366,9 @@ bool SentenceModel::load(const std::string& path) {
   if (std::memcmp(base, kMagicV1, sizeof(kMagicV1)) == 0) {
     loaded = loadFp16(base, file_.length());
   } else if (std::memcmp(base, kMagicV2, sizeof(kMagicV2)) == 0) {
-    loaded = loadInt8(base, file_.length());
+    loaded = loadQuantized(base, file_.length(), /*q4=*/false);
+  } else if (std::memcmp(base, kMagicV3, sizeof(kMagicV3)) == 0) {
+    loaded = loadQuantized(base, file_.length(), /*q4=*/true);
   } else if (std::memcmp(base, kMagicPkbm, sizeof(kMagicPkbm)) == 0) {
     loaded = loadPkbm(base, file_.length(), /*q4=*/false);
   } else if (std::memcmp(base, kMagicPkbmV2, sizeof(kMagicPkbmV2)) == 0) {
@@ -561,6 +574,16 @@ void SentenceModel::scaleInput([[maybe_unused]] float* input, [[maybe_unused]] c
 #endif
 }
 
+void SentenceModel::matMulColsRange(const float* x, int rows, int in, int out, const WeightMatrix& weight,
+                                    const std::vector<float>& bias, float* y, int from, int to) {
+  if (weight.q4) {
+    MatMulColsRangeQ4(x, rows, in, out, weight.q4, bias.data(), y, from, to);
+  } else {
+    const float* scales = weight.scales.empty() ? nullptr : weight.scales.data();
+    MatMulColsRange(x, rows, in, out, weight.fp16, weight.int8, scales, bias.data(), y, from, to);
+  }
+}
+
 void SentenceModel::matMul(const float* x, int rows, const WeightMatrix& weight, const std::vector<float>& bias,
                            float* y, ScratchBuffer<float>* scratch) const {
   const int in = weight.rows;
@@ -588,14 +611,9 @@ void SentenceModel::matMul(const float* x, int rows, const WeightMatrix& weight,
 #endif
   constexpr int kBlock = 64;
   int blocks = (out + kBlock - 1) / kBlock;
-  const float* scales = weight.scales.empty() ? nullptr : weight.scales.data();
   Pool::Shared().run(blocks, [&](int block) {
     int from = block * kBlock, to = std::min(out, from + kBlock);
-    if (weight.q4) {
-      MatMulColsRangeQ4(x, rows, in, out, weight.q4, bias.data(), y, from, to);
-    } else {
-      MatMulColsRange(x, rows, in, out, weight.fp16, weight.int8, scales, bias.data(), y, from, to);
-    }
+    matMulColsRange(x, rows, in, out, weight, bias, y, from, to);
   });
 }
 
@@ -968,13 +986,12 @@ bool SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
       }
     });
 
+    const int colAlign = blocks_[0].attnW.q4 ? 32 : 16;
     for (int l = 0; l < layers_; l++) {
       const Layer& layer = blocks_[l];
       stages.run(stage++, chunks, [&](int c) {
-        const auto [from, to] = ThreadRange(3 * e, c, chunks, 16);
-        const float* scales = layer.attnW.scales.empty() ? nullptr : layer.attnW.scales.data();
-        MatMulColsRange(a.data(), rows, e, 3 * e, layer.attnW.fp16, layer.attnW.int8, scales, layer.attnB.data(),
-                        qkv.data(), from, to);
+        const auto [from, to] = ThreadRange(3 * e, c, chunks, colAlign);
+        matMulColsRange(a.data(), rows, e, 3 * e, layer.attnW, layer.attnB, qkv.data(), from, to);
       });
 
       stages.run(stage++, chunks, [&](int c) {
@@ -1017,10 +1034,8 @@ bool SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
       });
 
       stages.run(stage++, chunks, [&](int c) {
-        const auto [from, to] = ThreadRange(e, c, chunks, 16);
-        const float* scales = layer.projW.scales.empty() ? nullptr : layer.projW.scales.data();
-        MatMulColsRange(attended.data(), rows, e, e, layer.projW.fp16, layer.projW.int8, scales, layer.projB.data(),
-                        out.data(), from, to);
+        const auto [from, to] = ThreadRange(e, c, chunks, colAlign);
+        matMulColsRange(attended.data(), rows, e, e, layer.projW, layer.projB, out.data(), from, to);
       });
 
       stages.run(stage++, chunks, [&](int c) {
@@ -1035,10 +1050,8 @@ bool SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
       });
 
       stages.run(stage++, chunks, [&](int c) {
-        const auto [from, to] = ThreadRange(4 * e, c, chunks, 16);
-        const float* scales = layer.fcW.scales.empty() ? nullptr : layer.fcW.scales.data();
-        MatMulColsRange(a.data(), rows, e, 4 * e, layer.fcW.fp16, layer.fcW.int8, scales, layer.fcB.data(),
-                        hidden.data(), from, to);
+        const auto [from, to] = ThreadRange(4 * e, c, chunks, colAlign);
+        matMulColsRange(a.data(), rows, e, 4 * e, layer.fcW, layer.fcB, hidden.data(), from, to);
         // GELU on the columns just written, while they are in this thread's cache.
         if (from < to) {
           for (int r = 0; r < rows; r++) {
@@ -1050,10 +1063,8 @@ bool SentenceModel::run(Node* const* nodes, const uint32_t* tokens, int rows, Ca
       });
 
       stages.run(stage++, chunks, [&](int c) {
-        const auto [from, to] = ThreadRange(e, c, chunks, 16);
-        const float* scales = layer.fcProjW.scales.empty() ? nullptr : layer.fcProjW.scales.data();
-        MatMulColsRange(hidden.data(), rows, 4 * e, e, layer.fcProjW.fp16, layer.fcProjW.int8, scales,
-                        layer.fcProjB.data(), out.data(), from, to);
+        const auto [from, to] = ThreadRange(e, c, chunks, colAlign);
+        matMulColsRange(hidden.data(), rows, 4 * e, e, layer.fcProjW, layer.fcProjB, out.data(), from, to);
       });
 
       const std::vector<float>& nextLnW = (l + 1 < layers_) ? blocks_[l + 1].ln1w : lnfW_;
@@ -1774,13 +1785,7 @@ std::vector<std::vector<double>> SentenceModel::scoreMaskedQueries(
         auto rowAt = [&](int i) { return last ? mRow[i] : i; };
         stages.run(stage++, chunks, [&](int c) {
           const auto [from, to] = ThreadRange(3 * e, c, chunks, colAlign);
-          if (layer.attnW.q4) {
-            MatMulColsRangeQ4(a.data(), totalRows, e, 3 * e, layer.attnW.q4, layer.attnB.data(), qkv, from, to);
-          } else {
-            const float* scales = layer.attnW.scales.empty() ? nullptr : layer.attnW.scales.data();
-            MatMulColsRange(a.data(), totalRows, e, 3 * e, nullptr, layer.attnW.int8, scales,
-                            layer.attnB.data(), qkv, from, to);
-          }
+          matMulColsRange(a.data(), totalRows, e, 3 * e, layer.attnW, layer.attnB, qkv, from, to);
         });
 
         // Full bidirectional multi-head self-attention within each sequence [seqStart[b], seqStart[b]+seqLen[b]).
@@ -1816,13 +1821,7 @@ std::vector<std::vector<double>> SentenceModel::scoreMaskedQueries(
 
         stages.run(stage++, chunks, [&](int c) {
           const auto [from, to] = ThreadRange(e, c, chunks, colAlign);
-          if (layer.projW.q4) {
-            MatMulColsRangeQ4(attended, rows, e, e, layer.projW.q4, layer.projB.data(), out.data(), from, to);
-          } else {
-            const float* scales = layer.projW.scales.empty() ? nullptr : layer.projW.scales.data();
-            MatMulColsRange(attended, rows, e, e, nullptr, layer.projW.int8, scales,
-                            layer.projB.data(), out.data(), from, to);
-          }
+          matMulColsRange(attended, rows, e, e, layer.projW, layer.projB, out.data(), from, to);
         });
 
         stages.run(stage++, chunks, [&](int c) {
@@ -1844,13 +1843,7 @@ std::vector<std::vector<double>> SentenceModel::scoreMaskedQueries(
 
         stages.run(stage++, chunks, [&](int c) {
           const auto [from, to] = ThreadRange(4 * e, c, chunks, colAlign);
-          if (layer.fcW.q4) {
-            MatMulColsRangeQ4(a.data(), rows, e, 4 * e, layer.fcW.q4, layer.fcB.data(), hidden.data(), from, to);
-          } else {
-            const float* scales = layer.fcW.scales.empty() ? nullptr : layer.fcW.scales.data();
-            MatMulColsRange(a.data(), rows, e, 4 * e, nullptr, layer.fcW.int8, scales,
-                            layer.fcB.data(), hidden.data(), from, to);
-          }
+          matMulColsRange(a.data(), rows, e, 4 * e, layer.fcW, layer.fcB, hidden.data(), from, to);
           if (from < to) {
             for (int r = 0; r < rows; ++r) {
               float* row = hidden.data() + static_cast<size_t>(r) * 4 * e;
@@ -1866,14 +1859,7 @@ std::vector<std::vector<double>> SentenceModel::scoreMaskedQueries(
             populateMatrix(layer.fcProjW, layer.fcProjW);
           }
           const auto [from, to] = ThreadRange(e, c, chunks, colAlign);
-          if (layer.fcProjW.q4) {
-            MatMulColsRangeQ4(hidden.data(), rows, 4 * e, e, layer.fcProjW.q4, layer.fcProjB.data(), out.data(),
-                              from, to);
-          } else {
-            const float* scales = layer.fcProjW.scales.empty() ? nullptr : layer.fcProjW.scales.data();
-            MatMulColsRange(hidden.data(), rows, 4 * e, e, nullptr, layer.fcProjW.int8, scales,
-                            layer.fcProjB.data(), out.data(), from, to);
-          }
+          matMulColsRange(hidden.data(), rows, 4 * e, e, layer.fcProjW, layer.fcProjB, out.data(), from, to);
         });
 
         stages.run(stage++, chunks, [&](int c) {
@@ -1910,13 +1896,8 @@ std::vector<std::vector<double>> SentenceModel::scoreMaskedQueries(
               LayerNormRow(xr, e, layer.ln2w.data(), layer.ln2b.data(), hi, 1e-12f);
               scaleInput(hi, head.headW, 0, e);
             }
-            if (head.headW.q4) {
-              MatMulColsRangeQ4(headInBatch.data(), static_cast<int>(B), e, e, head.headW.q4, head.headB.data(),
-                                headOutBatch.data(), 0, e);
-            } else {
-              MatMulColsRange(headInBatch.data(), static_cast<int>(B), e, e, nullptr, head.headW.int8,
-                              head.headW.scales.data(), head.headB.data(), headOutBatch.data(), 0, e);
-            }
+            matMulColsRange(headInBatch.data(), static_cast<int>(B), e, e, head.headW, head.headB,
+                            headOutBatch.data(), 0, e);
             for (size_t b = 0; b < B; ++b) {
               float* ho = headOutBatch.data() + b * static_cast<size_t>(e);
               GeluRange(ho, e);

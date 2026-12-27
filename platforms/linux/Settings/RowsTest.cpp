@@ -177,6 +177,21 @@ int main() {
     std::filesystem::remove(tokenPath);
     std::filesystem::remove(target);
   }
+  {
+    // Format v2 (PKSM0003) uses models-v2- so older installs looking for models- never pull unreadable weights.
+    const std::vector<ModelsFile> req = {
+        {"data.txt", "sha256:aaa", "https://example.com/data.txt", 1},
+        {"bigram.bin", "sha256:bbb", "https://example.com/bigram.bin", 1},
+        {"chars.bin", "sha256:ccc", "https://example.com/chars.bin", 1},
+    };
+    const std::vector<ModelsRelease> legacyOnly = {{"models-2026-12-29", false, req}};
+    assert(FindNewerModels(legacyOnly).date.empty());
+    const std::vector<ModelsRelease> mixed = {
+        {"models-2026-12-29", false, req},
+        {"models-v2-2026-12-28", false, req},
+    };
+    assert(FindNewerModels(mixed).date == "2026-12-28");
+  }
   std::filesystem::remove_all(temp);
 
   std::map<std::string, std::string> config = {

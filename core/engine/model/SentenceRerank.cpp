@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 
 #include "common/FileReads.h"
 #include "common/Utf8.h"
@@ -47,8 +48,16 @@ uint32_t UnreadToken(std::u32string_view text, size_t i) {
   auto digit = [&](size_t at) {  // or the point between two, as in 3.5
     return isDigit(at) || (at > 0 && at < text.size() && (text[at] == U'.' || text[at] == U'．') && isDigit(at - 1) && isDigit(at + 1));
   };
-  if (!digit(i)) return SentenceModel::kUnknownToken;
-  return i + 1 < text.size() && !digit(i + 1) ? SentenceModel::kStartToken : SentenceModel::kEndToken;
+  if (digit(i)) {
+    return i + 1 < text.size() && !digit(i + 1) ? SentenceModel::kStartToken : SentenceModel::kEndToken;
+  }
+  // Clause-ending punctuation matches prepare.py's BREAK boundary ([SEP]) so sentence-final
+  // particles (e.g. 嗎/呢/吧/啊 before ？/！/。/；) are scored as clause ends rather than before [UNK].
+  constexpr std::u32string_view kSentenceEndPunct = U"。！？；!?;";
+  if (Holds(kSentenceEndPunct, text[i])) return SentenceModel::kEndToken;
+  constexpr std::u32string_view kTrailingClausePunct = U"，、：,:";
+  if (i + 1 == text.size() && Holds(kTrailingClausePunct, text[i])) return SentenceModel::kEndToken;
+  return SentenceModel::kUnknownToken;
 }
 
 size_t PrefixStart(size_t prefix, size_t text, int context) {
@@ -421,7 +430,32 @@ bool LatticeDecoder::Rerank::acceptBest(Trials& trials, double margin) {
     if (paths[j].adjusted + weight_ * lm[j] > paths[top].adjusted + weight_ * lm[top]) top = j;
   }
   double fused = paths[top].adjusted + weight_ * lm[top];
-  if (fused - fused_[best_] < margin) return false;
+  const bool accepted = fused - fused_[best_] >= margin;
+  // Retain up to 2 close runner-up trials within kBidirectionalGap when bidirectional reranking
+  // is active: already scored by the unidirectional model, so right-context can review them at
+  // zero extra unidirectional cost.
+  if (decoder_.bidirectional_) {
+    const double floor = std::max(fused_[best_], fused) - kBidirectionalGap;
+    std::vector<size_t> order(paths.size());
+    std::iota(order.begin(), order.end(), size_t{0});
+    std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+      return paths[a].adjusted + weight_ * lm[a] > paths[b].adjusted + weight_ * lm[b];
+    });
+    size_t keptRunners = 0;
+    for (size_t idx : order) {
+      if (accepted && idx == top) continue;
+      const double f = paths[idx].adjusted + weight_ * lm[idx];
+      if (f < floor || keptRunners >= 2) break;
+      if (seenText_.count(paths[idx].text)) continue;
+      seenText_[paths[idx].text] = uniquePaths_.size();
+      scored_.push_back(uniquePaths_.size());
+      uniquePaths_.push_back(paths[idx]);
+      lm_.push_back(lm[idx]);
+      fused_.push_back(f);
+      ++keptRunners;
+    }
+  }
+  if (!accepted) return false;
   seenText_[paths[top].text] = uniquePaths_.size();
   scored_.push_back(uniquePaths_.size());
   uniquePaths_.push_back(std::move(paths[top]));
@@ -666,6 +700,268 @@ void LatticeDecoder::Rerank::tryProposals() {
   }
 }
 
+bool LatticeDecoder::Rerank::applyLocalSpanBidirectional(const SentenceModel& bidir,
+                                                         const std::vector<size_t>& allCands,
+                                                         const std::vector<uint32_t>& leftPrefix) {
+  const std::u32string& bestText = uniquePaths_[scored_[best_]].text;
+  const Path& bestPath = uniquePaths_[scored_[best_]].indices;
+  const size_t targetLen = bestText.size();
+  constexpr size_t kMaxLocalSpan = 3;
+  constexpr size_t kMinSpanGap = 2;
+  constexpr size_t kMaxClusters = 3;
+
+  struct LocalCand {
+    size_t scoredIdx;
+    size_t from, to;  // [from, to) differing char range against bestText
+  };
+  std::vector<LocalCand> singles;
+  for (size_t j : allCands) {
+    if (j == best_) continue;
+    const std::u32string& txt = uniquePaths_[scored_[j]].text;
+    size_t first = targetLen, last = 0;
+    for (size_t p = 0; p < targetLen; ++p) {
+      if (txt[p] != bestText[p]) {
+        if (first == targetLen) first = p;
+        last = p + 1;
+      }
+    }
+    if (first < last && last - first <= kMaxLocalSpan) {
+      singles.push_back({j, first, last});
+    }
+  }
+  if (singles.size() < 2) return false;
+  std::sort(singles.begin(), singles.end(),
+            [](const LocalCand& a, const LocalCand& b) { return a.from != b.from ? a.from < b.from : a.to < b.to; });
+
+  struct Cluster {
+    size_t from, to;
+    std::vector<size_t> alts;  // scored_ indices (excluding best_)
+  };
+  std::vector<Cluster> clusters;
+  for (const LocalCand& sc : singles) {
+    if (!clusters.empty() && sc.from < clusters.back().to + kMinSpanGap) {
+      clusters.back().to = std::max(clusters.back().to, sc.to);
+      clusters.back().alts.push_back(sc.scoredIdx);
+    } else {
+      clusters.push_back({sc.from, sc.to, {sc.scoredIdx}});
+    }
+  }
+  // Require >= 2 disjoint local spans so single-span sentences keep the joint path.
+  if (clusters.size() < 2) return false;
+  // Drop overly wide merged clusters and prioritize clusters with the strongest alternative.
+  clusters.erase(std::remove_if(clusters.begin(), clusters.end(),
+                                [&](const Cluster& cl) { return cl.to - cl.from > kMaxLocalSpan; }),
+                 clusters.end());
+  if (clusters.size() < 2) return false;
+  for (Cluster& cl : clusters) {
+    std::sort(cl.alts.begin(), cl.alts.end(), [&](size_t a, size_t b) { return fused_[a] > fused_[b]; });
+    if (cl.alts.size() > 2) cl.alts.resize(2);
+  }
+  if (clusters.size() > kMaxClusters) {
+    std::sort(clusters.begin(), clusters.end(),
+              [&](const Cluster& a, const Cluster& b) { return fused_[a.alts[0]] > fused_[b.alts[0]]; });
+    clusters.resize(kMaxClusters);
+    std::sort(clusters.begin(), clusters.end(),
+              [](const Cluster& a, const Cluster& b) { return a.from < b.from; });
+  }
+
+  const size_t offset = 1 + leftPrefix.size();
+  struct Ref {
+    size_t clIdx;
+    size_t optIdx;  // 0 = best_, 1..alts.size() = alt
+    size_t uniqIdx;
+    size_t tgtIdx;
+  };
+  std::unordered_map<std::u32string, size_t> uniqMap;
+  std::vector<std::vector<uint32_t>> uniqSeqs;
+  std::vector<int> uniqPos;
+  std::vector<std::vector<uint32_t>> uniqTargets;
+  std::vector<Ref> refs;
+
+  std::vector<uint32_t> enc(targetLen);
+  auto encodeText = [&](const std::u32string& txt) {
+    for (size_t p = 0; p < targetLen; ++p) {
+      auto tid = bidir.tokenId(txt[p]);
+      enc[p] = tid ? *tid : UnreadToken(txt, p);
+    }
+  };
+  auto addMasked = [&](size_t clIdx, size_t optIdx, size_t p) {
+    std::vector<uint32_t> seq;
+    seq.reserve(offset + targetLen + 1);
+    seq.push_back(SentenceModel::kStartToken);
+    seq.insert(seq.end(), leftPrefix.begin(), leftPrefix.end());
+    seq.insert(seq.end(), enc.begin(), enc.end());
+    seq.push_back(SentenceModel::kEndToken);
+    const uint32_t tgt = seq[offset + p];
+    seq[offset + p] = SentenceModel::kMaskToken;
+    std::u32string key(seq.begin(), seq.end());
+    auto [it, inserted] = uniqMap.emplace(std::move(key), uniqSeqs.size());
+    size_t uid = it->second;
+    if (inserted) {
+      uniqSeqs.push_back(std::move(seq));
+      uniqPos.push_back(static_cast<int>(offset + p));
+      uniqTargets.emplace_back();
+    }
+    auto& tgts = uniqTargets[uid];
+    size_t tidx = static_cast<size_t>(std::find(tgts.begin(), tgts.end(), tgt) - tgts.begin());
+    if (tidx == tgts.size()) tgts.push_back(tgt);
+    refs.push_back({clIdx, optIdx, uid, tidx});
+  };
+
+  size_t activeClusters = 0;
+  for (size_t k = 0; k < clusters.size(); ++k) {
+    const size_t prevUniq = uniqSeqs.size();
+    const size_t prevRefs = refs.size();
+    const Cluster& cl = clusters[k];
+    encodeText(bestText);
+    for (size_t p = cl.from; p < cl.to; ++p) addMasked(k, 0, p);
+    for (size_t ai = 0; ai < cl.alts.size(); ++ai) {
+      encodeText(uniquePaths_[scored_[cl.alts[ai]]].text);
+      for (size_t p = cl.from; p < cl.to; ++p) addMasked(k, ai + 1, p);
+    }
+    if (uniqSeqs.size() > kBidirectionalMaxQueries) {
+      // Roll back this cluster so total queries stay within budget.
+      for (size_t u = prevUniq; u < uniqSeqs.size(); ++u) {
+        uniqMap.erase(std::u32string(uniqSeqs[u].begin(), uniqSeqs[u].end()));
+      }
+      uniqSeqs.resize(prevUniq);
+      uniqPos.resize(prevUniq);
+      uniqTargets.resize(prevUniq);
+      refs.resize(prevRefs);
+      break;
+    }
+    activeClusters = k + 1;
+  }
+  if (activeClusters < 2 || uniqSeqs.empty()) return false;
+  if (decoder_.sentenceCache_.cancel && decoder_.sentenceCache_.cancel->isBidirExpired()) return true;
+
+  const bool normalize = uniqSeqs.size() > 1;
+  std::vector<std::vector<double>> scores;
+  try {
+    scores = bidir.scoreMaskedQueries(uniqSeqs, uniqPos, uniqTargets, decoder_.sentenceCache_.cancel,
+                                       normalize, &decoder_.sentenceCache_.scratch);
+  } catch (const BidirTimeout&) {
+    return true;
+  }
+
+  std::vector<std::vector<double>> clMlm(activeClusters);
+  for (size_t k = 0; k < activeClusters; ++k) clMlm[k].assign(1 + clusters[k].alts.size(), 0.0);
+  for (const Ref& r : refs) clMlm[r.clIdx][r.optIdx] += scores[r.uniqIdx][r.tgtIdx];
+
+  bool walkCompared = (best_ == walkScored_);
+  struct WinEdit {
+    size_t candIdx;
+    size_t bFrom, bTo, cFrom, cTo;
+    double bidirGain;
+    double netGain;
+  };
+  std::vector<WinEdit> wins;
+  size_t bestSingle = best_;
+  double bestSingleGain = 0.0;
+  double bestSingleDelta = 0.0;
+  for (size_t k = 0; k < activeClusters; ++k) {
+    const Cluster& cl = clusters[k];
+    size_t localBestOpt = 0;
+    double localBestGain = 0.0;
+    double localBestBidir = 0.0;
+    for (size_t ai = 0; ai < cl.alts.size(); ++ai) {
+      const size_t j = cl.alts[ai];
+      if (j == walkScored_) walkCompared = true;
+      const double bidirDelta = kBidirectionalWeight * (clMlm[k][ai + 1] - clMlm[k][0]);
+      const double net = (fused_[j] - fused_[best_]) + bidirDelta;
+      if (net > localBestGain) {
+        localBestGain = net;
+        localBestOpt = ai + 1;
+        localBestBidir = bidirDelta;
+      }
+    }
+    if (localBestOpt > 0) {
+      const size_t j = cl.alts[localBestOpt - 1];
+      if (localBestGain > bestSingleGain) {
+        bestSingleGain = localBestGain;
+        bestSingle = j;
+        bestSingleDelta = std::max(0.0, localBestBidir);
+      }
+      // Compute exact word-index diff range against bestPath for multi-edit splicing.
+      const Path& candPath = uniquePaths_[scored_[j]].indices;
+      size_t head = 0, tail = 0;
+      while (head < bestPath.size() && head < candPath.size() && bestPath[head] == candPath[head]) ++head;
+      while (tail < bestPath.size() - head && tail < candPath.size() - head &&
+             bestPath[bestPath.size() - 1 - tail] == candPath[candPath.size() - 1 - tail]) {
+        ++tail;
+      }
+      if (head < bestPath.size() - tail) {
+        wins.push_back({j, head, bestPath.size() - tail, head, candPath.size() - tail, localBestBidir, localBestGain});
+      }
+    }
+  }
+
+  if (wins.empty()) return true;
+
+  // Try composing multiple winning disjoint edits on long sentences.
+  if (wins.size() >= 2) {
+    std::sort(wins.begin(), wins.end(), [](const WinEdit& a, const WinEdit& b) { return a.bFrom < b.bFrom; });
+    bool nonOverlapping = true;
+    for (size_t i = 1; i < wins.size(); ++i) {
+      if (wins[i - 1].bTo > wins[i].bFrom) {
+        nonOverlapping = false;
+        break;
+      }
+    }
+    if (nonOverlapping) {
+      Path composed;
+      size_t cursor = 0;
+      double totalBidirDelta = 0.0;
+      for (const WinEdit& w : wins) {
+        const Path& cp = uniquePaths_[scored_[w.candIdx]].indices;
+        composed.insert(composed.end(), bestPath.begin() + static_cast<ptrdiff_t>(cursor),
+                        bestPath.begin() + static_cast<ptrdiff_t>(w.bFrom));
+        composed.insert(composed.end(), cp.begin() + static_cast<ptrdiff_t>(w.cFrom),
+                        cp.begin() + static_cast<ptrdiff_t>(w.cTo));
+        cursor = w.bTo;
+        totalBidirDelta += std::max(0.0, w.bidirGain);
+      }
+      composed.insert(composed.end(), bestPath.begin() + static_cast<ptrdiff_t>(cursor), bestPath.end());
+      if (honorsProtected(composed)) {
+        auto composedText = textOf(composed);
+        if (composedText.size() == targetLen && !seenText_.count(composedText)) {
+          std::optional<Tokens> tok = encode(composedText);
+          if (tok) {
+            addPrefix(*tok);
+            const double adj = walkScoreOf(composed) - rareSwaps(composed);
+            const double lm = sentences_.log10Probabilities({*tok}, decoder_.sentenceCache_, /*ephemeral=*/true)[0];
+            const double compFused = adj + weight_ * lm + totalBidirDelta;
+            if (compFused > fused_[best_] + bestSingleGain) {
+              const size_t newIdx = uniquePaths_.size();
+              seenText_[composedText] = newIdx;
+              scored_.push_back(newIdx);
+              uniquePaths_.push_back({adj, std::move(composed), std::move(composedText)});
+              lm_.push_back(lm + (weight_ > 0.0 ? totalBidirDelta / weight_ : 0.0));
+              fused_.push_back(compFused);
+              if (!walkCompared) {
+                fused_[walkScored_] += totalBidirDelta;
+                if (weight_ > 0.0) lm_[walkScored_] += totalBidirDelta / weight_;
+              }
+              best_ = scored_.size() - 1;
+              return true;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Fallback: adopt the strongest single winning cluster candidate.
+  fused_[bestSingle] += bestSingleDelta;
+  if (weight_ > 0.0) lm_[bestSingle] += bestSingleDelta / weight_;
+  if (!walkCompared) {
+    fused_[walkScored_] += bestSingleDelta;
+    if (weight_ > 0.0) lm_[walkScored_] += bestSingleDelta / weight_;
+  }
+  best_ = bestSingle;
+  return true;
+}
+
 void LatticeDecoder::Rerank::applyBidirectional() {
   const SentenceModel* bidir = decoder_.bidirectional_.get();
   if (!bidir || scored_.size() < 2) return;
@@ -686,6 +982,25 @@ void LatticeDecoder::Rerank::applyBidirectional() {
     }
   }
   if (cands.size() < 2) return;
+
+  // Encode left context using the bidirectional model's own vocabulary, capped to keep attention bounded.
+  std::vector<uint32_t> leftPrefix;
+  const std::vector<uint32_t> bidirBefore = decoder_.tokensBefore(*bidir);
+  if (!bidirBefore.empty()) {
+    const size_t room = std::min(kBidirectionalContext, static_cast<size_t>(std::max(0, maxSeqChars - static_cast<int>(targetLen))));
+    const size_t take = std::min(bidirBefore.size(), room);
+    if (take > 0) {
+      leftPrefix.assign(bidirBefore.end() - static_cast<ptrdiff_t>(take), bidirBefore.end());
+    }
+  }
+  // Standalone 1-2 char inputs with no left context lack bidirectional signal and are prone to
+  // homophone over-correction (e.g., 試了->是了, 詞態->慈泰, 零股->鈴鼓).
+  if (targetLen + leftPrefix.size() < 3) return;
+
+  // On long / multi-ambiguity sentences with >= 2 disjoint local spans, score each span
+  // independently and allow composing multiple winning local edits (breaking the Top-3 cap).
+  if (applyLocalSpanBidirectional(*bidir, cands, leftPrefix)) return;
+
   if (cands.size() > kBidirectionalTopK) {
     std::sort(cands.begin(), cands.end(), [&](size_t a, size_t b) { return fused_[a] > fused_[b]; });
     cands.resize(kBidirectionalTopK);
@@ -707,20 +1022,6 @@ void LatticeDecoder::Rerank::applyBidirectional() {
     }
   }
   if (diffPos.empty() || diffPos.size() > kBidirectionalMaxDiff) return;
-
-  // Encode left context using the bidirectional model's own vocabulary, capped to keep attention bounded.
-  std::vector<uint32_t> leftPrefix;
-  const std::vector<uint32_t> bidirBefore = decoder_.tokensBefore(*bidir);
-  if (!bidirBefore.empty()) {
-    const size_t room = std::min(kBidirectionalContext, static_cast<size_t>(std::max(0, maxSeqChars - static_cast<int>(targetLen))));
-    const size_t take = std::min(bidirBefore.size(), room);
-    if (take > 0) {
-      leftPrefix.assign(bidirBefore.end() - static_cast<ptrdiff_t>(take), bidirBefore.end());
-    }
-  }
-  // Standalone 1-2 char inputs with no left context lack bidirectional signal and are prone to
-  // homophone over-correction (e.g., 試了->是了, 詞態->慈泰, 零股->鈴鼓).
-  if (targetLen + leftPrefix.size() < 3) return;
   const size_t offset = 1 + leftPrefix.size();  // [CLS] + leftPrefix
 
   struct Ref {

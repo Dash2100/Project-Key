@@ -1,6 +1,6 @@
-// Verifies Windows sentence-model layer streaming defaults: causal stays resident while typing
-// (released on idle), bidirectional streams per-layer by default; PROJECTKEY_LAYER_STREAM=0
-// disables both and PROJECTKEY_LAYER_STREAM=1 enables both.
+// Verifies Windows sentence-model layer streaming defaults: both compact Q4 models stay resident
+// while typing (released on idle); PROJECTKEY_LAYER_STREAM=1 enables per-layer streaming for both
+// and PROJECTKEY_LAYER_STREAM=0 explicitly disables streaming for both.
 #undef NDEBUG
 #include <windows.h>
 
@@ -17,7 +17,7 @@ using namespace ProjectKey;
 int main(int argc, char** argv) {
   if (argc >= 2 && std::strcmp(argv[1], "--expect-default") == 0) {
     assert(!LayerStreamActive());
-    assert(BidirLayerStreamActive());
+    assert(!BidirLayerStreamActive());
     return 0;
   }
   if (argc >= 2 && std::strcmp(argv[1], "--expect-disabled") == 0) {

@@ -233,7 +233,8 @@ std::string AddOnVersion(const AddOn& addOn) {
 }
 
 std::shared_ptr<ReleasesRow> ModelsRow(XamlWindow& window, ContentControl slot) {
-  return std::make_shared<ReleasesRow>(ReleasesRow{&window, slot, "models-", {"data.txt", "bigram.bin", "chars.bin"}, DownloadedModels()});
+  return std::make_shared<ReleasesRow>(
+      ReleasesRow{&window, slot, kModelsReleasePrefix, {"data.txt", "bigram.bin", "chars.bin"}, DownloadedModels()});
 }
 
 std::shared_ptr<ReleasesRow> AddOnRow(XamlWindow& window, ContentControl slot, const AddOn& addOn) {

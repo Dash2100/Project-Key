@@ -600,7 +600,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 5. **教育部國語辭典**：《重編國語辭典修訂本》與《國語辭典簡編本》的詞目與注音（不含釋義），中華民國教育部，`CC-BY-ND-3.0-TW`（<https://creativecommons.org/licenses/by-nd/3.0/tw/>）。
 6. **中文維基百科**：條目名稱（<https://dumps.wikimedia.org/zhwiki/latest/zhwiki-latest-all-titles-in-ns0.gz>）與字詞轉換組（`Module:CGroup`、`Template:CGroup`）的臺灣用詞，維基百科貢獻者，`CC-BY-SA-4.0`。
 7. **Wikidata**：人物與虛構角色名稱（<https://www.wikidata.org>），`CC0-1.0`。
-8. **使用者回報缺少的詞**：[`tools/bigram-trainer/reported-terms.tsv`](tools/bigram-trainer/reported-terms.tsv)。
+8. **國家教育研究院《樂詞網》**：132 份官方學術與專業領域名詞表（<https://terms.naer.edu.tw>），資料提供者：國家教育研究院，採「政府資料開放授權條款第 1 版」（<https://data.gov.tw/license>）。
+9. **使用者回報缺少的詞**：[`tools/bigram-trainer/reported-terms.tsv`](tools/bigram-trainer/reported-terms.tsv)。
 
 ### 上下文語言模型
 
@@ -611,7 +612,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 可自由替換或刪除；未提供時改用基礎排序。
 
-僅包含詞雙連／三連統計（`bigram.bin`）、字元三元組統計（`chars.bin`）、約 4,230 萬參數之字元級 GPT-2 權重（`sentence.bin`；12 層、8 頭、寬度 512、逐列 8 位元整數量化 `PKSM0002`，自 120M 教師蒸餾並結合 Gemma 4 E4B 與 Breeze-7B-Instruct-v1_0 之候選評分及跨領域正交微調與 WiSE-FT 加權平均）以及字元級雙向遮罩語言模型權重（`bidir.bin`；12 層、12 頭、寬度 768、Group-32 對稱 4 位元整數量化感知訓練 `PKBM0002`，由 `google-bert/bert-base-chinese` 裁切至 8,726 字詞表並以同批可公開臺灣繁體中文語料與 Breeze-7B-Instruct-v1_0 評分微調），**不含任何原始訓練文本**。
+僅包含詞雙連／三連統計（`bigram.bin`，約 2.67 億字多領域語料 `min_count=4`）、字元三元組統計（`chars.bin`）、約 4,230 萬參數之字元級 GPT-2 權重（`sentence.bin`；12 層、8 頭、寬度 512、Group-32 對稱 4 位元整數量化 `PKSM0003` 搭配逐列 INT8 詞嵌入，自 120M 教師蒸餾並結合 Gemma 4 E4B 與 Breeze-7B-Instruct-v1_0 之候選評分、量化感知訓練及跨領域正交微調與 WiSE-FT 加權平均）以及字元級雙向遮罩語言模型權重（`bidir.bin`；12 層、12 頭、寬度 768、Group-32 對稱 4 位元整數量化感知訓練 `PKBM0002`，由 `google-bert/bert-base-chinese` 裁切至 8,726 字詞表並以同批可公開臺灣繁體中文語料與 Breeze-7B-Instruct-v1_0 評分微調），**不含任何原始訓練文本**。
 
 訓練語料來自臺灣繁體中文多源混合語料，總計約 **1.64 億字**；標示「僅 `sentence.bin`、`bidir.bin`」者只用於神經整句模型，其起始模型的訓練語料連同其餘來源約 **7.8 億字**（含重複採樣）：
 

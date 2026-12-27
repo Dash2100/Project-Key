@@ -6,8 +6,10 @@ the program reads at run time; each can be replaced or removed, and the program
 falls back to McBopomofo's dictionary and ranking without them.
 
 bigram.bin, chars.bin
-  Word and character n-gram statistics trained on a Taiwan Traditional Chinese
-  corpus (~164M characters) composed from:
+  Word (bigram.bin, trained on ~267M characters of Taiwan Traditional Chinese
+  corpus including government press releases and multi-domain text with
+  min_count=4) and character (chars.bin, ~164M characters) n-gram statistics
+  composed from:
   - Taiwan Traditional Chinese web text from agentlans/fineweb2-chinese
     (https://huggingface.co/datasets/agentlans/fineweb2-chinese,
     TAIWAN.jsonl.zst, derived from HuggingFaceFW/fineweb-2), under the Open
@@ -61,7 +63,8 @@ bigram.bin, chars.bin
 
 sentence.bin
   Character-level GPT-2 weights (12 layers, 8 heads, width 512, about 42.3M
-  parameters, stored as row-wise 8-bit integers in PKSM0002 format) trained
+  parameters, stored as Group-32 symmetric 4-bit integers with FP16 scales
+  and row-wise INT8 token embeddings in PKSM0003 format) trained
   with tools/lm-trainer on the sources above and the ones below. Starting from
   a multi-domain Taiwan Traditional Chinese corpus (strictly 6-gram folded-
   decontaminated against all evaluation sets), it was distilled from a larger
@@ -155,6 +158,10 @@ data.txt
     License, version 1.0 (https://data.gov.tw/license);
   - words people reported as missing
     (tools/bigram-trainer/reported-terms.tsv);
+  - academic and technical terminology (132 official domain glossaries) from
+    樂詞網 (NAER Academic Terms, https://terms.naer.edu.tw), 資料提供者：國家教育研究院
+    (National Academy for Educational Research), under the Open Government
+    Data License, version 1.0 (https://data.gov.tw/license);
   - road and district names from 全國路名資料 (national road names, year 115
     edition), 資料提供者：內政部戶政司 (https://data.gov.tw/dataset/35321), under
     the Open Government Data License, version 1.0
@@ -176,7 +183,8 @@ Project Key：詞庫與上下文模型
 它們時，程式改用 McBopomofo 的詞庫與排序。
 
 bigram.bin、chars.bin
-  由臺灣繁體中文混合語料（約 1.64 億字）訓練之詞與字元 n-gram 統計模型，來源
+  由臺灣繁體中文混合語料訓練之詞（bigram.bin，約 2.67 億字含政府新聞稿與多領域語料，
+  min_count=4）與字元（chars.bin，約 1.64 億字）n-gram 統計模型，來源
   包含：
   - 臺灣繁體中文網頁語料：agentlans/fineweb2-chinese
     （https://huggingface.co/datasets/agentlans/fineweb2-chinese，
@@ -219,8 +227,9 @@ bigram.bin、chars.bin
   不含原文。這兩個檔案以 CC BY-SA 4.0 授權。
 
 sentence.bin
-  字元級 GPT-2 權重（12 層、8 頭、寬度 512，約 4,230 萬參數，以逐列 8 位元整數
-  儲存為 PKSM0002 格式），以 tools/lm-trainer 訓練，訓練語料為上列來源加上以下
+  字元級 GPT-2 權重（12 層、8 頭、寬度 512，約 4,230 萬參數，以 Group-32 對稱
+  4 位元整數搭配 FP16 縮放係數及逐列 INT8 詞嵌入儲存為 PKSM0003 格式），以
+  tools/lm-trainer 訓練，訓練語料為上列來源加上以下
   來源（皆對評測集完成折疊 6-gram 零重疊去污）。經由 120M 教師蒸餾後，再以引擎
   對齊之候選清單蒸餾微調，結合 Gemma 4 E4B（google/gemma-4-E4B，
   https://huggingface.co/google/gemma-4-E4B，Google DeepMind，依其模型說明
@@ -294,6 +303,9 @@ data.txt
     資料提供者：金融監督管理委員會證券期貨局，政府資料開放授權條款第 1 版
     （https://data.gov.tw/license）；
   - 使用者回報缺少的詞（tools/bigram-trainer/reported-terms.tsv）；
+  - 國家教育研究院《樂詞網》學術名詞（132 份官方領域名詞表，
+    https://terms.naer.edu.tw），資料提供者：國家教育研究院，政府資料開放授權條款
+    第 1 版（https://data.gov.tw/license）；
   - 全國路名資料（115 年版）的路名與鄉鎮市區名，資料提供者：內政部戶政司
     （https://data.gov.tw/dataset/35321），政府資料開放授權條款第 1 版
     （https://data.gov.tw/license）。

@@ -10,6 +10,11 @@
 
 namespace ProjectKey {
 
+// GitHub release tag prefix for downloadable dictionary and context models (tools/bigram-trainer/fetch-models.sh).
+// Bumped from "models-" to "models-v2-" for the PKSM0003 (Group-32 INT4) sentence model format so older
+// installed releases never download weights they cannot load.
+inline constexpr const char* kModelsReleasePrefix = "models-v2-";
+
 // The date the models in dir were released or trained (models-version.txt, from
 // fetch-models.sh or train.sh), or empty when dir has none.
 inline std::string ModelsVersion(const std::filesystem::path& dir) {

@@ -22,6 +22,7 @@
 #include "controller/Controller.h"
 #include "KeyOdds.h"
 #include "model/MixedWords.h"
+#include "model/SentenceRerank.h"
 #include "model/UserChoices.h"
 #include "../../platforms/macos/Sources/DiagLog.h"
 
@@ -1165,6 +1166,69 @@ void TestPkbmBidirectional(std::shared_ptr<Lexicon> lm, const std::string& dataP
     std::remove(charsPath.c_str());
   }
 
+  // Local-span bidirectional composition: two disjoint ambiguities separated by >= 2 identical chars
+  // (pos 0: 他->她 and pos 3: 字->自 in 他候選字) are scored in one batch and spliced together into 她候選自.
+  {
+    const std::vector<std::string> mChars = {"他", "她", "候", "選", "字", "自"};
+    std::string multiBidirPath = TempPath("UpgradesTest-multi-span-bidir.bin");
+    std::string multiCausalPath = TempPath("UpgradesTest-multi-span-causal.bin");
+    WriteSentenceModelV2(multiCausalPath, mChars, "他", /*flags=*/1, 0.0f);
+    // Write a tiny PKBM0001 that strongly prefers both 她 and 自 at their respective masked positions.
+    {
+      const uint32_t vocab = 5 + static_cast<uint32_t>(mChars.size());
+      const uint32_t layers = 1, heads = 1, embd = 2, context = 16, flags = 4;
+      std::ofstream out(multiBidirPath, std::ios::binary);
+      out.write("PKBM0001", 8);
+      uint32_t hdr[6] = {vocab, layers, heads, embd, context, flags};
+      out.write(reinterpret_cast<const char*>(hdr), sizeof(hdr));
+      std::vector<uint32_t> cp(vocab, 0);
+      for (size_t i = 0; i < mChars.size(); ++i) cp[5 + i] = ProjectKey::CharModel::CodePoints(mChars[i])[0];
+      out.write(reinterpret_cast<const char*>(cp.data()), static_cast<std::streamsize>(cp.size() * sizeof(uint32_t)));
+      auto writeF32 = [&](const std::vector<float>& v) {
+        out.write(reinterpret_cast<const char*>(v.data()), static_cast<std::streamsize>(v.size() * sizeof(float)));
+      };
+      auto writeZeroI8 = [&](size_t rows, size_t cols) {
+        writeF32(std::vector<float>(rows, 1.0f));
+        std::vector<int8_t> z(rows * cols, 0);
+        out.write(reinterpret_cast<const char*>(z.data()), static_cast<std::streamsize>(z.size()));
+      };
+      writeZeroI8(vocab, embd);
+      writeF32(std::vector<float>(context * embd, 0.0f));
+      writeF32(std::vector<float>(embd, 1.0f));
+      writeF32(std::vector<float>(embd, 0.0f));
+      writeZeroI8(embd, 3 * embd); writeF32(std::vector<float>(3 * embd, 0.0f));
+      writeZeroI8(embd, embd);     writeF32(std::vector<float>(embd, 0.0f));
+      writeF32(std::vector<float>(embd, 1.0f)); writeF32(std::vector<float>(embd, 0.0f));
+      writeZeroI8(embd, 4 * embd); writeF32(std::vector<float>(4 * embd, 0.0f));
+      writeZeroI8(4 * embd, embd); writeF32(std::vector<float>(embd, 0.0f));
+      writeF32(std::vector<float>(embd, 1.0f)); writeF32(std::vector<float>(embd, 0.0f));
+      writeZeroI8(embd, embd);     writeF32(std::vector<float>(embd, 0.0f));
+      writeF32(std::vector<float>(embd, 1.0f)); writeF32(std::vector<float>(embd, 0.0f));
+      std::vector<float> outB(vocab, 0.0f);
+      outB[5 + 1] = 6.0f;  // "她"
+      outB[5 + 5] = 6.0f;  // "自"
+      writeF32(outB);
+    }
+    auto multiCausal = std::make_shared<SentenceModel>();
+    auto multiBidir = std::make_shared<SentenceModel>();
+    assert(multiCausal->load(multiCausalPath) && multiBidir->load(multiBidirPath));
+    Composer noBidir(lm, bg);
+    noBidir.setSentenceModel(multiCausal);
+    TypeKeys(noBidir, "w8 c.4vm03y4");
+    assert(noBidir.text() == "他候選字");
+
+    Composer withMulti(lm, bg);
+    withMulti.setSentenceModel(multiCausal);
+    withMulti.setBidirectionalModel(multiBidir);
+    TypeKeys(withMulti, "w8 c.4vm03y4");
+    assert(withMulti.text() == "她候選自");
+
+    multiCausal.reset();
+    multiBidir.reset();
+    std::remove(multiBidirPath.c_str());
+    std::remove(multiCausalPath.c_str());
+  }
+
   q4Model.reset();
   q4Ref.reset();
   std::remove(q4Path.c_str());
@@ -1180,7 +1244,120 @@ void TestPkbmBidirectional(std::shared_ptr<Lexicon> lm, const std::string& dataP
   std::remove(truncatedPath.c_str());
   std::remove(uniformPath.c_str());
   std::remove(bgPath.c_str());
-  std::printf("  [ok] PKBM0001 Bidirectional MLM (exact softmax, wide SIMD, CancelToken, Composer/UseNewestModels)\n");
+  // Verify PKSM0003 (Group-32 INT4 causal sentence model) matches PKSM0002 (INT8) on exact Q4-representable weights.
+  {
+    const std::string q4CausalPath = TempPath("UpgradesTest-pksm0003.bin");
+    const std::string i8CausalPath = TempPath("UpgradesTest-pksm0002-ref.bin");
+    const std::vector<std::string> qChars = {"候", "選", "字", "自", "測", "試"};
+    const uint32_t vocab = 5 + static_cast<uint32_t>(qChars.size());
+    const uint32_t layers = 2, heads = 2, embd = 64, context = 16, flags = 1;
+    std::ofstream outQ4(q4CausalPath, std::ios::binary);
+    std::ofstream outI8(i8CausalPath, std::ios::binary);
+    outQ4.write("PKSM0003", 8);
+    outI8.write("PKSM0002", 8);
+    uint32_t hdr[6] = {vocab, layers, heads, embd, context, flags};
+    outQ4.write(reinterpret_cast<const char*>(hdr), sizeof(hdr));
+    outI8.write(reinterpret_cast<const char*>(hdr), sizeof(hdr));
+    std::vector<uint32_t> cp(vocab, 0);
+    for (size_t i = 0; i < qChars.size(); ++i) cp[5 + i] = ProjectKey::CharModel::CodePoints(qChars[i])[0];
+    outQ4.write(reinterpret_cast<const char*>(cp.data()), static_cast<std::streamsize>(cp.size() * sizeof(uint32_t)));
+    outI8.write(reinterpret_cast<const char*>(cp.data()), static_cast<std::streamsize>(cp.size() * sizeof(uint32_t)));
+    auto writeBothF32 = [&](const std::vector<float>& v) {
+      outQ4.write(reinterpret_cast<const char*>(v.data()), static_cast<std::streamsize>(v.size() * sizeof(float)));
+      outI8.write(reinterpret_cast<const char*>(v.data()), static_cast<std::streamsize>(v.size() * sizeof(float)));
+    };
+    auto writeExactQ4AndI8 = [&](size_t rows, size_t cols) {
+      const uint16_t scaleHalf = 0x2C00;  // 0.0625f exact in FP16
+      const float scaleF32 = 0.0625f;
+      const size_t groups = cols / 32;
+      std::vector<uint8_t> q4Buf(rows * groups * 18, 0);
+      std::vector<float> i8Scales(rows, scaleF32);
+      std::vector<int8_t> i8Data(rows * cols, 0);
+      for (size_t r = 0; r < rows; ++r) {
+        for (size_t g = 0; g < groups; ++g) {
+          uint8_t* blk = q4Buf.data() + (r * groups + g) * 18;
+          blk[0] = static_cast<uint8_t>(scaleHalf & 0xFF);
+          blk[1] = static_cast<uint8_t>(scaleHalf >> 8);
+          for (size_t i = 0; i < 16; ++i) {
+            int qLo = static_cast<int>(((r * 13 + g * 7 + i * 3) % 15) - 7);
+            int qHi = static_cast<int>(((r * 11 + g * 5 + i * 7 + 2) % 15) - 7);
+            blk[2 + i] = static_cast<uint8_t>((qLo + 8) | ((qHi + 8) << 4));
+            i8Data[r * cols + g * 32 + i] = static_cast<int8_t>(qLo);
+            i8Data[r * cols + g * 32 + 16 + i] = static_cast<int8_t>(qHi);
+          }
+        }
+      }
+      outQ4.write(reinterpret_cast<const char*>(q4Buf.data()), static_cast<std::streamsize>(q4Buf.size()));
+      outI8.write(reinterpret_cast<const char*>(i8Scales.data()), static_cast<std::streamsize>(i8Scales.size() * sizeof(float)));
+      outI8.write(reinterpret_cast<const char*>(i8Data.data()), static_cast<std::streamsize>(i8Data.size()));
+    };
+    // Token embedding (INT8 in both)
+    {
+      std::vector<float> sc(vocab, 0.01f);
+      std::vector<int8_t> q(vocab * embd, 0);
+      for (size_t v = 0; v < vocab; ++v)
+        for (size_t d = 0; d < embd; ++d) q[v * embd + d] = static_cast<int8_t>(((v * 19 + d * 7) % 101) - 50);
+      writeBothF32(sc);
+      outQ4.write(reinterpret_cast<const char*>(q.data()), static_cast<std::streamsize>(q.size()));
+      outI8.write(reinterpret_cast<const char*>(q.data()), static_cast<std::streamsize>(q.size()));
+    }
+    writeBothF32(std::vector<float>(context * embd, 0.02f));
+    for (uint32_t l = 0; l < layers; ++l) {
+      writeBothF32(std::vector<float>(embd, 1.0f));
+      writeBothF32(std::vector<float>(embd, 0.0f));
+      writeExactQ4AndI8(embd, 3 * embd);
+      writeBothF32(std::vector<float>(3 * embd, 0.01f));
+      writeExactQ4AndI8(embd, embd);
+      writeBothF32(std::vector<float>(embd, -0.01f));
+      writeBothF32(std::vector<float>(embd, 1.0f));
+      writeBothF32(std::vector<float>(embd, 0.0f));
+      writeExactQ4AndI8(embd, 4 * embd);
+      writeBothF32(std::vector<float>(4 * embd, 0.01f));
+      writeExactQ4AndI8(4 * embd, embd);
+      writeBothF32(std::vector<float>(embd, -0.01f));
+    }
+    writeBothF32(std::vector<float>(embd, 1.0f));
+    writeBothF32(std::vector<float>(embd, 0.0f));
+    outQ4.close();
+    outI8.close();
+
+    auto q4Causal = std::make_shared<SentenceModel>();
+    auto i8Causal = std::make_shared<SentenceModel>();
+    assert(q4Causal->load(q4CausalPath) && !q4Causal->isBidirectional() && q4Causal->formatVersion() == 5);
+    assert(i8Causal->load(i8CausalPath) && !i8Causal->isBidirectional() && i8Causal->formatVersion() == 2);
+    SentenceModel::Cache cQ4, cI8;
+    std::vector<std::vector<uint32_t>> seqs = {{5, 6, 7}, {5, 6, 8}, {9, 10, 5, 6, 7}};
+    auto sQ4 = q4Causal->log10Probabilities(seqs, cQ4);
+    auto sI8 = i8Causal->log10Probabilities(seqs, cI8);
+    assert(sQ4.size() == seqs.size() && sI8.size() == seqs.size());
+    for (size_t i = 0; i < seqs.size(); ++i) {
+      assert(std::isfinite(sQ4[i]) && std::abs(sQ4[i] - sI8[i]) < 1e-4);
+    }
+    q4Causal.reset();
+    i8Causal.reset();
+    std::remove(q4CausalPath.c_str());
+    std::remove(i8CausalPath.c_str());
+  }
+
+  // 5. UnreadToken maps sentence-ending punctuation and trailing clause punctuation to [SEP] (kEndToken)
+  //    matching prepare.py's BREAK boundary, while leaving mid-sentence soft punctuation & Latin letters as [UNK].
+  {
+    const std::u32string q = U"可以嗎？";
+    assert(ProjectKey::UnreadToken(q, 3) == SentenceModel::kEndToken);
+    const std::u32string midQ = U"可以嗎？好的。";
+    assert(ProjectKey::UnreadToken(midQ, 3) == SentenceModel::kEndToken);
+    assert(ProjectKey::UnreadToken(midQ, 6) == SentenceModel::kEndToken);
+    const std::u32string trailComma = U"可以嗎，";
+    assert(ProjectKey::UnreadToken(trailComma, 3) == SentenceModel::kEndToken);
+    const std::u32string midComma = U"可以嗎，好";
+    assert(ProjectKey::UnreadToken(midComma, 3) == SentenceModel::kUnknownToken);
+    const std::u32string latin = U"A好";
+    assert(ProjectKey::UnreadToken(latin, 0) == SentenceModel::kUnknownToken);
+    const std::u32string num = U"6個";
+    assert(ProjectKey::UnreadToken(num, 0) == SentenceModel::kStartToken);
+  }
+
+  std::printf("  [ok] PKBM0001 Bidirectional MLM (exact softmax, wide SIMD, CancelToken, Composer/UseNewestModels) + PKSM0003 Q4\n");
 }
 
 void TestWasmBridge(const std::string& dataPath, const std::string& mixedPath) {

@@ -1,7 +1,7 @@
 // A small character-level GPT-2 (tools/lm-trainer) that scores whole sentences, so the
 // composer can rerank its best paths by how the sentence reads as a whole rather than by the
-// two words before each word. Supports both FP16 (PKSM0001) and per-row symmetric INT8
-// (PKSM0002) read-only memory-mapped weights, with Apple Accelerate
+// two words before each word. Supports FP16 (PKSM0001), per-row symmetric INT8 (PKSM0002),
+// and Group-32 symmetric INT4 (PKSM0003) read-only memory-mapped weights, with Apple Accelerate
 // on macOS/iOS and a multithreaded blocked SIMD-friendly path elsewhere.
 #pragma once
 
@@ -49,13 +49,12 @@ struct Cancelled {};
 struct BidirTimeout {};
 
 #ifdef _WIN32
-// Whether the causal sentence model streams layer pages on Windows (see SentenceModel::run);
-// off by default so active typing keeps clean read-only weight pages (as on macOS desktop,
+// Whether the causal or bidirectional sentence models stream layer pages on Windows (see
+// SentenceModel::run / scoreMaskedQueries); both are off by default now that the compact
+// dual-Q4 models stay resident during active typing (~109–114 MiB PeakWS, as on macOS desktop,
 // released when idle via ReleaseModelPages). PROJECTKEY_LAYER_STREAM=1 enables streaming for
-// both models; PROJECTKEY_LAYER_STREAM=0 disables streaming for both.
+// both models (~35–37 MiB PeakWS); PROJECTKEY_LAYER_STREAM=0 explicitly disables streaming.
 bool LayerStreamActive();
-// Whether the bidirectional model streams layer pages on Windows; on by default because it
-// runs only on ambiguous sentences, keeping ~53 MiB of read-only weight pages out of PeakWS.
 bool BidirLayerStreamActive();
 #endif
 
@@ -65,8 +64,9 @@ class SentenceModel {
   SentenceModel(const SentenceModel&) = delete;
   SentenceModel& operator=(const SentenceModel&) = delete;
 
-  // File layout: tools/lm-trainer/export.py (PKSM0001 FP16, PKSM0002 per-row INT8), plus
-  // bidirectional masked LM weights (PKBM0001 INT8, PKBM0002 Group-32 INT4).
+  // File layout: tools/lm-trainer/export.py (PKSM0001 FP16, PKSM0002 per-row INT8,
+  // PKSM0003 Group-32 INT4), plus bidirectional masked LM weights (PKBM0001 INT8,
+  // PKBM0002 Group-32 INT4).
   static constexpr uint32_t kFlagSelfNormalized = 1u << 1;
   static constexpr uint32_t kFlagBidirectional = 1u << 2;
   // [CLS] and [SEP], which tools/lm-trainer/prepare.py puts around each sentence, [UNK] for rare characters,
@@ -192,7 +192,7 @@ class SentenceModel {
     int cols = 0;
     const uint16_t* fp16 = nullptr;   // PKSM0001 read-only mmap pointer
     const int8_t* int8 = nullptr;     // PKSM0002 / PKBM0001 read-only mmap pointer
-    const uint8_t* q4 = nullptr;      // PKBM0002 Group-32 INT4 (18 bytes per 32 cols) read-only mmap pointer
+    const uint8_t* q4 = nullptr;      // PKSM0003 / PKBM0002 Group-32 INT4 (18 bytes per 32 cols) read-only mmap pointer
     std::vector<float> scales;        // per-row scale for int8 (length = rows)
   };
 
@@ -209,8 +209,10 @@ class SentenceModel {
   };
 
   bool loadFp16(const uint8_t* base, size_t size);
-  bool loadInt8(const uint8_t* base, size_t size);
+  bool loadQuantized(const uint8_t* base, size_t size, bool q4);
   bool loadPkbm(const uint8_t* base, size_t size, bool q4);
+  static void matMulColsRange(const float* x, int rows, int in, int out, const WeightMatrix& weight,
+                              const std::vector<float>& bias, float* y, int from, int to);
   // False when the cache's CancelToken went stale part way: the nodes' states are then incomplete.
   bool run(Node* const* nodes, const uint32_t* tokens, int rows, Cache& cache) const;
   void assignSlots(Node* const* nodes, int rows, Cache& cache) const;

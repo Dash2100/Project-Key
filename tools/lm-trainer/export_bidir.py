@@ -13,28 +13,11 @@ import struct
 from pathlib import Path
 
 import numpy as np
-from export import quantize_per_row_int8
+from export import pack_q4_g32, quantize_per_row_int8
 
 MAGIC_PKBM1 = b"PKBM0001"
 MAGIC_PKBM2 = b"PKBM0002"
 FLAG_BIDIRECTIONAL = 1 << 2
-
-
-def pack_q4_g32(w_f32: np.ndarray) -> bytes:
-    rows, cols = w_f32.shape
-    if cols % 32 != 0:
-        raise ValueError(f"cols={cols} must be a multiple of 32")
-    groups = cols // 32
-    g = w_f32.astype(np.float32, copy=False).reshape(rows, groups, 32)
-    max_abs = np.max(np.abs(g), axis=2, keepdims=True)
-    scale_f16 = np.maximum(max_abs / 7.0, 1e-7).astype(np.float16)
-    scale = scale_f16.astype(np.float32)
-    q = np.clip(np.rint(g / scale), -7, 7).astype(np.int16) + 8
-    lo = q[:, :, :16].astype(np.uint8)
-    hi = q[:, :, 16:].astype(np.uint8)
-    packed = lo | (hi << 4)
-    scale_bytes = scale_f16.reshape(rows, groups, 1).view(np.uint8)
-    return np.concatenate([scale_bytes, packed], axis=2).tobytes()
 
 
 def pack_int8_rowwise(w_f32: np.ndarray) -> bytes:

@@ -108,7 +108,7 @@ class LatticeDecoder {
   static constexpr double kBidirectionalGap = 2.5;
   static constexpr size_t kBidirectionalTopK = 3;
   static constexpr size_t kBidirectionalMaxDiff = 4;
-  static constexpr size_t kBidirectionalMaxQueries = 4;
+  static constexpr size_t kBidirectionalMaxQueries = 8;
   static constexpr size_t kBidirectionalContext = 16;
   static constexpr size_t kSentencePaths = 10;
   static constexpr int kSentenceJoins = 3;

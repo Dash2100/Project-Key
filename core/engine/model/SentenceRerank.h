@@ -91,6 +91,8 @@ class LatticeDecoder::Rerank {
 
   void tryProposals();
   void applyBidirectional();
+  bool applyLocalSpanBidirectional(const SentenceModel& bidir, const std::vector<size_t>& allCands,
+                                   const std::vector<uint32_t>& leftPrefix);
   std::vector<Proposal> proposals(const Path& current, const Tokens& currentTokens);
   // The try that proposal makes; false when it only reads a path already scored, which may become the best.
   void addTry(Trials& trials, const Proposal& proposal, const Path& current, size_t& functionBest);

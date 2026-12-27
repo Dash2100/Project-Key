@@ -5,7 +5,7 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
-from export import MAGIC_V1, MAGIC_V2, convert_v1_to_v2, quantize_per_row_int8
+from export import MAGIC_V1, MAGIC_V2, MAGIC_V3, convert_v1_to_v2, quantize_per_row_int8, write_v2_from_tensors
 from export_bidir import (
     MAGIC_PKBM1,
     MAGIC_PKBM2,
@@ -83,6 +83,27 @@ def main():
         vocab, layers, heads, embd, context, flags = struct.unpack_from("<6I", blob, 8)
         if (vocab, layers, heads, embd, context, flags) != (8, 1, 2, 4, 8, 1):
             raise AssertionError("Unexpected converted header")
+
+        # Verify PKSM0003 Q4 layout and header (embd=32, 1 layer).
+        v3 = Path(tmp) / "v3.bin"
+        e3 = 32
+        cp3 = [0, 0, 0, 0, 0, ord("測"), ord("試"), ord("好")]
+        tensors3 = [
+            (True, rng.normal(0.0, 0.25, size=(8, e3)).astype(np.float32)),
+            (False, rng.normal(0.0, 0.25, size=(8 * e3,)).astype(np.float32)),
+            (False, np.ones(e3, dtype=np.float32)), (False, np.zeros(e3, dtype=np.float32)),
+            (True, rng.normal(0.0, 0.25, size=(e3, 3 * e3)).astype(np.float32)), (False, np.zeros(3 * e3, dtype=np.float32)),
+            (True, rng.normal(0.0, 0.25, size=(e3, e3)).astype(np.float32)), (False, np.zeros(e3, dtype=np.float32)),
+            (False, np.ones(e3, dtype=np.float32)), (False, np.zeros(e3, dtype=np.float32)),
+            (True, rng.normal(0.0, 0.25, size=(e3, 4 * e3)).astype(np.float32)), (False, np.zeros(4 * e3, dtype=np.float32)),
+            (True, rng.normal(0.0, 0.25, size=(4 * e3, e3)).astype(np.float32)), (False, np.zeros(e3, dtype=np.float32)),
+            (False, np.ones(e3, dtype=np.float32)), (False, np.zeros(e3, dtype=np.float32)),
+        ]
+        write_v2_from_tensors(v3, 8, 1, 2, e3, 8, cp3, tensors3, flags=1, q4=True)
+        v3_blob = v3.read_bytes()
+        assert v3_blob[:8] == MAGIC_V3
+        if struct.unpack_from("<6I", v3_blob, 8) != (8, 1, 2, e3, 8, 1):
+            raise AssertionError("Unexpected PKSM0003 header")
 
         pkbm1 = Path(tmp) / "b1.bin"
         pkbm2 = Path(tmp) / "b2.bin"
