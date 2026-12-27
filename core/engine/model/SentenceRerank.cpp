@@ -647,6 +647,7 @@ void LatticeDecoder::Rerank::addTry(Trials& trials, const Proposal& proposal, co
       if (function && adjusted + weight_ * lm_[j] - fused_[best_] >= kSentenceProposalMargin && adjusted > known.adjusted) {
         known.adjusted = adjusted;
         fused_[j] = adjusted + weight_ * lm_[j];
+        runnerUp_[j] = false;
         functionBest = j;
       }
       return;
@@ -962,21 +963,20 @@ bool LatticeDecoder::Rerank::applyLocalSpanBidirectional(const SentenceModel& bi
         auto composedText = textOf(composed);
         if (composedText.size() == targetLen) {
           auto seenIt = seenText_.find(composedText);
-          if (seenIt != seenText_.end()) {
+          auto scIt = seenIt != seenText_.end() ? std::find(scored_.begin(), scored_.end(), seenIt->second) : scored_.end();
+          if (scIt != scored_.end()) {
             // Adopt an already-scored candidate when the composed edits match it.
-            auto scIt = std::find(scored_.begin(), scored_.end(), seenIt->second);
-            if (scIt != scored_.end()) {
-              const size_t existingScored = static_cast<size_t>(scIt - scored_.begin());
-              if (fused_[existingScored] + totalBidirDelta > fused_[best_] + bestSingleGain) {
-                fused_[existingScored] += totalBidirDelta;
-                if (weight_ > 0.0) lm_[existingScored] += totalBidirDelta / weight_;
-                if (existingScored != walkScored_ && walkComposedDelta > 0.0) {
-                  fused_[walkScored_] += walkComposedDelta;
-                  if (weight_ > 0.0) lm_[walkScored_] += walkComposedDelta / weight_;
-                }
-                best_ = existingScored;
-                return true;
+            const size_t existingScored = static_cast<size_t>(scIt - scored_.begin());
+            if (fused_[existingScored] + totalBidirDelta > fused_[best_] + bestSingleGain) {
+              fused_[existingScored] += totalBidirDelta;
+              if (weight_ > 0.0) lm_[existingScored] += totalBidirDelta / weight_;
+              runnerUp_[existingScored] = false;
+              if (existingScored != walkScored_ && walkComposedDelta > 0.0) {
+                fused_[walkScored_] += walkComposedDelta;
+                if (weight_ > 0.0) lm_[walkScored_] += walkComposedDelta / weight_;
               }
+              best_ = existingScored;
+              return true;
             }
           } else {
             std::optional<Tokens> tok = encode(composedText);
@@ -986,10 +986,16 @@ bool LatticeDecoder::Rerank::applyLocalSpanBidirectional(const SentenceModel& bi
               const double lm = sentences_.log10Probabilities({*tok}, decoder_.sentenceCache_, /*ephemeral=*/true)[0];
               const double compFused = adj + weight_ * lm + totalBidirDelta;
               if (compFused > fused_[best_] + bestSingleGain) {
-                const size_t newIdx = uniquePaths_.size();
-                seenText_[composedText] = newIdx;
-                scored_.push_back(newIdx);
-                uniquePaths_.push_back({adj, std::move(composed), std::move(composedText)});
+                size_t pathIdx;
+                if (seenIt != seenText_.end()) {
+                  pathIdx = seenIt->second;
+                  uniquePaths_[pathIdx].adjusted = adj;
+                } else {
+                  pathIdx = uniquePaths_.size();
+                  seenText_[composedText] = pathIdx;
+                  uniquePaths_.push_back({adj, std::move(composed), std::move(composedText)});
+                }
+                scored_.push_back(pathIdx);
                 lm_.push_back(lm + (weight_ > 0.0 ? totalBidirDelta / weight_ : 0.0));
                 fused_.push_back(compFused);
                 runnerUp_.push_back(false);
@@ -1062,7 +1068,12 @@ void LatticeDecoder::Rerank::applyBidirectional() {
   if (applyLocalSpanBidirectional(*bidir, cands, leftPrefix)) return;
 
   if (cands.size() > kBidirectionalTopK) {
-    std::sort(cands.begin(), cands.end(), [&](size_t a, size_t b) { return fused_[a] > fused_[b]; });
+    // Keep best_ at index 0 so retained runner-ups (whose fused score can sit slightly above best_
+    // within kSentenceProposalMargin) and walkScored_ restoration can never evict best_.
+    std::sort(cands.begin(), cands.end(), [&](size_t a, size_t b) {
+      if (a == best_ || b == best_) return a == best_;
+      return fused_[a] > fused_[b];
+    });
     cands.resize(kBidirectionalTopK);
     // Keep walkScored_ whenever it was within kBidirectionalGap so the bidirectional bonus
     // cannot widen best_'s lead over an unscored walk path and bypass swap guards.
@@ -1160,7 +1171,7 @@ void LatticeDecoder::Rerank::applyBidirectional() {
     fused_[j] += delta;
     if (weight_ > 0.0) lm_[j] += delta / weight_;
     // A runner-up that missed the unidirectional margin may win only if bidir actually favors it over best_.
-    if (runnerUp_[j] && candMlm[ci] <= bestMlm) continue;
+    if (j != best_ && runnerUp_[j] && candMlm[ci] <= bestMlm) continue;
     if (fused_[j] > bestScore) {
       bestScore = fused_[j];
       bestDelta = delta;

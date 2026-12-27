@@ -1357,6 +1357,119 @@ void TestPkbmBidirectional(std::shared_ptr<Lexicon> lm, const std::string& dataP
     assert(ProjectKey::UnreadToken(num, 0) == SentenceModel::kStartToken);
   }
 
+  // 6. Bidirectional reranker runner-up invariants:
+  //    (a) A promoted functionBest correction (在->再) must clear runnerUp_ and keep best_ under neutral bidir.
+  //    (b) Two retained runner-ups slightly above best_ + walkScored_ restoration must not evict best_ in Top-3 trim.
+  {
+    const std::string rCausalPath = TempPath("UpgradesTest-runnerup-causal.bin");
+    const std::string rBidirPath = TempPath("UpgradesTest-runnerup-bidir.bin");
+    const std::string rBgPath = TempPath("UpgradesTest-runnerup-bg.bin");
+    const std::vector<std::string> rChars = {"我", "們", "在", "再", "自", "字", "候", "選", "是", "勢", "適", "看"};
+    const uint32_t vocab = 5 + static_cast<uint32_t>(rChars.size());
+    const uint32_t layers = 1, heads = 1, embd = 4, context = 16, flags = 0;
+    auto writeZeroI8 = [](std::ofstream& out, size_t rows, size_t cols) {
+      std::vector<float> s(rows, 1.0f);
+      std::vector<int8_t> z(rows * cols, 0);
+      out.write(reinterpret_cast<const char*>(s.data()), static_cast<std::streamsize>(s.size() * sizeof(float)));
+      out.write(reinterpret_cast<const char*>(z.data()), static_cast<std::streamsize>(z.size()));
+    };
+    auto writeF32 = [](std::ofstream& out, const std::vector<float>& v) {
+      out.write(reinterpret_cast<const char*>(v.data()), static_cast<std::streamsize>(v.size() * sizeof(float)));
+    };
+    // Bigram giving 我們->在 a strong advantage (-0.2 vs -3.2 for 我們->再) so regular-pass worse < -kSentenceFunctionWorse (-2.0).
+    // Note: key = (prevIdx << 32) | curIdx.
+    assert(ProjectKey::Bigram::save(
+        rBgPath, {"我們", "在", "再", "看"},
+        {{(uint64_t{0} << 32) | 1, -0.2f}, {(uint64_t{0} << 32) | 2, -2.5f}}));
+    auto rBg = std::make_shared<ProjectKey::Bigram>();
+    assert(rBg->load(rBgPath));
+
+    // 1-layer PKSM0002 whose final LN outputs [1,0,0,0] so logit[t] == emb[t][0] (scale=0.02f, q in [-127..127]).
+    {
+      std::ofstream out(rCausalPath, std::ios::binary);
+      out.write("PKSM0002", 8);
+      uint32_t hdr[6] = {vocab, layers, heads, embd, context, 1u};
+      out.write(reinterpret_cast<const char*>(hdr), sizeof(hdr));
+      std::vector<uint32_t> cp(vocab, 0);
+      for (size_t i = 0; i < rChars.size(); ++i) cp[5 + i] = ProjectKey::CharModel::CodePoints(rChars[i])[0];
+      out.write(reinterpret_cast<const char*>(cp.data()), static_cast<std::streamsize>(cp.size() * sizeof(uint32_t)));
+      std::vector<float> embScales(vocab, 0.02f);
+      std::vector<int8_t> embData(vocab * embd, 0);
+      // (a) 我們在看 vs 我們再看: regular pass adjusted delta ~ -3.21, dLogit=+2.54 => regular net +0.10 (runnerUp_),
+      //     then function pass caps worse=-2.0 => promoted to functionBest (+1.31 over walk, <= kBidirectionalGap=2.5).
+      embData[(5 + 3) * embd] = 127;  // "再": +2.54 logit
+      // (b) 自(-2.947) -> 字(-3.595): dLogit=+1.40 => wins (+1.18 over walk, clears weakReplacement and stays <= kBidirectionalGap=2.5).
+      //     是(-2.230) -> 勢(-3.856, +1.32) & 適(-3.863, +1.34): ranks 11-12 (outside top-10 lattice paths), so they enter
+      //     only via acceptBest() with net +0.09/+0.11 above best_ (retained runnerUp_s above best_ in fused score).
+      embData[(5 + 5) * embd] = 70;   // "字": +1.40 logit
+      embData[(5 + 9) * embd] = 66;   // "勢": +1.32 logit
+      embData[(5 + 10) * embd] = 67;  // "適": +1.34 logit
+      writeF32(out, embScales);
+      out.write(reinterpret_cast<const char*>(embData.data()), static_cast<std::streamsize>(embData.size()));
+      writeF32(out, std::vector<float>(context * embd, 0.0f));
+      writeF32(out, std::vector<float>(embd, 1.0f)); writeF32(out, std::vector<float>(embd, 0.0f));
+      writeZeroI8(out, embd, 3 * embd); writeF32(out, std::vector<float>(3 * embd, 0.0f));
+      writeZeroI8(out, embd, embd);     writeF32(out, std::vector<float>(embd, 0.0f));
+      writeF32(out, std::vector<float>(embd, 1.0f)); writeF32(out, std::vector<float>(embd, 0.0f));
+      writeZeroI8(out, embd, 4 * embd); writeF32(out, std::vector<float>(4 * embd, 0.0f));
+      writeZeroI8(out, 4 * embd, embd); writeF32(out, std::vector<float>(embd, 0.0f));
+      writeF32(out, std::vector<float>(embd, 0.0f));
+      writeF32(out, {1.0f, 0.0f, 0.0f, 0.0f});
+    }
+    // Uniform PKBM0001: neutral MLM scores across all candidates.
+    {
+      std::ofstream out(rBidirPath, std::ios::binary);
+      out.write("PKBM0001", 8);
+      uint32_t hdr[6] = {vocab, layers, heads, embd, context, SentenceModel::kFlagBidirectional};
+      out.write(reinterpret_cast<const char*>(hdr), sizeof(hdr));
+      std::vector<uint32_t> cp(vocab, 0);
+      for (size_t i = 0; i < rChars.size(); ++i) cp[5 + i] = ProjectKey::CharModel::CodePoints(rChars[i])[0];
+      out.write(reinterpret_cast<const char*>(cp.data()), static_cast<std::streamsize>(cp.size() * sizeof(uint32_t)));
+      writeZeroI8(out, vocab, embd);
+      writeF32(out, std::vector<float>(context * embd, 0.0f));
+      writeF32(out, std::vector<float>(embd, 1.0f)); writeF32(out, std::vector<float>(embd, 0.0f));
+      writeZeroI8(out, embd, 3 * embd); writeF32(out, std::vector<float>(3 * embd, 0.0f));
+      writeZeroI8(out, embd, embd);     writeF32(out, std::vector<float>(embd, 0.0f));
+      writeF32(out, std::vector<float>(embd, 1.0f)); writeF32(out, std::vector<float>(embd, 0.0f));
+      writeZeroI8(out, embd, 4 * embd); writeF32(out, std::vector<float>(4 * embd, 0.0f));
+      writeZeroI8(out, 4 * embd, embd); writeF32(out, std::vector<float>(embd, 0.0f));
+      writeF32(out, std::vector<float>(embd, 1.0f)); writeF32(out, std::vector<float>(embd, 0.0f));
+      writeZeroI8(out, embd, embd); writeF32(out, std::vector<float>(embd, 0.0f));
+      writeF32(out, std::vector<float>(embd, 1.0f)); writeF32(out, std::vector<float>(embd, 0.0f));
+      writeF32(out, std::vector<float>(vocab, 0.0f));
+    }
+    auto rCausal = std::make_shared<SentenceModel>();
+    auto rBidir = std::make_shared<SentenceModel>();
+    assert(rCausal->load(rCausalPath) && rBidir->load(rBidirPath));
+
+    // (a) Promoted functionBest ("我們再看") must survive neutral bidir.
+    Composer causalA(lm, rBg), bidirA(lm, rBg);
+    causalA.setSentenceModel(rCausal);
+    bidirA.setSentenceModel(rCausal);
+    bidirA.setBidirectionalModel(rBidir);
+    TypeKeys(causalA, "ji3ap6y94d04");
+    TypeKeys(bidirA, "ji3ap6y94d04");
+    assert(causalA.text() == "我們再看");
+    assert(bidirA.text() == "我們再看");
+
+    // (b) Top-3 trim with 2 retained runner-ups ("看字候選勢"/"看字候選適") + walk ("看自候選是") must preserve best_ ("看字候選是").
+    Composer causalB(lm, rBg), bidirB(lm, rBg);
+    causalB.setSentenceModel(rCausal);
+    bidirB.setSentenceModel(rCausal);
+    bidirB.setBidirectionalModel(rBidir);
+    TypeKeys(causalB, "d04y4c.4vm03g4");
+    TypeKeys(bidirB, "d04y4c.4vm03g4");
+    assert(causalB.text() == "看字候選是");
+    assert(bidirB.text() == "看字候選是");
+
+    rCausal.reset();
+    rBidir.reset();
+    rBg.reset();
+    std::remove(rCausalPath.c_str());
+    std::remove(rBidirPath.c_str());
+    std::remove(rBgPath.c_str());
+  }
+
   std::printf("  [ok] PKBM0001 Bidirectional MLM (exact softmax, wide SIMD, CancelToken, Composer/UseNewestModels) + PKSM0003 Q4\n");
 }
 

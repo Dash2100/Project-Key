@@ -220,14 +220,6 @@ struct NewerModels {
 };
 
 // The release metadata is fetched, so what it names must stay inside the download folder and come over TLS.
-inline bool SafeDate(const std::string& date) {
-  if (date.size() != 10) return false;
-  for (size_t i = 0; i < date.size(); i++) {
-    if (!(i == 4 || i == 7 ? date[i] == '-' : std::isdigit(static_cast<unsigned char>(date[i])))) return false;
-  }
-  return true;
-}
-
 inline bool SafeFile(const ModelsFile& file) {
   return !file.name.empty() && file.name.find_first_of("/\\") == std::string::npos && file.name.find("..") == std::string::npos &&
          file.url.rfind("https://", 0) == 0;
@@ -243,7 +235,7 @@ inline NewerModels FindNewer(const std::vector<ModelsRelease>& releases, const s
       return std::any_of(release.files.begin(), release.files.end(), [&](const ModelsFile& file) { return file.name == name && SafeFile(file); });
     };
     if (release.tag.rfind(prefix, 0) != 0 || release.draft || release.tag <= newestTag) continue;
-    if (!SafeDate(release.tag.substr(prefix.size())) || !std::all_of(required.begin(), required.end(), has)) continue;
+    if (!ProjectKey::IsModelsReleaseDate(release.tag.substr(prefix.size())) || !std::all_of(required.begin(), required.end(), has)) continue;
     newestTag = release.tag;
     newest.files.clear();
     for (const ModelsFile& file : release.files) {
@@ -272,7 +264,7 @@ inline bool HasPartialDownload(const AddOn& addOn) {
   std::error_code error;
   for (const auto& entry : std::filesystem::directory_iterator(addOn.downloaded(), error)) {
     const auto& path = entry.path();
-    if (path.extension() == ".partial" && SafeDate(path.stem().string()) && entry.is_directory(error)) return true;
+    if (path.extension() == ".partial" && ProjectKey::IsModelsReleaseDate(path.stem().string()) && entry.is_directory(error)) return true;
   }
   return false;
 }
@@ -356,14 +348,14 @@ struct ModelsStage {
 
 inline ModelsStage StartModels(const std::string& date, const std::filesystem::path& folder) {
   auto lock = LockModels(folder);
-  if (!lock || !SafeDate(date)) return {};
+  if (!lock || !ProjectKey::IsModelsReleaseDate(date)) return {};
   std::error_code error;
   std::filesystem::create_directories(folder, error);
   if (error) return {};
   std::filesystem::directory_iterator entry(folder, error), end;
   for (; !error && entry != end; entry.increment(error)) {
     const auto& path = entry->path();
-    if (path.extension() == ".partial" && SafeDate(path.stem().string())) {
+    if (path.extension() == ".partial" && ProjectKey::IsModelsReleaseDate(path.stem().string())) {
       std::filesystem::remove_all(path, error);
       if (error) return {};
     }
