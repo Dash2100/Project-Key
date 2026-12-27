@@ -648,6 +648,7 @@ inline constexpr const char* messages[][4] = {
     {"拖曳框選文字或 QR Code · 按住空白鍵移動 · Esc 取消", "拖曳框选文字或 QR Code · 按住空格键移动 · Esc 取消", "Drag to select text or QR code · Hold Space to move · Esc cancels", "ドラッグで文字や QR コードを選択・Space で移動・Esc でキャンセル"},
     {"螢幕擷取", "屏幕撷取", "Screen capture", "画面キャプチャ"},
     {"尚未發布", "尚未发布", "Not yet released", "未公開"},
+    {"macOS 因安全輸入切到英文，請切到其他 App 再切回來。", "macOS 因安全输入切到英语，请切到其他 App 再切回来。", "macOS switched to English for secure input. Switch to another app and back.", "セキュア入力で英字入力になりました。別のアプリに切り替えてから戻ってください。"},
 // End generated messages
 };
 inline const char* Translate(const char* source, int index) {

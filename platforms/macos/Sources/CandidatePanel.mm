@@ -1182,7 +1182,7 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
   NSTextField *_label;
   PKModeGlyphView *_mode;
   PKVoiceBars *_bars;
-  NSUInteger _generation;
+  NSUInteger _generation, _recoveryGeneration;
   BOOL _glass;
   BOOL _dictating;  // showing dictation, which stays until hideDictation
   NSString *_said;  // dictation's state as VoiceOver last heard it
@@ -1244,6 +1244,37 @@ static NSRect Beside(NSRect badge, NSRect rect) {
   if (_panel.visible) [_panel setFrame:Beside(_panel.frame, rect) display:NO];
 }
 
+// After ABC takes over, the last IMK caret may belong to a different app.
+// Use only window geometry, without asking for Accessibility access.
+static NSRect FrontWindowFrame() {
+  pid_t pid = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+  NSArray *windows = CFBridgingRelease(CGWindowListCopyWindowInfo(
+      kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
+  for (NSDictionary *window in windows) {
+    if ([window[(id)kCGWindowOwnerPID] intValue] != pid || [window[(id)kCGWindowLayer] intValue] != 0) continue;
+    CGRect rect;
+    if (!CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)window[(id)kCGWindowBounds], &rect) ||
+        CGRectIsEmpty(rect)) continue;
+    rect.origin.y = NSMaxY(NSScreen.screens.firstObject.frame) - CGRectGetMaxY(rect);
+    return rect;
+  }
+  return NSZeroRect;
+}
+
+static NSRect RecoveryFrame(NSRect window, CGFloat width, CGFloat height) {
+  NSPoint center = NSMakePoint(NSMidX(window), NSMidY(window));
+  NSRect visible = NSIsEmptyRect(window) ? NSScreen.mainScreen.visibleFrame : VisibleFrame((NSRect){center, NSZeroSize});
+  NSRect area = NSIntersectionRect(window, visible);
+  if (NSIsEmptyRect(area)) area = visible;
+  CGFloat x = round(NSMidX(area) - width / 2);
+  // Stay outside small dialogs. In a large editor, leave the bottom rows clear for typing.
+  CGFloat y = NSMinY(area) - height - 8;
+  if (NSHeight(area) > NSHeight(visible) / 2) y = NSMinY(area) + NSHeight(area) / 4;
+  else if (y < NSMinY(visible)) y = NSMaxY(area) + 8;
+  return NSMakeRect(MAX(NSMinX(visible), MIN(x, NSMaxX(visible) - width)),
+                    MAX(NSMinY(visible), MIN(round(y), NSMaxY(visible) - height)), width, height);
+}
+
 // Styles the badge, lays out the label after the bars (levels, none when empty), and places it under the line.
 - (void)setLabel:(NSString *)label levels:(NSArray<NSNumber *> *)levels below:(NSRect)lineRect {
   constexpr CGFloat kSide = kBadgeSide;
@@ -1300,9 +1331,9 @@ static NSRect Beside(NSRect badge, NSRect rect) {
   [_panel setFrame:frame display:YES];
 }
 
-// Fades the badge in, and out after the hold unless it holds: a newer showing restarts it.
-- (void)fadeInHolding:(BOOL)holds {
-  constexpr CGFloat kHold = kBadgeHoldMs / 1000.0, kFadeIn = kBadgeFadeInMs / 1000.0;
+// A zero hold keeps the badge visible until explicitly dismissed.
+- (void)fadeInFor:(NSTimeInterval)hold {
+  constexpr CGFloat kFadeIn = kBadgeFadeInMs / 1000.0;
   BOOL still = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
   NSUInteger generation = ++_generation;
   _panel.alphaValue = still ? 1 : 0;
@@ -1313,8 +1344,8 @@ static NSRect Beside(NSRect badge, NSRect rect) {
       self->_panel.animator.alphaValue = 1;
     }];
   }
-  if (holds) return;
-  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((kFadeIn + kHold) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+  if (hold == 0) return;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((kFadeIn + hold) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
     if (generation == self->_generation) [self fadeOut];
   });
 }
@@ -1376,7 +1407,24 @@ static NSRect Beside(NSRect badge, NSRect rect) {
   _dictating = NO;
   [self breathe:NO];
   [self setLabel:label levels:@[] below:lineRect];
-  [self fadeInHolding:NO];
+  [self fadeInFor:kBadgeHoldMs / 1000.0];
+}
+
+- (void)showRecoveryHint:(NSString *)label {
+  if (_dictating) return;
+  [self breathe:NO];
+  [self setLabel:label levels:@[] below:NSZeroRect];
+  [_panel setFrame:RecoveryFrame(FrontWindowFrame(), NSWidth(_panel.frame), NSHeight(_panel.frame)) display:YES];
+  [self fadeInFor:4];
+  _recoveryGeneration = _generation;
+}
+
+- (BOOL)showingRecoveryHint {
+  return _recoveryGeneration == _generation && _panel.visible;
+}
+
+- (void)hideRecoveryHint {
+  if (self.showingRecoveryHint) [self hide];
 }
 
 - (void)showDictationLevels:(NSArray<NSNumber *> *)levels label:(NSString *)label below:(NSRect)lineRect {
@@ -1391,7 +1439,7 @@ static NSRect Beside(NSRect badge, NSRect rect) {
   }
   if (_dictating && _panel.visible) return;
   _dictating = YES;
-  [self fadeInHolding:YES];
+  [self fadeInFor:0];
 }
 
 - (void)hideDictation {
