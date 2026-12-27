@@ -11,7 +11,6 @@
 
 #include <atomic>
 #include <chrono>
-#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -37,17 +36,8 @@ constexpr milliseconds kPatience{5000};
 HWND gWindow = nullptr;
 std::wstring gText;  // what the window was given
 
-void Log(const char* format, ...) {
-  va_list arguments;
-  va_start(arguments, format);
-  std::vprintf(format, arguments);
-  va_end(arguments);
-  std::putchar('\n');
-  std::fflush(stdout);
-}
-
 [[noreturn]] void Fail(const char* what) {
-  Log("Imm32Test: %s (error %lu)", what, GetLastError());
+  std::printf("Imm32Test: %s (error %lu)\n", what, GetLastError());
   std::exit(1);
 }
 
@@ -136,7 +126,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
       std::wstring result(bytes > 0 ? bytes / sizeof(wchar_t) : 0, L'\0');
       if (bytes > 0) ImmGetCompositionStringW(context, GCS_RESULTSTR, result.data(), bytes);
       ImmReleaseContext(window, context);
-      Log("    result: %s", Narrow(result).c_str());
+      std::printf("    result: %s\n", Narrow(result).c_str());
       gText += result;
       return 0;
     }
@@ -207,10 +197,19 @@ void Activate() {
   }
   // In another input language TSF would keep the profile for when this one is switched to.
   if (!LoadKeyboardLayoutW(L"00000404", KLF_ACTIVATE)) Fail("no Traditional Chinese keyboard layout");
-  const HRESULT result = profiles->ActivateProfile(TF_PROFILETYPE_INPUTPROCESSOR, kLangId, kClsid, kProfile, nullptr,
-                                                   TF_IPPMF_FORPROCESS | TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE);
-  Log("ActivateProfile: %lx", static_cast<unsigned long>(result));
-  if (result != S_OK) Fail("the text service could not be activated; is it registered?");
+  HRESULT result = E_FAIL;
+  // A keyboard added a moment ago may take TSF a while to know.
+  for (const auto end = steady_clock::now() + kPatience; result != S_OK && steady_clock::now() < end; Pump(milliseconds(200))) {
+    result = profiles->ActivateProfile(TF_PROFILETYPE_INPUTPROCESSOR, kLangId, kClsid, kProfile, nullptr,
+                                       TF_IPPMF_FORPROCESS | TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE);
+  }
+  if (result != S_OK) {
+    TF_INPUTPROCESSORPROFILE profile{};
+    const HRESULT known = profiles->GetProfile(TF_PROFILETYPE_INPUTPROCESSOR, kLangId, kClsid, kProfile, nullptr, &profile);
+    std::printf("ActivateProfile: %lx, GetProfile: %lx, flags: %lx\n", static_cast<unsigned long>(result), static_cast<unsigned long>(known),
+                static_cast<unsigned long>(profile.dwFlags));
+    Fail("the text service could not be activated; is it registered, and among the user's keyboards?");
+  }
   Pump(milliseconds(700));
   if (GetModuleHandleW(L"ProjectKey.dll")) Fail("the registered text service was loaded instead of this program's");
   if (!gAsked) Fail("the text service did not start");
@@ -218,12 +217,12 @@ void Activate() {
 
 bool Types(const char* name, const std::vector<WORD>& keys, const std::wstring& expected) {
   gText.clear();
-  Log("  %s", name);
+  std::printf("  %s\n", name);
   for (WORD key : keys) Press(key);
   for (const auto end = steady_clock::now() + kPatience; gText.empty() && steady_clock::now() < end;) Pump(milliseconds(20));
   Pump(kSettle);
   const bool passed = gText == expected;
-  Log("  %s: typed %s, expected %s", passed ? "ok" : "FAILED", Narrow(gText).c_str(), Narrow(expected).c_str());
+  std::printf("  %s: typed %s, expected %s\n", passed ? "ok" : "FAILED", Narrow(gText).c_str(), Narrow(expected).c_str());
   if (gEnglish) Press(VK_SHIFT);  // back to Japanese
   return passed;
 }
@@ -232,6 +231,7 @@ bool Types(const char* name, const std::vector<WORD>& keys, const std::wstring& 
 
 int main() {
   SetConsoleOutputCP(CP_UTF8);
+  std::setvbuf(stdout, nullptr, _IONBF, 0);  // ExitProcess flushes nothing
   std::thread(Listen, CreateInstance(FILE_FLAG_FIRST_PIPE_INSTANCE)).detach();
   if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) Fail("no COM");
   OpenWindow();
@@ -242,6 +242,5 @@ int main() {
   passed &= Types("Shift commits it and switches to English", {'G', 'G', VK_SHIFT}, L"ッg");
   passed &= Types("Enter still commits after switching back", {'G', 'G', VK_RETURN}, L"ッg");
   std::puts(passed ? "Imm32Test passed" : "Imm32Test FAILED");
-  std::fflush(stdout);
   ExitProcess(passed ? 0 : 1);  // the text service's threads may still run
 }
