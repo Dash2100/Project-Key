@@ -9422,6 +9422,27 @@ int main(int argc, char** argv) {
       assert(host.marked == "-_-");
       assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "-_-");
 
+      // Shortened emoticon prefixes stay literal across subsequent typing (-_- + BS + su3 -> -_你).
+      for (const auto& [full, shorter] : std::vector<std::pair<std::string, std::string>>{
+               {"-_-", "-_"}, {"._.", "._"}, {";_;", ";_"}}) {
+        ctrl.reset();
+        host.committed.clear();
+        host.marked.clear();
+        typeRaw(full);
+        assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+        typeRaw("su3cl3");
+        assert(host.marked == shorter + "你好");
+        assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == shorter + "你好");
+      }
+      ctrl.reset();
+      host.committed.clear();
+      host.marked.clear();
+      typeRaw("su3-_-");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+      typeRaw("cl3");
+      assert(host.marked == "你-_好");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "你-_好");
+
       // Bounded formatted-number parsing handles long repeated 1/4 and long thousands runs linearly.
       {
         std::string rep14, expectBeng;

@@ -1350,7 +1350,7 @@ bool ZhuyinComposer::backspace() {
       deleteReadingBeforeCursor();
       std::string key = kMixedPrefix + std::to_string(nextMixedId_++);
       static_cast<ZhuyinModel&>(*dictionary_).setMixedDisplay(key, mixed.display);
-      insertReading(key, "", SlotMeta{std::move(newRaw), true, false, false, true, std::move(mixed)});
+      insertReading(key, "", SlotMeta{std::move(newRaw), true, /*overwritten=*/true, false, true, std::move(mixed)});
       runnerUps_.clear();
       walk();
       return true;

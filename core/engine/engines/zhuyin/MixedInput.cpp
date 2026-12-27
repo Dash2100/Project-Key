@@ -1705,7 +1705,7 @@ void ZhuyinComposer::insertPath(const KeyRun& run, const std::vector<Edge>& best
     carry.clear();
     std::string key = kMixedPrefix + std::to_string(nextMixedId_++);
     static_cast<ZhuyinModel&>(*dictionary_).setMixedDisplay(key, m.display);
-    insertReading(key, "", SlotMeta{m.rawKeys, true, false, false, true, std::move(m)});
+    insertReading(key, "", SlotMeta{m.rawKeys, true, e.overwritten, false, true, std::move(m)});
   }
 }
 
@@ -1818,11 +1818,20 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk, bool ending) {
   KeyRun run;
   std::string& rawKeys = run.rawKeys;
   bool hasMixedSlotInRun = false;
+  struct KeptEmoticon {
+    size_t from = 0;
+    size_t to = 0;
+    MixedSlot mixed;
+  };
+  std::vector<KeptEmoticon> keptEmoticons;
   for (size_t s = runStart; s < cursor; s++) {
+    size_t slotFrom = rawKeys.size();
     rawKeys += meta_[s].rawKeys;
     bool literal = isLiteralRunSlot(s + 1);
+    bool keptEmoticon = meta_[s].isMixed && meta_[s].mixed.emoticon && meta_[s].overwritten && !meta_[s].rawKeys.empty();
+    if (keptEmoticon) keptEmoticons.push_back({slotFrom, rawKeys.size(), meta_[s].mixed});
     run.isDigit.resize(rawKeys.size(), isNumberSlot(s + 1));
-    run.isKept.resize(rawKeys.size(), literal && meta_[s].overwritten);
+    run.isKept.resize(rawKeys.size(), (literal && meta_[s].overwritten) || keptEmoticon);
     if (meta_[s].isMixed || literal) hasMixedSlotInRun = true;
   }
   rawKeys += pendingKeys_;
@@ -1857,6 +1866,19 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk, bool ending) {
     } else if (e.kind == EdgeKind::kEnglishSpace || e.kind == EdgeKind::kPunctuation) {
       run.canStartRun[e.to] = true;
     }
+  }
+  // Preserve emoticon prefixes shortened by Backspace across subsequent typing (-_- + BS + su3 -> -_你),
+  // while still letting retyped closing marks re-form the full emoticon (-_- + BS + - -> -_-).
+  for (KeptEmoticon& ke : keptEmoticons) {
+    Edge e;
+    e.from = ke.from;
+    e.to = ke.to;
+    e.kind = EdgeKind::kEmoticon;
+    e.score = 0.85;
+    e.overwritten = true;
+    e.mixed = std::move(ke.mixed);
+    if (ke.to < N && rawKeys[ke.to] != ' ') run.canStartRun[ke.to] = true;
+    run.edges.push_back(std::move(e));
   }
   std::vector<bool> processedCanStart = run.canStartRun;
   addPunctuationRunEdges(run);
