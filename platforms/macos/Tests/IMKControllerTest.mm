@@ -325,10 +325,9 @@ static void CheckCandidateAnchor() {
 static void CheckSecureInputRecovery() {
   using Recovery = ProjectKey::SecureInputRecovery;
   using Source = Recovery::Source;
-  using Action = Recovery::Action;
   Recovery recovery;
-  auto update = [&](Source source, bool secure, double now, Action expected = Action::None) {
-    assert(recovery.update(source, secure, now) == expected);
+  auto update = [&](Source source, bool secure, double now, bool expected = false) {
+    assert(recovery.shouldShow(source, secure, now) == expected);
   };
   update(Source::ABC, true, 0);  // Already in ABC at startup.
   update(Source::ProjectKey, false, 1);
@@ -348,20 +347,11 @@ static void CheckSecureInputRecovery() {
   update(Source::ABC, true, 48);  // Secure input restarted during the grace period.
   update(Source::ABC, false, 49);
   update(Source::ABC, false, 51.9);
-  update(Source::ABC, false, 52, Action::Show);
-  update(Source::ABC, false, 53);
-  update(Source::ProjectKey, false, 54, Action::Hide);
-  update(Source::ABC, true, 55);
-  update(Source::ABC, false, 56);
-  update(Source::ABC, false, 59, Action::Show);
-  update(Source::ABC, false, 64);
+  update(Source::ABC, false, 52, true);
   assert(!recovery.watching());
-  update(Source::ABC, false, 65);
-  update(Source::ProjectKey, false, 66);
-  update(Source::ABC, true, 67);
-  update(Source::ABC, false, 68);
-  update(Source::ABC, false, 71, Action::Show);
-  update(Source::ABC, true, 72, Action::Hide);
+  update(Source::ABC, false, 53);  // Only once per switch.
+  update(Source::ABC, true, 54);
+  update(Source::ABC, false, 60);
   assert(!recovery.watching());
 }
 
@@ -397,18 +387,19 @@ static void CheckModeIndicatorAnchor() {
   assert(badge.visible && NSMinX(badge.frame) > NSMinX(screen) && NSMinY(badge.frame) >= NSMinY(screen) + 48);
   [badge hide];
 
-  [badge showRecoveryHint:@"ABC" detail:@"Switch back"];
-  assert(badge.visible && NSHeight(badge.frame) > NSHeight(line));
+  [badge showRecoveryHint:@"Switch back"];
+  assert(badge.showingRecoveryHint && NSHeight(badge.frame) > NSHeight(line));
   [badge hideRecoveryHint];
   assert(!badge.visible);
-  [badge showRecoveryHint:@"ABC" detail:@"Switch back"];
+  [badge showRecoveryHint:@"Switch back"];
   [badge show:@"ㄅ繁" below:line];
+  assert(!badge.showingRecoveryHint);
   [badge hideRecoveryHint];
   assert(badge.visible);  // A late cancellation must not dismiss a newer badge.
   [badge hide];
 
   [badge showDictationLevels:@[@0.5] label:@"" below:NSZeroRect];
-  [badge showRecoveryHint:@"ABC" detail:@"Switch back"];
+  [badge showRecoveryHint:@"Switch back"];
   [badge hideRecoveryHint];
   assert(badge.visible && NSMinX(badge.frame) > NSMinX(screen) && NSMinY(badge.frame) >= NSMinY(screen) + 48);
   [badge hide];

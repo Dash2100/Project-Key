@@ -2399,19 +2399,18 @@ Recovery::Source CurrentInputSource() {
 void CheckSecureInputRecovery() {
   static Recovery recovery;
   static NSTimer *timer;
-  auto action = recovery.update(CurrentInputSource(), IsSecureEventInputEnabled(), NSProcessInfo.processInfo.systemUptime);
-  if (action == Recovery::Action::Show) {
-    int language = InterfaceLanguage();
-    [PKModeIndicator.shared showRecoveryHint:@(Interface::Translate("macOS 因安全輸入暫時切換到英文", language))
-                                     detail:@(Interface::Translate("請切到其他 App 再切回來，恢復使用 Project Key。", language))];
-  } else if (action == Recovery::Action::Hide) {
+  auto source = CurrentInputSource();
+  bool secure = IsSecureEventInputEnabled();
+  if (recovery.shouldShow(source, secure, NSProcessInfo.processInfo.systemUptime)) {
+    [PKModeIndicator.shared showRecoveryHint:@(Interface::Translate("macOS 因安全輸入切到英文，請切到其他 App 再切回來。", InterfaceLanguage()))];
+  } else if (timer && (secure || source != Recovery::Source::ABC)) {
     [PKModeIndicator.shared hideRecoveryHint];
   }
   // A release need not change the input source or deliver any more IMK events.
-  if (!recovery.watching()) {
+  if (timer && !recovery.watching() && !PKModeIndicator.shared.showingRecoveryHint) {
     [timer invalidate];
     timer = nil;
-  } else if (!timer) {
+  } else if (!timer && recovery.watching()) {
     timer = [NSTimer scheduledTimerWithTimeInterval:0.25 repeats:YES block:^(NSTimer *) { CheckSecureInputRecovery(); }];
   }
 }

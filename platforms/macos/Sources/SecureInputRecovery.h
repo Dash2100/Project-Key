@@ -2,44 +2,32 @@
 
 namespace ProjectKey {
 
-// TIS can leave ABC selected after another app releases Secure Event Input.
-// Only follow a switch from Project Key under secure input, never ABC at startup.
+// A secure switch from Project Key to ABC can outlive secure input.
+// Wait for three uninterrupted seconds after release before offering help.
 class SecureInputRecovery {
  public:
   enum class Source { Other, ProjectKey, ABC };
-  enum class Action { None, Show, Hide };
 
-  bool watching() const { return phase_ != Phase::Idle; }
+  bool watching() const { return pending_; }
 
-  Action update(Source source, bool secure, double now) {
-    bool entered = previous_ == Source::ProjectKey && source == Source::ABC && secure;
+  bool shouldShow(Source source, bool secure, double now) {
+    if (source != Source::ABC) pending_ = false;
+    else if (previous_ == Source::ProjectKey && secure) pending_ = true;
     previous_ = source;
-    if (entered) phase_ = Phase::Secure;
-    if (!watching()) return Action::None;
-    if (source != Source::ABC || (secure && phase_ == Phase::Showing)) {
-      bool hide = phase_ == Phase::Showing;
-      phase_ = Phase::Idle;
-      return hide ? Action::Hide : Action::None;
-    }
+    if (!pending_) return false;
     if (secure) {
-      phase_ = Phase::Secure;
-    } else if (phase_ == Phase::Secure) {
-      phase_ = Phase::Waiting;
-      deadline_ = now + 3;
-    } else if (phase_ == Phase::Waiting && now >= deadline_) {
-      phase_ = Phase::Showing;
-      deadline_ = now + 4.5;  // allow the badge to finish fading
-      return Action::Show;
-    } else if (phase_ == Phase::Showing && now >= deadline_) {
-      phase_ = Phase::Idle;
+      deadline_ = 0;
+      return false;
     }
-    return Action::None;
+    if (!deadline_) deadline_ = now + 3;
+    if (now < deadline_) return false;
+    pending_ = false;
+    return true;
   }
 
  private:
-  enum class Phase { Idle, Secure, Waiting, Showing };
   Source previous_ = Source::Other;
-  Phase phase_ = Phase::Idle;
+  bool pending_ = false;
   double deadline_ = 0;
 };
 
