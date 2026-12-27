@@ -504,6 +504,7 @@ struct SettingsForm: View {
   @AppStorage(PKProofPreviewKey) private var proofPreview = 2
   @AppStorage(PKChoosingProofKey) private var choosingProof = 2
   @AppStorage(PKInputWindowKey) private var inputWindow = false
+  @AppStorage(PKInputWindowScaleKey) private var inputWindowScale = 100
   @AppStorage(PKCandidatePositionKey) private var candidatePosition = 1
   @AppStorage(PKNextDoubtfulKey) private var nextDoubtful = true
   @AppStorage(PKGridColumnsKey) private var gridColumns = 0
@@ -644,6 +645,7 @@ struct SettingsForm: View {
     add(.window, "輸入時", "整句預覽\t永遠\t有可疑字時\t關閉\t候選視窗上方列出整句，標出可疑字")
     add(.window, "選字時", "整句預覽\t永遠\t有可疑字時\t關閉")
     add(.window, "獨立輸入視窗", "整句預覽\t整句只顯示在候選視窗，App 內先放一個空白")
+    add(.window, "獨立輸入視窗縮放比例", "整句預覽\t80%\t100%\t120%\t150%\t175%\t200%\t調整獨立輸入視窗的顯示大小，不影響候選字視窗")
     add(.choose, "選字起點", "選字行為\t游標後（Windows）\t游標前（macOS）\t開啟選字時，先選游標前或游標後的詞")
     add(.choose, "選完跳到下一個可疑處", "選字行為\t選字後移到下一個可能選錯的字")
     add(.choose, "選字鍵", "操作方式\t123456789\tasdfghjkl\tasdfgzxcvb\t自訂\t選字時用這些鍵選取；設為字母時，選字中按這些字母不會接著打字")
@@ -740,6 +742,7 @@ struct SettingsForm: View {
     if simplifiedKeyboardLayout == -1 { lines.append("SimplifiedKeyboardLayout: 與繁體相同") }
     else { choice("SimplifiedKeyboardLayout", simplifiedKeyboardLayout, layouts) }
     lines.append("CompositionLimit: \(compositionLimit)")
+    lines.append("InputWindowScale: \(inputWindowScale)")
     let flags: [(String, Bool)] = [
       ("TraditionalChinese", traditional),
       ("Simplified", simplified),
@@ -1520,6 +1523,15 @@ struct SettingsForm: View {
         SettingTitle("獨立輸入視窗")
         Text(ui("整句只顯示在候選視窗，App 內先放一個空白"))
       }
+      Picker(selection: $inputWindowScale) {
+        ForEach([80, 100, 120, 150, 175, 200], id: \.self) { scale in
+          Text("\(scale)%").tag(scale)
+        }
+      } label: {
+        SettingTitle("獨立輸入視窗縮放比例")
+        Text(ui("調整獨立輸入視窗的顯示大小，不影響候選字視窗"))
+      }
+      .disabled(!inputWindow)
     }
   }
 
@@ -3422,6 +3434,8 @@ private let interfaceMessages: [String: [String]] = [
   "輸入時": ["输入时", "While typing", "入力時"],
   "選字時": ["选字时", "While selecting", "選択時"],
   "獨立輸入視窗": ["独立输入窗口", "Separate input window", "独立した入力ウィンドウ"],
+  "獨立輸入視窗縮放比例": ["独立输入窗口缩放比例", "Separate input window scale", "独立した入力ウィンドウの拡大率"],
+  "調整獨立輸入視窗的顯示大小，不影響候選字視窗": ["调整独立输入窗口的显示大小，不影响候选字窗口", "Adjusts the display size of the separate input window without affecting the candidate window", "候補ウィンドウに影響せず、独立した入力ウィンドウの表示サイズを調整します"],
   "個人化學習": ["个性化学习", "Personalized learning", "個人学習"],
   "記住選過的字": ["记住选过的字", "Remember selections", "選択を記憶"],
   "選字紀錄": ["选字记录", "Selection history", "選択履歴"],

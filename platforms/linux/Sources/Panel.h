@@ -141,13 +141,14 @@ class Panel {
   void drawCandidates(cairo_t* cr, float top, float width);
 
   // Tab hint, and the proof row.
+  float proofUserScale() const;
   int hintHeight() const;
   bool needsRowWindows() const { return !screen_->compositorPlaces() || panel_->blurred; }
   void placeRows();
   void paintHint();
   void paintProof();
-  void drawProofWindow(cairo_t* cr, const Frame& frame, const PanelContent& content, bool blurred);
-  void paintProofWindow(Window& window, const PanelContent& content, float alpha);
+  void drawProofWindow(cairo_t* cr, const Frame& frame, const PanelContent& content, bool blurred, float windowScale);
+  void paintProofWindow(Window& window, const PanelContent& content, float alpha, float windowScale);
 
   // Badge.
   void openBadge(fcitx::InputContext& ic, const fcitx::Rect& anchor);
@@ -178,6 +179,7 @@ class Panel {
   void drawKeyboardProof(cairo_t* cr);
   Screen* screen_ = nullptr;  // the one of screens_ the windows are on
   float scale_ = 1;
+  float panelScale_ = 1, proofScale_ = 1;
   bool light_ = false;  // light() as the windows last showed
   // Setting::kThemeColor's colors as the candidate window last showed.
   Metrics::Colors::Theme theme_ = Metrics::Colors::ThemeOf(Metrics::Colors::kTeal);

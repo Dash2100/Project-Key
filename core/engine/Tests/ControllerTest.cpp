@@ -9282,6 +9282,24 @@ int main(int argc, char** argv) {
     prefs.remove(Setting::kKeyboardLayout);
   }
 
+  // Separate input window scale setting: default, clamping, and placement height reservation.
+  {
+    assert(std::string(Settings::Name(Setting::kInputWindowScale)) == "InputWindowScale");
+    assert(Settings::DefaultValue(Setting::kInputWindowScale) == Metrics::kDefaultInputWindowScale);
+    assert(Metrics::InputWindowScale(0) == 1.0f);
+    assert(Metrics::InputWindowScale(-50) == 1.0f);
+    assert(Metrics::InputWindowScale(50) == 0.8f);
+    assert(Metrics::InputWindowScale(80) == 0.8f);
+    assert(Metrics::InputWindowScale(100) == 1.0f);
+    assert(Metrics::InputWindowScale(120) == 1.2f);
+    assert(Metrics::InputWindowScale(150) == 1.5f);
+    assert(Metrics::InputWindowScale(200) == 2.0f);
+    assert(Metrics::InputWindowScale(300) == 2.0f);
+    const int baseReserve = Metrics::PlacementHeight(false, 6, 1.0f, Metrics::ProofRowHeight(false), 0);
+    const int scaledReserve = Metrics::PlacementHeight(false, 6, 1.0f, Metrics::ProofRowHeight(false) * 1.5f, 0);
+    assert(scaledReserve > baseReserve);
+  }
+
   std::printf("ControllerTest passed\n");
   return 0;
 }

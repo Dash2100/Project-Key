@@ -315,6 +315,8 @@ public sealed partial class MainWindow {
     Localized137.Header = tr("獨立輸入視窗");
     InputWindow.OffContent = tr("關閉");
     InputWindow.OnContent = tr("開啟");
+    InputWindowScaleCard.Header = tr("獨立輸入視窗縮放比例");
+    InputWindowScaleCard.Description = tr("調整獨立輸入視窗的顯示大小，不影響候選字視窗");
     Localized140.Text = tr("選字行為");
     CandidatePositionCard.Description = tr("開啟選字時，先選游標前或游標後的詞");
     CandidatePositionCard.Header = tr("選字起點");

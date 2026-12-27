@@ -1255,9 +1255,11 @@ void SettingsWindow::BuildWindow() {
   auto proofPreview = Combo({"永遠", "有可疑字時", "關閉"});
   auto choosingProof = Combo({"永遠", "有可疑字時", "關閉"});
   auto inputWindow = Toggle();
+  auto inputWindowScale = Combo({"80%", "100%", "120%", "150%", "175%", "200%"});
   cards_[L"ProofPreview"] = AddCard(page, "輸入時", "候選視窗上方列出整句，標出可疑字", proofPreview);
   cards_[L"ChoosingProof"] = AddCard(page, "選字時", nullptr, choosingProof);
   AddCard(page, "獨立輸入視窗", "整句只顯示在候選視窗，App 內先放一個空白", inputWindow);
+  cards_[L"InputWindowScale"] = AddCard(page, "獨立輸入視窗縮放比例", "調整獨立輸入視窗的顯示大小，不影響候選字視窗", inputWindowScale);
 
   Bind(typingCandidates, L"TypingCandidates", true);
   Bind(vertical, L"Vertical", 0);
@@ -1277,6 +1279,7 @@ void SettingsWindow::BuildWindow() {
   Bind(proofPreview, L"ProofPreview", 2);
   Bind(choosingProof, L"ChoosingProof", 2);
   Bind(inputWindow, L"InputWindow", false);
+  Bind(inputWindowScale, L"InputWindowScale", 100, {80, 100, 120, 150, 175, 200});
 }
 
 void SettingsWindow::BuildChoose() {
@@ -1548,6 +1551,7 @@ void SettingsWindow::BindAvailability() {
     card(L"NextDoubtful").Enable(doubtfulInput);
     card(L"ProofPreview").Enable(doubtfulInput && !on(L"InputWindow"));
     card(L"ChoosingProof").Enable(doubtfulInput && !on(L"InputWindow"));
+    card(L"InputWindowScale").Enable(on(L"InputWindow"));
     card(L"RowWidth").Enable(combos_.at(L"Vertical").SelectedIndex() == 0);
   };
   for (const wchar_t* name : {L"TraditionalChinese", L"Simplified", L"SimplifiedToggle", L"ShiftToggle", L"EnglishMode", L"BoBan", L"Abbreviated",

@@ -93,8 +93,12 @@ BOOL UsesGlass() {
 
 // The whole window is drawn at the shared metrics and scaled, so it keeps its proportions: to the
 // size the settings give, or, as 自動, to the text being typed into (14 pt text, common on web
-// pages, keeps the metrics as designed).
-CGFloat ScaleFor(PKPanelContent *content) {
+// pages, keeps the metrics as designed). With 獨立輸入視窗 on, the separate input window uses its
+// own scale independently of CandidateSize.
+CGFloat ScaleFor(PKPanelContent *content, BOOL isProof = NO) {
+  if (isProof && [PKDefaults() boolForKey:PKInputWindowKey]) {
+    return InputWindowScale(static_cast<int>([PKDefaults() integerForKey:PKInputWindowScaleKey]));
+  }
   NSInteger percent = [PKDefaults() integerForKey:PKCandidateSizeKey];
   if (percent > 0) return percent / 100.0;
   if (content.textSize <= 0) return 1;
@@ -238,6 +242,7 @@ NSColor *PKThemePresetColor(NSInteger choice) {
 
 @interface PKCandidateView : NSView
 @property(nonatomic, strong) PKPanelContent *content;
+@property(nonatomic) BOOL isProof;     // the separate proof / input window
 @property(nonatomic) BOOL proofBelow;  // draw the proof after the candidates
 @property(nonatomic) BOOL glass;  // on Liquid Glass: no fill, system label colors
 @property(nonatomic) BOOL light;  // the light fill and colors (淺色)
@@ -415,14 +420,14 @@ NSColor *PKThemePresetColor(NSInteger choice) {
     width = MAX(width, [self cellsRight:self.cells] + (tail ? self.tailWidth : kRowLeft));
   }
   CGFloat separator = self.content.showsProof && self.content.rows ? 1 : 0;
-  CGFloat scale = ScaleFor(self.content);
+  CGFloat scale = ScaleFor(self.content, self.isProof);
   return NSMakeSize(ceil(width * scale), ceil((self.proofHeight + separator + self.rowHeight) * scale));
 }
 
 // Drawing and hit testing stay in unscaled metrics; the bounds map them onto the scaled frame.
 - (void)setFrameSize:(NSSize)size {
   [super setFrameSize:size];
-  CGFloat scale = ScaleFor(self.content);
+  CGFloat scale = ScaleFor(self.content, self.isProof);
   [self setBoundsSize:NSMakeSize(size.width / scale, size.height / scale)];
 }
 
@@ -746,6 +751,7 @@ NSColor *PKThemePresetColor(NSInteger choice) {
   static dispatch_once_t once;
   dispatch_once(&once, ^{
     proof = [[PKCandidatePanel alloc] init];
+    proof->_view.isProof = YES;
   });
   return proof;
 }
@@ -817,7 +823,7 @@ NSColor *PKThemePresetColor(NSInteger choice) {
 
 - (void)useCurrentAppearanceFor:(PKPanelContent *)content {
   BOOL glass = UsesGlass(), light = !glass && UsesLight();
-  CGFloat scale = ScaleFor(content);
+  CGFloat scale = ScaleFor(content, _view.isProof);
   Colors::Theme theme = CurrentTheme();
   if (light != _view.light || theme != _view.theme) {
     _view.light = light;
@@ -829,6 +835,8 @@ NSColor *PKThemePresetColor(NSInteger choice) {
     _scale = scale;
     [_view removeFromSuperview];
     _panel.contentView = Container(_view, glass, kRadius * scale);
+    if (!NSIsEmptyRect(_view.frame)) [_view setFrameSize:_view.frame.size];
+    _view.needsDisplay = YES;
   }
 }
 
@@ -896,10 +904,11 @@ static NSRect VisibleFrame(NSRect lineRect) {
 // Reserve space for a full page and the optional proof even on a short last page.
 // Only placement uses the reserve. The visible window still fits its contents.
 static CGFloat PlacementHeight(PKPanelContent *content, CGFloat actual) {
-  CGFloat scale = ScaleFor(content);
+  CGFloat scale = ScaleFor(content, NO);
+  CGFloat proofScale = ScaleFor(content, YES);
   CGFloat rows = FullPageHeight(content.vertical, content.columns, scale);
   CGFloat proof = ProofRowHeight(content.spelling != nil);
-  CGFloat reserve = rows + kProofWindowGap + ceil(proof * scale);
+  CGFloat reserve = rows + kProofWindowGap + ceil(proof * proofScale);
   return MAX(actual, reserve);
 }
 
@@ -956,7 +965,7 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
   CGFloat extra = proofSize.height > 0 ? proofSize.height + kProofWindowGap : 0;
   _aboveText = PlaceAbove(lineRect, visible, PlacementHeight(content, size.height + extra));
   CGFloat edge = _aboveText ? NSMaxY(lineRect) + kGapToText : NSMinY(lineRect) - kGapToText;
-  int fullPage = FullPageHeight(content.vertical, content.columns, ScaleFor(content));
+  int fullPage = FullPageHeight(content.vertical, content.columns, ScaleFor(content, _view.isProof));
   BOOL pagedColumn = content.vertical && content.pageLabel != nil;
   CGFloat top = edge - CandidateTopOffset(_aboveText, pagedColumn, fullPage, size.height);
   NSRect frame = NSMakeRect(NSMinX(lineRect) - kAnchorInset, top - size.height, size.width, size.height);

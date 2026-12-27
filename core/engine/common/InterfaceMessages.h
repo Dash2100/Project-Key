@@ -139,6 +139,8 @@ inline constexpr const char* messages[][4] = {
     {"輸入時", "输入时", "While typing", "入力時"},
     {"選字時", "选字时", "While selecting", "選択時"},
     {"獨立輸入視窗", "独立输入窗口", "Separate input window", "独立した入力ウィンドウ"},
+    {"獨立輸入視窗縮放比例", "独立输入窗口缩放比例", "Separate input window scale", "独立した入力ウィンドウの拡大率"},
+    {"調整獨立輸入視窗的顯示大小，不影響候選字視窗", "调整独立输入窗口的显示大小，不影响候选字窗口", "Adjusts the display size of the separate input window without affecting the candidate window", "候補ウィンドウに影響せず、独立した入力ウィンドウの表示サイズを調整します"},
     {"個人化學習", "个性化学习", "Personalized learning", "個人学習"},
     {"記住選過的字", "记住选过的字", "Remember selections", "選択を記憶"},
     {"選字紀錄", "选字记录", "Selection history", "選択履歴"},
