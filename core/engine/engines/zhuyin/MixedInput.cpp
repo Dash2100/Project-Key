@@ -21,6 +21,7 @@ namespace {
 
 constexpr double kNegInf = -std::numeric_limits<double>::infinity();
 constexpr size_t kMaxEnglishCache = 512;
+constexpr size_t kMaxNumberSpan = 64;
 
 // The capital typed before the keys, as the dictionaries spell words; empty for none.
 std::string LeadingLowercase(char cap) {
@@ -667,6 +668,7 @@ void ZhuyinComposer::addPunctuationRunEdges(KeyRun& run, const std::vector<bool>
     e.mixed.rawKeys = slice;
     e.mixed.pureEnglish = true;
     e.mixed.hasLeadingCapital = (cap != 0);
+    e.mixed.emoticon = true;
     e.mixed.alternatives.push_back(cap ? std::string(1, cap) + slice : slice);
     applyMixedAlternatives(e.mixed, cap);
     if (to < N && rawKeys[to] != ' ' && score > -10.0) run.canStartRun[to] = true;
@@ -774,7 +776,7 @@ void ZhuyinComposer::addNumberSpanEdges(KeyRun& run, size_t start, size_t i, boo
   const BopomofoKeyboardLayout* layout = reading_.keyboardLayout();
   size_t digits = 0;
   bool hasDoubleDot = false;
-  for (size_t j = i + 1; j <= N && IsNumberKey(rawKeys[j - 1]); j++) {
+  for (size_t j = i + 1; j <= N && j - i <= kMaxNumberSpan + 8 && IsNumberKey(rawKeys[j - 1]); j++) {
     bool point = rawKeys[j - 1] == '.';
     if (point && j - i >= 2 && rawKeys[j - 2] == '.') hasDoubleDot = true;
     if (!point) digits++;
@@ -782,9 +784,11 @@ void ZhuyinComposer::addNumberSpanEdges(KeyRun& run, size_t start, size_t i, boo
     // A point no reading takes (IBM's is a tone, 倚天 has no ㄔ˙) waits for the digit after it;
     // consecutive dots (0.., 0..0, 2026...) stay literal immediately.
     bool lastPoint = point && j == N;
+    bool atLimit = j - i >= kMaxNumberSpan &&
+                   (j == N || !IsNumberKey(rawKeys[j]) || std::isdigit(static_cast<unsigned char>(rawKeys[j])));
     bool lone = trailing ? (digits == 1 && !point && isToneKey(rawKeys[i]))
                          : (isKept[j - 1] || (isDigit[j - 1] && !reading_.isValidKey(rawKeys[j - 1])));  // startsNumber's
-    bool allowPointEnd = lastPoint || (point && ((!trailing && isKept[j - 1]) || hasDoubleDot));
+    bool allowPointEnd = lastPoint || atLimit || (point && ((!trailing && isKept[j - 1]) || hasDoubleDot));
     if (leadingMultiDot) {
       if (!allowPointEnd && point) continue;
       // Preserve 2-dot self-correction before a tone key (..3 -> 偶, ..4 -> 漚).
@@ -802,11 +806,11 @@ void ZhuyinComposer::addNumberSpanEdges(KeyRun& run, size_t start, size_t i, boo
                  std::none_of(rawKeys.begin() + static_cast<std::ptrdiff_t>(i), rawKeys.begin() + static_cast<std::ptrdiff_t>(j),
                               [&](char key) { return reading_.isValidKey(key); });
     bool keptBoundary = !trailing && isKept[j - 1] && !isKept[j] && rawKeys[j - 1] == '.' && next != nullptr;
-    if (j < N && IsNumberKey(rawKeys[j]) && !openPoint && !event && !keptBoundary &&
+    if (j < N && IsNumberKey(rawKeys[j]) && !openPoint && !event && !keptBoundary && !atLimit &&
         (!next || rawKeys.find_first_not_of("0123456789.", j) >= next->to)) continue;
     // The last key may only have begun a syllable (102, then l3: 半島).
     bool zhuyin = !hasDoubleDot && (abbreviated_ || omitTones_) && (trailing || !isKept[i]) &&
-                  (spellsSyllables(rawKeys.substr(i), j - i) ||
+                  (spellsSyllables(rawKeys.substr(i, std::min(N - i, j - i + 3)), j - i) ||
                    (j == N && j - i > 2 && layout->syllableFromKeySequence(rawKeys.substr(j - 1)).hasConsonant() &&
                     spellsSyllables(rawKeys.substr(i, j - i - 1), j - i - 1)));
     // 萬 and 億 leave the number its last digit: 125萬, not 12賺; 112億, not 11地.
@@ -832,6 +836,7 @@ void ZhuyinComposer::addNumberSpanEdges(KeyRun& run, size_t start, size_t i, boo
     if (j < N && rawKeys[j] != ' ' && !zhuyin) canStartRun[j] = true;
     endsNumber[j] = true;
     edges.push_back(std::move(number));
+    if (atLimit) break;
   }
 }
 
@@ -921,6 +926,11 @@ void ZhuyinComposer::addFormattedNumberEdges(KeyRun& run, const std::vector<bool
   const std::vector<bool>& activeStarts = starts ? *starts : run.canStartRun;
 
   auto isSpanChar = [&](char c) { return std::isdigit(static_cast<unsigned char>(c)) || isDigitJoinPunct(c); };
+  std::vector<std::vector<size_t>> phrasesByFrom(N);
+  for (size_t idx = 0; idx < run.edges.size(); ++idx) {
+    const Edge& e = run.edges[idx];
+    if (e.kind == EdgeKind::kZhuyinPhrase && e.toned) phrasesByFrom[e.from].push_back(idx);
+  }
   for (size_t i = 0; i < N; i++) {
     if (!activeStarts[i] || !std::isdigit(static_cast<unsigned char>(rawKeys[i])) ||
         (i == 0 && run.hasCap) || (i > 0 && run.isKept[i - 1])) continue;
@@ -932,7 +942,7 @@ void ZhuyinComposer::addFormattedNumberEdges(KeyRun& run, const std::vector<bool
     char lastSep = 0;
     bool hasJoinPunct = false;
     bool hasDoublePunct = false;
-    for (size_t j = i + 1; j <= N && isSpanChar(rawKeys[j - 1]); j++) {
+    for (size_t j = i + 1; j <= N && j - i <= kMaxNumberSpan + 8 && isSpanChar(rawKeys[j - 1]); j++) {
       char c = rawKeys[j - 1];
       bool isDig = std::isdigit(static_cast<unsigned char>(c)) != 0;
       if (isDig) {
@@ -952,10 +962,12 @@ void ZhuyinComposer::addFormattedNumberEdges(KeyRun& run, const std::vector<bool
       if (!hasJoinPunct) continue;
       bool endsDoublePunct = !isDig && j - i >= 2 && rawKeys[j - 2] == c;
       bool lastPoint = c == '.' && j == N;
-      if (!isDig && !endsDoublePunct && !lastPoint) continue;
+      bool atLimit = j - i >= kMaxNumberSpan &&
+                     (j == N || !isSpanChar(rawKeys[j]) || std::isdigit(static_cast<unsigned char>(rawKeys[j])));
+      if (!isDig && !endsDoublePunct && !lastPoint && !atLimit) continue;
       if (digits < 2 && !endsDoublePunct) continue;
       // Don't split prematurely when more span characters follow, unless a clean toned Zhuyin syllable
-      // with non-span keys begins at j (e.g. 12/27 then 2u03 -> 12/27點).
+      // with non-span keys begins at j (e.g. 12/27 then 2u03 -> 12/27點) or the span hits its bound.
       if (j < N && isSpanChar(rawKeys[j])) {
         const Edge* next = run.hasSingleZhuyin[j] && run.singleZhuyin[j].toned && !run.singleZhuyin[j].overwritten
                                ? &run.singleZhuyin[j]
@@ -972,10 +984,10 @@ void ZhuyinComposer::addFormattedNumberEdges(KeyRun& run, const std::vector<bool
         bool openSinglePunct = !std::isdigit(static_cast<unsigned char>(rawKeys[j])) &&
                                (j + 1 == N || (!std::isdigit(static_cast<unsigned char>(rawKeys[j + 1])) &&
                                                rawKeys[j + 1] != rawKeys[j]));
-        if (!hasNonSpanInNext && !openSinglePunct) continue;
+        if (!hasNonSpanInNext && !openSinglePunct && !atLimit) continue;
       }
       bool zhuyin = !hasDoublePunct && (abbreviated_ || omitTones_) && !run.isKept[i] &&
-                    spellsSyllables(rawKeys.substr(i), j - i);
+                    spellsSyllables(rawKeys.substr(i, std::min(N - i, j - i + 3)), j - i);
       bool isMmDd = sepCount == 1 && (lastSep == '-' || lastSep == '/') && firstPartDigits == 2 && curPartDigits == 2 &&
                     !hasDoublePunct && j - i == 5 &&
                     ((rawKeys[i] == '0' && rawKeys[i + 1] >= '1' && rawKeys[i + 1] <= '9') ||
@@ -1008,15 +1020,19 @@ void ZhuyinComposer::addFormattedNumberEdges(KeyRun& run, const std::vector<bool
           if (cur >= j) crossesIntoCleanZhuyin = true;
         }
         // Nor when a dictionary word takes the separator and leaves only a number (執政 + 12 in 565/412, 禮拜二 + 10 in xu3194-410).
-        for (const Edge& word : run.edges) {
-          if (crossesIntoCleanZhuyin) break;
-          if (word.kind != EdgeKind::kZhuyinPhrase || !word.toned || word.from > i || word.to <= i || word.to >= j) continue;
-          auto begin = rawKeys.begin();
-          crossesIntoCleanZhuyin =
-              std::any_of(begin + static_cast<std::ptrdiff_t>(i), begin + static_cast<std::ptrdiff_t>(word.to),
-                          [&](char c) { return isDigitJoinPunct(c); }) &&
-              std::all_of(begin + static_cast<std::ptrdiff_t>(word.to), begin + static_cast<std::ptrdiff_t>(j),
-                          [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; });
+        const size_t minPhraseFrom = i > 16 ? i - 16 : 0;
+        for (size_t pf = minPhraseFrom; pf <= i && !crossesIntoCleanZhuyin; ++pf) {
+          for (size_t eIdx : phrasesByFrom[pf]) {
+            const Edge& word = run.edges[eIdx];
+            if (word.to <= i || word.to >= j) continue;
+            auto begin = rawKeys.begin();
+            crossesIntoCleanZhuyin =
+                std::any_of(begin + static_cast<std::ptrdiff_t>(i), begin + static_cast<std::ptrdiff_t>(word.to),
+                            [&](char c) { return isDigitJoinPunct(c); }) &&
+                std::all_of(begin + static_cast<std::ptrdiff_t>(word.to), begin + static_cast<std::ptrdiff_t>(j),
+                            [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; });
+            if (crossesIntoCleanZhuyin) break;
+          }
         }
       }
       bool boost = !crossesIntoCleanZhuyin && (isMmDd || (structured && !isCleanZhuyinSpan(run, i, j)));
@@ -1030,6 +1046,7 @@ void ZhuyinComposer::addFormattedNumberEdges(KeyRun& run, const std::vector<bool
       applyMixedAlternatives(e.mixed, 0);
       if (j < N && rawKeys[j] != ' ' && !zhuyin) run.canStartRun[j] = true;
       run.edges.push_back(std::move(e));
+      if (atLimit) break;
     }
   }
 }

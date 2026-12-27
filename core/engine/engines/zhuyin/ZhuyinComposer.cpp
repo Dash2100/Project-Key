@@ -1340,6 +1340,21 @@ bool ZhuyinComposer::backspace() {
       walk();
       return true;
     }
+    if (meta_[cursor - 1].mixed.emoticon) {
+      std::string newRaw = raw;
+      MixedSlot mixed = std::move(meta_[cursor - 1].mixed);
+      char cap = (mixed.hasLeadingCapital && cursor == 1) ? leadingCapital_ : 0;
+      mixed.rawKeys = newRaw;
+      mixed.alternatives = {cap ? std::string(1, cap) + newRaw : newRaw};
+      applyMixedAlternatives(mixed, cap);
+      deleteReadingBeforeCursor();
+      std::string key = kMixedPrefix + std::to_string(nextMixedId_++);
+      static_cast<ZhuyinModel&>(*dictionary_).setMixedDisplay(key, mixed.display);
+      insertReading(key, "", SlotMeta{std::move(newRaw), true, false, false, true, std::move(mixed)});
+      runnerUps_.clear();
+      walk();
+      return true;
+    }
     reparseActiveRun(/*forceWalk=*/true);
     return true;
   }

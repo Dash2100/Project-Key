@@ -9400,6 +9400,40 @@ int main(int argc, char** argv) {
       assert(host.marked == "1我2/27");
       assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "1我2/27");
 
+      // Backspace on recognized emoticons keeps the shortened literal prefix while direct typing stays unchanged.
+      for (const auto& [full, shorter] : std::vector<std::pair<std::string, std::string>>{
+               {"-_-", "-_"}, {"._.", "._"}, {";_;", ";_"}}) {
+        ctrl.reset();
+        host.committed.clear();
+        host.marked.clear();
+        typeRaw(full);
+        assert(host.marked == full);
+        assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+        assert(host.marked == shorter);
+        assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == shorter);
+      }
+      ctrl.reset();
+      host.committed.clear();
+      host.marked.clear();
+      typeRaw("-_-");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+      assert(host.marked == "-_");
+      typeRaw("-");
+      assert(host.marked == "-_-");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "-_-");
+
+      // Bounded formatted-number parsing handles long repeated 1/4 and long thousands runs linearly.
+      {
+        std::string rep14, expectBeng;
+        for (int i = 0; i < 40; ++i) {
+          rep14 += "1/4";
+          expectBeng += "蹦";
+        }
+        assert(typeAndCommit(rep14) == expectBeng);
+        std::string longNum = "1,234,567,890,123,456,789,012,345,678,901,234,567,890,123,456,789,012,345";
+        assert(typeAndCommit(longNum) == longNum);
+      }
+
       prefs.set(Setting::kMixedInput, 0);
       assert(typeAndCommit(".....") != ".....");
       assert(typeAndCommit("0..0") != "0..0");

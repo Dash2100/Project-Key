@@ -140,6 +140,7 @@ class ZhuyinComposer final : public GridComposer {
     bool hasLeadingCapital = false;
     bool locked = false;
     bool fallback = false;  // unknown alphanumeric fallback (can still yield to Zhuyin on Space)
+    bool emoticon = false;  // recognized chat emoticon (-_-, ._., ;_;, O.O, o.o)
   };
 
   bool applyChoice(size_t start, const Candidate& candidate, const Segment& segment,
