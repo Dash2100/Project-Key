@@ -2403,7 +2403,7 @@ void CheckSecureInputRecovery() {
   if (action == Recovery::Action::Show) {
     int language = InterfaceLanguage();
     [PKModeIndicator.shared showRecoveryHint:@(Interface::Translate("macOS 因安全輸入暫時切換到英文", language))
-                                     detail:@(Interface::Translate("請切到其他 App 再切回來，恢復中文輸入。", language))];
+                                     detail:@(Interface::Translate("請切到其他 App 再切回來，恢復使用 Project Key。", language))];
   } else if (action == Recovery::Action::Hide) {
     [PKModeIndicator.shared hideRecoveryHint];
   }

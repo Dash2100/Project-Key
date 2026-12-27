@@ -649,7 +649,7 @@ inline constexpr const char* messages[][4] = {
     {"螢幕擷取", "屏幕撷取", "Screen capture", "画面キャプチャ"},
     {"尚未發布", "尚未发布", "Not yet released", "未公開"},
     {"macOS 因安全輸入暫時切換到英文", "macOS 因安全输入暂时切换到英语", "macOS switched to English for secure input", "セキュア入力のため、macOS が一時的に英字入力に切り替わりました"},
-    {"請切到其他 App 再切回來，恢復中文輸入。", "请切到其他 App 再切回来，恢复中文输入。", "Switch to another app and back to restore Chinese input.", "別のアプリに切り替えてから戻り、中国語入力を再開してください"},
+    {"請切到其他 App 再切回來，恢復使用 Project Key。", "请切到其他 App 再切回来，恢复使用 Project Key。", "Switch to another app and back to resume using Project Key.", "別のアプリに切り替えてから戻ると、Project Key を再び使えます。"},
 // End generated messages
 };
 inline const char* Translate(const char* source, int index) {
