@@ -1358,15 +1358,17 @@ void TestPkbmBidirectional(std::shared_ptr<Lexicon> lm, const std::string& dataP
   }
 
   // 6. Bidirectional reranker runner-up invariants:
-  //    (a) A promoted functionBest correction (在->再) must clear runnerUp_ and keep best_ under neutral bidir.
-  //    (b) Two retained runner-ups slightly above best_ + walkScored_ restoration must not evict best_ in Top-3 trim.
+  //    (a) A runner-up created by joinDifferences() and then promoted via functionBest (在->再) must clear runnerUp_
+  //        and stay best_ under a neutral bidirectional model (joint path: edits at pos 1 and 2 form one cluster).
+  //    (b) Two retained runner-ups slightly above best_ + walkScored_ restoration must not evict best_ in Top-3 trim
+  //        (joint path: edits at pos 1 and 2 form one cluster).
   {
     const std::string rCausalPath = TempPath("UpgradesTest-runnerup-causal.bin");
     const std::string rBidirPath = TempPath("UpgradesTest-runnerup-bidir.bin");
     const std::string rBgPath = TempPath("UpgradesTest-runnerup-bg.bin");
-    const std::vector<std::string> rChars = {"我", "們", "在", "再", "自", "字", "候", "選", "是", "勢", "適", "看"};
+    const std::vector<std::string> rChars = {"在", "再", "自", "字", "候", "選", "是", "勢", "適", "看"};
     const uint32_t vocab = 5 + static_cast<uint32_t>(rChars.size());
-    const uint32_t layers = 1, heads = 1, embd = 4, context = 16, flags = 0;
+    const uint32_t layers = 1, heads = 1, embd = 4, context = 16;
     auto writeZeroI8 = [](std::ofstream& out, size_t rows, size_t cols) {
       std::vector<float> s(rows, 1.0f);
       std::vector<int8_t> z(rows * cols, 0);
@@ -1376,15 +1378,23 @@ void TestPkbmBidirectional(std::shared_ptr<Lexicon> lm, const std::string& dataP
     auto writeF32 = [](std::ofstream& out, const std::vector<float>& v) {
       out.write(reinterpret_cast<const char*>(v.data()), static_cast<std::streamsize>(v.size() * sizeof(float)));
     };
-    // Bigram giving 我們->在 a strong advantage (-0.2 vs -3.2 for 我們->再) so regular-pass worse < -kSentenceFunctionWorse (-2.0).
-    // Note: key = (prevIdx << 32) | curIdx.
+    // Bigram words (UTF-8 sorted: 候選 < 再 < 在 < 字 < 自) and pairs (key sorted):
+    // 自/字->在 (-0.01) + 在->候選 (-2.1) gives 在 a ~3.19 advantage over 再 (-5.0), so:
+    //   - 看自再候選 (~-3.19) is rank 3 and survives scorePaths() (> -kSentencePathPruneGap = -3.5)
+    //   - 看字再候選 (~-3.84) is pruned from scorePaths(), combined by joinDifferences() with regular net ~-0.02 (< 0.05)
+    //     so it is stored with runnerUp_=true, and then promoted by tryProposals() functionBest (worse capped to -2.0).
     assert(ProjectKey::Bigram::save(
-        rBgPath, {"我們", "在", "再", "看"},
-        {{(uint64_t{0} << 32) | 1, -0.2f}, {(uint64_t{0} << 32) | 2, -2.5f}}));
+        rBgPath, {"候選", "再", "在", "字", "自"},
+        {{(uint64_t{1} << 32) | 0, -5.0f},
+         {(uint64_t{2} << 32) | 0, -2.1f},
+         {(uint64_t{3} << 32) | 1, -5.0f},
+         {(uint64_t{3} << 32) | 2, -0.01f},
+         {(uint64_t{4} << 32) | 1, -5.0f},
+         {(uint64_t{4} << 32) | 2, -0.01f}}));
     auto rBg = std::make_shared<ProjectKey::Bigram>();
     assert(rBg->load(rBgPath));
 
-    // 1-layer PKSM0002 whose final LN outputs [1,0,0,0] so logit[t] == emb[t][0] (scale=0.02f, q in [-127..127]).
+    // 1-layer PKSM0002 whose final LN outputs [1,0,0,0] so logit[t] == emb[t][0] (scale=0.03f, q in [-127..127]).
     {
       std::ofstream out(rCausalPath, std::ios::binary);
       out.write("PKSM0002", 8);
@@ -1393,17 +1403,17 @@ void TestPkbmBidirectional(std::shared_ptr<Lexicon> lm, const std::string& dataP
       std::vector<uint32_t> cp(vocab, 0);
       for (size_t i = 0; i < rChars.size(); ++i) cp[5 + i] = ProjectKey::CharModel::CodePoints(rChars[i])[0];
       out.write(reinterpret_cast<const char*>(cp.data()), static_cast<std::streamsize>(cp.size() * sizeof(uint32_t)));
-      std::vector<float> embScales(vocab, 0.02f);
+      std::vector<float> embScales(vocab, 0.03f);
       std::vector<int8_t> embData(vocab * embd, 0);
-      // (a) 我們在看 vs 我們再看: regular pass adjusted delta ~ -3.21, dLogit=+2.54 => regular net +0.10 (runnerUp_),
-      //     then function pass caps worse=-2.0 => promoted to functionBest (+1.31 over walk, <= kBidirectionalGap=2.5).
-      embData[(5 + 3) * embd] = 127;  // "再": +2.54 logit
-      // (b) 自(-2.947) -> 字(-3.595): dLogit=+1.40 => wins (+1.18 over walk, clears weakReplacement and stays <= kBidirectionalGap=2.5).
-      //     是(-2.230) -> 勢(-3.856, +1.32) & 適(-3.863, +1.34): ranks 11-12 (outside top-10 lattice paths), so they enter
-      //     only via acceptBest() with net +0.09/+0.11 above best_ (retained runnerUp_s above best_ in fused score).
-      embData[(5 + 5) * embd] = 70;   // "字": +1.40 logit
-      embData[(5 + 9) * embd] = 66;   // "勢": +1.32 logit
-      embData[(5 + 10) * embd] = 67;  // "適": +1.34 logit
+      // (a) 自(-2.947) -> 字(-3.595, +1.41 => net +1.19, best_=看字在候選);
+      //     在 -> 再 (+2.43 => regular net ~-0.02 -> runnerUp_=true in joinDifferences(), functionBest net ~+1.17).
+      // (b) 自 -> 字 (+1.41 => wins +1.19 over walk 看自是);
+      //     是(-2.230) -> 勢(-3.856, +1.32) & 適(-3.863, +1.35): ranks 11-12 (outside top-10 lattice paths), so they enter
+      //     via acceptBest() with net +0.09/+0.13 above best_ (retained runnerUp_s above best_ in fused score).
+      embData[(5 + 1) * embd] = 81;   // "再": +2.43 logit
+      embData[(5 + 3) * embd] = 47;   // "字": +1.41 logit
+      embData[(5 + 7) * embd] = 44;   // "勢": +1.32 logit
+      embData[(5 + 8) * embd] = 45;   // "適": +1.35 logit
       writeF32(out, embScales);
       out.write(reinterpret_cast<const char*>(embData.data()), static_cast<std::streamsize>(embData.size()));
       writeF32(out, std::vector<float>(context * embd, 0.0f));
@@ -1442,25 +1452,25 @@ void TestPkbmBidirectional(std::shared_ptr<Lexicon> lm, const std::string& dataP
     auto rBidir = std::make_shared<SentenceModel>();
     assert(rCausal->load(rCausalPath) && rBidir->load(rBidirPath));
 
-    // (a) Promoted functionBest ("我們再看") must survive neutral bidir.
+    // (a) Promoted functionBest ("看字再候選") must survive neutral bidir in the joint path.
     Composer causalA(lm, rBg), bidirA(lm, rBg);
     causalA.setSentenceModel(rCausal);
     bidirA.setSentenceModel(rCausal);
     bidirA.setBidirectionalModel(rBidir);
-    TypeKeys(causalA, "ji3ap6y94d04");
-    TypeKeys(bidirA, "ji3ap6y94d04");
-    assert(causalA.text() == "我們再看");
-    assert(bidirA.text() == "我們再看");
+    TypeKeys(causalA, "d04y4y94c.4vm03");
+    TypeKeys(bidirA, "d04y4y94c.4vm03");
+    assert(causalA.text() == "看字再候選");
+    assert(bidirA.text() == "看字再候選");
 
-    // (b) Top-3 trim with 2 retained runner-ups ("看字候選勢"/"看字候選適") + walk ("看自候選是") must preserve best_ ("看字候選是").
+    // (b) Top-3 trim with 2 retained runner-ups ("看字勢"/"看字適") + walk ("看自是") must preserve best_ ("看字是").
     Composer causalB(lm, rBg), bidirB(lm, rBg);
     causalB.setSentenceModel(rCausal);
     bidirB.setSentenceModel(rCausal);
     bidirB.setBidirectionalModel(rBidir);
-    TypeKeys(causalB, "d04y4c.4vm03g4");
-    TypeKeys(bidirB, "d04y4c.4vm03g4");
-    assert(causalB.text() == "看字候選是");
-    assert(bidirB.text() == "看字候選是");
+    TypeKeys(causalB, "d04y4g4");
+    TypeKeys(bidirB, "d04y4g4");
+    assert(causalB.text() == "看字是");
+    assert(bidirB.text() == "看字是");
 
     rCausal.reset();
     rBidir.reset();

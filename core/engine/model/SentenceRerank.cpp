@@ -990,6 +990,7 @@ bool LatticeDecoder::Rerank::applyLocalSpanBidirectional(const SentenceModel& bi
                 if (seenIt != seenText_.end()) {
                   pathIdx = seenIt->second;
                   uniquePaths_[pathIdx].adjusted = adj;
+                  uniquePaths_[pathIdx].indices = std::move(composed);
                 } else {
                   pathIdx = uniquePaths_.size();
                   seenText_[composedText] = pathIdx;
@@ -1071,7 +1072,7 @@ void LatticeDecoder::Rerank::applyBidirectional() {
     // Keep best_ at index 0 so retained runner-ups (whose fused score can sit slightly above best_
     // within kSentenceProposalMargin) and walkScored_ restoration can never evict best_.
     std::sort(cands.begin(), cands.end(), [&](size_t a, size_t b) {
-      if (a == best_ || b == best_) return a == best_;
+      if (a == best_ || b == best_) return a == best_ && b != best_;
       return fused_[a] > fused_[b];
     });
     cands.resize(kBidirectionalTopK);
