@@ -1049,9 +1049,10 @@ void ZhuyinComposer::finishNumber(std::string_view symbol) {
     // One key is no number of its own: reading ba and 0 again would only change the ba.
     const std::string before = at > 0 ? meta_[at - 1].rawKeys : std::string();
     bool afterMultiDot = at >= 2 && meta_[at - 1].rawKeys == "." && meta_[at - 2].rawKeys == ".";
-    bool afterDigitPunct = !before.empty() && before.back() != '.' &&
-                           std::all_of(before.begin(), before.end(), [this](char c) { return IsNumberKey(c) || isDigitJoinPunct(c); });
-    if (!toneless && (pendingKeys_.size() > 1 || afterMultiDot || afterDigitPunct)) {
+    bool afterNumber = !before.empty() && before.back() != '.' &&
+                       (std::all_of(before.begin(), before.end(), IsNumberKey) ||
+                        (isLiteralRunSlot(at) && isDigitJoinPunct(before[0])));
+    if (!toneless && (pendingKeys_.size() > 1 || afterMultiDot || afterNumber)) {
       reparseActiveRun(/*forceWalk=*/true, /*ending=*/true);
     }
     if (symbol.empty() || !mixedConfig_.englishEnabled || !pendingDigits() || pendingKeys_[0] == '.') return;

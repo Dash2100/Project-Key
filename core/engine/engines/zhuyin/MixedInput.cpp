@@ -707,7 +707,12 @@ void ZhuyinComposer::addPunctuationRunEdges(KeyRun& run, size_t i) const {
   if (isZhuyinPunct(ch)) {
     size_t end = i + 1;
     while (end < N && end - i < kMaxNumberSpan && rawKeys[end] == ch) ++end;
-    if (end - i >= 2 || run.isKept[i]) {
+    bool contRepeat = end - i == 1 && i >= kMaxNumberSpan &&
+                      std::all_of(rawKeys.begin() + static_cast<std::ptrdiff_t>(i - kMaxNumberSpan),
+                                  rawKeys.begin() + static_cast<std::ptrdiff_t>(i), [ch](char c) { return c == ch; });
+    if (contRepeat) {
+      emitPerChar(i, end, 0.05);
+    } else if (end - i >= 2 || run.isKept[i]) {
       emitPerChar(i, end, repeatScore(i, end - i));
       // Leave the trailing key for a clean toned syllable when one follows (....3 -> ...偶, ----6 -> ---而).
       if (end - i >= 3 && run.hasSingleZhuyin[end - 1] && run.singleZhuyin[end - 1].toned &&
@@ -782,9 +787,10 @@ void ZhuyinComposer::addPunctuationRunEdges(KeyRun& run, size_t i) const {
 }
 
 void ZhuyinComposer::addNumberSpanEdges(KeyRun& run, size_t start, size_t i, bool trailing, bool leadingMultiDot,
-                                        bool splitField) const {
+                                        bool splitField, std::vector<bool>* numberChunkStarts) const {
   auto& [rawKeys, isDigit, isKept, runStart, N, hasCap, ending, edges, singleZhuyin, hasSingleZhuyin, reorderedAt, reorderedFirst, canStartRun, endsNumber] = run;
   const BopomofoKeyboardLayout* layout = reading_.keyboardLayout();
+  const bool contChunk = !trailing && numberChunkStarts != nullptr && (*numberChunkStarts)[i];
   size_t digits = 0;
   bool hasDoubleDot = false;
   for (size_t j = i + 1; j <= N && j - i <= kMaxNumberSpan + 8 && IsNumberKey(rawKeys[j - 1]); j++) {
@@ -798,7 +804,7 @@ void ZhuyinComposer::addNumberSpanEdges(KeyRun& run, size_t start, size_t i, boo
     bool atLimit = j - i >= kMaxNumberSpan &&
                    (j == N || !IsNumberKey(rawKeys[j]) || std::isdigit(static_cast<unsigned char>(rawKeys[j])));
     bool lone = trailing ? (digits == 1 && !point && isToneKey(rawKeys[i]))
-                         : (isKept[j - 1] || (isDigit[j - 1] && !reading_.isValidKey(rawKeys[j - 1])));  // startsNumber's
+                         : (contChunk || isKept[j - 1] || (isDigit[j - 1] && !reading_.isValidKey(rawKeys[j - 1])));  // startsNumber's
     bool allowPointEnd = lastPoint || atLimit || (point && ((!trailing && isKept[j - 1]) || hasDoubleDot));
     if (leadingMultiDot) {
       if (!allowPointEnd && point) continue;
@@ -816,7 +822,7 @@ void ZhuyinComposer::addNumberSpanEdges(KeyRun& run, size_t start, size_t i, boo
     bool event = !trailing && next && next->readings[0] == "ㄔㄤˇ" && (next->to == N || !IsNumberKey(rawKeys[next->to])) &&
                  std::none_of(rawKeys.begin() + static_cast<std::ptrdiff_t>(i), rawKeys.begin() + static_cast<std::ptrdiff_t>(j),
                               [&](char key) { return reading_.isValidKey(key); });
-    bool keptBoundary = !trailing && isKept[j - 1] && !isKept[j] && rawKeys[j - 1] == '.' && next != nullptr;
+    bool keptBoundary = !trailing && next != nullptr && isKept[j - 1] && !isKept[j] && rawKeys[j - 1] == '.';
     if (j < N && IsNumberKey(rawKeys[j]) && !openPoint && !event && !keptBoundary && !atLimit &&
         (!next || rawKeys.find_first_not_of("0123456789.", j) >= next->to)) continue;
     // The last key may only have begun a syllable (102, then l3: 半島).
@@ -833,7 +839,7 @@ void ZhuyinComposer::addNumberSpanEdges(KeyRun& run, size_t start, size_t i, boo
                               hasSingleZhuyin[i] && singleZhuyin[i].toned && singleZhuyin[i].to == j &&
                               hasSingleZhuyin[i + 1] && singleZhuyin[i + 1].toned && !singleZhuyin[i + 1].overwritten &&
                               singleZhuyin[i + 1].to == j;
-    double score = (zhuyin || doubledDotSyllable) ? -13.0 : leadingMultiDot ? -2.1 :
+    double score = (zhuyin || doubledDotSyllable) ? -13.0 : contChunk ? 0.0 : leadingMultiDot ? -2.1 :
                    hasDoubleDot ? (splitField ? -0.35 : 0.05) : hour ? -0.7 : unit ? -1.9 : lastPoint ? -2.1 : -2.0;
     Edge number;
     number.from = start;
@@ -845,13 +851,17 @@ void ZhuyinComposer::addNumberSpanEdges(KeyRun& run, size_t start, size_t i, boo
     number.mixed.pureEnglish = true;
     applyMixedAlternatives(number.mixed, 0);
     if (j < N && rawKeys[j] != ' ' && !zhuyin) canStartRun[j] = true;
+    if (atLimit && !trailing && numberChunkStarts != nullptr && j < N && IsNumberKey(rawKeys[j])) {
+      (*numberChunkStarts)[j] = true;
+    }
     endsNumber[j] = true;
     edges.push_back(std::move(number));
     if (atLimit) break;
   }
 }
 
-void ZhuyinComposer::addNumberEdges(KeyRun& run, size_t i, bool onlyDigits) const {
+void ZhuyinComposer::addNumberEdges(KeyRun& run, size_t i, bool onlyDigits,
+                                    std::vector<bool>& numberChunkStarts) const {
   auto& [rawKeys, isDigit, isKept, runStart, N, hasCap, ending, edges, singleZhuyin, hasSingleZhuyin, reorderedAt, reorderedFirst, canStartRun, endsNumber] = run;
   // Numbers: two digits or more, with points or consecutive dots between/around them (2026, 3.14, 192.168.1.1,
   // 0..0, 0...0, 1..10, 2026..., ...0). Their keys are Zhuyin's too, so words they spell with their tones stay
@@ -860,15 +870,15 @@ void ZhuyinComposer::addNumberEdges(KeyRun& run, size_t i, bool onlyDigits) cons
   bool leadingMultiDot = rawKeys[i] == '.' && i + 1 < N && rawKeys[i + 1] == '.';
   if (!IsNumberKey(rawKeys[i]) || (rawKeys[i] == '.' && !leadingMultiDot) ||
       (i == 0 && hasCap && !leadingMultiDot) || (i > 0 && isKept[i - 1])) return;
-  if (i > 0 && onlyDigits) return;
+  if (i > 0 && onlyDigits && !numberChunkStarts[i]) return;
   // 20400 is no 但 with 00 after it, nor 薪水56000 值 with 000; 請打02 has a number after 打.
   size_t first = i;
   bool insideNumber = false;
   while (first > 0 && IsNumberKey(rawKeys[first - 1])) insideNumber = canStartRun[--first] || insideNumber;
-  if (rawKeys[i] == '0' && i + 1 < N && rawKeys[i + 1] != '.' &&
+  if (rawKeys[i] == '0' && i + 1 < N && rawKeys[i + 1] != '.' && !numberChunkStarts[i] &&
       ((first < i && canStartRun[first]) || (insideNumber && rawKeys[i + 1] == '0'))) return;
-  bool splitField = !leadingMultiDot && splitsDigitField(run, i);
-  addNumberSpanEdges(run, i, i, /*trailing=*/false, leadingMultiDot, splitField);
+  bool splitField = !leadingMultiDot && !numberChunkStarts[i] && splitsDigitField(run, i);
+  addNumberSpanEdges(run, i, i, /*trailing=*/false, leadingMultiDot, splitField, &numberChunkStarts);
 }
 
 // Whether starting a number/formatted-number at `i` splits a digit/joiner-only Zhuyin syllable off the
@@ -1937,15 +1947,16 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk, bool ending) {
     const Edge& e = run.edges[idx];
     if (e.kind == EdgeKind::kZhuyinPhrase && e.toned) phrasesByFrom[e.from].push_back(idx);
   }
-  bool onlyDigits = runStart == 0 && N <= kMaxNumberSpan && !abbreviated_ && !omitTones_ &&
+  bool onlyDigits = runStart == 0 && !abbreviated_ && !omitTones_ &&
                     std::all_of(rawKeys.begin(), rawKeys.end(), IsNumberKey);
+  std::vector<bool> numberChunkStarts(N + 1, false);
   std::vector<bool> englishEnds(N + 1, false);
   std::vector<bool> realEnglishEnds(N + 1, false);
   for (size_t i = 0; i < N; ++i) {
     bool start = run.canStartRun[i];
     if (start) {
       addPunctuationRunEdges(run, i);
-      addNumberEdges(run, i, onlyDigits);
+      addNumberEdges(run, i, onlyDigits, numberChunkStarts);
       addFormattedNumberEdges(run, i, phrasesByFrom);
       addMixedWordEdges(run, i);
       size_t edgeBefore = run.edges.size();
@@ -1964,7 +1975,9 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk, bool ending) {
       if (!start) {
         addPunctuationRunEdges(run, i);
         if (realEnglishEnds[i]) addFormattedNumberEdges(run, i, phrasesByFrom);
-        if (i + 1 < N && rawKeys[i] == '.' && rawKeys[i + 1] == '.') addNumberEdges(run, i, /*onlyDigits=*/false);
+        if (i + 1 < N && rawKeys[i] == '.' && rawKeys[i + 1] == '.') {
+          addNumberEdges(run, i, /*onlyDigits=*/false, numberChunkStarts);
+        }
       }
     }
   }

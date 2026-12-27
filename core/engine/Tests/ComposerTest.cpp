@@ -2588,6 +2588,34 @@ int main(int argc, char** argv) {
     assert(!synthLm->readingPrior("ㄓㄞ", "摘").rare);
   }
 
+  // #250 64/65-key chunk boundaries (without Controller overflow) and finishNumber/endOpenSyllable after 1/4 + 8.
+  {
+    ProjectKey::ZhuyinComposer zh(lm, nullptr, nullptr, Composer::kContextWeight, Composer::kTrigramWeight, nullptr,
+                                  Composer::kCharWeight, nullptr, /*abbreviated=*/false, /*omitTones=*/false, false);
+    ProjectKey::ZhuyinMixedConfig cfg;
+    cfg.englishEnabled = true;
+    cfg.isEnglish = [](const std::string& w) { return w == "github" || w == "gitlab"; };
+    zh.setMixedConfig(cfg);
+    auto runKeys = [&](const std::string& keys) {
+      zh.clear();
+      assert(zh.typeKeys(keys));
+      return zh.text() + zh.pendingReading();
+    };
+    assert(runKeys(std::string(64, '.')) == std::string(64, '.'));
+    assert(runKeys(std::string(65, '.')) == std::string(65, '.'));
+    assert(runKeys(std::string(65, '.') + "3") == std::string(64, '.') + "偶");
+    std::string digits64 = "56" + std::string(62, '8');
+    std::string digits65 = "56" + std::string(63, '8');
+    assert(runKeys(digits64) == digits64);
+    assert(runKeys(digits65) == digits65);
+    zh.clear();
+    assert(zh.typeKeys("1/48"));
+    zh.finishNumber();
+    assert(zh.text() == "蹦" && zh.pendingReading() == "ㄚ");
+    zh.endOpenSyllable();
+    assert(zh.text().starts_with("蹦") && zh.text() != "1/48");
+  }
+
   std::printf("ComposerTest passed\n");
   return 0;
 }

@@ -9667,6 +9667,17 @@ int main(int argc, char** argv) {
           chainExpect += "GitHub...GitLab...";
         }
         assert(typeAndCommit(chainIn) == chainExpect);
+        // 64/65-key chunk boundaries preserve consecutive dots, tones after dots, and pure digit runs.
+        assert(typeAndCommit(std::string(64, '.')) == std::string(64, '.'));
+        assert(typeAndCommit(std::string(65, '.')) == std::string(65, '.'));
+        assert(typeAndCommit(std::string(65, '.') + "3") == std::string(64, '.') + "偶");
+        std::string digits64 = "56" + std::string(62, '8');
+        std::string digits65 = "56" + std::string(63, '8');
+        assert(typeAndCommit(digits64) == digits64);
+        assert(typeAndCommit(digits65) == digits65);
+        // Completed toned syllable with a separator (1/4 -> 蹦) is not rewritten to a fraction on commit/end.
+        std::string beng8 = typeAndCommit("1/48");
+        assert(beng8.starts_with("蹦") && beng8 != "1/48");
       }
 
       prefs.set(Setting::kMixedInput, 0);
