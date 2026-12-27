@@ -323,6 +323,7 @@ Copy-Item "$PSScriptRoot\..\..\LICENSE" "$Out\LICENSE.txt"
 if (Test-Path "$Trained\bigram.bin") { Copy-Item "$Trained\bigram.bin" $Out } else { Write-Host "no $Trained\bigram.bin`: building without context ranking" }
 if (Test-Path "$Trained\chars.bin") { Copy-Item "$Trained\chars.bin" $Out }
 if (Test-Path "$Trained\sentence.bin") { Copy-Item "$Trained\sentence.bin" $Out }  # optional: tools/lm-trainer
+if (Test-Path "$Trained\bidir.bin") { Copy-Item "$Trained\bidir.bin" $Out }  # optional: PKBM0001 bidirectional MLM
 if (Test-Path "$Trained\models-version.txt") { Copy-Item "$Trained\models-version.txt" $Out }
 # 日's lexicon and the notices of what it is made from (tools/bigram-trainer/japanese.py); without it the mode is not offered.
 if (Test-Path "$Trained\japanese.txt") { Copy-Item "$PSScriptRoot\..\..\core\data\japanese-context.bin", "$PSScriptRoot\..\..\core\data\japanese-sentence.bin", "$PSScriptRoot\..\..\core\data\JAPANESE-SENTENCE-NOTICE.txt", "$PSScriptRoot\..\..\core\data\jmnedict.tsv", "$PSScriptRoot\..\..\core\data\JMNEDICT-NOTICE.txt", "$PSScriptRoot\..\..\core\data\japanese-postal.txt", "$Trained\japanese.txt", "$Trained\japanese-bigram.bin", "$Trained\japanese-readings.tsv", "$Trained\JAPANESE-NOTICE.txt" $Out }

@@ -104,9 +104,17 @@ void LatticeDecoder::setTextBefore(const std::string& text) {
 
 void LatticeDecoder::setSentenceModel(std::shared_ptr<const SentenceModel> sentences) {
   std::lock_guard<std::mutex> lock(refineMutex_);
-  sentences_ = sentences && sentences->isLoaded() ? std::move(sentences) : nullptr;
+  sentences_ = sentences && sentences->isLoaded() && !sentences->isBidirectional() ? std::move(sentences) : nullptr;
   sentenceCache_.clear();
   followingMemo_.clear();
+  forgetRefined();
+}
+
+void LatticeDecoder::setBidirectionalModel(std::shared_ptr<const SentenceModel> bidirectional) {
+  std::lock_guard<std::mutex> lock(refineMutex_);
+  bidirectional_ = bidirectional && bidirectional->isLoaded() && bidirectional->isBidirectional()
+                       ? std::move(bidirectional)
+                       : nullptr;
   forgetRefined();
 }
 
@@ -122,6 +130,7 @@ std::shared_ptr<LatticeDecoder> LatticeDecoder::newRefiner() const {
                                                  chars_, charWeight_, personal_);
   fresh->profile_ = profile_;
   fresh->sentences_ = sentences_;
+  fresh->bidirectional_ = bidirectional_;
   fresh->userChoices_ = userChoices_;
   return fresh;
 }
@@ -273,7 +282,7 @@ void LatticeDecoder::holdRefined(const Lattice& lattice, DecodeResult& result) c
 }
 
 // The sentence model's tokens for the text before the lattice, back to the first character it does not know.
-std::vector<uint32_t> LatticeDecoder::tokensBefore() const {
+std::vector<uint32_t> LatticeDecoder::tokensBefore(const SentenceModel& model) const {
   std::vector<uint32_t> tokens;
   for (size_t i = sentenceBefore_.size(); i > 0; i--) {
     if (sentenceBefore_[i - 1] == 0) {
@@ -281,7 +290,7 @@ std::vector<uint32_t> LatticeDecoder::tokensBefore() const {
       tokens.push_back(SentenceModel::kEndToken);
       continue;
     }
-    auto token = sentences_->tokenId(sentenceBefore_[i - 1]);
+    auto token = model.tokenId(sentenceBefore_[i - 1]);
     if (!token) break;
     tokens.push_back(*token);
   }
