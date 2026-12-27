@@ -763,7 +763,7 @@ void ZhuyinComposer::addPunctuationRunEdges(KeyRun& run, const std::vector<bool>
         size_t pEnd = i + 1;
         while (pEnd < N && pEnd - (i + 1) < 3 && rawKeys[pEnd] == '.') ++pEnd;
         if (pEnd < N && rawKeys[pEnd] == ch && endsEmoticon(pEnd + 1)) {
-          emitEmoticon(i, pEnd + 1, -8.0, 0);
+          emitEmoticon(i, pEnd + 1, run.isKept[i] ? 0.90 : -8.0, 0);
         }
       }
     }

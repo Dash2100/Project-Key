@@ -9422,6 +9422,25 @@ int main(int argc, char** argv) {
       assert(host.marked == "-_-");
       assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "-_-");
 
+      ctrl.reset();
+      host.committed.clear();
+      host.marked.clear();
+      typeRaw("o.o");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+      assert(host.marked == "o.");
+      typeRaw("o");
+      assert(host.marked == "o.o");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "o.o");
+
+      ctrl.reset();
+      host.committed.clear();
+      host.marked.clear();
+      typeRaw("o.o");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+      typeRaw("su3");
+      assert(host.marked == "o.你");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "o.你");
+
       // Shortened emoticon prefixes stay literal across subsequent typing (-_- + BS + su3 -> -_你).
       for (const auto& [full, shorter] : std::vector<std::pair<std::string, std::string>>{
                {"-_-", "-_"}, {"._.", "._"}, {";_;", ";_"}}) {
