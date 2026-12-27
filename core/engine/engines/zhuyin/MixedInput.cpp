@@ -768,9 +768,75 @@ void ZhuyinComposer::addPunctuationRunEdges(KeyRun& run, const std::vector<bool>
   }
 }
 
-void ZhuyinComposer::addNumberEdges(KeyRun& run, const std::vector<bool>* starts) const {
+void ZhuyinComposer::addNumberSpanEdges(KeyRun& run, size_t start, size_t i, bool trailing, bool leadingMultiDot,
+                                        bool splitField) const {
   auto& [rawKeys, isDigit, isKept, runStart, N, hasCap, ending, edges, singleZhuyin, hasSingleZhuyin, reorderedAt, reorderedFirst, canStartRun, endsNumber] = run;
   const BopomofoKeyboardLayout* layout = reading_.keyboardLayout();
+  size_t digits = 0;
+  bool hasDoubleDot = false;
+  for (size_t j = i + 1; j <= N && IsNumberKey(rawKeys[j - 1]); j++) {
+    bool point = rawKeys[j - 1] == '.';
+    if (point && j - i >= 2 && rawKeys[j - 2] == '.') hasDoubleDot = true;
+    if (!point) digits++;
+    if (leadingMultiDot && digits == 0) continue;  // pure leading dots are emitted by addPunctuationRunEdges
+    // A point no reading takes (IBM's is a tone, 倚天 has no ㄔ˙) waits for the digit after it;
+    // consecutive dots (0.., 0..0, 2026...) stay literal immediately.
+    bool lastPoint = point && j == N;
+    bool lone = trailing ? (digits == 1 && !point && isToneKey(rawKeys[i]))
+                         : (isKept[j - 1] || (isDigit[j - 1] && !reading_.isValidKey(rawKeys[j - 1])));  // startsNumber's
+    bool allowPointEnd = lastPoint || (point && ((!trailing && isKept[j - 1]) || hasDoubleDot));
+    if (leadingMultiDot) {
+      if (!allowPointEnd && point) continue;
+      // Preserve 2-dot self-correction before a tone key (..3 -> 偶, ..4 -> 漚).
+      if (digits == 1 && j - i == 3 && !point && isToneKey(rawKeys[j - 1])) continue;
+    } else {
+      if (!allowPointEnd && (point || (digits < 2 && !lone))) continue;
+      if (allowPointEnd && digits < 1 && !lone) continue;
+    }
+    // The number takes every digit there is but those of a syllable with other keys after it (12 then 2u03: 12點).
+    const Edge* next = j < N && hasSingleZhuyin[j] && singleZhuyin[j].toned && !singleZhuyin[j].overwritten ? &singleZhuyin[j] : nullptr;
+    bool openPoint = j < N && rawKeys[j] == '.' && rawKeys[j - 1] != '.' &&
+                     (j + 1 == N || (!std::isdigit(static_cast<unsigned char>(rawKeys[j + 1])) && rawKeys[j + 1] != '.'));  // ㄡ until a digit or second dot follows
+    // 倚天's 5場 and 56場 are typed 5.03 and 56.03: before 場, digits that are no Zhuyin keys are the count.
+    bool event = !trailing && next && next->readings[0] == "ㄔㄤˇ" && (next->to == N || !IsNumberKey(rawKeys[next->to])) &&
+                 std::none_of(rawKeys.begin() + static_cast<std::ptrdiff_t>(i), rawKeys.begin() + static_cast<std::ptrdiff_t>(j),
+                              [&](char key) { return reading_.isValidKey(key); });
+    bool keptBoundary = !trailing && isKept[j - 1] && !isKept[j] && rawKeys[j - 1] == '.' && next != nullptr;
+    if (j < N && IsNumberKey(rawKeys[j]) && !openPoint && !event && !keptBoundary &&
+        (!next || rawKeys.find_first_not_of("0123456789.", j) >= next->to)) continue;
+    // The last key may only have begun a syllable (102, then l3: 半島).
+    bool zhuyin = !hasDoubleDot && (abbreviated_ || omitTones_) && (trailing || !isKept[i]) &&
+                  (spellsSyllables(rawKeys.substr(i), j - i) ||
+                   (j == N && j - i > 2 && layout->syllableFromKeySequence(rawKeys.substr(j - 1)).hasConsonant() &&
+                    spellsSyllables(rawKeys.substr(i, j - i - 1), j - i - 1)));
+    // 萬 and 億 leave the number its last digit: 125萬, not 12賺; 112億, not 11地.
+    bool unit = !trailing && !leadingMultiDot && next && (next->readings[0] == "ㄨㄢˋ" || next->readings[0] == "ㄧˋ");
+    // An hour is followed by 點, whatever words the rest makes: 12點前, not 122眼前.
+    bool hour = !trailing && !leadingMultiDot && next && j - i == 2 && next->readings[0] == "ㄉㄧㄢˇ";
+    // Preserve ETen doubled-dot consonant initial corrections (..83, ..93, ..04 -> ㄔㄚˇ etc.) over leading-dot numbers.
+    bool doubledDotSyllable = !trailing && leadingMultiDot && i + 2 < N && rawKeys[i + 2] != '.' &&
+                              hasSingleZhuyin[i] && singleZhuyin[i].toned && singleZhuyin[i].to == j &&
+                              hasSingleZhuyin[i + 1] && singleZhuyin[i + 1].toned && !singleZhuyin[i + 1].overwritten &&
+                              singleZhuyin[i + 1].to == j;
+    double score = (zhuyin || doubledDotSyllable) ? -13.0 : leadingMultiDot ? -2.1 :
+                   hasDoubleDot ? (splitField ? -0.35 : 0.05) : hour ? -0.7 : unit ? -1.9 : lastPoint ? -2.1 : -2.0;
+    Edge number;
+    number.from = start;
+    number.to = j;
+    number.kind = EdgeKind::kNumber;
+    // Below several syllables with their tones, out of order too (924014 is 代辦), above any without.
+    number.score = score;
+    number.mixed.rawKeys = rawKeys.substr(start, j - start);
+    number.mixed.pureEnglish = true;
+    applyMixedAlternatives(number.mixed, 0);
+    if (j < N && rawKeys[j] != ' ' && !zhuyin) canStartRun[j] = true;
+    endsNumber[j] = true;
+    edges.push_back(std::move(number));
+  }
+}
+
+void ZhuyinComposer::addNumberEdges(KeyRun& run, const std::vector<bool>* starts) const {
+  auto& [rawKeys, isDigit, isKept, runStart, N, hasCap, ending, edges, singleZhuyin, hasSingleZhuyin, reorderedAt, reorderedFirst, canStartRun, endsNumber] = run;
   const std::vector<bool>& activeStarts = starts ? *starts : canStartRun;
   // Numbers: two digits or more, with points or consecutive dots between/around them (2026, 3.14, 192.168.1.1,
   // 0..0, 0...0, 1..10, 2026..., ...0). Their keys are Zhuyin's too, so words they spell with their tones stay
@@ -791,66 +857,7 @@ void ZhuyinComposer::addNumberEdges(KeyRun& run, const std::vector<bool>* starts
       if (rawKeys[i] == '0' && i + 1 < N && rawKeys[i + 1] != '.' &&
           ((first < i && canStartRun[first]) || (insideNumber && rawKeys[i + 1] == '0'))) continue;
       bool splitField = !leadingMultiDot && splitsDigitField(run, i);
-      size_t digits = 0;
-      bool hasDoubleDot = false;
-      for (size_t j = i + 1; j <= N && IsNumberKey(rawKeys[j - 1]); j++) {
-        bool point = rawKeys[j - 1] == '.';
-        if (point && j - i >= 2 && rawKeys[j - 2] == '.') hasDoubleDot = true;
-        if (!point) digits++;
-        if (leadingMultiDot && digits == 0) continue;  // pure leading dots are emitted by addPunctuationRunEdges
-        // A point no reading takes (IBM's is a tone, 倚天 has no ㄔ˙) waits for the digit after it;
-        // consecutive dots (0.., 0..0, 2026...) stay literal immediately.
-        bool lastPoint = point && j == N;
-        bool lone = isKept[j - 1] || (isDigit[j - 1] && !reading_.isValidKey(rawKeys[j - 1]));  // startsNumber's
-        bool allowPointEnd = lastPoint || (point && (isKept[j - 1] || hasDoubleDot));
-        if (leadingMultiDot) {
-          if (!allowPointEnd && point) continue;
-          // Preserve 2-dot self-correction before a tone key (..3 -> 偶, ..4 -> 漚).
-          if (digits == 1 && j - i == 3 && !point && isToneKey(rawKeys[j - 1])) continue;
-        } else {
-          if (!allowPointEnd && (point || (digits < 2 && !lone))) continue;
-          if (allowPointEnd && digits < 1 && !lone) continue;
-        }
-        // The number takes every digit there is but those of a syllable with other keys after it (12 then 2u03: 12點).
-        const Edge* next = j < N && hasSingleZhuyin[j] && singleZhuyin[j].toned && !singleZhuyin[j].overwritten ? &singleZhuyin[j] : nullptr;
-        bool openPoint = j < N && rawKeys[j] == '.' && rawKeys[j - 1] != '.' &&
-                         (j + 1 == N || (!std::isdigit(static_cast<unsigned char>(rawKeys[j + 1])) && rawKeys[j + 1] != '.'));  // ㄡ until a digit or second dot follows
-        // 倚天's 5場 and 56場 are typed 5.03 and 56.03: before 場, digits that are no Zhuyin keys are the count.
-        bool event = next && next->readings[0] == "ㄔㄤˇ" && (next->to == N || !IsNumberKey(rawKeys[next->to])) &&
-                     std::none_of(rawKeys.begin() + static_cast<std::ptrdiff_t>(i), rawKeys.begin() + static_cast<std::ptrdiff_t>(j),
-                                  [&](char key) { return reading_.isValidKey(key); });
-        bool keptBoundary = isKept[j - 1] && !isKept[j] && rawKeys[j - 1] == '.' && next != nullptr;
-        if (j < N && IsNumberKey(rawKeys[j]) && !openPoint && !event && !keptBoundary &&
-            (!next || rawKeys.find_first_not_of("0123456789.", j) >= next->to)) continue;
-        // The last key may only have begun a syllable (102, then l3: 半島).
-        bool zhuyin = !hasDoubleDot && (abbreviated_ || omitTones_) && !isKept[i] &&
-                      (spellsSyllables(rawKeys.substr(i), j - i) ||
-                       (j == N && j - i > 2 && layout->syllableFromKeySequence(rawKeys.substr(j - 1)).hasConsonant() &&
-                        spellsSyllables(rawKeys.substr(i, j - i - 1), j - i - 1)));
-        // 萬 and 億 leave the number its last digit: 125萬, not 12賺; 112億, not 11地.
-        bool unit = !leadingMultiDot && next && (next->readings[0] == "ㄨㄢˋ" || next->readings[0] == "ㄧˋ");
-        // An hour is followed by 點, whatever words the rest makes: 12點前, not 122眼前.
-        bool hour = !leadingMultiDot && next && j - i == 2 && next->readings[0] == "ㄉㄧㄢˇ";
-        // Preserve ETen doubled-dot consonant initial corrections (..83, ..93, ..04 -> ㄔㄚˇ etc.) over leading-dot numbers.
-        bool doubledDotSyllable = leadingMultiDot && i + 2 < N && rawKeys[i + 2] != '.' &&
-                                  hasSingleZhuyin[i] && singleZhuyin[i].toned && singleZhuyin[i].to == j &&
-                                  hasSingleZhuyin[i + 1] && singleZhuyin[i + 1].toned && !singleZhuyin[i + 1].overwritten &&
-                                  singleZhuyin[i + 1].to == j;
-        double score = (zhuyin || doubledDotSyllable) ? -13.0 : leadingMultiDot ? -2.1 :
-                       hasDoubleDot ? (splitField ? -0.35 : 0.05) : hour ? -0.7 : unit ? -1.9 : lastPoint ? -2.1 : -2.0;
-        Edge number;
-        number.from = i;
-        number.to = j;
-        number.kind = EdgeKind::kNumber;
-        // Below several syllables with their tones, out of order too (924014 is 代辦), above any without.
-        number.score = score;
-        number.mixed.rawKeys = rawKeys.substr(i, j - i);
-        number.mixed.pureEnglish = true;
-        applyMixedAlternatives(number.mixed, 0);
-        if (j < N && rawKeys[j] != ' ' && !zhuyin) canStartRun[j] = true;
-        endsNumber[j] = true;
-        edges.push_back(std::move(number));
-      }
+      addNumberSpanEdges(run, i, i, /*trailing=*/false, leadingMultiDot, splitField);
     }
   }
 }
@@ -1033,7 +1040,6 @@ void ZhuyinComposer::addTrailingNumberEdges(KeyRun& run, const std::vector<bool>
   if (!mixedConfig_.englishEnabled) return;
   const std::string& rawKeys = run.rawKeys;
   const size_t N = run.N;
-  const BopomofoKeyboardLayout* layout = reading_.keyboardLayout();
   for (size_t k = 1; k < N; k++) {
     if (!englishEnds[k]) continue;
     size_t start = k;
@@ -1043,40 +1049,7 @@ void ZhuyinComposer::addTrailingNumberEdges(KeyRun& run, const std::vector<bool>
     } else if (run.canStartRun[k] || !IsNumberKey(rawKeys[k]) || rawKeys[k] == '.') {
       continue;
     }
-    size_t digits = 0;
-    bool hasDoubleDot = false;
-    for (size_t j = i + 1; j <= N && IsNumberKey(rawKeys[j - 1]); j++) {
-      bool point = rawKeys[j - 1] == '.';
-      if (point && j - i >= 2 && rawKeys[j - 2] == '.') hasDoubleDot = true;
-      if (!point) digits++;
-      bool lastPoint = point && j == N;
-      bool loneToneDigit = digits == 1 && !point && isToneKey(rawKeys[i]);
-      bool allowPointEnd = lastPoint || (point && hasDoubleDot);
-      if (!allowPointEnd && (point || (digits < 2 && !loneToneDigit))) continue;
-      if (j < N && IsNumberKey(rawKeys[j])) {
-        const Edge* next = run.hasSingleZhuyin[j] && run.singleZhuyin[j].toned && !run.singleZhuyin[j].overwritten
-                               ? &run.singleZhuyin[j]
-                               : nullptr;
-        bool openPoint = rawKeys[j] == '.' && rawKeys[j - 1] != '.' &&
-                         (j + 1 == N || (!std::isdigit(static_cast<unsigned char>(rawKeys[j + 1])) && rawKeys[j + 1] != '.'));
-        if (!openPoint && (!next || rawKeys.find_first_not_of("0123456789.", j) >= next->to)) continue;
-      }
-      bool zhuyin = !hasDoubleDot && (abbreviated_ || omitTones_) &&
-                    (spellsSyllables(rawKeys.substr(i), j - i) ||
-                     (j == N && j - i > 2 && layout->syllableFromKeySequence(rawKeys.substr(j - 1)).hasConsonant() &&
-                      spellsSyllables(rawKeys.substr(i, j - i - 1), j - i - 1)));
-      Edge number;
-      number.from = start;
-      number.to = j;
-      number.kind = EdgeKind::kNumber;
-      number.score = zhuyin ? -13.0 : hasDoubleDot ? 0.05 : lastPoint ? -2.1 : -2.0;
-      number.mixed.rawKeys = rawKeys.substr(start, j - start);
-      number.mixed.pureEnglish = true;
-      applyMixedAlternatives(number.mixed, 0);
-      if (j < N && rawKeys[j] != ' ' && !zhuyin) run.canStartRun[j] = true;
-      run.endsNumber[j] = true;
-      run.edges.push_back(std::move(number));
-    }
+    addNumberSpanEdges(run, start, i, /*trailing=*/true, /*leadingMultiDot=*/false, /*splitField=*/false);
   }
 }
 
@@ -1940,7 +1913,7 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk, bool ending) {
       auto from = run.isKept.begin() + static_cast<std::ptrdiff_t>(e.from);
       for (const std::string& syllable : e.subKeys) {
         auto to = from + static_cast<std::ptrdiff_t>(syllable.size());
-        coversKept = coversKept || std::find(from, to, false) == to;
+        coversKept = coversKept || std::find(from, to, true) != to;
         from = to;
       }
       bool doubled = e.toned && keys.size() >= 2 &&

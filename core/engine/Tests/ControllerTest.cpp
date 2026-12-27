@@ -9372,7 +9372,7 @@ int main(int argc, char** argv) {
       assert(host.marked == "愛2026");
       assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "愛2026");
 
-      // Backspace after 2026..... then typing .3 yields 2026....偶 (N5).
+      // Backspace after 2026..... then typing .3 yields 2026....偶 (N5); typing 3 after kept .... protects kept dots.
       ctrl.reset();
       host.committed.clear();
       host.marked.clear();
@@ -9381,6 +9381,24 @@ int main(int argc, char** argv) {
       typeRaw(".3");
       assert(host.marked == "2026....偶");
       assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "2026....偶");
+
+      ctrl.reset();
+      host.committed.clear();
+      host.marked.clear();
+      typeRaw(".....");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+      typeRaw("3");
+      assert(host.marked == "....3");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "....3");
+
+      ctrl.reset();
+      host.committed.clear();
+      host.marked.clear();
+      typeRaw("12/27");
+      for (int i = 0; i < 4; ++i) assert(ctrl.handleKey(Special(ProjectKey::Key::kLeft)));
+      typeRaw("ji3");
+      assert(host.marked == "1我2/27");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "1我2/27");
 
       prefs.set(Setting::kMixedInput, 0);
       assert(typeAndCommit(".....") != ".....");
