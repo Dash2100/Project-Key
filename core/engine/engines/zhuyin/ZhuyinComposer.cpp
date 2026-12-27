@@ -1398,9 +1398,18 @@ void ZhuyinComposer::setProfile(Profile profile) {
 }
 
 void ZhuyinComposer::setSentenceModel(std::shared_ptr<const SentenceModel> sentences) {
-  sentences_ = sentences && sentences->isLoaded() ? sentences : nullptr;
+  sentences_ = sentences && sentences->isLoaded() && !sentences->isBidirectional() ? sentences : nullptr;
   decoder_.setSentenceModel(sentences_);
   refiner_->setSentenceModel(sentences_);
+  walk();
+}
+
+void ZhuyinComposer::setBidirectionalModel(std::shared_ptr<const SentenceModel> bidirectional) {
+  bidirectional_ = bidirectional && bidirectional->isLoaded() && bidirectional->isBidirectional()
+                       ? std::move(bidirectional)
+                       : nullptr;
+  decoder_.setBidirectionalModel(bidirectional_);
+  refiner_->setBidirectionalModel(bidirectional_);
   walk();
 }
 
@@ -1483,7 +1492,8 @@ void ZhuyinComposer::clear() {
   }
   if (!FileReads::kComposersKeepPages && !scratch_) {
     if (chars_) chars_->releasePages();
-    if (sentences_) sentences_->releasePages();
+    if (sentences_) sentences_->releaseComposedPages();
+    if (bidirectional_) bidirectional_->releaseComposedPages();
   }
   // A running job owns its decoder until it exits. Never take its decode lock here.
   if (refiner_.use_count() > 1) refiner_ = decoder_.newRefiner();

@@ -35,6 +35,13 @@ constexpr float ProofRowHeight(bool hasSpelling) {
   return kSingleRowHeight + (hasSpelling ? kProofLine : 0);
 }
 
+// Setting::kInputWindowScale: independent scale percent for the separate input window (80% to 200%).
+inline constexpr int kMinInputWindowScale = 80, kDefaultInputWindowScale = 100, kMaxInputWindowScale = 200;
+inline float InputWindowScale(int percent) {
+  if (percent <= 0) return 1.f;
+  return static_cast<float>(std::clamp(percent, kMinInputWindowScale, kMaxInputWindowScale)) / 100.f;
+}
+
 constexpr float kPageLeft = 6;  // after the grid's last column
 // A chevron at the first row's end: down while folded with more rows (instead of the page
 // label), up after the page label while unfolded. 10 x 5, 1.5px strokes, 8px after the label,

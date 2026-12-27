@@ -31,12 +31,13 @@ class CandidateWindow {
   explicit CandidateWindow(ModeBadge& badge) : badge_(badge) {}
   ~CandidateWindow();
   // Reserve extra pixels for the proof window when choosing a side.
-  void show(const PanelContent& content, const RECT& anchor, HWND owner, int appearance, int extra = 0);
+  void show(const PanelContent& content, const RECT& anchor, HWND owner, int appearance, int extra = 0,
+            float userScale = 1.f, float proofScale = 1.f);
   // The Tab hint's own window: next to `panel`, on the side away from the text.
   void showBeside(const PanelContent& content, const CandidateWindow& panel, HWND owner, int appearance);
   // Place the proof beyond the candidates.
   void showProof(const PanelContent& proof, CandidateWindow& column, const PanelContent& rows, const RECT& anchor, HWND owner,
-                 int appearance);
+                 int appearance, float proofScale = 1.f);
   void hide(int durationMs = Metrics::kWindowFadeMs);
   // Destroys the window; the next show makes a new one. On the thread that showed it.
   void close();
@@ -76,7 +77,8 @@ class CandidateWindow {
     bool proofBelow;   // as proofBelow_
     bool pagedColumn;  // 直式 with a page label under its column
   };
-  Placement placeAt(const PanelContent& content, const RECT& anchor, D2D1_SIZE_F size, int extra) const;
+  Placement placeAt(const PanelContent& content, const RECT& anchor, D2D1_SIZE_F size, int extra, float dpiScale,
+                    float proofScale) const;
   void moveTo(const RECT& frame, int extra);
   // Lays out what differs from the last content_: labels, page label, words and cells.
   void measure(bool wordsChanged, bool cellsChanged);
@@ -120,6 +122,8 @@ class CandidateWindow {
   bool light_ = false;  // drawn in Colors::Light
   bool material() const { return material_ != 0; }
   float scale_ = 1;
+  float dpiScale_ = 1;
+  float lastProofScale_ = 1;
   // The selection highlight slides from one rect to the other, relative to the rows.
   D2D1_RECT_F pillFrom_{}, pillTo_{};
   // resizing_: the window changes size at the new caret position while

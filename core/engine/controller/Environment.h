@@ -63,7 +63,8 @@ struct Environment {
   std::shared_ptr<Lexicon> lm;
   std::shared_ptr<const Bigram> bigram;
   std::shared_ptr<const CharModel> chars;
-  std::shared_ptr<const SentenceModel> sentences;  // reranks whole sentences (Composer::setSentenceModel)
+  std::shared_ptr<const SentenceModel> sentences;      // reranks whole sentences (Composer::setSentenceModel)
+  std::shared_ptr<const SentenceModel> bidirectional;  // optional PKBM0001/PKBM0002 masked LM rescorer (bidir.bin)
   unsigned models = 0;  // counts UseNewestModels loads; controllers make a new composer when it changes
   std::shared_ptr<McBopomofo::UserOverrideModel> userModel;  // replaced by value to clear it
   // 日's, made beside userModel: forgetting a pick clears it whole, which Zhuyin's must outlive.
@@ -105,6 +106,8 @@ struct Environment {
   Settings* settings = nullptr;
   // Whether text (letters and spaces) is English words; UseNewestModels makes it the bundled english-words.txt's.
   std::function<bool(const std::string&)> isEnglish;
+  // Whether any English word starts with prefix (used to keep an in-progress English word from flashing Zhuyin).
+  std::function<bool(const std::string&)> isEnglishPrefix;
   // Grid columns a candidate takes, 1 to kMaxGridColumns.
   std::function<int(const std::string&)> columnsSpannedBy;
   DictationState dictation;
@@ -344,6 +347,9 @@ class SimplifiedClient final : public Client {
 // their next composition. Then removes the downloaded releases it did not choose, except one still
 // downloading. False, leaving env as it was, when that folder's data.txt cannot be loaded.
 bool UseNewestModels(Environment& env, const std::string& bundled, const std::string& downloaded);
+
+// Idle duration before desktop platforms return clean read-only model pages via ReleaseModelPages.
+inline constexpr int kIdleReleaseSeconds = 60;
 
 // Gives back the pages of env's model files that composers keep between compositions
 // (FileReads::kComposersKeepPages), for the platform to call once typing pauses or memory runs short.

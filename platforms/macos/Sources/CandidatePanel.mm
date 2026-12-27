@@ -93,8 +93,12 @@ BOOL UsesGlass() {
 
 // The whole window is drawn at the shared metrics and scaled, so it keeps its proportions: to the
 // size the settings give, or, as 自動, to the text being typed into (14 pt text, common on web
-// pages, keeps the metrics as designed).
-CGFloat ScaleFor(PKPanelContent *content) {
+// pages, keeps the metrics as designed). With 獨立輸入視窗 on, the separate input window uses its
+// own scale independently of CandidateSize.
+CGFloat ScaleFor(PKPanelContent *content, BOOL isProof = NO) {
+  if (isProof && [PKDefaults() boolForKey:PKInputWindowKey]) {
+    return InputWindowScale(static_cast<int>([PKDefaults() integerForKey:PKInputWindowScaleKey]));
+  }
   NSInteger percent = [PKDefaults() integerForKey:PKCandidateSizeKey];
   if (percent > 0) return percent / 100.0;
   if (content.textSize <= 0) return 1;
@@ -238,6 +242,7 @@ NSColor *PKThemePresetColor(NSInteger choice) {
 
 @interface PKCandidateView : NSView
 @property(nonatomic, strong) PKPanelContent *content;
+@property(nonatomic) BOOL isProof;     // the separate proof / input window
 @property(nonatomic) BOOL proofBelow;  // draw the proof after the candidates
 @property(nonatomic) BOOL glass;  // on Liquid Glass: no fill, system label colors
 @property(nonatomic) BOOL light;  // the light fill and colors (淺色)
@@ -415,14 +420,14 @@ NSColor *PKThemePresetColor(NSInteger choice) {
     width = MAX(width, [self cellsRight:self.cells] + (tail ? self.tailWidth : kRowLeft));
   }
   CGFloat separator = self.content.showsProof && self.content.rows ? 1 : 0;
-  CGFloat scale = ScaleFor(self.content);
+  CGFloat scale = ScaleFor(self.content, self.isProof);
   return NSMakeSize(ceil(width * scale), ceil((self.proofHeight + separator + self.rowHeight) * scale));
 }
 
 // Drawing and hit testing stay in unscaled metrics; the bounds map them onto the scaled frame.
 - (void)setFrameSize:(NSSize)size {
   [super setFrameSize:size];
-  CGFloat scale = ScaleFor(self.content);
+  CGFloat scale = ScaleFor(self.content, self.isProof);
   [self setBoundsSize:NSMakeSize(size.width / scale, size.height / scale)];
 }
 
@@ -746,6 +751,7 @@ NSColor *PKThemePresetColor(NSInteger choice) {
   static dispatch_once_t once;
   dispatch_once(&once, ^{
     proof = [[PKCandidatePanel alloc] init];
+    proof->_view.isProof = YES;
   });
   return proof;
 }
@@ -817,7 +823,7 @@ NSColor *PKThemePresetColor(NSInteger choice) {
 
 - (void)useCurrentAppearanceFor:(PKPanelContent *)content {
   BOOL glass = UsesGlass(), light = !glass && UsesLight();
-  CGFloat scale = ScaleFor(content);
+  CGFloat scale = ScaleFor(content, _view.isProof);
   Colors::Theme theme = CurrentTheme();
   if (light != _view.light || theme != _view.theme) {
     _view.light = light;
@@ -829,6 +835,8 @@ NSColor *PKThemePresetColor(NSInteger choice) {
     _scale = scale;
     [_view removeFromSuperview];
     _panel.contentView = Container(_view, glass, kRadius * scale);
+    if (!NSIsEmptyRect(_view.frame)) [_view setFrameSize:_view.frame.size];
+    _view.needsDisplay = YES;
   }
 }
 
@@ -896,10 +904,11 @@ static NSRect VisibleFrame(NSRect lineRect) {
 // Reserve space for a full page and the optional proof even on a short last page.
 // Only placement uses the reserve. The visible window still fits its contents.
 static CGFloat PlacementHeight(PKPanelContent *content, CGFloat actual) {
-  CGFloat scale = ScaleFor(content);
+  CGFloat scale = ScaleFor(content, NO);
+  CGFloat proofScale = ScaleFor(content, YES);
   CGFloat rows = FullPageHeight(content.vertical, content.columns, scale);
   CGFloat proof = ProofRowHeight(content.spelling != nil);
-  CGFloat reserve = rows + kProofWindowGap + ceil(proof * scale);
+  CGFloat reserve = rows + kProofWindowGap + ceil(proof * proofScale);
   return MAX(actual, reserve);
 }
 
@@ -956,7 +965,7 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
   CGFloat extra = proofSize.height > 0 ? proofSize.height + kProofWindowGap : 0;
   _aboveText = PlaceAbove(lineRect, visible, PlacementHeight(content, size.height + extra));
   CGFloat edge = _aboveText ? NSMaxY(lineRect) + kGapToText : NSMinY(lineRect) - kGapToText;
-  int fullPage = FullPageHeight(content.vertical, content.columns, ScaleFor(content));
+  int fullPage = FullPageHeight(content.vertical, content.columns, ScaleFor(content, _view.isProof));
   BOOL pagedColumn = content.vertical && content.pageLabel != nil;
   CGFloat top = edge - CandidateTopOffset(_aboveText, pagedColumn, fullPage, size.height);
   NSRect frame = NSMakeRect(NSMinX(lineRect) - kAnchorInset, top - size.height, size.width, size.height);
@@ -1182,7 +1191,7 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
   NSTextField *_label;
   PKModeGlyphView *_mode;
   PKVoiceBars *_bars;
-  NSUInteger _generation;
+  NSUInteger _generation, _recoveryGeneration;
   BOOL _glass;
   BOOL _dictating;  // showing dictation, which stays until hideDictation
   NSString *_said;  // dictation's state as VoiceOver last heard it
@@ -1244,6 +1253,37 @@ static NSRect Beside(NSRect badge, NSRect rect) {
   if (_panel.visible) [_panel setFrame:Beside(_panel.frame, rect) display:NO];
 }
 
+// After ABC takes over, the last IMK caret may belong to a different app.
+// Use only window geometry, without asking for Accessibility access.
+static NSRect FrontWindowFrame() {
+  pid_t pid = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+  NSArray *windows = CFBridgingRelease(CGWindowListCopyWindowInfo(
+      kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
+  for (NSDictionary *window in windows) {
+    if ([window[(id)kCGWindowOwnerPID] intValue] != pid || [window[(id)kCGWindowLayer] intValue] != 0) continue;
+    CGRect rect;
+    if (!CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)window[(id)kCGWindowBounds], &rect) ||
+        CGRectIsEmpty(rect)) continue;
+    rect.origin.y = NSMaxY(NSScreen.screens.firstObject.frame) - CGRectGetMaxY(rect);
+    return rect;
+  }
+  return NSZeroRect;
+}
+
+static NSRect RecoveryFrame(NSRect window, CGFloat width, CGFloat height) {
+  NSPoint center = NSMakePoint(NSMidX(window), NSMidY(window));
+  NSRect visible = NSIsEmptyRect(window) ? NSScreen.mainScreen.visibleFrame : VisibleFrame((NSRect){center, NSZeroSize});
+  NSRect area = NSIntersectionRect(window, visible);
+  if (NSIsEmptyRect(area)) area = visible;
+  CGFloat x = round(NSMidX(area) - width / 2);
+  // Stay outside small dialogs. In a large editor, leave the bottom rows clear for typing.
+  CGFloat y = NSMinY(area) - height - 8;
+  if (NSHeight(area) > NSHeight(visible) / 2) y = NSMinY(area) + NSHeight(area) / 4;
+  else if (y < NSMinY(visible)) y = NSMaxY(area) + 8;
+  return NSMakeRect(MAX(NSMinX(visible), MIN(x, NSMaxX(visible) - width)),
+                    MAX(NSMinY(visible), MIN(round(y), NSMaxY(visible) - height)), width, height);
+}
+
 // Styles the badge, lays out the label after the bars (levels, none when empty), and places it under the line.
 - (void)setLabel:(NSString *)label levels:(NSArray<NSNumber *> *)levels below:(NSRect)lineRect {
   constexpr CGFloat kSide = kBadgeSide;
@@ -1300,9 +1340,9 @@ static NSRect Beside(NSRect badge, NSRect rect) {
   [_panel setFrame:frame display:YES];
 }
 
-// Fades the badge in, and out after the hold unless it holds: a newer showing restarts it.
-- (void)fadeInHolding:(BOOL)holds {
-  constexpr CGFloat kHold = kBadgeHoldMs / 1000.0, kFadeIn = kBadgeFadeInMs / 1000.0;
+// A zero hold keeps the badge visible until explicitly dismissed.
+- (void)fadeInFor:(NSTimeInterval)hold {
+  constexpr CGFloat kFadeIn = kBadgeFadeInMs / 1000.0;
   BOOL still = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
   NSUInteger generation = ++_generation;
   _panel.alphaValue = still ? 1 : 0;
@@ -1313,8 +1353,8 @@ static NSRect Beside(NSRect badge, NSRect rect) {
       self->_panel.animator.alphaValue = 1;
     }];
   }
-  if (holds) return;
-  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((kFadeIn + kHold) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+  if (hold == 0) return;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((kFadeIn + hold) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
     if (generation == self->_generation) [self fadeOut];
   });
 }
@@ -1376,7 +1416,24 @@ static NSRect Beside(NSRect badge, NSRect rect) {
   _dictating = NO;
   [self breathe:NO];
   [self setLabel:label levels:@[] below:lineRect];
-  [self fadeInHolding:NO];
+  [self fadeInFor:kBadgeHoldMs / 1000.0];
+}
+
+- (void)showRecoveryHint:(NSString *)label {
+  if (_dictating) return;
+  [self breathe:NO];
+  [self setLabel:label levels:@[] below:NSZeroRect];
+  [_panel setFrame:RecoveryFrame(FrontWindowFrame(), NSWidth(_panel.frame), NSHeight(_panel.frame)) display:YES];
+  [self fadeInFor:4];
+  _recoveryGeneration = _generation;
+}
+
+- (BOOL)showingRecoveryHint {
+  return _recoveryGeneration == _generation && _panel.visible;
+}
+
+- (void)hideRecoveryHint {
+  if (self.showingRecoveryHint) [self hide];
 }
 
 - (void)showDictationLevels:(NSArray<NSNumber *> *)levels label:(NSString *)label below:(NSRect)lineRect {
@@ -1391,7 +1448,7 @@ static NSRect Beside(NSRect badge, NSRect rect) {
   }
   if (_dictating && _panel.visible) return;
   _dictating = YES;
-  [self fadeInHolding:YES];
+  [self fadeInFor:0];
 }
 
 - (void)hideDictation {

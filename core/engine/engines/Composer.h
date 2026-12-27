@@ -107,6 +107,9 @@ class Composer final : public IComposer {
   void setSentenceModel(std::shared_ptr<const SentenceModel> sentences) override {
     impl_->setSentenceModel(std::move(sentences));
   }
+  void setBidirectionalModel(std::shared_ptr<const SentenceModel> bidirectional) override {
+    impl_->setBidirectionalModel(std::move(bidirectional));
+  }
   void setDeferredRerank(bool deferred) override { impl_->setDeferredRerank(deferred); }
   void setRerankOpen(bool rerankOpen) override { impl_->setRerankOpen(rerankOpen); }
   void setOpenWord(bool openWord) override { impl_->setOpenWord(openWord); }

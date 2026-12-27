@@ -222,7 +222,8 @@ std::unique_ptr<IComposer> Controller::makeMandarin() const {
                                                    spec_.omitTones, spec_.fuzzy, KeyboardLayout(spec_.keyboardLayout));
     if (!spec_.boBan && spec_.mixedInput) {
       zhuyin->setMixedConfig(ZhuyinMixedConfig{env_.mixedWords, env_.isEnglish,
-                                               spec_.zhuyinToEnglish, spec_.englishPhraseFirst});
+                                               spec_.zhuyinToEnglish, spec_.englishPhraseFirst,
+                                               env_.isEnglishPrefix});
     }
     composer = std::move(zhuyin);
   }
@@ -231,6 +232,7 @@ std::unique_ptr<IComposer> Controller::makeMandarin() const {
   composer->setRerankOpen(deferRerank_ && env_.refines->background());
   if (learns && userChoices) composer->setUserChoices(userChoices);
   if (env_.sentences) composer->setSentenceModel(env_.sentences);
+  if (env_.bidirectional) composer->setBidirectionalModel(env_.bidirectional);
   return composer;
 }
 
@@ -646,7 +648,7 @@ bool Controller::settleRefine() {
     const uint64_t generation = std::exchange(refineGeneration_, 0);
     const auto now = std::chrono::steady_clock::now();
     const auto limit = keyDeadline_ ? std::max(*keyDeadline_, now) - now : std::chrono::steady_clock::duration(kRefineJoinLimit);
-    if (RefineCoordinator::Apply apply = env_.refines->join(generation, limit)) return apply();
+    if (RefineCoordinator::Apply apply = env_.refines->join(generation, limit, !requireSettledRefine_)) return apply();
     if (requireSettledRefine_) {
       // Keep the valid result past kRefineJoinLimit instead of decoding the same sentence twice,
       // while staying well within a front end's IPC reply deadline.

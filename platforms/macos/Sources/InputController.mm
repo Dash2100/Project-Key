@@ -35,6 +35,7 @@
 #include "controller/Controller.h"
 #include "controller/InPlaceReview.h"
 #include "DiagLog.h"
+#include "SecureInputRecovery.h"
 #include "common/CaretTracker.h"
 #include "common/InputMenu.h"
 #include "common/InterfaceMessages.h"
@@ -825,7 +826,7 @@ static void PublishMicrophones() {
 
 // Composers keep the model pages they read between compositions (FileReads::kComposersKeepPages); they go
 // back a while after the last key, and when the system runs short of memory.
-constexpr int64_t kReleasePagesAfterIdle = 60 * NSEC_PER_SEC;
+constexpr int64_t kReleasePagesAfterIdle = ProjectKey::kIdleReleaseSeconds * NSEC_PER_SEC;
 static dispatch_source_t gIdlePages, gMemoryPressure;
 
 static void ReleasePagesWhenIdle() {
@@ -1875,13 +1876,17 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
   return nil;
 }
 
+static int InterfaceLanguage() {
+  NSInteger choice = [PKDefaults() integerForKey:@"InterfaceLanguage"];
+  NSString *locale = NSLocale.preferredLanguages.firstObject;
+  return choice ? (int)choice - 1 : [locale hasPrefix:@"ja"] ? 3 : ![locale hasPrefix:@"zh"] ? 2 : [locale containsString:@"Hans"] ? 1 : 0;
+}
+
 - (NSMenu *)menu {
   NSMenu *menu = [[NSMenu alloc] init];
   const ProjectKey::Settings &settings = *SharedEnvironment().settings;
   std::string release = gNewerRelease && settings.flag(ProjectKey::Setting::kCheckForUpdates) ? gNewerRelease.UTF8String : "";
-  NSInteger choice = [PKDefaults() integerForKey:@"InterfaceLanguage"];
-  NSString *locale = NSLocale.preferredLanguages.firstObject;
-  int language = choice ? (int)choice - 1 : [locale hasPrefix:@"ja"] ? 3 : ![locale hasPrefix:@"zh"] ? 2 : [locale containsString:@"Hans"] ? 1 : 0;
+  int language = InterfaceLanguage();
   NSMenuItem *status = [menu addItemWithTitle:MenuModeStatusTitle(SharedEnvironment(), language) action:nil keyEquivalent:@""];
   status.enabled = NO;
   [menu addItem:NSMenuItem.separatorItem];
@@ -2378,9 +2383,49 @@ void InsertOcrTextIfFocused(NSString *text, PKInputController *origin, uint64_t 
   PKInputController *target = gFocused;
   if (target && origin && target == origin) [target insertOcrText:text];
 }
+
+using Recovery = ProjectKey::SecureInputRecovery;
+
+Recovery::Source CurrentInputSource() {
+  TISInputSourceRef source = TISCopyCurrentKeyboardInputSource();
+  if (!source) return Recovery::Source::Other;
+  NSString *bundle = (__bridge NSString *)TISGetInputSourceProperty(source, kTISPropertyBundleID);
+  NSString *identifier = (__bridge NSString *)TISGetInputSourceProperty(source, kTISPropertyInputSourceID);
+  CFRelease(source);
+  if ([bundle isEqualToString:PKInputMethodBundleID]) return Recovery::Source::ProjectKey;
+  return [identifier isEqualToString:@"com.apple.keylayout.ABC"] ? Recovery::Source::ABC : Recovery::Source::Other;
+}
+
+void CheckSecureInputRecovery() {
+  static Recovery recovery;
+  static NSTimer *timer;
+  auto source = CurrentInputSource();
+  bool secure = IsSecureEventInputEnabled();
+  if (recovery.shouldShow(source, secure, NSProcessInfo.processInfo.systemUptime)) {
+    [PKModeIndicator.shared showRecoveryHint:@(Interface::Translate("macOS 因安全輸入切到英文，請切到其他 App 再切回來。", InterfaceLanguage()))];
+  } else if (timer && (secure || source != Recovery::Source::ABC)) {
+    [PKModeIndicator.shared hideRecoveryHint];
+  }
+  // A release need not change the input source or deliver any more IMK events.
+  if (timer && !recovery.watching() && !PKModeIndicator.shared.showingRecoveryHint) {
+    [timer invalidate];
+    timer = nil;
+  } else if (!timer && recovery.watching()) {
+    timer = [NSTimer scheduledTimerWithTimeInterval:0.25 repeats:YES block:^(NSTimer *) { CheckSecureInputRecovery(); }];
+  }
+}
+
+void StartSecureInputRecovery() {
+  CheckSecureInputRecovery();
+  [NSDistributedNotificationCenter.defaultCenter addObserverForName:(__bridge NSString *)kTISNotifySelectedKeyboardInputSourceChanged
+      object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *) {
+        CheckSecureInputRecovery();
+      }];
+}
 }  // namespace
 
 void PKStartInputServices(void) {
+  StartSecureInputRecovery();
   if (NSBundle.mainBundle.bundleIdentifier) {
     CheckForUpdate();
     [NSTimer scheduledTimerWithTimeInterval:86400 repeats:YES block:^(NSTimer *) { CheckForUpdate(); }];

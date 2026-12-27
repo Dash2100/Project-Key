@@ -100,6 +100,9 @@ bool UseNewestModels(Environment& env, const std::string& bundled, const std::st
     auto english = std::make_shared<EnglishWords>();
     if (english->load(Utf8(Path(bundled) / "english-words.txt"))) {
       env.isEnglish = [english](const std::string& text) { return english->contains(text); };
+      if (!env.isEnglishPrefix) {
+        env.isEnglishPrefix = [english](const std::string& prefix) { return english->hasPrefix(prefix); };
+      }
     }
   }
   env.japanesePath = Utf8(Path(bundled) / "japanese.txt");  // likewise, and read when 日 is first switched to
@@ -108,11 +111,16 @@ bool UseNewestModels(Environment& env, const std::string& bundled, const std::st
   env.lm = lm;
   env.bigram = bigram->load(Utf8(dir / "bigram.bin")) ? bigram : nullptr;
   env.chars = chars->load(Utf8(dir / "chars.bin")) ? chars : nullptr;
-  // Optional, and not in model releases yet: the bundled one serves when the newest release lacks it.
-  auto sentences = std::make_shared<SentenceModel>();
-  env.sentences = sentences->load(Utf8(dir / "sentence.bin")) || sentences->load(Utf8(Path(bundled) / "sentence.bin"))
-                      ? sentences
-                      : nullptr;
+  // Optional: the bundled one serves when the newest release lacks it, or has one of the other direction.
+  auto loadSentences = [&](const char* file, bool bidirectional) -> std::shared_ptr<SentenceModel> {
+    for (const std::filesystem::path& from : {dir, Path(bundled)}) {
+      auto model = std::make_shared<SentenceModel>();
+      if (model->load(Utf8(from / file)) && model->isBidirectional() == bidirectional) return model;
+    }
+    return nullptr;
+  };
+  env.sentences = loadSentences("sentence.bin", false);
+  env.bidirectional = loadSentences("bidir.bin", true);
   FileReads::DropCache();  // what the loads read; typing reads its own
   ++env.models;
   env.userPhrasesStamp.reset();  // the new lexicon has none yet
@@ -135,6 +143,7 @@ void ReleaseModelPages(const Environment& env) {
   if (env.bigram) env.bigram->releasePages();
   if (env.chars) env.chars->releasePages();
   if (env.sentences) env.sentences->releasePages();
+  if (env.bidirectional) env.bidirectional->releasePages();
   if (env.japanese) env.japanese->releasePages();
   if (env.japaneseBigram) env.japaneseBigram->releasePages();
   if (env.japaneseSentences) env.japaneseSentences->releasePages();

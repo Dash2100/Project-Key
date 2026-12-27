@@ -29,6 +29,7 @@ struct ZhuyinMixedConfig {
   std::function<bool(const std::string&)> isEnglish;
   bool englishEnabled = false;
   bool englishPhraseFirst = false;
+  std::function<bool(const std::string&)> isEnglishPrefix = {};
 };
 
 class ZhuyinComposer final : public GridComposer {
@@ -85,6 +86,7 @@ class ZhuyinComposer final : public GridComposer {
   void setTextBefore(const std::string& text) override;
   void clear() override;
   void setSentenceModel(std::shared_ptr<const SentenceModel> sentences) override;
+  void setBidirectionalModel(std::shared_ptr<const SentenceModel> bidirectional) override;
   void setRerankOpen(bool rerankOpen) override { rerankOpen_ = rerankOpen; }
   void setOpenWord(bool openWord) override { openWord_ = openWord; }
   bool refinePending() const override { return decoder_.refinePending() && !refined_; }
@@ -194,6 +196,8 @@ class ZhuyinComposer final : public GridComposer {
 
   bool insertSpaceSlot();
   bool cachedIsEnglish(const std::string& text) const;
+  bool cachedIsEnglishPrefix(const std::string& prefix) const;
+  bool hasEnglishPrefix(const std::string& prefix) const;
   std::optional<std::string> englishOf(const std::string& typed, char cap) const;
   bool isZhuyinOnly(const std::string& keys) const;
   bool spellsSyllables(const std::string& keys, size_t through) const;
@@ -236,6 +240,7 @@ class ZhuyinComposer final : public GridComposer {
   void addMixedCaseEdge(KeyRun& run, size_t i, size_t j, const std::string& slice, char cap) const;
   void addPunctuatedEdge(KeyRun& run, size_t i, size_t j, const std::string& typed, char cap) const;
   void addWordEdge(KeyRun& run, size_t i, size_t j, const std::string& typed, char cap) const;
+  void addEnglishPrefixEdge(KeyRun& run, size_t i, char cap) const;
   std::vector<Edge> bestPath(const KeyRun& run) const;
   void insertPath(const KeyRun& run, const std::vector<Edge>& bestEdges);
   void offerRunnerUps(const KeyRun& run, const std::vector<Edge>& bestEdges, bool hasMixedEdge);
@@ -249,6 +254,7 @@ class ZhuyinComposer final : public GridComposer {
 
   std::shared_ptr<const CharModel> chars_;
   std::shared_ptr<const SentenceModel> sentences_;
+  std::shared_ptr<const SentenceModel> bidirectional_;
   // The sentence model's reranks (refine, refineJob), apart from the key walks' decoder_: a rerank can then run on
   // another thread while keys are typed. Shared with a job, which can outlive the composer.
   std::shared_ptr<LatticeDecoder> refiner_;
@@ -281,6 +287,7 @@ class ZhuyinComposer final : public GridComposer {
   std::vector<RunnerUpOffer> runnerUps_;
   std::unordered_map<char, std::string> mixedPunctReadings_;  // remembers half/full reading for unlocked @/_/+
   mutable std::unordered_map<std::string, bool> englishCache_;
+  mutable std::unordered_map<std::string, bool> englishPrefixCache_;
 
   struct Choice {
     size_t start = 0, length = 0;

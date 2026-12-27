@@ -253,6 +253,10 @@ $dllObjects = @(Compile 'textservice' $dllSources)
 Invoke-Native link.exe @LinkFlags /DLL "/DEF:$PSScriptRoot\Sources\TextService\ProjectKey.def" "/OUT:$Out\ProjectKey.dll" `
   @dllObjects @commonObjects "$Obj\ProjectKey.res" @SystemLibs imm32.lib
 
+# Types into a window of its own, so it is only built here: CI runs it, and developers by hand (Tests\Imm32Test.cpp).
+$imm32Objects = @(Compile 'imm32test' @("$PSScriptRoot\Tests\Imm32Test.cpp"))
+Invoke-Native link.exe @LinkFlags "/OUT:$Obj\imm32test\ProjectKeyServer.exe" @imm32Objects @dllObjects @commonObjects @SystemLibs imm32.lib
+
 # The engine inside the app for the secure desktop, loaded by the text service only there.
 $secureObjects = @(Compile 'secure' @("$PSScriptRoot\Sources\Secure\SecureEngine.cpp"))
 Invoke-Native link.exe @LinkFlags /DLL "/DEF:$PSScriptRoot\Sources\Secure\ProjectKeySecure.def" "/OUT:$Out\ProjectKeySecure.dll" "/IMPLIB:$Obj\ProjectKeySecure.lib" `
@@ -319,6 +323,7 @@ Copy-Item "$PSScriptRoot\..\..\LICENSE" "$Out\LICENSE.txt"
 if (Test-Path "$Trained\bigram.bin") { Copy-Item "$Trained\bigram.bin" $Out } else { Write-Host "no $Trained\bigram.bin`: building without context ranking" }
 if (Test-Path "$Trained\chars.bin") { Copy-Item "$Trained\chars.bin" $Out }
 if (Test-Path "$Trained\sentence.bin") { Copy-Item "$Trained\sentence.bin" $Out }  # optional: tools/lm-trainer
+if (Test-Path "$Trained\bidir.bin") { Copy-Item "$Trained\bidir.bin" $Out }  # optional: PKBM0001 bidirectional MLM
 if (Test-Path "$Trained\models-version.txt") { Copy-Item "$Trained\models-version.txt" $Out }
 # 日's lexicon and the notices of what it is made from (tools/bigram-trainer/japanese.py); without it the mode is not offered.
 if (Test-Path "$Trained\japanese.txt") { Copy-Item "$PSScriptRoot\..\..\core\data\japanese-context.bin", "$PSScriptRoot\..\..\core\data\japanese-sentence.bin", "$PSScriptRoot\..\..\core\data\JAPANESE-SENTENCE-NOTICE.txt", "$PSScriptRoot\..\..\core\data\jmnedict.tsv", "$PSScriptRoot\..\..\core\data\JMNEDICT-NOTICE.txt", "$PSScriptRoot\..\..\core\data\japanese-postal.txt", "$Trained\japanese.txt", "$Trained\japanese-bigram.bin", "$Trained\japanese-readings.tsv", "$Trained\JAPANESE-NOTICE.txt" $Out }
