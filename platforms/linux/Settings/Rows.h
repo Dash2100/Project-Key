@@ -1614,6 +1614,8 @@ inline const std::vector<Group>& Groups() {
            {Row::kChoice, "ProofPreview", "輸入時", "候選視窗上方列出整句，標出可疑字", proofModes},
            {Row::kChoice, "ChoosingProof", "選字時", nullptr, proofModes},
            {Row::kToggle, "InputWindow", "獨立輸入視窗", "整句只顯示在候選視窗，App 內先放一個空白"},
+           {Row::kChoice, "InputWindowScale", "獨立輸入視窗縮放比例", "調整獨立輸入視窗的顯示大小，不影響候選字視窗",
+            {"80", "100", "120", "150", "175", "200"}, {"80%", "100%", "120%", "150%", "175%", "200%"}, "InputWindow"},
        }},
       {kLearning, "accessories-dictionary-symbolic",
        {

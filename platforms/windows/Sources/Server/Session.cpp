@@ -156,8 +156,12 @@ void Session::place(Protocol::Place& place) {
     Panels::Hide(connection_);
     return;
   }
+  const float proofScale = settings_.flag(Setting::kInputWindow)
+                               ? Metrics::InputWindowScale(settings_.get(Setting::kInputWindowScale))
+                               : 1.f;
   Panels::Place(connection_, std::exchange(unplaced_, {}), place, settings_.get(Setting::kAppearance),
-                settings_.get(Setting::kThemeColor), static_cast<uint32_t>(settings_.get(Setting::kCustomThemeColor)));
+                settings_.get(Setting::kThemeColor), static_cast<uint32_t>(settings_.get(Setting::kCustomThemeColor)),
+                proofScale);
 }
 
 void Session::refine(bool polls) {

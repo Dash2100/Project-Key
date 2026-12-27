@@ -45,6 +45,7 @@ enum class Setting {
   kModePerApp,          // each app keeps its language, script and width (Controller::showMode); off, one mode for all
   kShowModeOnFocus,     // display the current input mode when a field takes focus
   kInputWindow,         // 獨立輸入視窗: the sentence shows only in the panel's proof row, and the app a placeholder (Controller::refresh)
+  kInputWindowScale,    // 獨立輸入視窗縮放比例: scale percent (80 to 200) for the separate input window alone
   kBadgeColor,          // 切換提示色, Metrics::Colors::BadgeColor; 9, the default, follows kThemeColor
   kCustomBadgeColor,    // the user's own 切換提示色, 0xRRGGBB
   kVertical,            // 候選字排列 直式: a page of kGridColumns' count, one per line; ↑↓ move, ←→ turn pages, never unfolds

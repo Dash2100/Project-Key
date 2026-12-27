@@ -93,6 +93,7 @@ NSString *const PKShuangpinKeysKey = @"ShuangpinKeys";
 NSString *const PKBoBanKey = @"BoBan";
 NSString *const PKVerticalKey = @"Vertical";
 NSString *const PKInputWindowKey = @"InputWindow";
+NSString *const PKInputWindowScaleKey = @"InputWindowScale";
 NSString *const PKKeyboardLayoutKey = @"KeyboardLayout";
 NSString *const PKInputMethodBundleID = @"org.projectkey.inputmethod.ProjectKey";
 NSString *const PKSettingsAppBundleID = @"org.projectkey.Settings";

@@ -19,7 +19,7 @@ void NotifyStorageFailure(const char* category, const char* reason);
 // document laid out again.
 void ToggleKeyboard(bool romanized);
 void Place(uint64_t connection, std::vector<Protocol::Operation> operations, const Protocol::Place& place, int appearance,
-           int themeColor, uint32_t customThemeColor);
+           int themeColor, uint32_t customThemeColor, float proofScale = 1.f);
 // Hides the windows if `connection` shows them: its app lost the focus or went away.
 void Hide(uint64_t connection);
 

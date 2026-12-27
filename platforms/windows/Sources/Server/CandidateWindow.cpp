@@ -531,18 +531,19 @@ D2D1_RECT_F CandidateWindow::shownSelectionRect() const {
 }
 
 CandidateWindow::Placement CandidateWindow::placeAt(const PanelContent& content, const RECT& anchor, D2D1_SIZE_F size,
-                                                    int extra) const {
+                                                    int extra, float dpiScale, float proofScale) const {
   int width = static_cast<int>(std::ceil(size.width * scale_)), height = static_cast<int>(std::ceil(size.height * scale_));
   RECT work = WorkArea(anchor);
-  int gap = static_cast<int>(std::lround(kGapToText * scale_));
+  int gap = static_cast<int>(std::lround(kGapToText * dpiScale));
   RECT frame;
-  frame.left = anchor.left - static_cast<int>(std::lround(kAnchorInset * scale_));
-  int needed = PlacementHeight(content.vertical, content.columns, scale_, ProofRowHeight(!content.spelling.empty()), height + extra);
+  frame.left = anchor.left - static_cast<int>(std::lround(kAnchorInset * dpiScale));
+  int needed = PlacementHeight(content.vertical, content.columns, dpiScale,
+                               ProofRowHeight(!content.spelling.empty()) * proofScale, height + extra);
   bool proofBelow = PlaceAbove(anchor.top - gap - work.top, work.bottom - anchor.bottom - gap, needed);
   bool column = content.vertical && !content.rows.empty();
   bool pagedColumn = column && !content.pageLabel.empty();
   LONG edge = proofBelow ? anchor.top - gap : anchor.bottom + gap;
-  frame.top = edge + CandidateTopOffset(proofBelow, pagedColumn, FullPageHeight(column, content.columns, scale_), height);
+  frame.top = edge + CandidateTopOffset(proofBelow, pagedColumn, FullPageHeight(column, content.columns, dpiScale), height);
   frame.left = std::max(work.left, std::min(frame.left, work.right - width));
   frame.right = frame.left + width;
   frame.bottom = frame.top + height;
@@ -619,27 +620,29 @@ void CandidateWindow::measure(bool wordsChanged, bool cellsChanged) {
   }
 }
 
-void CandidateWindow::show(const PanelContent& content, const RECT& anchor, HWND owner, int appearance, int extra) {
+void CandidateWindow::show(const PanelContent& content, const RECT& anchor, HWND owner, int appearance, int extra,
+                           float userScale, float proofScale) {
   if (!ensureWindow()) return;
   bool appearanceChanged = useAppearance(appearance);
   uint32_t currentAccent = gTheme.load().accent;
   bool themeChanged = currentAccent != lastAccent_;
   UINT dpi = DpiOf(owner);
-  float nextScale = dpi / 96.f;
-  bool scaleChanged = nextScale != scale_;
+  float dpiScale = dpi / 96.f;
+  float nextScale = dpiScale * userScale;
+  bool scaleChanged = nextScale != scale_ || dpiScale != dpiScale_ || proofScale != lastProofScale_;
   bool wasVisible = visible();
   bool sameContent = wasVisible && content_ && SamePanelContent(*content_, content);
   bool animating = sliding_ || resizing_ || fading_;
 
   if (sameContent && !appearanceChanged && !themeChanged && !scaleChanged && !animating) {
-    Placement place = placeAt(content, anchor, cachedFitSize_, extra);
+    Placement place = placeAt(content, anchor, cachedFitSize_, extra, dpiScale_, lastProofScale_);
     if (place.proofBelow == proofBelow_) {
       moveTo(place.frame, extra);
       return;
     }
   }
 
-  bool animate = wasVisible && content_ && !ReducesMotion();
+  bool animate = wasVisible && content_ && !scaleChanged && !ReducesMotion();
   D2D1_RECT_F from = shownSelectionRect();
   bool wordsChanged = !content_ || wordLines_.size() != content.rows.size() || content_->rows != content.rows;
   bool cellsChanged = wordsChanged || content_->vertical != content.vertical || content_->pageLabel != content.pageLabel ||
@@ -655,7 +658,9 @@ void CandidateWindow::show(const PanelContent& content, const RECT& anchor, HWND
   lastExtra_ = extra;
   lastAccent_ = currentAccent;
   scale_ = nextScale;
-  Placement place = placeAt(content, anchor, size, extra);
+  dpiScale_ = dpiScale;
+  lastProofScale_ = proofScale;
+  Placement place = placeAt(content, anchor, size, extra, dpiScale_, proofScale);
   const RECT& frame = place.frame;
   int width = frame.right - frame.left, height = frame.bottom - frame.top;
   proofBelow_ = place.proofBelow;
@@ -779,23 +784,24 @@ void CandidateWindow::showBeside(const PanelContent& content, const CandidateWin
 }
 
 void CandidateWindow::showProof(const PanelContent& proof, CandidateWindow& column, const PanelContent& rows, const RECT& anchor,
-                                HWND owner, int appearance) {
+                                HWND owner, int appearance, float proofScale) {
   if (!ensureWindow()) return;
   bool appearanceChanged = useAppearance(appearance);
   uint32_t currentAccent = gTheme.load().accent;
   bool themeChanged = currentAccent != lastAccent_;
-  float nextScale = DpiOf(owner) / 96.f;
-  bool scaleChanged = nextScale != scale_;
+  float dpiScale = DpiOf(owner) / 96.f;
+  float nextScale = dpiScale * proofScale;
+  bool scaleChanged = nextScale != scale_ || dpiScale != dpiScale_;
   bool wasVisible = visible();
   bool sameContent = wasVisible && content_ && SamePanelContent(*content_, proof);
   if (sameContent && !appearanceChanged && !themeChanged && !scaleChanged && !fading_) {
     int width = static_cast<int>(std::ceil(cachedFitSize_.width * scale_));
     int height = static_cast<int>(std::ceil(cachedFitSize_.height * scale_));
-    int gap = static_cast<int>(std::lround(kProofWindowGap * scale_));
-    column.show(rows, anchor, owner, appearance, height + gap);
+    int gap = static_cast<int>(std::lround(kProofWindowGap * dpiScale));
+    column.show(rows, anchor, owner, appearance, height + gap, 1.f, proofScale);
     RECT work = WorkArea(anchor);
     RECT frame;
-    frame.left = std::max(work.left, std::min(anchor.left - static_cast<int>(std::lround(kAnchorInset * scale_)), work.right - width));
+    frame.left = std::max(work.left, std::min(anchor.left - static_cast<int>(std::lround(kAnchorInset * dpiScale)), work.right - width));
     frame.top = PanelY(column.proofBelow_, column.placed_.top, column.placed_.bottom, gap, height);
     frame.right = frame.left + width;
     frame.bottom = frame.top + height;
@@ -815,12 +821,14 @@ void CandidateWindow::showProof(const PanelContent& proof, CandidateWindow& colu
   cachedFitSize_ = size;
   lastAccent_ = currentAccent;
   scale_ = nextScale;
+  dpiScale_ = dpiScale;
+  lastProofScale_ = proofScale;
   int width = static_cast<int>(std::ceil(size.width * scale_)), height = static_cast<int>(std::ceil(size.height * scale_));
-  column.show(rows, anchor, owner, appearance, height + static_cast<int>(std::lround(kProofWindowGap * scale_)));
+  int gap = static_cast<int>(std::lround(kProofWindowGap * dpiScale));
+  column.show(rows, anchor, owner, appearance, height + gap, 1.f, proofScale);
   proofBelow_ = column.proofBelow_;  // on the column's side of the text
   RECT work = WorkArea(anchor);
-  int gap = static_cast<int>(std::lround(kProofWindowGap * scale_));
-  placed_.left = std::max(work.left, std::min(anchor.left - static_cast<int>(std::lround(kAnchorInset * scale_)), work.right - width));
+  placed_.left = std::max(work.left, std::min(anchor.left - static_cast<int>(std::lround(kAnchorInset * dpiScale)), work.right - width));
   placed_.top = PanelY(proofBelow_, column.placed_.top, column.placed_.bottom, gap, height);
   placed_.right = placed_.left + width;
   placed_.bottom = placed_.top + height;

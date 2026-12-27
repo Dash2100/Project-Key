@@ -318,8 +318,9 @@ int main() {
   config["KeyboardLayout"] = "微軟雙拼";
   assert(!enabled("NextDoubtful") && !enabled("ProofPreview") && !enabled("ChoosingProof"));
   assert(!enabled("BoBan") && enabled("ReturnAction") && enabled("AddWordCursor"));
+  assert(!enabled("InputWindowScale"));
   config["InputWindow"] = "True";
-  assert(!enabled("ProofPreview") && !enabled("ChoosingProof"));
+  assert(!enabled("ProofPreview") && !enabled("ChoosingProof") && enabled("InputWindowScale"));
   config["Vertical"] = "直式";
   assert(!enabled("RowWidth"));
   assert(!enabled("KeypadPicks"));
