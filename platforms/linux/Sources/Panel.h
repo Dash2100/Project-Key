@@ -222,6 +222,7 @@ class Panel {
   Metrics::PanelHit hover_;  // the candidate under the pointer
   bool hoverDrag_ = false;
   bool draggingSymbol_ = false;
+  bool swallowNextClick_ = false;
   int dragOffsetX_ = 0, dragOffsetY_ = 0;
   std::optional<std::pair<int, int>> symbolDraggedPos_;
   std::vector<std::vector<Metrics::CellBox>> cells_;  // where content_'s candidates sit, for drawing and hitPanel

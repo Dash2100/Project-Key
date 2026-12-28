@@ -943,6 +943,7 @@ NSColor *PKThemePresetColor(NSInteger choice) {
   CGFloat _wheelRest;  // what the wheel or swipe moved short of a row
   NSUInteger _autoHideGeneration;
   BOOL _draggingSymbol;
+  BOOL _swallowNextRelease;
   NSPoint _dragOffset;
   BOOL _hasSymbolDraggedOrigin;
   NSPoint _symbolDraggedOrigin;
@@ -1000,10 +1001,13 @@ NSColor *PKThemePresetColor(NSInteger choice) {
     }
     NSPoint screenPoint = NSEvent.mouseLocation;
     _draggingSymbol = YES;
+    _swallowNextRelease = YES;
     _view.draggingSymbol = YES;
     _dragOffset = NSMakePoint(screenPoint.x - _panel.frame.origin.x, screenPoint.y - _panel.frame.origin.y);
     [NSCursor.closedHandCursor set];
     _view.needsDisplay = YES;
+  } else {
+    _swallowNextRelease = NO;
   }
 }
 
@@ -1028,8 +1032,9 @@ NSColor *PKThemePresetColor(NSInteger choice) {
 }
 
 - (void)releasedAt:(NSPoint)location {
-  if (_draggingSymbol) {
+  if (_draggingSymbol || _swallowNextRelease) {
     _draggingSymbol = NO;
+    _swallowNextRelease = NO;
     _view.draggingSymbol = NO;
     [([_view isDragHandleAt:location] ? NSCursor.openHandCursor : NSCursor.arrowCursor) set];
     _view.needsDisplay = YES;
@@ -1345,6 +1350,7 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
 - (void)hideWithDuration:(NSTimeInterval)duration {
   ++_autoHideGeneration;
   _draggingSymbol = NO;
+  _swallowNextRelease = NO;
   _view.draggingSymbol = NO;
   _hasSymbolDraggedOrigin = NO;
   if (!self.isVisible) return;

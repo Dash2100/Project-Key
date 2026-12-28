@@ -775,7 +775,10 @@ bool Panel::isDragHandleAt(int x, int y) const {
 }
 
 void Panel::pressPanel(int x, int y, int rootX, int rootY) {
-  if (!isDragHandleAt(x, y) || !panel_) return;
+  if (!isDragHandleAt(x, y) || !panel_) {
+    swallowNextClick_ = false;
+    return;
+  }
   if (resizing_) {
     resizing_ = false;
     oldContent_.reset();
@@ -786,6 +789,7 @@ void Panel::pressPanel(int x, int y, int rootX, int rootY) {
     placeRows();
   }
   draggingSymbol_ = true;
+  swallowNextClick_ = true;
   hoverDrag_ = true;
   dragOffsetX_ = rootX - panel_->frame.x;
   dragOffsetY_ = rootY - panel_->frame.y;
@@ -814,8 +818,9 @@ void Panel::dragPanel(int rootX, int rootY) {
 }
 
 void Panel::clickPanel(int x, int y) {
-  if (draggingSymbol_) {
+  if (draggingSymbol_ || swallowNextClick_) {
     draggingSymbol_ = false;
+    swallowNextClick_ = false;
     hoverDrag_ = isDragHandleAt(x, y);
     paintPanel();
     return;
@@ -909,6 +914,7 @@ void Panel::finishHide() {
   content_.reset();
   symbolLayout_.reset();
   draggingSymbol_ = false;
+  swallowNextClick_ = false;
   hoverDrag_ = false;
   symbolDraggedPos_.reset();
   words_.clear();
