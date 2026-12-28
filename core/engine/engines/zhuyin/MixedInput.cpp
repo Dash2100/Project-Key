@@ -801,13 +801,12 @@ void ZhuyinComposer::addNumberSpanEdges(KeyRun& run, size_t start, size_t i, boo
     // A point no reading takes (IBM's is a tone, 倚天 has no ㄔ˙) waits for the digit after it;
     // consecutive dots (0.., 0..0, 2026...) stay literal immediately.
     bool lastPoint = point && j == N;
-    bool multiDotFollows = j + 1 < N && rawKeys[j] == '.' && rawKeys[j + 1] == '.';
+    bool breakBeforeDots = j - i == kMaxNumberSpan && j + 1 < N && rawKeys[j] == '.' && rawKeys[j + 1] == '.';
     bool atLimit = j - i >= kMaxNumberSpan &&
-                   (j == N || !IsNumberKey(rawKeys[j]) || std::isdigit(static_cast<unsigned char>(rawKeys[j])) ||
-                    multiDotFollows || j - i == kMaxNumberSpan + 8);
+                   (j == N || !IsNumberKey(rawKeys[j]) || std::isdigit(static_cast<unsigned char>(rawKeys[j])));
     bool lone = trailing ? (digits == 1 && !point && isToneKey(rawKeys[i]))
                          : (contChunk || isKept[j - 1] || (isDigit[j - 1] && !reading_.isValidKey(rawKeys[j - 1])));  // startsNumber's
-    bool allowPointEnd = lastPoint || atLimit || (point && ((!trailing && isKept[j - 1]) || hasDoubleDot));
+    bool allowPointEnd = lastPoint || atLimit || breakBeforeDots || (point && ((!trailing && isKept[j - 1]) || hasDoubleDot));
     if (leadingMultiDot) {
       if (!allowPointEnd && point) continue;
       // Preserve 2-dot self-correction before a tone key (..3 -> 偶, ..4 -> 漚).
@@ -825,7 +824,7 @@ void ZhuyinComposer::addNumberSpanEdges(KeyRun& run, size_t start, size_t i, boo
                  std::none_of(rawKeys.begin() + static_cast<std::ptrdiff_t>(i), rawKeys.begin() + static_cast<std::ptrdiff_t>(j),
                               [&](char key) { return reading_.isValidKey(key); });
     bool keptBoundary = !trailing && next != nullptr && isKept[j - 1] && !isKept[j] && rawKeys[j - 1] == '.';
-    if (j < N && IsNumberKey(rawKeys[j]) && !openPoint && !event && !keptBoundary && !atLimit &&
+    if (j < N && IsNumberKey(rawKeys[j]) && !openPoint && !event && !keptBoundary && !atLimit && !breakBeforeDots &&
         (!next || rawKeys.find_first_not_of("0123456789.", j) >= next->to)) continue;
     // The last key may only have begun a syllable (102, then l3: 半島).
     bool zhuyin = !hasDoubleDot && (abbreviated_ || omitTones_) && (trailing || !isKept[i]) &&

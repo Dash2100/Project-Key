@@ -2610,6 +2610,9 @@ int main(int argc, char** argv) {
     assert(runKeys(digits65) == digits65);
     assert(runKeys(std::string(64, '8') + std::string(8, '.')) == std::string(64, '8') + std::string(8, '.'));
     assert(runKeys(std::string(64, '8') + std::string(9, '.')) == std::string(64, '8') + std::string(9, '.'));
+    assert(runKeys(std::string(63, '8') + "..3") == std::string(63, '8') + "..3");
+    assert(runKeys(std::string(64, '8') + "..3") == std::string(64, '8') + "..3");
+    assert(runKeys("..3") == "偶");
     assert(runKeys("hello" + std::string(64, '8')) == "hello" + std::string(64, '8'));
     assert(runKeys("hello" + std::string(65, '8')) == "hello" + std::string(65, '8'));
     assert(runKeys("hello" + std::string(66, '8')) == "hello" + std::string(66, '8'));
