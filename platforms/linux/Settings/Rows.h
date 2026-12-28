@@ -220,14 +220,6 @@ struct NewerModels {
 };
 
 // The release metadata is fetched, so what it names must stay inside the download folder and come over TLS.
-inline bool SafeDate(const std::string& date) {
-  if (date.size() != 10) return false;
-  for (size_t i = 0; i < date.size(); i++) {
-    if (!(i == 4 || i == 7 ? date[i] == '-' : std::isdigit(static_cast<unsigned char>(date[i])))) return false;
-  }
-  return true;
-}
-
 inline bool SafeFile(const ModelsFile& file) {
   return !file.name.empty() && file.name.find_first_of("/\\") == std::string::npos && file.name.find("..") == std::string::npos &&
          file.url.rfind("https://", 0) == 0;
@@ -243,7 +235,7 @@ inline NewerModels FindNewer(const std::vector<ModelsRelease>& releases, const s
       return std::any_of(release.files.begin(), release.files.end(), [&](const ModelsFile& file) { return file.name == name && SafeFile(file); });
     };
     if (release.tag.rfind(prefix, 0) != 0 || release.draft || release.tag <= newestTag) continue;
-    if (!SafeDate(release.tag.substr(prefix.size())) || !std::all_of(required.begin(), required.end(), has)) continue;
+    if (!ProjectKey::IsModelsReleaseDate(release.tag.substr(prefix.size())) || !std::all_of(required.begin(), required.end(), has)) continue;
     newestTag = release.tag;
     newest.files.clear();
     for (const ModelsFile& file : release.files) {
@@ -255,10 +247,11 @@ inline NewerModels FindNewer(const std::vector<ModelsRelease>& releases, const s
   return newest;
 }
 
-// The newest models-YYYY-MM-DD release fetch-models.sh published with all three files, when newer
+// The newest modelsv2-YYYY-MM-DD release fetch-models.sh published with all three files, when newer
 // than the models in use.
 inline NewerModels FindNewerModels(const std::vector<ModelsRelease>& releases) {
-  return FindNewer(releases, "models-", {"data.txt", "bigram.bin", "chars.bin"}, ProjectKey::ModelsVersion(ModelsInUse()));
+  return FindNewer(releases, ProjectKey::kModelsReleasePrefix, {"data.txt", "bigram.bin", "chars.bin"},
+                   ProjectKey::ModelsVersion(ModelsInUse()));
 }
 
 // The add-on's version, empty when none is downloaded.
@@ -271,7 +264,7 @@ inline bool HasPartialDownload(const AddOn& addOn) {
   std::error_code error;
   for (const auto& entry : std::filesystem::directory_iterator(addOn.downloaded(), error)) {
     const auto& path = entry.path();
-    if (path.extension() == ".partial" && SafeDate(path.stem().string()) && entry.is_directory(error)) return true;
+    if (path.extension() == ".partial" && ProjectKey::IsModelsReleaseDate(path.stem().string()) && entry.is_directory(error)) return true;
   }
   return false;
 }
@@ -355,14 +348,14 @@ struct ModelsStage {
 
 inline ModelsStage StartModels(const std::string& date, const std::filesystem::path& folder) {
   auto lock = LockModels(folder);
-  if (!lock || !SafeDate(date)) return {};
+  if (!lock || !ProjectKey::IsModelsReleaseDate(date)) return {};
   std::error_code error;
   std::filesystem::create_directories(folder, error);
   if (error) return {};
   std::filesystem::directory_iterator entry(folder, error), end;
   for (; !error && entry != end; entry.increment(error)) {
     const auto& path = entry->path();
-    if (path.extension() == ".partial" && SafeDate(path.stem().string())) {
+    if (path.extension() == ".partial" && ProjectKey::IsModelsReleaseDate(path.stem().string())) {
       std::filesystem::remove_all(path, error);
       if (error) return {};
     }
@@ -1223,7 +1216,7 @@ inline constexpr MarkGroup kMarkGroups[] = {{"標點", 0, kPunctuationMarks},
                                             {"符號", kPunctuationMarks, static_cast<int>(std::size(kWidthMarks))}};
 // Under them; the second only with 標點組合鍵 at Ctrl.
 inline constexpr char kFullWidthOnlyNote[] = "引號、書名號、頓號和刪節號沒有半形，一律是全形。";
-inline constexpr char kControlPunctuationNote[] = "標點組合鍵是 Ctrl，注音模式下 Shift+標點鍵仍直接打出半形的 < > ? : ! \"。";
+inline constexpr char kControlPunctuationNote[] = "標點組合鍵是 Ctrl，注音模式下 Shift+標點鍵打出 < > ? : ! \"，全形或半形依此設定。";
 
 // 麥克風's row as the kChoice it is shown as: 跟隨系統, saved as empty, then the microphones by name
 // (Microphone::Names), and the saved one too while it is unplugged. Kept as long as the windows that
@@ -1546,7 +1539,7 @@ inline const std::vector<Group>& Groups() {
            {Row::kHeading, "", "全半形"},
            {Row::kToggle, "FullWidthToggle", "Shift+Space 切換全形", "全形時英數與符號打成全形"},
            {Row::kHeading, "", "標點符號"},
-           {Row::kChoice, "ControlPunctuation", "標點組合鍵", "中文模式下搭配標點鍵輸入全形標點；選 Ctrl 時，注音的 Shift+標點鍵輸入半形", {"Shift", "Ctrl"}},
+           {Row::kChoice, "ControlPunctuation", "標點組合鍵", "中文模式下搭配標點鍵輸入中文標點；選 Ctrl 時，注音的 Shift+標點鍵輸入鍵面上的符號", {"Shift", "Ctrl"}},
            {Row::kChoice, "HalfWidthPunctuation", "標點寬度", "中文模式的標點打成全形或半形；選「自訂」可逐個指定", {"全形", "半形", "自訂"}},
            {Row::kWidthMarks, "HalfWidthMarks", "自訂標點寬度", "點標點切換：底色填滿是全形，只填左半是半形"},
            {Row::kToggle, "BackslashKey", "\\ 鍵輸入反斜線"},
@@ -1622,6 +1615,8 @@ inline const std::vector<Group>& Groups() {
            {Row::kChoice, "ProofPreview", "輸入時", "候選視窗上方列出整句，標出可疑字", proofModes},
            {Row::kChoice, "ChoosingProof", "選字時", nullptr, proofModes},
            {Row::kToggle, "InputWindow", "獨立輸入視窗", "整句只顯示在候選視窗，App 內先放一個空白"},
+           {Row::kChoice, "InputWindowScale", "獨立輸入視窗縮放比例", "調整獨立輸入視窗的顯示大小，不影響候選字視窗",
+            {"80", "100", "120", "150", "175", "200"}, {"80%", "100%", "120%", "150%", "175%", "200%"}, "InputWindow"},
        }},
       {kLearning, "accessories-dictionary-symbolic",
        {

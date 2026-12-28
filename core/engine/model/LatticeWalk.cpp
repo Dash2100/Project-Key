@@ -27,6 +27,16 @@ std::string SandhiReading(const std::string& reading, const std::string& next) {
   return {};
 }
 
+void ApplyReadingPrior(Lexicon& lexicon, const LatticeNode& node, const std::string& value, double& readingBonus,
+                       bool& rare) {
+  if ((node.unitCount == 1 || lexicon.isJapanese()) && !node.overridden &&
+      !lexicon.isUserPhrase(node.reading, value)) {
+    auto prior = lexicon.readingPrior(node.reading, value);
+    readingBonus += LatticeDecoder::kReadingWeight * std::max(prior.penalty, -LatticeDecoder::kReadingCap);
+    rare = prior.rare;
+  }
+}
+
 }  // namespace
 
 InlineChars DecodeCodePoints(std::string_view s) {
@@ -284,11 +294,8 @@ void LatticeDecoder::Walk::addWord(const LatticeNode& node, const std::string& v
   bool rare = false;
   if (node.punctuation) {
     unigramScore = kEndScore;
-  } else if (applyReadingPrior && (node.unitCount == 1 || lexicon.isJapanese()) && !node.overridden &&
-             !lexicon.isUserPhrase(node.reading, value)) {
-    auto prior = lexicon.readingPrior(node.reading, value);
-    readingBonus += kReadingWeight * std::max(prior.penalty, -kReadingCap);
-    rare = prior.rare;
+  } else if (applyReadingPrior) {
+    ApplyReadingPrior(lexicon, node, value, readingBonus, rare);
   }
   if (lattice_.allowPickExtension && !picks_.empty() && !node.overridden) {
     InlineChars decodedWord;
@@ -427,7 +434,10 @@ int LatticeDecoder::Walk::addProposal(int like, const std::string& value, double
   word.unigramTerm = terms.term;
   word.noPairScore = terms.noPairScore;
   word.readingBonus = word.node->extraPenalty;
-  word.rareReading = word.unitCount == 1 && decoder_.lexicon_->readingPrior(word.node->reading, value).rare;
+  word.rareReading = false;
+  if (!word.node->punctuation) {
+    ApplyReadingPrior(*decoder_.lexicon_, *word.node, value, word.readingBonus, word.rareReading);
+  }
   word.macro = false;
   word.states.clear();
   if (!word.chars.empty()) word.chars = DecodeCodePoints(value);

@@ -59,6 +59,7 @@ public sealed partial class MainWindow {
     if (Read("SimplifiedKeyboardLayout", -1) == -1) lines.Add("SimplifiedKeyboardLayout: 與繁體相同");
     else Choice("SimplifiedKeyboardLayout", -1, layouts);
     lines.Add("CompositionLimit: " + Read("CompositionLimit", 0));
+    lines.Add("InputWindowScale: " + Read("InputWindowScale", 100));
     (string Key, int Default)[] flags = [
       ("TraditionalChinese", 1),
       ("Simplified", 0),

@@ -187,6 +187,14 @@ int main(int argc, char** argv) {
   assert(!lm->readingPrior("ㄓㄤˇ", "長").rare);
   assert(!lm->readingPrior("ㄉㄜ˙", "得").rare);
   assert(!lm->readingPrior("ㄉㄜ˙", "地").rare);
+  // Mid-frequency characters' archaic floor readings (e.g. 摘 ㄓㄜˊ, 信 ㄕㄣ) must
+  // also be flagged rare, while colloquial single-char readings like 落 ㄌㄚˋ stay non-rare.
+  assert(lm->readingPrior("ㄓㄜˊ", "摘").rare);
+  assert(!lm->readingPrior("ㄓㄞ", "摘").rare);
+  assert(lm->readingPrior("ㄕㄣ", "信").rare);
+  assert(!lm->readingPrior("ㄌㄚˋ", "落").rare);
+  assert(!lm->readingPrior("ㄋㄟˇ", "哪").rare);
+  assert(!lm->readingPrior("ㄕㄨㄟˊ", "誰").rare);
   {
     ProjectKey::ZhuyinComposer fix(lm);
     assert(fix.typeKeys("su3cl4a87"));
@@ -2120,7 +2128,8 @@ int main(int argc, char** argv) {
 
     // 7. typeKeys walks once, after the last key (#85): the same composition and candidates as walking after each.
     for (bool abbreviated : {false, true}) {
-      for (const char* keys : {"ji3m/4github", "up next", "cp56", "su3ja", "ji3m/4githubej/ n m/4gitlab", "hello world"}) {
+      for (const char* keys : {"ji3m/4github", "up next", "cp56", "su3ja", "ji3m/4githubej/ n m/4gitlab", "hello world",
+                               ".....", "0..0", "2026-12-27", "12/27", "1,000", "ji3...su3"}) {
         auto make = [&] {
           auto composer = std::make_unique<ProjectKey::ZhuyinComposer>(
               lm, nullptr, nullptr, Composer::kContextWeight, Composer::kTrigramWeight, nullptr, Composer::kCharWeight,
@@ -2134,6 +2143,46 @@ int main(int argc, char** argv) {
         assert(once->text() == each->text() && once->segments() == each->segments());
         for (const ProjectKey::Segment& segment : once->segments()) assert(once->candidates(segment) == each->candidates(segment));
       }
+    }
+
+    // 8. #250: consecutive half-width punctuation, digit+punct runs, editing, and runner-ups in ZhuyinComposer.
+    {
+      z.setUserChoices(nullptr);
+      z.setMixedConfig({mixed, isEng, /*englishEnabled=*/true, /*englishPhraseFirst=*/false});
+      for (const char* seq : {".....", "...", "---", ",,,", ";;;", "///", "0..0", "1..10", "2026-12-27", "12/27", "1,000"}) {
+        z.clear();
+        typeZh(z, seq);
+        assert(z.text() == seq && !z.hasPendingReading());
+      }
+      // Space after literal punctuation run uses insertEnglishSpace() rather than turning into first-tone Zhuyin.
+      z.clear();
+      typeZh(z, ".....");
+      assert(z.trailingPureEnglish());
+      assert(z.completeWithFirstTone() == ProjectKey::IComposer::KeyResult::kInvalid);
+      assert(z.insertEnglishSpace());
+      typeZh(z, "hello");
+      assert(z.text() == "..... hello");
+
+      // Backspacing a long punctuation run keeps remaining dots while allowing following Zhuyin words (284 -> 大).
+      z.clear();
+      typeZh(z, ".....");
+      assert(z.backspace() && z.text() == "....");
+      typeZh(z, "284");
+      assert(z.text() == "....大");
+
+      // Forward-delete inside a formatted date keeps the remaining characters literal.
+      z.clear();
+      typeZh(z, "2026-12-27");
+      z.setCursor(4);
+      assert(z.deleteForward() && z.text() == "202612-27");
+
+      // Clean toned Zhuyin wins on 1/4 (蹦) while offering 1/4 as a runner-up candidate.
+      z.clear();
+      typeZh(z, "1/4");
+      assert(z.text() == "蹦");
+      auto cands = z.candidates(z.segments().back(), /*fromEnd=*/true);
+      assert(std::find(cands.begin(), cands.end(), "1/4") != cands.end());
+      assert(z.choose(z.segments().back(), "1/4", /*fromEnd=*/true) && z.text() == "1/4");
     }
   }
 
@@ -2443,6 +2492,136 @@ int main(int argc, char** argv) {
       auto r4 = glide.decodeEnglish(synthPath(qwerty, "keyboard"), qwerty);
       assert(!r4.empty() && r4.front().text == "keyboard");
     }
+  }
+
+  // End-to-end regression guards for both rare-reading detection (Lexicon.cpp) and
+  // proposal readingPrior scoring (LatticeWalk::addProposal).
+  // (a) Mid-frequency exact-floor reading (摘 ㄓㄜˊ -6.80) must be flagged rare so a strong
+  //     SentenceModel (+7.8 weighted) cannot hijack 去折吧 -> 去摘吧.
+  // (b) Non-rare secondary reading ranked past kWordsPerNode (11th entry 讀 ㄓㄜˊ -5.50,
+  //     primary ㄉㄨˊ -2.00 -> readingBonus -2.45) enters via Walk::addProposal() and must
+  //     keep its readingPrior penalty so a moderate SentenceModel (+2.6 weighted) cannot hijack 折.
+  {
+    const std::string dictPath = tempPath("ComposerTest-rare-proposal-dict.txt");
+    {
+      std::ofstream out(dictPath, std::ios::binary);
+      out << "# format org.openvanilla.mcbopomofo.sorted\n"
+          << "ㄅㄚ˙ 吧 -3.00\n"
+          << "ㄉㄨˊ 讀 -2.00\n"
+          << "ㄉㄨˊ-ㄕㄨ 讀書 -3.00\n"
+          << "ㄑㄩˋ 去 -3.00\n"
+          << "ㄓㄜ 折 -6.00\n"
+          << "ㄓㄜˊ 折 -4.35\n"
+          << "ㄓㄜˊ 哲 -5.00\n"
+          << "ㄓㄜˊ 摺 -5.10\n"
+          << "ㄓㄜˊ 輒 -5.20\n"
+          << "ㄓㄜˊ 轍 -5.30\n"
+          << "ㄓㄜˊ 懾 -5.35\n"
+          << "ㄓㄜˊ 褶 -5.40\n"
+          << "ㄓㄜˊ 謫 -5.42\n"
+          << "ㄓㄜˊ 蜇 -5.44\n"
+          << "ㄓㄜˊ 蟄 -5.46\n"
+          << "ㄓㄜˊ 讀 -5.50\n"  // rank 11 (past kWordsPerNode): enters via addProposal()
+          << "ㄓㄜˊ 摘 -6.80\n"  // rank 12: exact-floor rare reading
+          << "ㄓㄞ 摘 -4.90\n"
+          << "ㄓㄞ-ㄧㄠˋ 摘要 -4.50\n";
+    }
+    auto synthLm = std::make_shared<ProjectKey::Lexicon>();
+    synthLm->loadLanguageModel(dictPath.c_str());
+    assert(synthLm->readingPrior("ㄓㄜˊ", "摘").rare);
+    assert(!synthLm->readingPrior("ㄓㄜˊ", "讀").rare);
+    assert(synthLm->readingPrior("ㄓㄜˊ", "讀").penalty <= -3.0);
+
+    // Bigram with a single non-interfering pair enables full multi-candidate rerank (isLoaded() == true).
+    auto bg = std::make_shared<ProjectKey::Bigram>();
+    {
+      const std::string bgPath = tempPath("ComposerTest-rare-proposal-bigram.bin");
+      assert(ProjectKey::Bigram::save(bgPath, {"去", "吧"}, {{1ull, -1.0f}}));
+      assert(bg->load(bgPath));
+    }
+
+    // (a) Strong neural preference for 摘 (fp16 6.0 -> ~+7.8 weighted) beats unigram+readingBonus
+    //     (3.78) but loses once rareReading adds kRareReadingSwap (6.0 -> 9.78).
+    {
+      const std::string sentPath = tempPath("ComposerTest-rare-midfreq.bin");
+      WriteSentenceModel(sentPath, {"去", "折", "哲", "摘", "吧"}, "摘", 0x4600);  // fp16 6.0
+      auto advSent = std::make_shared<ProjectKey::SentenceModel>();
+      assert(advSent->load(sentPath));
+      Composer zh(synthLm, bg);
+      zh.setSentenceModel(advSent);
+      type(zh, "fm45k6187");  // 去折吧 (ㄑㄩˋ ㄓㄜˊ ㄅㄚ˙)
+      assert(zh.text() == "去折吧");
+    }
+
+    // (b) Moderate neural preference for 讀 (fp16 2.0 -> ~+2.6 weighted) beats unigram gap (1.15)
+    //     when addProposal() drops readingBonus, but loses once addProposal() applies it (+2.45 -> 3.60).
+    {
+      const std::string sentPath = tempPath("ComposerTest-proposal-prior.bin");
+      WriteSentenceModel(sentPath, {"去", "折", "哲", "讀", "吧"}, "讀", 0x4000);  // fp16 2.0
+      auto advSent = std::make_shared<ProjectKey::SentenceModel>();
+      assert(advSent->load(sentPath));
+      Composer zh(synthLm, bg);
+      zh.setSentenceModel(advSent);
+      type(zh, "fm45k6187");  // 去折吧 (ㄑㄩˋ ㄓㄜˊ ㄅㄚ˙)
+      assert(zh.text() == "去折吧");
+    }
+  }
+
+  // Scored secondary readings above exact floor (-6.75), such as trained 血 ㄒㄩㄝˋ (-6.62),
+  // must NOT be marked rare by the mid-frequency floor rule, while exact-floor (-6.80) readings are.
+  {
+    const std::string synthPath = tempPath("ComposerTest-rare-floor.txt");
+    {
+      std::ofstream out(synthPath, std::ios::binary);
+      out << "# format org.openvanilla.mcbopomofo.sorted\n"
+          << "ㄒㄧㄝˇ 血 -3.99\n"
+          << "ㄒㄧㄝˇ-ㄧㄝˋ 血液 -4.00\n"
+          << "ㄒㄩㄝˋ 血 -6.62\n"
+          << "ㄓㄜˊ 摘 -6.80\n"
+          << "ㄓㄞ 摘 -4.90\n"
+          << "ㄓㄞ-ㄧㄠˋ 摘要 -4.50\n";
+    }
+    auto synthLm = std::make_shared<ProjectKey::Lexicon>();
+    synthLm->loadLanguageModel(synthPath.c_str());
+    assert(!synthLm->readingPrior("ㄒㄩㄝˋ", "血").rare);
+    assert(synthLm->readingPrior("ㄓㄜˊ", "摘").rare);
+    assert(!synthLm->readingPrior("ㄓㄞ", "摘").rare);
+  }
+
+  // #250 64/65-key chunk boundaries (without Controller overflow) and finishNumber/endOpenSyllable after 1/4 + 8.
+  {
+    ProjectKey::ZhuyinComposer zh(lm, nullptr, nullptr, Composer::kContextWeight, Composer::kTrigramWeight, nullptr,
+                                  Composer::kCharWeight, nullptr, /*abbreviated=*/false, /*omitTones=*/false, false);
+    ProjectKey::ZhuyinMixedConfig cfg;
+    cfg.englishEnabled = true;
+    cfg.isEnglish = [](const std::string& w) { return w == "github" || w == "gitlab" || w == "hello"; };
+    zh.setMixedConfig(cfg);
+    auto runKeys = [&](const std::string& keys) {
+      zh.clear();
+      assert(zh.typeKeys(keys));
+      return zh.text() + zh.pendingReading();
+    };
+    assert(runKeys(std::string(64, '.')) == std::string(64, '.'));
+    assert(runKeys(std::string(65, '.')) == std::string(65, '.'));
+    assert(runKeys(std::string(65, '.') + "3") == std::string(64, '.') + "偶");
+    std::string digits64 = "56" + std::string(62, '8');
+    std::string digits65 = "56" + std::string(63, '8');
+    assert(runKeys(digits64) == digits64);
+    assert(runKeys(digits65) == digits65);
+    assert(runKeys(std::string(64, '8') + std::string(8, '.')) == std::string(64, '8') + std::string(8, '.'));
+    assert(runKeys(std::string(64, '8') + std::string(9, '.')) == std::string(64, '8') + std::string(9, '.'));
+    assert(runKeys(std::string(63, '8') + "..3") == std::string(63, '8') + "..3");
+    assert(runKeys(std::string(64, '8') + "..3") == std::string(64, '8') + "..3");
+    assert(runKeys("..3") == "偶");
+    assert(runKeys("hello" + std::string(64, '8')) == "hello" + std::string(64, '8'));
+    assert(runKeys("hello" + std::string(65, '8')) == "hello" + std::string(65, '8'));
+    assert(runKeys("hello" + std::string(66, '8')) == "hello" + std::string(66, '8'));
+    zh.clear();
+    assert(zh.typeKeys("1/48"));
+    zh.finishNumber();
+    assert(zh.text() == "蹦" && zh.pendingReading() == "ㄚ");
+    zh.endOpenSyllable();
+    assert(zh.text().starts_with("蹦") && zh.text() != "1/48");
   }
 
   std::printf("ComposerTest passed\n");

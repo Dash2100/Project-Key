@@ -432,3 +432,122 @@ Windows 的等待放在延後的 refine 請求，釋放伺服器鎖後最多等 
 - **macOS（Apple M1 Pro 原生，完整 5,700 句，`/usr/bin/time -l`）**：舊背景版（`9456d4f2`）peak memory footprint 21.30 MiB、peak RSS 292.33 MiB；本版降為 **20.63 MiB**（-0.67 MiB）、peak RSS **290.27 MiB**；536 組混打立即送出為 19.06 MiB（同步版 20.00 MiB）。
 - **Linux x64（300 句抽樣，`/proc/<pid>/smaps_rollup` 1 ms 取樣）**：舊背景版（`9456d4f2`）RSS 27,956–28,208 KiB、匿名頁 13,296–13,416 KiB；本版降為 RSS **24,892–25,920 KiB**、匿名頁 **12,368–13,296 KiB**；完整 5,700 句 `/usr/bin/time` 峰值 RSS 24,600 KiB。
 - **Windows 原生 MSVC（GitHub Actions 4 vCPU VM，300 句抽樣，3 模式輸出全數一致）**：x64 `wide` 峰值工作集 61,036 KiB、峰值認可記憶體 22,632 KiB（較 `strict` 63,596 / 26,492 KiB 均下降）；ARM64 `wide` 64,544 / 24,792 KiB（較 `strict` 67,572 / 29,316 KiB 均下降）。CI 雲端機延遲受虛擬機排程與 Windows 預設 15.6 ms 計時器解析度影響，僅供相對比較。
+
+## 雙模型重排（v7orth 12L + PKBM0002 INT4 QAT）與深度 C++/SIMD／分頁最佳化
+
+2026 年 12 月 27 日，Windows x64 原生 MSVC（Ryzen 9 9900X，12 實體核 / 24 執行緒，支援 AVX-512F + AVX-512DQ），純淨閒置 CPU。基礎詞庫、二元詞與字元模型沿用 `models-2026-12-25`（`v0.21.5`，載入 `data.txt.pklx`）；單向句模型為 12 層 INT8 `v7orth-a0.50`（`PKSM0002`，40.93 MiB），搭配 12 層 Group-32 INT4 QAT 雙向遮罩語言模型 `bidir-s11a2-a0.20`（`PKBM0002`，53.03 MiB，雙神經模型合計 93.96 MiB）。
+
+本輪共完成兩階段引擎與核心最佳化，並以 11 組非盲測防迴歸套件（3,362 句）把關（`Tot11 = 3,201`，較初版 `3,198` 淨升 `+3`，5/5 門檻全過）：
+
+- **MSVC AVX-512 暫存器適配與快速 Q4 查表解包（`SentenceKernels.h`）**：未開 `/arch:AVX512` 時 MSVC 僅配置 `zmm0–15`，原本 12 列 tile 會反覆溢出至堆疊；依編譯器配置調整 `kZmmRows`／`kZmmWideRows`、以 `_mm512_permutexvar_ps` 16 階查表加速 Q4 128×32 L1-tile 解包，並對 INT8 與 Q4 統一加上 128 列前瞻預取（`kPrefetchRows = 128`），同時重寫 AVX-512DQ 詞表投影 `VocabTile`。
+- **單分歧位置略過全詞表 Softmax 與末層僅算遮罩列（`SentenceModel.cpp`、`SentenceRerank.cpp`）**：單一分歧位置共用同一遮罩序列時略過 8,726 詞表 Softmax；雙向模型最後一層在算出 Q/K/V 後，僅對實際被遮罩的 `B` 列執行注意力、投影與前饋層。
+- **雙向暫存重用、寬執行緒門檻下調與 `min_len = 3` 防護（`SentenceModel.h/.cpp`、`SentenceRerank.cpp`）**：將 `scoreMaskedQueries()` 活化緩衝移入 `Cache::Scratch` 消除每呼叫 `VirtualAlloc/VirtualFree` 歸零缺頁；`wide` 模式於單向達 4 列、雙向全批次即啟用 8 執行緒；並略過無左文且僅 1–2 字的雙向重排，同時收斂 `kBidirectionalGap = 5.0`、`TopK = 4`、`MaxDiff = 5`、`Context = 24`。
+- **4-Way 2 MiB 執行緒讀取快取與 Windows 分頁策略（`FileReads.h`、`SentenceModel.cpp`、`Server.cpp`）**：n-gram 讀取快取由直接映射改為同容量 4-way LRU；Windows 預設對 12L 單向句模型（40.93 MiB）於組字與句間保留唯讀權重頁（閒置 60 秒由 `Server.cpp` 呼叫 `ReleaseModelPages()` 歸還 OS），對 12L INT4 雙向模型（53.03 MiB）預設啟用逐層串流並即刻歸還（`BidirLayerStreamActive()`），將總工作集 `PeakWS` 由 ~123 MiB 降至 ~74 MiB（`PROJECTKEY_LAYER_STREAM=0` 雙模型常駐、`=1` 雙模型皆串流）。
+
+### 核心重排延遲（未優化 → 第一輪 → 最終 Opus + Stage 11 版，純淨閒置 CPU）
+
+測試集同上節：`fresh-2026-12-typed.tsv` 前 300 句（11,489 鍵 / 3,536 聲調鍵）與前 100 句 `--context`（1,085 聲調鍵），皆加 `--require-flat`。
+
+| 項目 | 調優前 `refine` P50 / P95 / max（ms） | 第一輪 `refine` P50 / P95 / max（ms） | **最終版 `refine` P50 / P95 / max（ms）** | 最終版 `tone (engine)` P50 / P95 / max（ms） | 耗時（s） | 整句折合命中 |
+|---|---|---|---|---|---:|---:|
+| 300 句 `--candidates` | 31.04 / 154.97 / 569.80 | 9.36 / 50.74 / 227.03 | **5.59 / 24.30 / 106.37** | **6.14 / 25.00 / 107.00** | **47.4**（原 232.1） | 291/300（97.00%） |
+| 100 句 `--context --candidates` | 31.40 / 284.46 / 1004.31 | 10.01 / 86.66 / 320.25 | **6.99 / 32.78 / 115.87** | **7.65 / 33.28 / 116.61** | **18.8**（原 95.1） | 97/100（97.00%） |
+| 300 句無候選（`full_no_cand`） | 30.70 / 149.73 / 479.73 | 9.50 / 50.84 / 224.99 | **5.63 / 25.36 / 107.38** | **6.12 / 26.09 / 108.85** | **46.2**（原 213.7） | 291/300（97.00%） |
+
+記憶體元件拆解（Windows `GetProcessMemoryInfo`）：
+
+| 模式 | `PeakCommit`（私有記憶體） | `PeakWS`（含唯讀 `mmap` 頁） | 說明 |
+|---|---:|---:|---|
+| `load_only`（空輸入） | 16.90 MiB | 54.50 MiB | 載入耗時 0.285 s |
+| `walk_only`（`PK_NO_SENTENCE=1`，300 句） | 10.88 MiB | 18.07 MiB | 純詞格聲調 P50 **0.35** / P95 **1.07** / max **3.13 ms** |
+| `full_no_cand`（300 句） | 28.27 MiB | 124.72 MiB | 閒置 60 s 歸還唯讀頁；`PROJECTKEY_LAYER_STREAM=1` 可切回逐層串流以壓低工作集 |
+| `full_with_cand`（300 句） | 27.25 MiB | 123.72 MiB | 含 12L 單向 + 12L Q4 雙向全套狀態 |
+
+### `RefineReplay` 全 5 模式與中英混打 541 筆
+
+以 `tools/fair-eval/refine-replay.py sample` 抽取第三批每 19 句共 300 句（3,320 聲調鍵），與 `MixedInput.tsv` 全部 541 筆（去掉 `|`，2,259 聲調鍵）於同機純淨閒置 CPU 循序回放。300 句於 `sync / pause / strict / wide` 逐句送出文字全數一致（0 差異），541 筆混打於 `sync / strict / wide` 亦全數零差異。
+
+| 測試集與模式 | 聲調鍵 P50 / P95 / P99 / max（ms） | Enter P50 / P95 / P99 / max（ms） | Enter ≥ 30 ms | `PeakCommit` / `PeakWS`（MiB） |
+|---|---|---|---:|---:|
+| 第三批 300 句 `sync` | 5.99 / 27.21 / 39.89 / 74.86 | 0.90 / 1.36 / 1.49 / 1.55 | 0 | 27.68 / 124.36 |
+| 第三批 300 句 `pause` | **0.39 / 1.10 / 1.71 / 3.86** | **0.85 / 1.36 / 1.54 / 1.69** | **0** | 26.32 / 123.86 |
+| 第三批 300 句 `strict`（4 核） | **0.39 / 1.07 / 1.65 / 4.15** | **21.63 / 57.20 / 84.91 / 107.61** | 98（原 249） | 27.07 / 124.98 |
+| 第三批 300 句 `wide`（8 核） | 2.56 / 10.96 / 15.90 / 20.35 | **1.99 / 20.49 / 41.37 / 41.63** | **7**（97.7% <30ms） | 27.94 / 127.10 |
+| 第三批 300 句 `cancel` | — | cancel to idle **0.64 / 1.68 / 2.32 / 4.00** | — | 25.23 / 112.67 |
+| 混打 541 筆 `sync` | 3.07 / 12.83 / 25.60 / 174.85 | 0.67 / 1.00 / 1.23 / 1.60 | 0 | 26.78 / 123.00 |
+| 混打 541 筆 `strict`（4 核） | **0.65 / 1.82 / 4.51 / 174.94** | **6.21 / 27.61 / 40.00 / 94.78** | 17（原 179） | 25.66 / 122.82 |
+| 混打 541 筆 `wide`（8 核） | 0.66 / 5.53 / 7.79 / 181.73 | **2.47 / 12.96 / 22.41 / 41.09** | **2**（99.6% <30ms） | 24.36 / 122.40 |
+
+上述為 Windows x64 引擎回放，未包含 TSF IPC 與前端繪製；Linux 與 macOS 實機延遲待跨平台 CI 與實機補測。
+
+### 雙向門檻收斂（`Gap=2.5`）與 Windows 分頁策略對照（`BidirLayerStreamActive` 預設）
+
+後續為進一步壓低極端句延遲，將雙向重排門檻收斂為 `kBidirectionalGap = 2.5`、`TopK = 3`、`MaxDiff = 4`、`MaxQueries = 4`、`Context = 16` 並加上軟逾時退回單向重排（第三批 5,700 句盲測關閉學習：Primary `5,137 / 90.12%`、Typed `5,162 / 90.56%`、Context `5,246 / 92.04%`；11 組非盲測 `3,196/3,362` 5/5 PASS）。在同機純淨閒置 CPU 下比較三種 Windows 唯讀權重分頁策略（300 句 `--candidates` 與 `RefineReplay` 300 句，三組輸出完全一致）：
+
+| Windows 分頁策略 | `PeakWS`（含唯讀 mmap） | `PeakCommit`（提交量） | `refine` P50 / P95 / max | 300 句耗時 | `wide` Enter ≥30ms | `pause` ≥30ms |
+|---|---:|---:|---|---:|---:|---:|
+| `PROJECTKEY_LAYER_STREAM=0`（雙模型常駐） | 123.42 MiB（129.4 MB） | 25.46 MiB | 4.58 / 18.64 / 70.99 ms | 40.5 s | 6 / 300 | 0 / 300 |
+| **預設（單向常駐 + 僅雙向逐層串流）** | **74.22 MiB（77.8 MB）** | **25.37 MiB** | **4.87 / 42.25 / 102.56 ms** | **57.2 s** | **27 / 300** | **0 / 300** |
+| `PROJECTKEY_LAYER_STREAM=1`（雙模型皆串流） | 34.08 MiB（35.7 MB） | 24.84 MiB | 27.04 / 87.73 / 217.80 ms | 163.3 s | 229 / 300 | 0 / 300 |
+
+預設採用單向常駐搭配雙向逐層串流（`BidirLayerStreamActive()`），將 Windows 總工作集 `PeakWS` 減少約 49 MiB 至 ~74–78 MiB（77.8–80.8 MB），並保持一般鍵 `refine` P50（4.87 ms）與 `pause` 零超時。
+
+定版預設（`Gap=2.5` + 單向常駐／雙向逐層串流）下 `RefineReplay` 第三批 300 句全 5 模式實測（`All 300 commits match sync` 零差異）：
+
+| 模式 | 聲調鍵 P50 / P95 / P99 / max（ms） | Enter P50 / P95 / P99 / max（ms） | Enter ≥ 30 ms | `PeakCommit` / `PeakWS`（MiB） |
+|---|---|---|---:|---:|
+| `sync` | 5.06 / 39.22 / 49.55 / 82.44 | 0.88 / 1.32 / 1.55 / 1.69 | 0 | 26.20 / 75.50 |
+| `pause` | **0.65 / 1.62 / 2.99 / 6.17** | **0.97 / 1.48 / 1.73 / 2.08** | **0** | 27.05 / 77.50 |
+| `strict`（4 核） | **0.62 / 1.59 / 2.90 / 5.23** | 23.11 / 74.12 / 103.27 / 129.95 | 107 | 27.18 / 77.59 |
+| `wide`（8 核） | 2.47 / 11.51 / 16.59 / 20.47 | **1.61 / 40.59 / 66.32 / 66.61** | 27（91.0% <30ms） | 29.61 / 78.23 |
+| `cancel` | — | cancel to idle **0.45 / 1.04 / 2.22 / 3.33**（84 筆於中斷前完成） | — | — |
+
+### 雙 Q4 模型定版（`modelsv2-2026-12-28`：`PKSM0003` + `PKBM0002`，78.04 MiB）跨平台完整實測
+
+2026 年 12 月 28 日，核心引擎新增單向 12 層 Group-32 INT4 格式（`PKSM0003`，`sentence.bin` 由 `40.93 MiB` 壓至 **`25.01 MiB`**，`-38.9%`），搭配 12 層 Group-32 INT4 QAT 雙向模型（`PKBM0002`，`53.03 MiB`，兩顆神經模型合計 **`78.04 MiB`**，`-17.0%`）、純台灣雙層《樂詞網》v4 詞庫（`data.txt` `24.17 MiB`／`data.txt.pklx` `15.21 MiB`）、重訓 `bigram.bin`（`min_count=4`，`122.96 MiB`，比舊版小 `6.5 MiB`），以及 [SentenceRerank.cpp](../core/engine/model/SentenceRerank.cpp) 句尾標點 `UnreadToken()` 修正（`。！？；!?;` 與句尾 `，、：,:` 改映射為 `[SEP]` 邊界標記）。因雙 Q4 權重精簡，Windows 預設改採雙模型常駐至閒置 60 秒歸還（消除約 20 ms 雙向缺頁延遲，`PROJECTKEY_LAYER_STREAM=1` 可選配雙模型逐層串流）。模型釋出改用 `modelsv2-` 前綴（不以 `models-` 開頭），確保已安裝之舊版（含未做日期驗證之 `v0.4.0–v0.13.0` 與 `v0.14.0–v0.21.5`）均不會誤下載無法讀取的 `PKSM0003`。
+
+> **`bigram.bin` 門檻與 2 MiB 快取實測取捨**：另測 `min_count=3` 版 `bigram.bin`（`188.18 MiB`）於非盲測 11 集多 2 句（`3,208` vs `3,206`），但因檔案增大導致固定 2 MiB 4-way 讀取快取 miss 上升，Windows `pause` 聲調 P50/P95 由 `0.64 / 1.66 ms` 退化至 `0.94 / 3.34 ms`、`wide` Enter P95 由 `18.04` 升至 `24.90 ms`、`strict` 超時由 `70` 增至 `80`；故定版採用體積更小且無快取抖動的 `min_count=4`（`122.96 MiB`）。
+
+#### Windows x64（Ryzen 9 9900X，MSVC Release，純淨空載 CPU）
+
+| 測試項目與組態 | `refine`／`tone` P50 / P95 / max（ms） | Enter P50 / P95 / P99 / max（ms） | Enter ≥ 30 ms | `PeakCommit` / `PeakWS`（MiB） |
+|---|---|---|---:|---:|
+| Part 1：300 句 `--candidates`（預設雙常駐） | refine **4.10 / 17.99 / 92.97**（tone 4.76 / 18.78） | — | — | `27.09 / 109.25` |
+| Part 2：100 句 `--context`（預設雙常駐） | refine **5.55 / 24.98 / 125.88**（tone 6.34 / 26.09） | — | — | `26.91 / 109.21` |
+| Part 3：`load_only` / `walk_only` / `full_no_cand` | walk tone **0.62 / 1.77**；full refine **4.52 / 19.56 / 54.18** | — | — | load `17.23 / 38.66`（0.147 s）<br>walk `13.52 / 21.30`；full `26.60 / 109.02` |
+| Part 4：300 句 `sync` / `pause`（預設） | sync `5.19 / 19.78`；pause **`0.64 / 1.66 / 5.76`** | pause **`0.93 / 1.44 / 1.63 / 1.75`** | **`0 / 300`** | `27.46–27.67 / 109.34–109.76` |
+| Part 4：300 句 `strict`（4 核）/ `wide`（8 核） | strict **`0.67 / 1.59 / 5.73`**；wide `2.55 / 10.62 / 35.78` | strict `19.40 / 52.47 / 69.33 / 71.81`<br>wide **`1.45 / 18.04 / 35.63 / 36.56`** | strict `70`<br>wide **`4 / 300`** | strict `27.96 / 109.32`<br>wide `30.62 / 114.41` |
+| Part 4：300 句 `cancel` | — | cancel to idle **`0.31 / 0.71 / 0.93 / 1.18`**（122 句先完成） | — | `26.75 / 99.90` |
+| Part 4B：混打 541 筆 `strict` / `wide` | strict `0.58 / 1.61`；wide `0.59 / 4.65` | strict `4.92 / 18.84`；wide **`1.01 / 8.67 / 16.10 / 35.10`** | strict `4`；wide **`1 / 541`** | `24.47–25.50 / 105.43–106.01` |
+| 選配 `PROJECTKEY_LAYER_STREAM=1`（300 句） | refine `16.49 / 66.45 / 143.75`；pause tone `0.50 / 1.26` | pause **`0.86 / 1.22 / 1.62`**；wide `29.47 / 129.21` | pause **`0`**；wide `145` | **`26.05–27.74 / 34.92–36.50`** |
+
+300 句 `sync / pause / strict / wide` 逐句送出全數一致（`All 300 commits match sync`），混打 541 筆 `strict / wide` 與 `sync` 皆 0 差異。
+
+#### macOS Apple Silicon（Apple M1 Pro，macOS 27.3，原生 `arm64` `-O3` Accelerate）與 Linux x64（WSL GCC `-O3`）
+
+兩平台均以同一 `modelsv2-2026-12-28`（`fetch-models.sh` 9 檔雜湊全過）循序量測，且 Part 1（`290/300 = 96.67%`，嚴格 `274`）、Part 2（`95/100 = 95.00%`，嚴格 `92`）與 `RefineReplay` 300 句／混打 541 筆均與 Windows **100% 逐句一致**；macOS `UpgradesTest` 10/10 套件於 **Accelerate 與獨立 ARM64 NEON 雙路徑**皆全數通過，`StorageTest`、`ComposerTest`、`ControllerTest`、`OcrTest`、`IMKControllerTest`、`RegisterHelperTest` 全過；Linux 103/103 目標（含 `RowsTest` `modelsv2-` 防護、`PoolStressTest` 699,649 calls、`FlatLexiconTest` 436,507 keys）全過。
+
+| 平台與模式 | `refine`／`tone` P50 / P95 / max（ms） | Enter P50 / P95 / P99 / max（ms） | Enter ≥ 30 ms | 記憶體（macOS `footprint / RSS`；Linux `RSS`） |
+|---|---|---|---:|---:|
+| **macOS M1 Pro** Part 1（300 句 `--candidates`） | refine **`6.78 / 27.43 / 105.78`**（tone 6.95 / 27.57） | — | — | `33.86 MiB` / `336.53 MiB`（`load_only 10.97`、`walk_only 14.03 MiB`） |
+| **macOS M1 Pro** Part 2（100 句 `--context`） | refine **`7.72 / 34.74 / 96.67`**（tone 7.90 / 34.92） | — | — | `33.66 MiB` / `327.05 MiB` |
+| **macOS M1 Pro** `RefineReplay` `pause` / `wide` | pause **`0.14 / 0.38 / 1.15`**；wide `1.09 / 12.67 / 15.73` | pause **`0.16 / 0.28 / 0.42 / 0.51`**<br>wide **`0.28 / 27.13 / 44.21 / 67.48`** | pause **`0`**<br>wide **`11 / 300`** | pause `32.20` / `338.33 MiB`<br>wide `32.31` / `337.78 MiB` |
+| **macOS M1 Pro** `RefineReplay` `strict` / `cancel` | strict `0.14 / 0.37 / 1.07` | strict `20.06 / 60.28 / 81.67 / 82.10`<br>cancel **`0.38 / 0.83 / 1.07 / 1.17`** | strict `83` | strict `30.67` / `337.05 MiB`<br>cancel `23.74` / `297.80 MiB` |
+| **macOS M1 Pro** 混打 541 筆 `strict` / `wide` | strict `0.16 / 0.47`；wide `0.17 / 7.73` | strict `7.40 / 28.29`；wide **`0.28 / 20.79 / 35.86 / 59.60`** | strict `25`；wide **`8 / 541`** | `29.33–30.41 MiB` / `283.0–284.5 MiB` |
+| **Linux x64（WSL）** Part 1（300 句 `--candidates`） | refine **`6.68 / 26.34 / 60.46`**（tone 7.08 / 26.90） | — | — | Peak RSS **`31.04 MiB`**（`31,784 KiB`） |
+| **Linux x64（WSL）** `RefineReplay` `pause` / `wide` | pause **`0.36 / 0.82 / 8.07`**；wide `4.08 / 4.63 / 5.80` | pause **`0.84 / 1.29 / 1.52 / 1.67`**<br>wide `16.34 / 57.10 / 75.67 / 79.35` | pause **`0`**<br>wide `69` | pause **`29.70 MiB`**；wide **`24.35 MiB`**（cancel **`23.86 MiB`**） |
+
+### macOS、Windows 與 Linux 記憶體用量總覽（對照現行正式版）
+
+下表第一欄數值在不同平台上為不同指標：Windows 為 `PeakCommit`（提交量，取自 `PeakPagefileUsage`），macOS 為 `phys_footprint`，Linux 為 `/usr/bin/time` 峰值 RSS（因逐層 `madvise` 歸還唯讀頁，數值接近私有常駐量）；三者不可直接跨平台相減。第二欄為含可回收唯讀 `mmap` 權重檔頁的總常駐量（Windows `PeakWS`、macOS `RSS`）：
+
+| 平台與版本／組態 | `PeakCommit`（Windows）／`footprint`（macOS）／`RSS`（Linux） | 總工作集／常駐（`PeakWS` / `RSS`） | 備註 |
+|---|---:|---:|---|
+| **Windows x64 正式版 `v0.21.5`**（8L 單模型 `28.77 MiB`） | `21.9 – 26.5 MiB`（`23 – 28 MB`） | `61.0 – 63.6 MiB`（`64 – 67 MB`） | CI 300 句 `RefineReplay`（逐層串流模式 `PeakWS 31.5 MB`） |
+| **Windows x64 雙 Q4 預設（`modelsv2-2026-12-28`，`78.04 MiB`）** | **`24.4 – 30.6 MiB`**（**`25.6 – 32.1 MB`**） | **`104.9 – 114.4 MiB`**（**`110 – 120 MB`**） | 雙 Q4 常駐消除缺頁；`load_only 17.2 / 38.7 MiB`；停打 60 秒歸還 OS |
+| Windows x64 雙 Q4 `PROJECTKEY_LAYER_STREAM=1`（全串流） | **`26.1 – 27.7 MiB`**（`27.3 – 29.1 MB`） | **`34.9 – 36.5 MiB`**（`36.6 – 38.3 MB`） | 最低工作集；同步 `refine` P50 `16.49 ms`、`pause` 0 超時 |
+| **Linux x64（WSL）雙 Q4 引擎（`78.04 MiB`）** | **`23.9 – 31.0 MiB`**（峰值 RSS） | **`23.9 – 31.0 MiB`** | 逐層 `madvise(MADV_DONTNEED)` 歸還唯讀頁，與 8L 單模型（`24.0 MiB`）相近 |
+| **macOS M1 Pro 正式版引擎**（8L 單模型，5,700 句） | `20.63 MiB`（`21.6 MB`） | `290.27 MiB` | 核心引擎（不含 IMK 前端） |
+| **macOS M1 Pro 正式版實裝輸入法**（`v0.19.3`／`072c1a4`） | `28.1 – 28.2 MB` | `82.5 – 87.5 MB` | 含 IMK 系統輸入法行程 |
+| **macOS M1 Pro 雙 Q4 引擎（`modelsv2-2026-12-28`，`78.04 MiB`）** | **`23.7 – 35.1 MiB`**（**`24.9 – 36.8 MB`**） | **`283.0 – 338.3 MiB`** | 含 12L 雙 Q4 與擴充詞庫狀態；`load_only 10.97 MiB`；停打 60 秒歸還乾淨頁 |
+

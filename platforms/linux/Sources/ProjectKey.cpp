@@ -263,6 +263,9 @@ FCITX_CONFIGURATION(
     fcitx::Option<bool> japaneseTraditional{this, "JapaneseTraditional", "日文傳統變換", DefaultFlag(Setting::kJapaneseTraditional)};
     fcitx::Option<bool> typingCandidates{this, "TypingCandidates", "輸入時顯示候選字", DefaultFlag(Setting::kTypingCandidates)};
     fcitx::Option<bool> inputWindow{this, "InputWindow", "獨立輸入視窗", DefaultFlag(Setting::kInputWindow)};
+    fcitx::Option<int, fcitx::IntConstrain> inputWindowScale{
+        this, "InputWindowScale", "獨立輸入視窗縮放比例", Settings::DefaultValue(Setting::kInputWindowScale),
+        fcitx::IntConstrain(Metrics::kMinInputWindowScale, Metrics::kMaxInputWindowScale)};
     fcitx::Option<bool> englishToZhuyin{this, "EnglishToZhuyin", "Tab 英文轉中文或日文", DefaultFlag(Setting::kEnglishToZhuyin)};
     fcitx::Option<bool> zhuyinToEnglish{this, "ZhuyinToEnglish", "Tab 中文或日文轉英文", DefaultFlag(Setting::kZhuyinToEnglish)};
     fcitx::Option<bool> traditionalChinese{this, "TraditionalChinese", "繁體中文", DefaultFlag(Setting::kTraditionalChinese)};
@@ -363,6 +366,7 @@ class ConfigSettings : public Settings {
       case Setting::kJapaneseTraditional: return *config_.japaneseTraditional;
       case Setting::kTypingCandidates: return *config_.typingCandidates;
       case Setting::kInputWindow: return *config_.inputWindow;
+      case Setting::kInputWindowScale: return *config_.inputWindowScale;
       case Setting::kCapsLockToggle: return *config_.capsLockToggle;
       case Setting::kEnglishToZhuyin: return *config_.englishToZhuyin;
       case Setting::kZhuyinToEnglish: return *config_.zhuyinToEnglish;

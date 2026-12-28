@@ -154,6 +154,7 @@ class X11Window final : public Window {
   xcb_window_t id_ = 0;
   cairo_surface_t* surface_ = nullptr;
   std::function<void()> exposed_;
+  int blurRadius_ = -1;
 };
 
 X11Screen::X11Screen(fcitx::EventLoop& loop, xcb_connection_t* connection, int screenNumber) : connection_(connection) {
@@ -299,10 +300,11 @@ void X11Window::place(const Frame& to) {
                        XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y | XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT |
                            XCB_CONFIG_WINDOW_STACK_MODE,
                        values);
+  int nextRadius = static_cast<int>(std::lround(cornerRadius * screen_.scale_));
   bool resized = width != frame.width || height != frame.height;
   if (resized) cairo_xcb_surface_set_size(surface_, width, height);
   frame = {to.x, to.y, width, height};
-  if (resized && blurred) setBlur(true);
+  if ((resized || nextRadius != blurRadius_) && blurred) setBlur(true);
 }
 
 void X11Window::map(fcitx::InputContext&) {
@@ -324,12 +326,14 @@ void X11Window::setBlur(bool on) {
   bool was = blurred;
   blurred = on;
   if (!on) {
+    blurRadius_ = -1;
     xcb_delete_property(screen_.connection_, id_, screen_.blurAtom_);
     // Without blur the alpha is painted, so a fade's last opacity must not stay on the window.
     if (was) xcb_delete_property(screen_.connection_, id_, screen_.opacityAtom_);
     return;
   }
-  int radius = static_cast<int>(std::lround(kWindowRadius * screen_.scale_));
+  int radius = static_cast<int>(std::lround(cornerRadius * screen_.scale_));
+  blurRadius_ = radius;
   radius = std::min({radius, frame.width / 2, frame.height / 2});
   std::vector<uint32_t> rects;
   auto add = [&](int x, int y, int w, int h) {

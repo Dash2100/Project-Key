@@ -94,6 +94,7 @@ class Window {
   }
   bool mapped = false;
   bool blurred = false;
+  float cornerRadius = kWindowRadius;  // logical radius before display scaling, for the blur mask
 };
 
 class Screen {

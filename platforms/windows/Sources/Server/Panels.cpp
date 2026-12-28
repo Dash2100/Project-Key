@@ -42,6 +42,7 @@ struct Windows {
   HWND clicks = nullptr;        // its text service's window for clicks
   HWND owner = nullptr;
   int appearance = 0;
+  float proofScale = 1.f;
   RECT dictationAnchor{};       // where dictation showed when it started
   HWND dictationOwner = nullptr;
 };
@@ -102,14 +103,15 @@ LRESULT CALLBACK WorkProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
 void ShowPanel(Windows& w, const PanelContent& content, const RECT& anchor, HWND owner) {
   if (!content.showsProof || content.rows.empty()) {
     w.proof.hide();
-    w.candidates.show(content, anchor, owner, w.appearance);
+    float userScale = content.showsProof ? w.proofScale : 1.f;
+    w.candidates.show(content, anchor, owner, w.appearance, 0, userScale, w.proofScale);
     return;
   }
   PanelContent proof = content, rows = content;
   proof.rows.clear();
   proof.pageLabel.clear();
   rows.showsProof = false;
-  w.proof.showProof(proof, w.candidates, rows, anchor, owner, w.appearance);
+  w.proof.showProof(proof, w.candidates, rows, anchor, owner, w.appearance, w.proofScale);
 }
 
 RECT FallbackAnchor(HWND owner) {
@@ -155,10 +157,11 @@ void Show(Windows& w, uint64_t connection, const std::vector<Protocol::Operation
       if (w.proof.visible() && w.proof.content()) {
         PanelContent proof = *w.proof.content();
         PanelContent rows = *w.candidates.content();
-        w.proof.showProof(proof, w.candidates, rows, *anchor, owner, w.appearance);
+        w.proof.showProof(proof, w.candidates, rows, *anchor, owner, w.appearance, w.proofScale);
       } else {
         PanelContent content = *w.candidates.content();
-        w.candidates.show(content, *anchor, owner, w.appearance);
+        float userScale = content.showsProof && content.rows.empty() ? w.proofScale : 1.f;
+        w.candidates.show(content, *anchor, owner, w.appearance, 0, userScale, w.proofScale);
       }
     }
     if (w.hint.visible() && w.hint.content()) {
@@ -325,12 +328,13 @@ void NotifyStorageFailure(const char* category, const char* reason) {
 }
 
 void Place(uint64_t connection, std::vector<Protocol::Operation> operations, const Protocol::Place& place, int appearance,
-           int themeColor, uint32_t customThemeColor) {
-  Run([connection, operations = std::move(operations), place, appearance, themeColor, customThemeColor] {
+           int themeColor, uint32_t customThemeColor, float proofScale) {
+  Run([connection, operations = std::move(operations), place, appearance, themeColor, customThemeColor, proofScale] {
     Windows& w = *gWindows;
     // Moving the windows is for the connection that shows them; another's layout changes leave them.
     if (operations.empty() && connection != w.shownFor) return;
     w.appearance = appearance;
+    w.proofScale = proofScale;
     bool system = themeColor == Metrics::Colors::kSystemTheme;
     gTheme = Metrics::Colors::ThemeOf(themeColor, system ? SystemAccent() : Metrics::Colors::kNoColor, customThemeColor);
     Show(w, connection, operations, place);
