@@ -686,15 +686,6 @@ void Controller::openSymbolKeyboard() {
   }
 }
 
-void Controller::showSymbolKeyboard() {
-  if (!symbolKeyboard_) return;
-  PanelContent content;
-  content.columns = columns();
-  content.symbolKeyboard = std::make_shared<SymbolKeyboardView>(symbolKeyboard_->view());
-  client_.hideHint();
-  showPanel(content);
-}
-
 void Controller::closeSymbolKeyboard() {
   if (!symbolKeyboard_) return;
   symbolKeyboard_.reset();

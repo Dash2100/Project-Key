@@ -454,28 +454,9 @@ static void EditSymbolKeyboard(QWidget* parent) {
   QObject::connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
   QObject::connect(save, &QPushButton::clicked, [&] {
     std::string text = editor->toPlainText().toStdString();
-    std::error_code dirEc;
-    std::filesystem::create_directories(path.parent_path(), dirEc);
-    std::filesystem::path tmp = path;
-    tmp += ".tmp";
-    bool saved = false;
-    if (!dirEc) {
-      std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-      if (out) {
-        out.write(text.data(), static_cast<std::streamsize>(text.size()));
-        out.flush();
-        if (out.good()) {
-          out.close();
-          std::error_code renEc;
-          std::filesystem::rename(tmp, path, renEc);
-          saved = !renEc;
-        }
-      }
-      if (!saved) {
-        std::error_code rmEc;
-        std::filesystem::remove(tmp, rmEc);
-      }
-    }
+    bool saved = ProjectKey::SavePrivateFile(path.string(), [&](std::ostream& out) {
+      out.write(text.data(), static_cast<std::streamsize>(text.size()));
+    });
     if (saved) dialog.accept();
     else QMessageBox::warning(&dialog, title, Interface::Tr("無法儲存"));
   });

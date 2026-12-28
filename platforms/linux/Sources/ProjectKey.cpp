@@ -728,7 +728,7 @@ class Session : public fcitx::InputContextProperty, public Client {
       for (int slot = 0; slot < kSymbolSlotCount; ++slot) {
         if (sk.symbols[slot].empty()) continue;
         if (slot == sk.selectedSlot) cursor = static_cast<int>(labels.size());
-        labels.push_back(std::string(SymbolSlotInfoOf(slot).legend) + " ");
+        labels.push_back(std::string(SymbolSlots()[slot].legend) + " ");
         list->append<SymbolWord>(this, sk.symbols[slot], slot);
       }
       list->setPageSize(std::max(1, static_cast<int>(labels.size())));

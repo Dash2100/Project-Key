@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <optional>
 #include <sstream>
 #include <utility>
 
@@ -14,56 +15,56 @@ namespace {
 
 constexpr std::array<SymbolSlotInfo, kSymbolSlotCount> kSlots = {{
     // Row 0 (13 printable keys)
-    {'`', "`", 41, 0, 0},
-    {'1', "1", 2, 0, 1},
-    {'2', "2", 3, 0, 2},
-    {'3', "3", 4, 0, 3},
-    {'4', "4", 5, 0, 4},
-    {'5', "5", 6, 0, 5},
-    {'6', "6", 7, 0, 6},
-    {'7', "7", 8, 0, 7},
-    {'8', "8", 9, 0, 8},
-    {'9', "9", 10, 0, 9},
-    {'0', "0", 11, 0, 10},
-    {'-', "-", 12, 0, 11},
-    {'=', "=", 13, 0, 12},
+    {'`', "`", 41, 0, 0, 4},
+    {'1', "1", 2, 0, 1, 4},
+    {'2', "2", 3, 0, 2, 4},
+    {'3', "3", 4, 0, 3, 4},
+    {'4', "4", 5, 0, 4, 4},
+    {'5', "5", 6, 0, 5, 4},
+    {'6', "6", 7, 0, 6, 4},
+    {'7', "7", 8, 0, 7, 4},
+    {'8', "8", 9, 0, 8, 4},
+    {'9', "9", 10, 0, 9, 4},
+    {'0', "0", 11, 0, 10, 4},
+    {'-', "-", 12, 0, 11, 4},
+    {'=', "=", 13, 0, 12, 4},
     // Row 1 (13 printable keys)
-    {'q', "Q", 16, 1, 0},
-    {'w', "W", 17, 1, 1},
-    {'e', "E", 18, 1, 2},
-    {'r', "R", 19, 1, 3},
-    {'t', "T", 20, 1, 4},
-    {'y', "Y", 21, 1, 5},
-    {'u', "U", 22, 1, 6},
-    {'i', "I", 23, 1, 7},
-    {'o', "O", 24, 1, 8},
-    {'p', "P", 25, 1, 9},
-    {'[', "[", 26, 1, 10},
-    {']', "]", 27, 1, 11},
-    {'\\', "\\", 43, 1, 12},
+    {'q', "Q", 16, 1, 0, 4},
+    {'w', "W", 17, 1, 1, 4},
+    {'e', "E", 18, 1, 2, 4},
+    {'r', "R", 19, 1, 3, 4},
+    {'t', "T", 20, 1, 4, 4},
+    {'y', "Y", 21, 1, 5, 4},
+    {'u', "U", 22, 1, 6, 4},
+    {'i', "I", 23, 1, 7, 4},
+    {'o', "O", 24, 1, 8, 4},
+    {'p', "P", 25, 1, 9, 4},
+    {'[', "[", 26, 1, 10, 4},
+    {']', "]", 27, 1, 11, 4},
+    {'\\', "\\", 43, 1, 12, 6},
     // Row 2 (11 printable keys)
-    {'a', "A", 30, 2, 0},
-    {'s', "S", 31, 2, 1},
-    {'d', "D", 32, 2, 2},
-    {'f', "F", 33, 2, 3},
-    {'g', "G", 34, 2, 4},
-    {'h', "H", 35, 2, 5},
-    {'j', "J", 36, 2, 6},
-    {'k', "K", 37, 2, 7},
-    {'l', "L", 38, 2, 8},
-    {';', ";", 39, 2, 9},
-    {'\'', "'", 40, 2, 10},
+    {'a', "A", 30, 2, 0, 4},
+    {'s', "S", 31, 2, 1, 4},
+    {'d', "D", 32, 2, 2, 4},
+    {'f', "F", 33, 2, 3, 4},
+    {'g', "G", 34, 2, 4, 4},
+    {'h', "H", 35, 2, 5, 4},
+    {'j', "J", 36, 2, 6, 4},
+    {'k', "K", 37, 2, 7, 4},
+    {'l', "L", 38, 2, 8, 4},
+    {';', ";", 39, 2, 9, 4},
+    {'\'', "'", 40, 2, 10, 4},
     // Row 3 (10 printable keys)
-    {'z', "Z", 44, 3, 0},
-    {'x', "X", 45, 3, 1},
-    {'c', "C", 46, 3, 2},
-    {'v', "V", 47, 3, 3},
-    {'b', "B", 48, 3, 4},
-    {'n', "N", 49, 3, 5},
-    {'m', "M", 50, 3, 6},
-    {',', ",", 51, 3, 7},
-    {'.', ".", 52, 3, 8},
-    {'/', "/", 53, 3, 9},
+    {'z', "Z", 44, 3, 0, 4},
+    {'x', "X", 45, 3, 1, 4},
+    {'c', "C", 46, 3, 2, 4},
+    {'v', "V", 47, 3, 3, 4},
+    {'b', "B", 48, 3, 4, 4},
+    {'n', "N", 49, 3, 5, 4},
+    {'m', "M", 50, 3, 6, 4},
+    {',', ",", 51, 3, 7, 4},
+    {'.', ".", 52, 3, 8, 4},
+    {'/', "/", 53, 3, 9, 4},
 }};
 
 struct RowSpec {
@@ -361,68 +362,110 @@ SymbolKeyboardLayout BuildSymbolKeyboardLayout(const SymbolKeyboardView& view,
   layout.pinRect = {pinX, topY, kPinButtonWidth, kTabHeight};
 
   const float tabsRightLimit = pinX - 8.0f;
-  float tabX = kPadX;
-  for (int i = 0; i < static_cast<int>(view.tabs.size()); ++i) {
+  const float maxTabsWidth = std::max(0.0f, tabsRightLimit - kPadX);
+  const int tabCount = static_cast<int>(view.tabs.size());
+  std::vector<float> tabWidths;
+  tabWidths.reserve(tabCount);
+  float allTabsWidth = 0.0f;
+  for (int i = 0; i < tabCount; ++i) {
     float textW = measureTab ? measureTab(view.tabs[i]) : static_cast<float>(view.tabs[i].size()) * 7.0f;
     float w = std::max(kTabMinWidth, textW + 2.0f * kTabPadX);
-    if (tabX + w > tabsRightLimit) break;
-    layout.tabs.push_back(SymbolTabItem{i, {tabX, topY, w, kTabHeight}, view.tabs[i]});
-    tabX += w + kTabGap;
+    tabWidths.push_back(w);
+    if (i > 0) allTabsWidth += kTabGap;
+    allTabsWidth += w;
+  }
+
+  float tabX = kPadX;
+  if (allTabsWidth <= maxTabsWidth) {
+    for (int i = 0; i < tabCount; ++i) {
+      layout.tabs.push_back(SymbolTabItem{i, {tabX, topY, tabWidths[i], kTabHeight}, view.tabs[i]});
+      tabX += tabWidths[i] + kTabGap;
+    }
+  } else if (tabCount > 0) {
+    // Keep activeTab visible and expose ‹ / › overflow pills so every page is reachable by mouse.
+    const int active = std::clamp(view.activeTab, 0, tabCount - 1);
+    const float arrowStep = kActionButtonSize + kTabGap;
+    auto windowFits = [&](int start, int end, float innerWidth) {
+      float total = innerWidth;
+      if (start > 0) total += arrowStep;
+      if (end < tabCount) total += arrowStep;
+      return total <= maxTabsWidth;
+    };
+    int start = active;
+    int end = active + 1;
+    float innerWidth = tabWidths[active];
+    // Expand right first, then left, alternating to fill the available strip around activeTab.
+    for (;;) {
+      bool grew = false;
+      if (end < tabCount && windowFits(start, end + 1, innerWidth + kTabGap + tabWidths[end])) {
+        innerWidth += kTabGap + tabWidths[end];
+        ++end;
+        grew = true;
+      }
+      if (start > 0 && windowFits(start - 1, end, innerWidth + kTabGap + tabWidths[start - 1])) {
+        --start;
+        innerWidth += kTabGap + tabWidths[start];
+        grew = true;
+      }
+      if (!grew) break;
+    }
+    if (start > 0) {
+      layout.tabs.push_back(SymbolTabItem{start - 1, {tabX, topY, kActionButtonSize, kTabHeight}, "‹"});
+      tabX += arrowStep;
+    }
+    const float rightReserve = end < tabCount ? arrowStep : 0.0f;
+    for (int i = start; i < end; ++i) {
+      float avail = std::max(kActionButtonSize, tabsRightLimit - rightReserve - tabX);
+      float w = std::min(tabWidths[i], avail);
+      layout.tabs.push_back(SymbolTabItem{i, {tabX, topY, w, kTabHeight}, view.tabs[i]});
+      tabX += w + kTabGap;
+    }
+    if (end < tabCount) {
+      layout.tabs.push_back(SymbolTabItem{end, {tabX, topY, kActionButtonSize, kTabHeight}, "›"});
+    }
   }
 
   // 4 staggered ANSI keyboard rows, each summing to 60 quarter-key units.
+  // Printable keycaps are derived directly from kSlots (single source of truth).
+  struct FnCap {
+    SymbolKeyItem::Kind kind;
+    int units;
+    const char* label;
+  };
+  struct RowCaps {
+    std::optional<FnCap> leading;
+    std::optional<FnCap> trailing;
+  };
+  const std::array<RowCaps, 4> rowCaps = {{
+      {std::nullopt, FnCap{SymbolKeyItem::Kind::kBackspace, 8, "←"}},                    // Row 0: 13*4 + 8 = 60
+      {FnCap{SymbolKeyItem::Kind::kTab, 6, "Tab"}, std::nullopt},                        // Row 1: 6 + 12*4 + 6 = 60
+      {FnCap{SymbolKeyItem::Kind::kCaps, 7, "Caps"}, FnCap{SymbolKeyItem::Kind::kEnter, 9, "Enter"}},      // Row 2: 7 + 11*4 + 9 = 60
+      {FnCap{SymbolKeyItem::Kind::kShiftLeft, 9, "Shift"}, FnCap{SymbolKeyItem::Kind::kShiftRight, 11, "Shift"}},  // Row 3: 9 + 10*4 + 11 = 60
+  }};
+
   struct CapDef {
     SymbolKeyItem::Kind kind;
     int slot;
     int units;
     const char* label;
   };
-  const std::array<std::vector<CapDef>, 4> rows = {{
-      // Row 0: 13*4 + 8 = 60
-      {
-          {SymbolKeyItem::Kind::kSlot, 0, 4, "`"},  {SymbolKeyItem::Kind::kSlot, 1, 4, "1"},
-          {SymbolKeyItem::Kind::kSlot, 2, 4, "2"},  {SymbolKeyItem::Kind::kSlot, 3, 4, "3"},
-          {SymbolKeyItem::Kind::kSlot, 4, 4, "4"},  {SymbolKeyItem::Kind::kSlot, 5, 4, "5"},
-          {SymbolKeyItem::Kind::kSlot, 6, 4, "6"},  {SymbolKeyItem::Kind::kSlot, 7, 4, "7"},
-          {SymbolKeyItem::Kind::kSlot, 8, 4, "8"},  {SymbolKeyItem::Kind::kSlot, 9, 4, "9"},
-          {SymbolKeyItem::Kind::kSlot, 10, 4, "0"}, {SymbolKeyItem::Kind::kSlot, 11, 4, "-"},
-          {SymbolKeyItem::Kind::kSlot, 12, 4, "="}, {SymbolKeyItem::Kind::kBackspace, -1, 8, "←"},
-      },
-      // Row 1: 6 + 12*4 + 6 = 60
-      {
-          {SymbolKeyItem::Kind::kTab, -1, 6, "Tab"},  {SymbolKeyItem::Kind::kSlot, 13, 4, "Q"},
-          {SymbolKeyItem::Kind::kSlot, 14, 4, "W"},   {SymbolKeyItem::Kind::kSlot, 15, 4, "E"},
-          {SymbolKeyItem::Kind::kSlot, 16, 4, "R"},   {SymbolKeyItem::Kind::kSlot, 17, 4, "T"},
-          {SymbolKeyItem::Kind::kSlot, 18, 4, "Y"},   {SymbolKeyItem::Kind::kSlot, 19, 4, "U"},
-          {SymbolKeyItem::Kind::kSlot, 20, 4, "I"},   {SymbolKeyItem::Kind::kSlot, 21, 4, "O"},
-          {SymbolKeyItem::Kind::kSlot, 22, 4, "P"},   {SymbolKeyItem::Kind::kSlot, 23, 4, "["},
-          {SymbolKeyItem::Kind::kSlot, 24, 4, "]"},   {SymbolKeyItem::Kind::kSlot, 25, 6, "\\"},
-      },
-      // Row 2: 7 + 11*4 + 9 = 60
-      {
-          {SymbolKeyItem::Kind::kCaps, -1, 7, "Caps"}, {SymbolKeyItem::Kind::kSlot, 26, 4, "A"},
-          {SymbolKeyItem::Kind::kSlot, 27, 4, "S"},    {SymbolKeyItem::Kind::kSlot, 28, 4, "D"},
-          {SymbolKeyItem::Kind::kSlot, 29, 4, "F"},    {SymbolKeyItem::Kind::kSlot, 30, 4, "G"},
-          {SymbolKeyItem::Kind::kSlot, 31, 4, "H"},    {SymbolKeyItem::Kind::kSlot, 32, 4, "J"},
-          {SymbolKeyItem::Kind::kSlot, 33, 4, "K"},    {SymbolKeyItem::Kind::kSlot, 34, 4, "L"},
-          {SymbolKeyItem::Kind::kSlot, 35, 4, ";"},    {SymbolKeyItem::Kind::kSlot, 36, 4, "'"},
-          {SymbolKeyItem::Kind::kEnter, -1, 9, "Enter"},
-      },
-      // Row 3: 9 + 10*4 + 11 = 60
-      {
-          {SymbolKeyItem::Kind::kShiftLeft, -1, 9, "Shift"}, {SymbolKeyItem::Kind::kSlot, 37, 4, "Z"},
-          {SymbolKeyItem::Kind::kSlot, 38, 4, "X"},          {SymbolKeyItem::Kind::kSlot, 39, 4, "C"},
-          {SymbolKeyItem::Kind::kSlot, 40, 4, "V"},          {SymbolKeyItem::Kind::kSlot, 41, 4, "B"},
-          {SymbolKeyItem::Kind::kSlot, 42, 4, "N"},          {SymbolKeyItem::Kind::kSlot, 43, 4, "M"},
-          {SymbolKeyItem::Kind::kSlot, 44, 4, ","},          {SymbolKeyItem::Kind::kSlot, 45, 4, "."},
-          {SymbolKeyItem::Kind::kSlot, 46, 4, "/"},          {SymbolKeyItem::Kind::kShiftRight, -1, 11, "Shift"},
-      },
-  }};
-
+  const auto& slots = SymbolSlots();
   const float availW = kWidth - 2.0f * kPadX;
   float y = kPadTop + kTopBarHeight + kTopBarGap;
   layout.keys.reserve(53);
-  for (const auto& row : rows) {
+  for (int r = 0; r < 4; ++r) {
+    std::vector<CapDef> row;
+    if (rowCaps[r].leading) {
+      row.push_back({rowCaps[r].leading->kind, -1, rowCaps[r].leading->units, rowCaps[r].leading->label});
+    }
+    for (int i = 0; i < kSymbolSlotCount; ++i) {
+      if (slots[i].row == r) {
+        row.push_back({SymbolKeyItem::Kind::kSlot, i, slots[i].widthUnits, slots[i].legend});
+      }
+    }
+    if (rowCaps[r].trailing) {
+      row.push_back({rowCaps[r].trailing->kind, -1, rowCaps[r].trailing->units, rowCaps[r].trailing->label});
+    }
     const float gaps = static_cast<float>(row.size() - 1) * kKeyGap;
     const float unitW = (availW - gaps) / 60.0f;
     float x = kPadX;

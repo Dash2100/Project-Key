@@ -802,30 +802,12 @@ void EditSymbolKeyboard(GtkWindow* parent) {
     auto* state = static_cast<Editor*>(data);
     GtkTextIter start, end;
     gtk_text_buffer_get_bounds(state->buffer, &start, &end);
-    char* text = gtk_text_buffer_get_text(state->buffer, &start, &end, true);
-    std::error_code dirEc;
-    std::filesystem::create_directories(state->path.parent_path(), dirEc);
-    std::filesystem::path tmp = state->path;
-    tmp += ".tmp";
-    bool saved = false;
-    if (!dirEc) {
-      std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-      if (out) {
-        out.write(text, static_cast<std::streamsize>(std::strlen(text)));
-        out.flush();
-        if (out.good()) {
-          out.close();
-          std::error_code renEc;
-          std::filesystem::rename(tmp, state->path, renEc);
-          saved = !renEc;
-        }
-      }
-      if (!saved) {
-        std::error_code rmEc;
-        std::filesystem::remove(tmp, rmEc);
-      }
-    }
-    g_free(text);
+    char* rawText = gtk_text_buffer_get_text(state->buffer, &start, &end, true);
+    std::string body = rawText ? rawText : "";
+    g_free(rawText);
+    bool saved = ProjectKey::SavePrivateFile(state->path.string(), [&](std::ostream& out) {
+      out.write(body.data(), static_cast<std::streamsize>(body.size()));
+    });
     if (!saved) {
       gtk_label_set_text(state->error, Interface::Tr("無法儲存"));
       return;

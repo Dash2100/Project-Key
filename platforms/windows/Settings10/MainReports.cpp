@@ -405,10 +405,11 @@ fire_and_forget SettingsWindow::OpenSymbolKeyboardFile(Button button) {
       if (text[i] == '\r' && i + 1 < text.size() && text[i + 1] == '\n') continue;
       normalized += text[i] == '\r' ? '\n' : text[i];
     }
-    std::error_code error;
-    fs::create_directories(file.parent_path(), error);
-    std::ofstream out(file, std::ios::binary | std::ios::trunc);
-    if (!error && out && (out.write(normalized.data(), static_cast<std::streamsize>(normalized.size())), out.good())) return;
+    if (ProjectKey::SavePrivateFile(Utf8(file), [&](std::ostream& out) {
+          out.write(normalized.data(), static_cast<std::streamsize>(normalized.size()));
+        })) {
+      return;
+    }
     args.Cancel(true);
     warning.Text(Tr("無法儲存"));
     warning.Visibility(Visibility::Visible);

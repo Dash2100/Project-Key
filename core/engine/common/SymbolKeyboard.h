@@ -53,6 +53,7 @@ struct SymbolSlotInfo {
   uint8_t physicalKey;   // Linux input code (matching TypingStats.h)
   uint8_t row;           // 0..3
   uint8_t col;           // index within row's printable slots
+  uint8_t widthUnits;    // quarter-key width units (4 for standard keys, 6 for backslash)
 };
 
 const std::array<SymbolSlotInfo, kSymbolSlotCount>& SymbolSlots();

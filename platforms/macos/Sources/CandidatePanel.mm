@@ -768,7 +768,7 @@ NSColor *PKThemePresetColor(NSInteger choice) {
       [(active ? accent : hoverColor) setFill];
       [[NSBezierPath bezierPathWithRoundedRect:rect xRadius:tabRadius yRadius:tabRadius] fill];
     }
-    NSString *label = tab.index < (int)self.content.symbolTabs.count ? self.content.symbolTabs[tab.index] : @"";
+    NSString *label = [[NSString alloc] initWithBytes:tab.label.data() length:tab.label.size() encoding:NSUTF8StringEncoding] ?: @"";
     CGFloat w = WidthOf(label, _symbolTabFont);
     NSDictionary *attrs = Attributes(_symbolTabFont, active ? NSColor.whiteColor : hovered ? textColor : mutedColor);
     DrawPanelText(label, NSMakePoint(NSMinX(rect) + (NSWidth(rect) - w) / 2, TextTop(_symbolTabFont, NSMinY(rect), NSHeight(rect))), attrs);

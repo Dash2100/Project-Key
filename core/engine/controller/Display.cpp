@@ -567,6 +567,30 @@ void Controller::describeChoice(PanelContent& content) {
   }
 }
 
+void Controller::showSymbolKeyboard() {
+  if (!symbolKeyboard_) return;
+  PanelContent content;
+  content.columns = columns();
+  content.symbolKeyboard = std::make_shared<SymbolKeyboardView>(symbolKeyboard_->view());
+  if (!composer_->isEmpty() && proofVisible()) {
+    MarkedText marked = markText(std::nullopt, content);
+    const uint32_t pendingUnits = static_cast<uint32_t>(marked.pending.size());
+    content.pendingReading = ToUtf8(marked.pending);
+    content.caret = marked.caret - pendingUnits - marked.openGrowth;
+    content.showsProof = true;
+    if (romanized() && env_.settings->flag(Setting::kInputWindow)) {
+      Composition composition{ToUtf8(marked.text), marked.caret, marked.activeStart,
+                              marked.hasActive ? marked.activeLength : 0, 0};
+      spell(composition);
+      std::u16string letters = ToUtf16(composition.text);
+      if (composition.caret < letters.size()) letters.insert(composition.caret, u"‸");
+      content.spelling = ToUtf8(letters);
+    }
+  }
+  client_.hideHint();
+  showPanel(content);
+}
+
 void Controller::refresh() {
   rowSegment_.reset();
   if (composer_->isEmpty()) {

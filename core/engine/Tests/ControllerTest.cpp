@@ -9848,6 +9848,47 @@ int main(int argc, char** argv) {
     assert(closeHit.kind == Metrics::PanelHit::kSymbolClose);
     ctrl.closeSymbolKeyboard();
 
+    // Independent input window (Setting::kInputWindow): opening the symbol keyboard mid-composition
+    // preserves the proof row and keeps updating it when pinned symbols are inserted.
+    prefs.set(Setting::kInputWindow, 1);
+    host.committed.clear();
+    Type(ctrl, "ji3");  // 我
+    assert(host.panel.showsProof && !host.panel.segments.empty() && host.panel.segments.front() == "我");
+    assert(ctrl.handleKey(Press("`")));
+    assert(ctrl.isSymbolKeyboardOpen() && host.panel.symbolKeyboard);
+    assert(host.panel.showsProof && !host.panel.segments.empty() && host.panel.segments.front() == "我");
+    ctrl.toggleSymbolPin();
+    assert(ctrl.handleKey(Press(",")));  // ，
+    assert(ctrl.isSymbolKeyboardOpen() && host.panel.showsProof);
+    std::string proofSentence;
+    for (const auto& seg : host.panel.segments) proofSentence += seg;
+    assert(proofSentence == "我，");
+    ctrl.closeSymbolKeyboard();
+    assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "我，");
+    prefs.set(Setting::kInputWindow, 0);
+
+    // Overflowing 16-tab custom file: activeTab is always visible and ‹ / › pills make every page reachable.
+    {
+      SymbolKeyboardView many;
+      for (int p = 1; p <= 16; ++p) many.tabs.push_back("頁" + std::to_string(p));
+      many.activeTab = 15;
+      auto manyLayout = BuildSymbolKeyboardLayout(many, [](const std::string& s) { return static_cast<float>(s.size()) * 8.0f; });
+      bool foundActive = false, hasPrev = false;
+      for (const auto& tab : manyLayout.tabs) {
+        if (tab.index == 15 && tab.label == "頁16") foundActive = true;
+        if (tab.label == "‹") hasPrev = true;
+      }
+      assert(foundActive && hasPrev);
+      many.activeTab = 0;
+      auto firstLayout = BuildSymbolKeyboardLayout(many, [](const std::string& s) { return static_cast<float>(s.size()) * 8.0f; });
+      bool foundFirst = false, hasNext = false;
+      for (const auto& tab : firstLayout.tabs) {
+        if (tab.index == 0 && tab.label == "頁1") foundFirst = true;
+        if (tab.label == "›") hasNext = true;
+      }
+      assert(foundFirst && hasNext);
+    }
+
     // Corrupt user file never overwrites disk and falls back safely to defaults.
     const std::string broken = "not a valid line\n";
     {
