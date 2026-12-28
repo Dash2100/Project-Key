@@ -84,6 +84,7 @@ public sealed partial class MainWindow {
       ("SimplifiedToggle", 0),
       ("FullWidthToggle", 0),
       ("BackslashKey", 0),
+      ("SymbolKeyboard", 0),
       ("EmojiList", 0),
       ("EnglishToZhuyin", 1),
       ("ZhuyinToEnglish", 1),

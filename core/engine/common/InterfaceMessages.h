@@ -649,6 +649,15 @@ inline constexpr const char* messages[][4] = {
     {"螢幕擷取", "屏幕撷取", "Screen capture", "画面キャプチャ"},
     {"尚未發布", "尚未发布", "Not yet released", "未公開"},
     {"macOS 因安全輸入切到英文，請切到其他 App 再切回來。", "macOS 因安全输入切到英语，请切到其他 App 再切回来。", "macOS switched to English for secure input. Switch to another app and back.", "セキュア入力で英字入力になりました。別のアプリに切り替えてから戻ってください。"},
+    {"鍵盤式符號表", "键盘式符号表", "Keyboard symbol table", "キーボード式記号表"},
+    {"按 ` 開啟鍵盤式符號表，按 Tab 切換頁面；關閉時顯示清單式符號表", "按 ` 开启键盘式符号表，按 Tab 切换页面；关闭时显示清单式符号表", "Press ` to open the keyboard symbol table and Tab to switch pages. When off, shows the list menu.", "「`」でキーボード式記号表を開き、Tab でページを切り替えます。オフの場合はリスト表示になります。"},
+    {"自訂鍵盤符號表", "自定义键盘符号表", "Custom symbol table", "記号表のカスタマイズ"},
+    {"編輯各鍵符號或新增分頁，存檔後下次按 ` 生效", "编辑各键符号或新增分页，存档后下次按 ` 生效", "Edit key symbols or add pages; changes take effect next time you press `.", "各キーの記号を編集またはページを追加できます。保存後、次回「`」を押したときに反映されます。"},
+    {"還原預設", "还原默认", "Reset to default", "デフォルトに戻す"},
+    {"還原預設鍵盤符號表？", "还原默认键盘符号表？", "Reset the symbol table to defaults?", "記号表をデフォルトに戻しますか？"},
+    {"將刪除自訂的符號表設定，並恢復內建的「一般」、「數學」、「特殊」三頁。", "将删除自定义的符号表设置，并恢复内建的“一般”、“数学”、“特殊”三页。", "Removes your custom symbol table and restores the built-in General, Math, and Special pages.", "カスタム記号表を削除し、内蔵の「一般」「数学」「特殊」ページに戻します。"},
+    {"無法讀取檔案，已保留原始檔案以避免資料遺失。", "无法读取文件，已保留原始文件以避免数据遗失。", "Couldn't read the file. The original file was kept to prevent data loss.", "ファイルを読み込めませんでした。データ損失を防ぐため元のファイルを保持しています。"},
+    {"釘選", "钉选", "Pin", "固定"},
 // End generated messages
 };
 inline const char* Translate(const char* source, int index) {

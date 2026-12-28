@@ -95,6 +95,7 @@ enum class Setting {
                           // 0 as it is, 1 in that form, 2 自訂: in that form if kHalfWidthMarks has it (TypesHalfWidth)
   kHalfWidthMarks,        // 自訂標點寬度: a bit per kWidthMarks, 1 for half-width
   kBackslashKey,         // \ 鍵輸入反斜線: in 中, the \ key types itself; off, it types 、, as Apple's Zhuyin keyboard prints
+  kSymbolKeyboard,       // 鍵盤式符號表: ` opens the 4-row keyboard symbol table (SymbolKeyboard); off, McBopomofo's symbol list
   kCjkSpacing,           // 中英間加空格: what a composition sends in 中 has a space between Han and ASCII letters or digits (CjkSpaced)
   kZhuyinReconversion,   // 送出後重選注音詞: Shift+Backspace right after a Zhuyin sentence is sent reselects a word of it (InPlaceReview)
   kAutomaticSpeech,     // 依輸入模式自動選擇: dictation listens with 台灣黑熊 in 中, Qwen3-ASR in 英 and 日; off, with the

@@ -213,6 +213,52 @@ void ReloadUserPhrases(Environment& env) {
   }
 }
 
+std::string SymbolTablePath(const Environment& env) {
+  if (env.userPhrasesPath.empty()) return {};
+  return Utf8(Path(env.userPhrasesPath).parent_path() / kSymbolKeyboardFile);
+}
+
+void ReloadSymbolTable(Environment& env) {
+  const std::string path = SymbolTablePath(env);
+  if (path.empty()) {
+    if (!env.symbolTable) env.symbolTable = std::make_shared<SymbolTable>(DefaultSymbolTable());
+    return;
+  }
+  const auto stamp = FileStamp(path);
+  if (env.symbolTable && stamp == env.symbolTableStamp) return;
+  env.symbolTableStamp = stamp;
+  env.symbolTableVersion++;
+  if (!stamp) {
+    env.symbolTable = std::make_shared<SymbolTable>(DefaultSymbolTable());
+    return;
+  }
+  constexpr size_t kMaxSymbolFileBytes = 256 * 1024;
+  std::ifstream in(Path(path), std::ios::binary);
+  if (!in) {
+    auto fallback = std::make_shared<SymbolTable>(DefaultSymbolTable());
+    fallback->problem = "無法讀取鍵盤符號表，暫時使用預設符號表";
+    env.symbolTable = std::move(fallback);
+    return;
+  }
+  std::string text(kMaxSymbolFileBytes + 1, '\0');
+  in.read(text.data(), static_cast<std::streamsize>(text.size()));
+  const size_t readBytes = static_cast<size_t>(in.gcount());
+  if (in.bad()) {
+    auto fallback = std::make_shared<SymbolTable>(DefaultSymbolTable());
+    fallback->problem = "無法讀取鍵盤符號表，暫時使用預設符號表";
+    env.symbolTable = std::move(fallback);
+    return;
+  }
+  if (readBytes > kMaxSymbolFileBytes) {
+    auto fallback = std::make_shared<SymbolTable>(DefaultSymbolTable());
+    fallback->problem = "鍵盤符號表檔案過大，暫時使用預設符號表";
+    env.symbolTable = std::move(fallback);
+    return;
+  }
+  text.resize(readBytes);
+  env.symbolTable = std::make_shared<SymbolTable>(ParseSymbolTable(text));
+}
+
 std::vector<std::string> DictationWords(const Environment& env) {
   std::vector<std::string> words;
   std::unordered_set<std::string> seen, blocked;

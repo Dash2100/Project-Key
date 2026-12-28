@@ -630,6 +630,11 @@ void Controller::refresh() {
   if (!sameComposition_) client_.setComposition(shownInApp);
   replacing_ = 0;
 
+  if (symbolKeyboard_) {
+    showSymbolKeyboard();
+    return;
+  }
+
   TypingRow row;
   if (typing && !selected && !boBan() && (env_.candidatesAlwaysOpen || env_.settings->flag(Setting::kTypingCandidates))) {
     row = typingRow(*typing);

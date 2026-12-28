@@ -19,6 +19,7 @@
 #include "common/Client.h"
 #include "common/LearningFile.h"
 #include "common/Settings.h"
+#include "common/SymbolKeyboard.h"
 #include "common/Utf8.h"
 #include "controller/RefineCoordinator.h"
 #include "model/Bigram.h"
@@ -102,6 +103,10 @@ struct Environment {
   std::optional<FileVersion> japanesePhrasesStamp, japaneseExcludedStamp;  // 日's
   uint64_t userPhrasesVersion = 0;  // changes with each load
   Romanization userPhrasesRomanization = Romanization::kNone;  // the layout's they were read in (Lexicon::loadUserPhrases)
+  // User-customizable keyboard symbol table (symbol-keyboard.txt beside phrases.txt).
+  std::shared_ptr<const SymbolTable> symbolTable;
+  std::optional<FileVersion> symbolTableStamp;
+  uint64_t symbolTableVersion = 0;
   Settings* settings = nullptr;
   // Whether text (letters and spaces) is English words; UseNewestModels makes it the bundled english-words.txt's.
   std::function<bool(const std::string&)> isEnglish;
@@ -303,6 +308,10 @@ void AttachLearning(Environment& env, const std::string& folder);
 // Loads Environment::userPhrasesPath into the lexicon when it was written since the last load,
 // or was removed, and likewise 日's (JapanesePhrasesPath) into Environment::japanese once that is read.
 void ReloadUserPhrases(Environment& env);
+// symbol-keyboard.txt, beside Environment::userPhrasesPath.
+std::string SymbolTablePath(const Environment& env);
+// Loads symbol-keyboard.txt when it changed on disk; never overwrites a broken file.
+void ReloadSymbolTable(Environment& env);
 
 // The user's own words (phrases.txt), newest first, that the speech model is asked to spell as they do.
 std::vector<std::string> DictationWords(const Environment& env);

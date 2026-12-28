@@ -1029,6 +1029,18 @@ void SettingsWindow::BuildMode() {
   Card widthMarksCard = cards_[L"HalfWidthMarks"] = AddCard(page, "自訂標點寬度", "點標點切換：底色填滿是全形，只填左半是半形", widthMarks);
   auto backslashKey = Toggle();
   cards_[L"BackslashKey"] = AddCard(page, "\\ 鍵輸入反斜線", nullptr, backslashKey);
+  auto symbolKeyboard = Toggle();
+  AddCard(page, "鍵盤式符號表", "按 ` 開啟鍵盤式符號表，按 Tab 切換頁面；關閉時顯示清單式符號表", symbolKeyboard);
+  Button editSymbols = TextButton("編輯…");
+  Button resetSymbols = TextButton("還原預設");
+  editSymbols.Click([this, editSymbols](auto&&, auto&&) { OpenSymbolKeyboardFile(editSymbols); });
+  resetSymbols.Click([this, resetSymbols](auto&&, auto&&) { ResetSymbolKeyboardFile(resetSymbols); });
+  StackPanel symbolButtons;
+  symbolButtons.Orientation(Orientation::Horizontal);
+  symbolButtons.Spacing(8);
+  symbolButtons.Children().Append(editSymbols);
+  symbolButtons.Children().Append(resetSymbols);
+  cards_[L"SymbolKeyboardEdit"] = AddCard(page, "自訂鍵盤符號表", "編輯各鍵符號或新增分頁，存檔後下次按 ` 生效", symbolButtons);
   Group(page, "表情符號");
   auto emojiList = Toggle();
   ToggleButton emojiKey;
@@ -1053,6 +1065,7 @@ void SettingsWindow::BuildMode() {
   showWidthMarks();
   BindWidthMarks(widthMarks, controlPunctuation);
   Bind(backslashKey, L"BackslashKey", false);
+  Bind(symbolKeyboard, L"SymbolKeyboard", false);
   Bind(emojiList, L"EmojiList", false);
   // 表情符號表's description names the key that opens it.
   auto updateEmoji = [emojiList, emojiListCard, emojiKeyCard] {
@@ -1532,6 +1545,7 @@ void SettingsWindow::BindAvailability() {
     card(L"HalfWidthPunctuation").Enable(chinese);
     card(L"HalfWidthMarks").Enable(chinese);
     card(L"BackslashKey").Enable(chinese);
+    card(L"SymbolKeyboardEdit").Enable(on(L"SymbolKeyboard"));
     card(L"CjkSpacing").Enable(chinese);
     card(L"ZhuyinReconversion").Enable(chinese);
     card(L"EnglishPhraseFirst").Show(on(L"ZhuyinToEnglish") || mixedInputActive);
@@ -1551,7 +1565,7 @@ void SettingsWindow::BindAvailability() {
     card(L"RowWidth").Enable(combos_.at(L"Vertical").SelectedIndex() == 0);
   };
   for (const wchar_t* name : {L"TraditionalChinese", L"Simplified", L"SimplifiedToggle", L"ShiftToggle", L"EnglishMode", L"BoBan", L"Abbreviated",
-                              L"MixedInput", L"FullWidthToggle", L"Dictation", L"Ocr", L"AutomaticSpeech", L"TypingCandidates",
+                              L"MixedInput", L"FullWidthToggle", L"SymbolKeyboard", L"Dictation", L"Ocr", L"AutomaticSpeech", L"TypingCandidates",
                               L"InputWindow", L"ZhuyinToEnglish", L"EnglishToZhuyin", L"ShowModeBadge"}) {
     if (auto toggle = toggles_.find(name); toggle != toggles_.end()) toggle->second.Toggled([update](auto&&, auto&&) { update(); });
   }
@@ -1585,7 +1599,7 @@ fire_and_forget SettingsWindow::Restore() {
   if (result != ContentDialogResult::Secondary) co_return;
   bool failed = false;
   for (const wchar_t* name : {L"phrases.txt", L"exclude-phrases.txt", L"japanese-phrases.txt", L"japanese-exclude-phrases.txt",
-                              L"personal.txt", L"choices.txt", L"pinyin-choices.txt", L"typing-stats.txt"}) {
+                              L"symbol-keyboard.txt", L"personal.txt", L"choices.txt", L"pinyin-choices.txt", L"typing-stats.txt"}) {
     std::error_code error;
     fs::remove(UserData() / name, error);
     failed |= static_cast<bool>(error);

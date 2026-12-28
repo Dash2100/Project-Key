@@ -56,6 +56,7 @@ int Settings::DefaultValue(Setting setting) {
     case Setting::kShiftSide:
     case Setting::kHalfWidthPunctuation:
     case Setting::kBackslashKey:
+    case Setting::kSymbolKeyboard:
     case Setting::kCjkSpacing:
     case Setting::kZhuyinReconversion:
     case Setting::kGameMode:
@@ -106,6 +107,7 @@ const char* Settings::Name(Setting setting) {
     case Setting::kHalfWidthPunctuation: return "HalfWidthPunctuation";
     case Setting::kHalfWidthMarks: return "HalfWidthMarks";
     case Setting::kBackslashKey: return "BackslashKey";
+    case Setting::kSymbolKeyboard: return "SymbolKeyboard";
     case Setting::kCjkSpacing: return "CjkSpacing";
     case Setting::kZhuyinReconversion: return "ZhuyinReconversion";
     case Setting::kFullWidthToggle: return "FullWidthToggle";

@@ -126,6 +126,7 @@ void Controller::setFieldKind(FieldKind kind) {
   if (kind != FieldKind::kNormal) {
     finishReview(false);
     endLookup();
+    closeSymbolKeyboard();
     forgetEnglishRun();
     if (kind == FieldKind::kPassword) {
       dictation_.stop();
@@ -281,7 +282,7 @@ void Controller::finishReview(bool applied) {
 
 bool Controller::reviewKey(const KeyEvent& event, std::string& replacement) {
   replacement.clear();
-  if (!review_ || japanese_ || romanized() || boBan() || !personal_ || isComposing() || choosing_ ||
+  if (!review_ || japanese_ || romanized() || boBan() || !personal_ || isComposing() || choosing_ || symbolKeyboard_ ||
       CurrentMode(env_) != InputMode::kChinese || WritesSimplified(env_) ||
       (event.control && !review_->showing()) || event.alt || event.win ||
       (!review_->showing() && review_->expired(CommitReview::Clock::now())))
@@ -376,6 +377,7 @@ void Controller::rememberTypedKey(const KeyEvent& event) {
 void Controller::clearTransientState() {
   closeCorrection();
   endLookup();
+  symbolKeyboard_.reset();
   lastJapaneseText_.clear();
   lastJapaneseKana_.clear();
   shiftAlone_ = false;
@@ -450,7 +452,7 @@ void Controller::dictationTick(float level, std::chrono::steady_clock::time_poin
 bool Controller::previewsDictation() const {
   const DictationState& dictation = env_.dictation;
   return (dictation.phase == DictationState::kHolding || dictation.phase == DictationState::kHandsFree) && dictation.previews &&
-         !isComposing() && !choosing_ && !reviewing() && !env_.settings->flag(Setting::kInputWindow);
+         !isComposing() && !choosing_ && !reviewing() && !symbolKeyboard_ && !env_.settings->flag(Setting::kInputWindow);
 }
 
 void Controller::previewDictation(const std::string& text) {
@@ -526,7 +528,7 @@ bool Controller::handleKey(const KeyEvent& event) {
     return false;
   }
   // Escape takes back a composition or a row first, then dictation (including in Latin fields).
-  if (event.key == Key::kEscape && !event.control && !event.alt && !event.win && composer_->isEmpty() &&
+  if (event.key == Key::kEscape && !event.control && !event.alt && !event.win && composer_->isEmpty() && !symbolKeyboard_ &&
       dictation_.escape(std::chrono::steady_clock::now())) {
     shiftAlone_ = false;
     return true;
@@ -670,6 +672,110 @@ void Controller::endLookup() {
   client_.setComposition(Composition{});
 }
 
+void Controller::openSymbolKeyboard() {
+  ReloadSymbolTable(env_);
+  dropSymbolList();
+  choosing_ = false;
+  symbolKeyboard_.emplace(env_.symbolTable);
+  showSymbolKeyboard();
+  if (env_.symbolTable && !env_.symbolTable->problem.empty() &&
+      symbolTableProblemVersion_ != env_.symbolTableVersion) {
+    symbolTableProblemVersion_ = env_.symbolTableVersion;
+    client_.showIndicator(env_.symbolTable->problem);
+  }
+}
+
+void Controller::showSymbolKeyboard() {
+  if (!symbolKeyboard_) return;
+  PanelContent content;
+  content.columns = columns();
+  content.symbolKeyboard = std::make_shared<SymbolKeyboardView>(symbolKeyboard_->view());
+  client_.hideHint();
+  showPanel(content);
+}
+
+void Controller::closeSymbolKeyboard() {
+  if (!symbolKeyboard_) return;
+  symbolKeyboard_.reset();
+  if (!composer_->isEmpty()) refresh();
+  else hidePanel();
+}
+
+void Controller::applySymbolKeyboardAction(SymbolKeyboardController::Action action, const std::string& committed) {
+  switch (action) {
+    case SymbolKeyboardController::Action::Update:
+      showSymbolKeyboard();
+      return;
+    case SymbolKeyboardController::Action::Beep:
+      client_.beep();
+      return;
+    case SymbolKeyboardController::Action::Close:
+      closeSymbolKeyboard();
+      return;
+    case SymbolKeyboardController::Action::Commit:
+    case SymbolKeyboardController::Action::CommitAndStay: {
+      const bool stay = action == SymbolKeyboardController::Action::CommitAndStay;
+      if (!stay) symbolKeyboard_.reset();
+      if (composer_->isEmpty()) {
+        if (!stay) hidePanel();
+        insertText(committed);
+        rememberCommitted(committed);
+        if (stay) showSymbolKeyboard();
+      } else {
+        zhuyinEdited_ = true;
+        roman_ = {};
+        composer_->insertLiteral(committed);
+        refresh();
+      }
+      return;
+    }
+    case SymbolKeyboardController::Action::PassThrough:
+      closeSymbolKeyboard();
+      return;
+  }
+}
+
+bool Controller::symbolKeyboardKey(const KeyEvent& event) {
+  if (!symbolKeyboard_) return false;
+  std::string committed;
+  auto action = symbolKeyboard_->handle(event, committed);
+  if (action == SymbolKeyboardController::Action::PassThrough) {
+    closeSymbolKeyboard();
+    return false;
+  }
+  applySymbolKeyboardAction(action, committed);
+  return true;
+}
+
+void Controller::clickSymbolTab(int tab) {
+  if (!symbolKeyboard_) return;
+  applySymbolKeyboardAction(symbolKeyboard_->clickTab(tab), {});
+}
+
+void Controller::clickSymbolSlot(int slot) {
+  if (!symbolKeyboard_) return;
+  std::string committed;
+  auto action = symbolKeyboard_->clickSlot(slot, committed);
+  applySymbolKeyboardAction(action, committed);
+}
+
+void Controller::toggleSymbolPin() {
+  if (!symbolKeyboard_) return;
+  applySymbolKeyboardAction(symbolKeyboard_->togglePin(), {});
+}
+
+void Controller::nextSymbolTab(bool backwards) {
+  if (!symbolKeyboard_) return;
+  applySymbolKeyboardAction(symbolKeyboard_->nextTab(backwards), {});
+}
+
+void Controller::confirmSymbolSelection() {
+  if (!symbolKeyboard_) return;
+  std::string committed;
+  auto action = symbolKeyboard_->confirmSelected(committed);
+  applySymbolKeyboardAction(action, committed);
+}
+
 bool Controller::lookupKey(const KeyEvent& event) {
   if (!lookup_) {
     auto text = ReadWholeFile(env_.userPhrasesPath);
@@ -789,11 +895,16 @@ bool Controller::handleKeyEvent(const KeyEvent& original) {
   if (lookupOpen && lookup_->empty() && lookupShortcut) {
     endLookup();
   } else if (lookupOpen || (lookupShortcut && personal_ && CurrentMode(env_) == InputMode::kChinese && composer_->isEmpty() &&
-                            !choosing_ && !env_.userPhrasesPath.empty())) {
+                            !choosing_ && !symbolKeyboard_ && !env_.userPhrasesPath.empty())) {
     shiftAlone_ = false;
     dictation_.interrupt();
     const bool handled = lookupKey(original);
     if (handled || lookupOpen) return handled;
+  }
+  if (symbolKeyboard_) {
+    shiftAlone_ = false;
+    dictation_.interrupt();
+    if (symbolKeyboardKey(original)) return true;
   }
   settleBeforeKey(original);
   KeyEvent event = original;
@@ -1090,6 +1201,7 @@ std::vector<std::string> Controller::nextWordPredictions(const std::string& text
 
 void Controller::commit(std::string_view suffix) {
   endLookup();
+  symbolKeyboard_.reset();
   if (roman_.preferred && !composer_->isEmpty()) {
     sendRoman(roman_.offers.front() + std::string(suffix));
     return;

@@ -93,6 +93,7 @@ class CandidateWindow {
   void drawProofRow(ID2D1RenderTarget* target, const PanelContent& content, bool below, float alpha, float width, float height);
   void drawProof(ID2D1RenderTarget* target, const PanelContent& content, float top);
   void drawCandidates(ID2D1RenderTarget* target, float top, float width);
+  void drawSymbolKeyboard(ID2D1RenderTarget* target, float width, float height);
   float keyWidth(const PanelContent& content) const;
 
   ModeBadge& badge_;
@@ -141,6 +142,7 @@ class CandidateWindow {
   Metrics::PanelHit hover_;
   int wheelRest_ = 0;  // what the wheel turned short of a notch (WHEEL_DELTA), as a precise touchpad sends it
   std::vector<std::vector<Metrics::CellBox>> cells_;  // where content_'s candidates sit, for drawing and hitAt
+  std::optional<SymbolKeyboardLayout> symbolLayout_;  // layout for PanelContent::symbolKeyboard
   std::wstring announced_;  // what screen readers last heard of the selection; empty while typing or hidden
 };
 

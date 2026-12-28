@@ -459,6 +459,40 @@ int main() {
   assert(!InstalledAsGame(L"D:\\steamapps-backup\\common\\a.exe", {}) && InstalledAsGame(L"C:\\XboxGames\\A\\Content\\a.exe", {}));
   std::filesystem::remove_all(manifests);
 
+  // #257: Keyboard-style symbol table round-trip, framed trailing payload, and kClickSymbol.
+  {
+    Protocol::Reply symReply;
+    Protocol::Operation op;
+    op.op = Protocol::Op::kShowPanel;
+    SymbolKeyboardView view;
+    view.tabs = {"一般", "數學", "特殊"};
+    view.activeTab = 1;
+    view.symbols = DefaultSymbolTable().pages[1].symbols;
+    view.selectedSlot = 15;
+    view.pinned = true;
+    op.panel.symbolKeyboard = std::make_shared<SymbolKeyboardView>(view);
+    symReply.operations = {op};
+
+    std::string encoded = Protocol::WriteReply(symReply);
+    Protocol::Reply decodedReply;
+    assert(Protocol::ReadReply(encoded, decodedReply) && decodedReply.operations.size() == 1);
+    assert(decodedReply.operations[0].panel.symbolKeyboard);
+    assert(*decodedReply.operations[0].panel.symbolKeyboard == view);
+
+    // Version 4 clients never receive the trailing symbol keyboard payload.
+    std::string v4 = Protocol::WriteReply(symReply, 4);
+    assert(v4.find("數學") == std::string::npos);
+
+    Protocol::Message symClick{Protocol::Request::kClickSymbol};
+    symClick.row = static_cast<int>(Metrics::PanelHit::kSymbolKey);
+    symClick.index = 44;
+    Protocol::Message decodedClick;
+    assert(Protocol::ReadMessage(Protocol::WriteMessage(symClick), decodedClick));
+    assert(decodedClick.type == Protocol::Request::kClickSymbol &&
+           decodedClick.row == static_cast<int>(Metrics::PanelHit::kSymbolKey) &&
+           decodedClick.index == 44);
+  }
+
   std::printf("ProtocolTest passed\n");
   return 0;
 }

@@ -22,6 +22,7 @@
 #include "common/Client.h"
 #include "common/Settings.h"
 #include "common/PanelMetrics.h"
+#include "common/SymbolKeyboard.h"
 #include "Screen.h"
 #include "DesktopKeyboard.h"
 
@@ -139,6 +140,7 @@ class Panel {
   void drawProofRow(cairo_t* cr, const PanelContent& content, bool below, float alpha, float width, float height);
   void drawProof(cairo_t* cr, const PanelContent& content, float top, float width);
   void drawCandidates(cairo_t* cr, float top, float width);
+  void drawSymbolKeyboard(cairo_t* cr, float top, float width);
 
   // Tab hint, and the proof row.
   int hintHeight() const;
@@ -192,7 +194,8 @@ class Panel {
   std::unique_ptr<fcitx::EventSourceTime> fontsTimer_;
   PangoFontDescription *proofFont_ = nullptr, *candidateFont_ = nullptr, *labelFont_ = nullptr, *pageFont_ = nullptr,
                        *keyFont_ = nullptr, *badgeFont_ = nullptr,
-                       *badgeGlyphAsciiFont_ = nullptr, *badgeGlyphHanFont_ = nullptr;
+                       *badgeGlyphAsciiFont_ = nullptr, *badgeGlyphHanFont_ = nullptr,
+                       *symbolTabFont_ = nullptr, *symbolKeyFont_ = nullptr, *symbolGlyphFont_ = nullptr, *symbolSmallFont_ = nullptr;
   float cellPadding_ = 0, emWidth_ = 0, columnWidth_ = 0, labelWidth_ = 0;
   // Candidates' text widths, which the controller's span and show both ask for, until the window goes.
   mutable std::unordered_map<std::string, float> textWidths_;
@@ -213,6 +216,7 @@ class Panel {
   bool sliding_ = false, resizing_ = false;
   Metrics::PanelHit hover_;  // the candidate under the pointer
   std::vector<std::vector<Metrics::CellBox>> cells_;  // where content_'s candidates sit, for drawing and hitPanel
+  std::optional<SymbolKeyboardLayout> symbolLayout_;
   // content_'s candidates and labels laid out by show, drawn at every frame without shaping them again.
   std::vector<std::vector<Line>> words_;
   std::vector<Line> labels_;

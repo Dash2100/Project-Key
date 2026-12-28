@@ -47,6 +47,7 @@ using ProjectKey::Key;
 - (void)refreshPanelAnchor:(NSUInteger)revision;
 - (void)retakeTypedKeys;
 - (void)clickCandidateRow:(NSInteger)row index:(NSInteger)index;  // row -1: the chevron
+- (void)clickSymbolKind:(NSInteger)kind index:(NSInteger)index;
 - (BOOL)scrollCandidates:(NSInteger)rows;
 - (BOOL)dictate:(ProjectKey::DictationStep)step;
 - (BOOL)willInterceptTabWithShift:(BOOL)shift;
@@ -115,6 +116,18 @@ PKPanelContent *Content(const ProjectKey::PanelContent &panel) {
   content.excluding = panel.excluding;
   content.vertical = panel.vertical;
   content.transient = panel.transient;
+  if (panel.symbolKeyboard) {
+    const auto &sk = *panel.symbolKeyboard;
+    NSMutableArray<NSString *> *tabs = [NSMutableArray arrayWithCapacity:sk.tabs.size()];
+    for (const std::string &tab : sk.tabs) [tabs addObject:String(tab)];
+    content.symbolTabs = tabs;
+    content.symbolActiveTab = sk.activeTab;
+    NSMutableArray<NSString *> *keys = [NSMutableArray arrayWithCapacity:ProjectKey::kSymbolSlotCount];
+    for (const std::string &sym : sk.symbols) [keys addObject:String(sym)];
+    content.symbolKeys = keys;
+    content.symbolSelectedSlot = sk.selectedSlot;
+    content.symbolPinned = sk.pinned;
+  }
   return content;
 }
 
@@ -1178,10 +1191,13 @@ class ClientAdapter : public ProjectKey::Client {
     PKCandidatePanel.shared.clicked = ^(NSInteger row, NSInteger index) {
       [owner clickCandidateRow:row index:index];
     };
+    PKCandidatePanel.shared.symbolClicked = ^(NSInteger kind, NSInteger index) {
+      [owner clickSymbolKind:kind index:index];
+    };
     PKCandidatePanel.shared.scrolled = ^BOOL(NSInteger rows) {
       return [owner scrollCandidates:rows];
     };
-    if (PKOnScreenKeyboard.shared.visible) {
+    if (PKOnScreenKeyboard.shared.visible && !panel.symbolKeyboard) {
       [PKOnScreenKeyboard.shared updatePanel:Content(panel)];
       [PKCandidatePanel.shared hide];
       [PKCandidatePanel.proof hide];
@@ -1386,8 +1402,9 @@ class ClientAdapter : public ProjectKey::Client {
     ProjectKey::PanelContent sentence = panel, column = panel;
     sentence.rows.clear();
     sentence.pageLabel.clear();
+    sentence.symbolKeyboard.reset();
     column.showsProof = false;
-    PKPanelContent *proof = Content(sentence), *rows = panel.rows.empty() ? nil : Content(column);
+    PKPanelContent *proof = Content(sentence), *rows = (panel.rows.empty() && !panel.symbolKeyboard) ? nil : Content(column);
     proof.textSize = rows.textSize = textSize;
     [PKCandidatePanel.shared show:rows proof:proof below:line];
   }
@@ -2036,6 +2053,20 @@ static int InterfaceLanguage() {
   }
 }
 
+- (void)clickSymbolKind:(NSInteger)kind index:(NSInteger)index {
+  [self syncContextPolicy:_client->client];
+  using Kind = ProjectKey::Metrics::PanelHit::Kind;
+  switch (static_cast<Kind>(kind)) {
+    case Kind::kSymbolTab: _controller->clickSymbolTab(static_cast<int>(index)); break;
+    case Kind::kSymbolKey: _controller->clickSymbolSlot(static_cast<int>(index)); break;
+    case Kind::kSymbolPin: _controller->toggleSymbolPin(); break;
+    case Kind::kSymbolClose: _controller->closeSymbolKeyboard(); break;
+    case Kind::kSymbolActionTab: _controller->nextSymbolTab(false); break;
+    case Kind::kSymbolActionEnter: _controller->confirmSymbolSelection(); break;
+    default: break;
+  }
+}
+
 - (BOOL)scrollCandidates:(NSInteger)rows {
   [self syncContextPolicy:_client->client];
   return _controller->scrollCandidates(static_cast<int>(rows));
@@ -2185,7 +2216,7 @@ static int InterfaceLanguage() {
       return handled;
     }
   }
-  if (_controller->isComposing() || key.key != Key::kCharacter || key.characters.size() != 1 ||
+  if (_controller->isComposing() || _controller->isSymbolKeyboardOpen() || key.key != Key::kCharacter || key.characters.size() != 1 ||
       key.shift || key.control || key.win || key.alt || key.numpad || key.capsLock || event.isARepeat ||
       !_controller->personalEnabled() || _controller->englishMode() || !BrowserClient(_client->bundleId) ||
       SharedEnvironment().settings->flag(ProjectKey::Setting::kInputWindow)) {

@@ -253,6 +253,7 @@ FCITX_CONFIGURATION(
     // A bit per mark (ProjectKey::kWidthMarks), which only Project Key's settings windows can show.
     fcitx::HiddenOption<int> halfWidthMarks{this, "HalfWidthMarks", "", Settings::DefaultValue(Setting::kHalfWidthMarks)};
     fcitx::Option<bool> backslashKey{this, "BackslashKey", "\\ 鍵輸入反斜線", DefaultFlag(Setting::kBackslashKey)};
+    fcitx::Option<bool> symbolKeyboard{this, "SymbolKeyboard", "鍵盤式符號表", DefaultFlag(Setting::kSymbolKeyboard)};
     fcitx::Option<bool> modePerApp{this, "ModePerApp", "記住各 App 的輸入狀態", DefaultFlag(Setting::kModePerApp)};
     fcitx::Option<bool> showModeOnFocus{this, "ShowModeOnFocus", "聚焦時顯示輸入模式", DefaultFlag(Setting::kShowModeOnFocus)};
     fcitx::Option<bool> showWidthFill{this, "ShowWidthFill", "顯示全半形底色", DefaultFlag(Setting::kShowWidthFill)};
@@ -348,6 +349,7 @@ class ConfigSettings : public Settings {
       case Setting::kHalfWidthPunctuation: return static_cast<int>(*config_.halfWidthPunctuation);
       case Setting::kHalfWidthMarks: return *config_.halfWidthMarks;
       case Setting::kBackslashKey: return *config_.backslashKey;
+      case Setting::kSymbolKeyboard: return *config_.symbolKeyboard;
       case Setting::kModePerApp: return *config_.modePerApp;
       case Setting::kGameMode: break;  // not offered here yet
       case Setting::kOcr: return *config_.ocr;
@@ -621,7 +623,7 @@ class Session : public fcitx::InputContextProperty, public Client {
   // its top line, then the selection's row as the candidate list, or the
   // expanded grid's rows as lines of text.
   void showPanel(const PanelContent& content) override {
-    if (panel_.keyboardShown()) {  // the candidates go in the keyboard, as on macOS
+    if (panel_.keyboardShown() && !content.symbolKeyboard) {  // the candidates go in the keyboard, as on macOS
       panel_.hide(ic_);
       panel_.setKeyboardContent(content);
       return;
@@ -701,6 +703,37 @@ class Session : public fcitx::InputContextProperty, public Client {
     if (!content.pageLabel.empty()) aux.append((aux.empty() ? "" : "   ") + content.pageLabel);
     panel.setAuxUp(aux);
     panel.setAuxDown(fcitx::Text());
+
+    if (content.symbolKeyboard) {
+      const SymbolKeyboardView& sk = *content.symbolKeyboard;
+      if (!aux.empty()) aux.append("  ");
+      for (size_t i = 0; i < sk.tabs.size(); ++i) {
+        if (i > 0) aux.append(" ");
+        bool active = static_cast<int>(i) == sk.activeTab;
+        aux.append(active ? "[" + sk.tabs[i] + "]" : sk.tabs[i],
+                   active ? fcitx::TextFormatFlag::HighLight : fcitx::TextFormatFlag::NoFlag);
+      }
+      if (sk.pinned) aux.append("  [釘選]");
+      aux.append("  [Tab]");
+      panel.setAuxUp(aux);
+      panel.setAuxDown(fcitx::Text());
+      auto list = std::make_unique<fcitx::CommonCandidateList>();
+      list->setLayoutHint(fcitx::CandidateLayoutHint::Horizontal);
+      std::vector<std::string> labels;
+      int cursor = -1;
+      for (int slot = 0; slot < kSymbolSlotCount; ++slot) {
+        if (sk.symbols[slot].empty()) continue;
+        if (slot == sk.selectedSlot) cursor = static_cast<int>(labels.size());
+        labels.push_back(std::string(SymbolSlotInfoOf(slot).legend) + " ");
+        list->append<SymbolWord>(this, sk.symbols[slot], slot);
+      }
+      list->setPageSize(std::max(1, static_cast<int>(labels.size())));
+      list->setLabels(labels);
+      if (cursor >= 0) list->setGlobalCursorIndex(cursor);
+      panel.setCandidateList(std::move(list));
+      ic_.updateUserInterface(fcitx::UserInterfaceComponent::InputPanel);
+      return;
+    }
 
     if (content.rows.empty()) {
       panel.setCandidateList(nullptr);
@@ -906,6 +939,19 @@ class Session : public fcitx::InputContextProperty, public Client {
    private:
     Session* session_;
     int row_, index_;
+  };
+  class SymbolWord : public fcitx::CandidateWord {
+   public:
+    SymbolWord(Session* session, const std::string& text, int slot)
+        : fcitx::CandidateWord(fcitx::Text(text)), session_(session), slot_(slot) {}
+    void select(fcitx::InputContext*) const override {
+      Active active(session_);
+      session_->controller.clickSymbolSlot(slot_);
+    }
+
+   private:
+    Session* session_;
+    int slot_;
   };
 
   fcitx::Instance* instance_;
@@ -1579,10 +1625,31 @@ class Engine : public fcitx::InputMethodEngineV2 {
     panel_.clicked = [this](fcitx::InputContext& ic, const Metrics::PanelHit& hit) {
       Session* session = ic.propertyFor(&factory_);
       Active active(session);
-      if (hit.kind == Metrics::PanelHit::kChevron) {
-        session->controller.toggleGrid();
-      } else {
-        session->review.clickCandidate(hit.row, hit.index);
+      switch (hit.kind) {
+        case Metrics::PanelHit::kChevron:
+          session->controller.toggleGrid();
+          break;
+        case Metrics::PanelHit::kSymbolTab:
+          session->controller.clickSymbolTab(hit.index);
+          break;
+        case Metrics::PanelHit::kSymbolKey:
+          session->controller.clickSymbolSlot(hit.index);
+          break;
+        case Metrics::PanelHit::kSymbolPin:
+          session->controller.toggleSymbolPin();
+          break;
+        case Metrics::PanelHit::kSymbolClose:
+          session->controller.closeSymbolKeyboard();
+          break;
+        case Metrics::PanelHit::kSymbolActionTab:
+          session->controller.nextSymbolTab(false);
+          break;
+        case Metrics::PanelHit::kSymbolActionEnter:
+          session->controller.confirmSymbolSelection();
+          break;
+        default:
+          session->review.clickCandidate(hit.row, hit.index);
+          break;
       }
     };
     panel_.scrolled = [this](fcitx::InputContext& ic, int rows) {

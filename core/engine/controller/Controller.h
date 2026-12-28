@@ -20,6 +20,7 @@
 #include "controller/Environment.h"
 #include "controller/GameMode.h"
 #include "controller/PhraseLookup.h"
+#include "controller/SymbolKeyboardController.h"
 #include "engines/Composer.h"
 #include "engines/zhuyin/ZhuyinComposer.h"
 
@@ -193,6 +194,14 @@ class Controller {
   // as the keypad's digits pick from the row shown while typing, or the chevron.
   void clickCandidate(int row, int index);
   void toggleGrid();
+  // Keyboard-style symbol table (#257) mouse & state interactions.
+  bool isSymbolKeyboardOpen() const { return symbolKeyboard_.has_value(); }
+  void clickSymbolTab(int tab);
+  void clickSymbolSlot(int slot);
+  void toggleSymbolPin();
+  void nextSymbolTab(bool backwards = false);
+  void confirmSymbolSelection();
+  void closeSymbolKeyboard();
   // The wheel over the candidate window: that many rows on, or back when negative, stopping at the ends.
   // Whether the selection moved.
   bool scrollCandidates(int rows);
@@ -309,6 +318,12 @@ class Controller {
   std::optional<PhraseLookup> lookup_;
   bool lookupKey(const KeyEvent& event);
   void endLookup();
+  std::optional<SymbolKeyboardController> symbolKeyboard_;
+  uint64_t symbolTableProblemVersion_ = 0;
+  void openSymbolKeyboard();
+  void showSymbolKeyboard();
+  bool symbolKeyboardKey(const KeyEvent& event);
+  void applySymbolKeyboardAction(SymbolKeyboardController::Action action, const std::string& committed);
   // The selected candidate is never offered again: it goes in exclude-phrases.txt.
   void excludeSelected();
   // Forgets persistent learned records for the selected candidate (Option+Backspace).

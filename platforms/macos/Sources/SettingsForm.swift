@@ -478,6 +478,9 @@ struct SettingsForm: View {
   @AppStorage(PKControlPunctuationKey) private var controlPunctuation = 0
   @AppStorage(PKHalfWidthPunctuationKey) private var halfWidthPunctuation = 0
   @AppStorage(PKBackslashKeyKey) private var backslashKey = false
+  @AppStorage(PKSymbolKeyboardKey) private var symbolKeyboard = false
+  @State private var resettingSymbolKeyboard = false
+  @State private var resetSymbolKeyboardFailed = false
   @AppStorage(PKTabInterceptKey) private var tabIntercept = false
   @AppStorage(PKDictationKey) private var dictation = false
   @AppStorage(PKDictationKeyCodeKey) private var dictationKeyCode = Int(kVK_RightOption)
@@ -605,6 +608,8 @@ struct SettingsForm: View {
     add(.mode, "標點寬度", "標點符號\t全形\t半形\t自訂\t中文模式的標點打成全形或半形；選「自訂」可逐個指定")
     add(.mode, "自訂標點寬度", "標點符號\t點標點切換：底色填滿是全形，只填左半是半形", halfWidthPunctuation == 2)
     add(.mode, "\\ 鍵輸入反斜線", "標點符號")
+    add(.mode, "鍵盤式符號表", "標點符號\t按 ` 開啟鍵盤式符號表，按 Tab 切換頁面；關閉時顯示清單式符號表")
+    add(.mode, "自訂鍵盤符號表", "標點符號\t編輯各鍵符號或新增分頁，存檔後下次按 ` 生效", symbolKeyboard)
     add(.mode, "表情符號表", "表情符號\t按 ~ 開啟；關閉時直接打出～\t按 %s 開啟；~ 直接打出～")
     add(.mode, "表情符號表鍵", "表情符號")
     add(.mode, "英文轉中文或日文", "跨語言轉換（⇥）\t用英文輸入 ji3，按 ⇥ 成「我」，開日文時 kitte 成「切手」")
@@ -764,6 +769,7 @@ struct SettingsForm: View {
       ("SimplifiedToggle", simplifiedToggle),
       ("FullWidthToggle", fullWidthToggle),
       ("BackslashKey", backslashKey),
+      ("SymbolKeyboard", symbolKeyboard),
       ("EmojiList", emojiList),
       ("EnglishToZhuyin", englishToZhuyin),
       ("ZhuyinToEnglish", zhuyinToEnglish),
@@ -1240,6 +1246,34 @@ struct SettingsForm: View {
       }
       Toggle(isOn: $backslashKey) { SettingTitle("\\ 鍵輸入反斜線") }
       .disabled(!chinese)
+      Toggle(isOn: $symbolKeyboard) {
+        SettingTitle("鍵盤式符號表")
+        Text(ui("按 ` 開啟鍵盤式符號表，按 Tab 切換頁面；關閉時顯示清單式符號表"))
+      }
+      .disabled(!chinese)
+      if symbolKeyboard {
+        LabeledContent {
+          HStack(spacing: 8) {
+            Button(ui("編輯…")) { PKEditSymbolKeyboard() }
+            Button(ui("還原預設")) { resettingSymbolKeyboard = true }
+          }
+        } label: {
+          SettingTitle("自訂鍵盤符號表")
+          Text(ui("編輯各鍵符號或新增分頁，存檔後下次按 ` 生效"))
+        }
+        .disabled(!chinese)
+        .alert(ui("還原預設鍵盤符號表？"), isPresented: $resettingSymbolKeyboard) {
+          Button(ui("還原預設"), role: .destructive) {
+            if !PKResetSymbolKeyboard() { resetSymbolKeyboardFailed = true }
+          }
+          Button(ui("取消"), role: .cancel) {}
+        } message: {
+          Text(ui("將刪除自訂的符號表設定，並恢復內建的「一般」、「數學」、「特殊」三頁。"))
+        }
+        .alert(ui("無法刪除資料"), isPresented: $resetSymbolKeyboardFailed) {
+          Button(ui("好")) {}
+        }
+      }
     }
     Section(ui("表情符號")) {
       Toggle(isOn: $emojiList) {
@@ -3932,5 +3966,14 @@ private let interfaceMessages: [String: [String]] = [
   "螢幕擷取": ["屏幕撷取", "Screen capture", "画面キャプチャ"],
   "尚未發布": ["尚未发布", "Not yet released", "未公開"],
   "macOS 因安全輸入切到英文，請切到其他 App 再切回來。": ["macOS 因安全输入切到英语，请切到其他 App 再切回来。", "macOS switched to English for secure input. Switch to another app and back.", "セキュア入力で英字入力になりました。別のアプリに切り替えてから戻ってください。"],
+  "鍵盤式符號表": ["键盘式符号表", "Keyboard symbol table", "キーボード式記号表"],
+  "按 ` 開啟鍵盤式符號表，按 Tab 切換頁面；關閉時顯示清單式符號表": ["按 ` 开启键盘式符号表，按 Tab 切换页面；关闭时显示清单式符号表", "Press ` to open the keyboard symbol table and Tab to switch pages. When off, shows the list menu.", "「`」でキーボード式記号表を開き、Tab でページを切り替えます。オフの場合はリスト表示になります。"],
+  "自訂鍵盤符號表": ["自定义键盘符号表", "Custom symbol table", "記号表のカスタマイズ"],
+  "編輯各鍵符號或新增分頁，存檔後下次按 ` 生效": ["编辑各键符号或新增分页，存档后下次按 ` 生效", "Edit key symbols or add pages; changes take effect next time you press `.", "各キーの記号を編集またはページを追加できます。保存後、次回「`」を押したときに反映されます。"],
+  "還原預設": ["还原默认", "Reset to default", "デフォルトに戻す"],
+  "還原預設鍵盤符號表？": ["还原默认键盘符号表？", "Reset the symbol table to defaults?", "記号表をデフォルトに戻しますか？"],
+  "將刪除自訂的符號表設定，並恢復內建的「一般」、「數學」、「特殊」三頁。": ["将删除自定义的符号表设置，并恢复内建的“一般”、“数学”、“特殊”三页。", "Removes your custom symbol table and restores the built-in General, Math, and Special pages.", "カスタム記号表を削除し、内蔵の「一般」「数学」「特殊」ページに戻します。"],
+  "無法讀取檔案，已保留原始檔案以避免資料遺失。": ["无法读取文件，已保留原始文件以避免数据遗失。", "Couldn't read the file. The original file was kept to prevent data loss.", "ファイルを読み込めませんでした。データ損失を防ぐため元のファイルを保持しています。"],
+  "釘選": ["钉选", "Pin", "固定"],
 // End generated messages
 ]

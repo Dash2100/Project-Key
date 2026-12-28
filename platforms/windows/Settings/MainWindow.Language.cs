@@ -231,6 +231,14 @@ public sealed partial class MainWindow {
     BackslashKeyCard.Header = tr("\\ 鍵輸入反斜線");
     BackslashKey.OffContent = tr("關閉");
     BackslashKey.OnContent = tr("開啟");
+    SymbolKeyboardCard.Header = tr("鍵盤式符號表");
+    SymbolKeyboardCard.Description = tr("按 ` 開啟鍵盤式符號表，按 Tab 切換頁面；關閉時顯示清單式符號表");
+    SymbolKeyboard.OffContent = tr("關閉");
+    SymbolKeyboard.OnContent = tr("開啟");
+    SymbolKeyboardEditCard.Header = tr("自訂鍵盤符號表");
+    SymbolKeyboardEditCard.Description = tr("編輯各鍵符號或新增分頁，存檔後下次按 ` 生效");
+    EditSymbolKeyboard.Content = tr("編輯…");
+    ResetSymbolKeyboard.Content = tr("還原預設");
     Localized95.Text = tr("表情符號");
     EmojiListCard.Header = tr("表情符號表");
     EmojiList.OffContent = tr("關閉");

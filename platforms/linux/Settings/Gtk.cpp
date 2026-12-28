@@ -9,6 +9,7 @@
 
 #include "Diagnostics.h"
 #include "Gtk.h"
+#include "common/SymbolKeyboard.h"
 #ifdef PROJECTKEY_ADVANCED_MODEL
 #include "speech/Microphone.h"
 #endif
@@ -72,7 +73,7 @@ void RefreshEnabled(Gated* gated) {
   };
   for (const auto& [row, widget] : gated->rows) {
     gtk_widget_set_sensitive(widget, RowEnabled(*row, value));
-    if (row->kind == Row::kToggle || row->kind == Row::kChoice || row->kind == Row::kWidthMarks) gtk_widget_set_visible(widget, ShowRow(*row, value));
+    if (row->kind == Row::kToggle || row->kind == Row::kChoice || row->kind == Row::kWidthMarks || row->kind == Row::kEditSymbolKeyboard) gtk_widget_set_visible(widget, ShowRow(*row, value));
     if (row->kind == Row::kWidthMarks)
       gtk_widget_set_visible(GTK_WIDGET(g_object_get_data(G_OBJECT(widget), "control-note")), value("ControlPunctuation") == "Ctrl");
     if (row->kind == Row::kToggle && row->key && strcmp(row->key, "ZhuyinToEnglish") == 0) {
@@ -740,6 +741,119 @@ void EditWords(GtkWindow* parent, const std::string& name) {
   adw_dialog_present(dialog, GTK_WIDGET(parent));
 }
 
+void EditSymbolKeyboard(GtkWindow* parent) {
+  struct Editor { std::filesystem::path path; GtkTextBuffer* buffer; GtkLabel* error; AdwDialog* dialog; };
+  AdwDialog* dialog = adw_dialog_new();
+  adw_dialog_set_title(dialog, Interface::Tr("自訂鍵盤符號表"));
+  adw_dialog_set_content_width(dialog, 660);
+  adw_dialog_set_content_height(dialog, 460);
+  GtkWidget* header = adw_header_bar_new();
+  adw_header_bar_set_show_start_title_buttons(ADW_HEADER_BAR(header), false);
+  adw_header_bar_set_show_end_title_buttons(ADW_HEADER_BAR(header), false);
+  GtkWidget* cancel = gtk_button_new_with_label(Interface::Tr("取消"));
+  GtkWidget* save = gtk_button_new_with_label(Interface::Tr("儲存"));
+  gtk_widget_add_css_class(save, "suggested-action");
+  adw_header_bar_pack_start(ADW_HEADER_BAR(header), cancel);
+  adw_header_bar_pack_end(ADW_HEADER_BAR(header), save);
+  auto* box = GTK_BOX(gtk_box_new(GTK_ORIENTATION_VERTICAL, 0));
+  auto* view = GTK_TEXT_VIEW(gtk_text_view_new());
+  gtk_text_view_set_monospace(view, true);
+  gtk_text_view_set_wrap_mode(view, GTK_WRAP_NONE);
+  auto* scroll = gtk_scrolled_window_new();
+  gtk_widget_set_vexpand(scroll, true);
+  gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), GTK_WIDGET(view));
+  auto* error = GTK_LABEL(gtk_label_new(nullptr));
+  gtk_label_set_wrap(error, true);
+  gtk_widget_add_css_class(GTK_WIDGET(error), "error");
+  gtk_box_append(box, GTK_WIDGET(error));
+  gtk_box_append(box, scroll);
+  GtkWidget* toolbar = adw_toolbar_view_new();
+  adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(toolbar), header);
+  adw_toolbar_view_set_content(ADW_TOOLBAR_VIEW(toolbar), GTK_WIDGET(box));
+  adw_dialog_set_child(dialog, toolbar);
+  auto folder = UserData();
+  auto path = folder / ProjectKey::kSymbolKeyboardFile;
+  auto* state = new Editor{path, gtk_text_view_get_buffer(view), error, dialog};
+  g_object_set_data_full(G_OBJECT(dialog), "editor", state, [](gpointer p) { delete static_cast<Editor*>(p); });
+  std::error_code ec;
+  bool readOk = !folder.empty();
+  std::string content;
+  if (readOk && std::filesystem::exists(path, ec) && !ec) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) {
+      readOk = false;
+    } else {
+      content.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+      if (in.bad()) readOk = false;
+    }
+  } else if (ec) {
+    readOk = false;
+  }
+  if (!readOk) {
+    gtk_label_set_text(error, Interface::Tr("無法讀取檔案，已保留原始檔案以避免資料遺失。"));
+    gtk_widget_set_sensitive(save, false);
+    gtk_widget_set_visible(scroll, false);
+  } else {
+    std::string initial = content.empty() ? ProjectKey::DefaultSymbolTableTemplate() : content;
+    gtk_text_buffer_set_text(state->buffer, initial.c_str(), static_cast<int>(initial.size()));
+  }
+  g_signal_connect_swapped(cancel, "clicked", G_CALLBACK(adw_dialog_close), dialog);
+  g_signal_connect(save, "clicked", G_CALLBACK((+[](GtkButton*, gpointer data) {
+    auto* state = static_cast<Editor*>(data);
+    GtkTextIter start, end;
+    gtk_text_buffer_get_bounds(state->buffer, &start, &end);
+    char* text = gtk_text_buffer_get_text(state->buffer, &start, &end, true);
+    std::error_code dirEc;
+    std::filesystem::create_directories(state->path.parent_path(), dirEc);
+    std::filesystem::path tmp = state->path;
+    tmp += ".tmp";
+    bool saved = false;
+    if (!dirEc) {
+      std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+      if (out) {
+        out.write(text, static_cast<std::streamsize>(std::strlen(text)));
+        out.flush();
+        if (out.good()) {
+          out.close();
+          std::error_code renEc;
+          std::filesystem::rename(tmp, state->path, renEc);
+          saved = !renEc;
+        }
+      }
+      if (!saved) {
+        std::error_code rmEc;
+        std::filesystem::remove(tmp, rmEc);
+      }
+    }
+    g_free(text);
+    if (!saved) {
+      gtk_label_set_text(state->error, Interface::Tr("無法儲存"));
+      return;
+    }
+    adw_dialog_close(state->dialog);
+  })), state);
+  adw_dialog_present(dialog, GTK_WIDGET(parent));
+}
+
+void AskResetSymbolKeyboard(GtkButton* button, gpointer) {
+  AdwDialog* dialog = adw_alert_dialog_new(
+      Interface::Tr("還原預設鍵盤符號表？"),
+      Interface::Tr("將刪除自訂的符號表設定，並恢復內建的「一般」、「數學」、「特殊」三頁。"));
+  adw_alert_dialog_add_responses(ADW_ALERT_DIALOG(dialog), "cancel", Interface::Tr("取消"), "reset", Interface::Tr("還原預設"), nullptr);
+  adw_alert_dialog_set_response_appearance(ADW_ALERT_DIALOG(dialog), "reset", ADW_RESPONSE_DESTRUCTIVE);
+  adw_alert_dialog_set_default_response(ADW_ALERT_DIALOG(dialog), "cancel");
+  adw_alert_dialog_set_close_response(ADW_ALERT_DIALOG(dialog), "cancel");
+  g_signal_connect(dialog, "response", G_CALLBACK(+[](AdwAlertDialog*, const char* response, gpointer data) {
+    if (!g_str_equal(response, "reset")) return;
+    auto folder = UserData();
+    if (folder.empty()) return;
+    std::error_code ec;
+    std::filesystem::remove(folder / ProjectKey::kSymbolKeyboardFile, ec);
+    if (ec) gtk_button_set_label(GTK_BUTTON(data), Interface::Tr("無法刪除資料"));
+  }), button);
+  adw_dialog_present(dialog, GTK_WIDGET(button));
+}
+
 // A row with one button at its end.
 GtkWidget* ButtonRow(const char* label, GCallback clicked, gpointer data = nullptr) {
   GtkWidget* row = adw_action_row_new();
@@ -1004,6 +1118,21 @@ class SettingsWindow {
                            })),
                            const_cast<Row*>(&row));
         break;
+      case Row::kEditSymbolKeyboard: {
+        widget = adw_action_row_new();
+        GtkWidget* box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+        gtk_widget_set_valign(box, GTK_ALIGN_CENTER);
+        GtkWidget* editBtn = gtk_button_new_with_label("編輯…");
+        g_signal_connect(editBtn, "clicked", G_CALLBACK(+[](GtkButton* button, gpointer) {
+          EditSymbolKeyboard(GTK_WINDOW(gtk_widget_get_root(GTK_WIDGET(button))));
+        }), nullptr);
+        GtkWidget* resetBtn = gtk_button_new_with_label("還原預設");
+        g_signal_connect(resetBtn, "clicked", G_CALLBACK(AskResetSymbolKeyboard), nullptr);
+        gtk_box_append(GTK_BOX(box), editBtn);
+        gtk_box_append(GTK_BOX(box), resetBtn);
+        adw_action_row_add_suffix(ADW_ACTION_ROW(widget), box);
+        break;
+      }
       case Row::kSpeechModel: widget = AddOnRow(SpeechAddOn(row.key)); break;
       case Row::kStats: return addStats(section, row);
       case Row::kShowFolder: widget = ButtonRow("顯示", G_CALLBACK(OpenUserFolder)); break;

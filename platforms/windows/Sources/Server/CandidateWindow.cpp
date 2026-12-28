@@ -72,7 +72,9 @@ bool SamePanelContent(const PanelContent& a, const PanelContent& b) {
          a.rows == b.rows && a.columns == b.columns && a.selectedRow == b.selectedRow &&
          a.labels == b.labels && a.selection == b.selection && a.pageLabel == b.pageLabel &&
          a.expanded == b.expanded && a.gridAligned == b.gridAligned && a.excluding == b.excluding &&
-         a.vertical == b.vertical && a.transient == b.transient;
+         a.vertical == b.vertical && a.transient == b.transient &&
+         ((!a.symbolKeyboard && !b.symbolKeyboard) ||
+          (a.symbolKeyboard && b.symbolKeyboard && *a.symbolKeyboard == *b.symbolKeyboard));
 }
 
 // Ease-out cubic.
@@ -361,6 +363,7 @@ LRESULT CALLBACK CandidateWindow::WindowProc(HWND hwnd, UINT message, WPARAM wPa
         self->cachedPageLabel_.clear();
         self->pageLine_ = {};
         self->reservedPageWidth_ = 0;
+        self->symbolLayout_.reset();
         self->lastAccent_ = 0;
         self->sliding_ = self->resizing_ = self->fading_ = self->hiding_ = self->cloaked_ = false;
         self->announced_.clear();
@@ -373,7 +376,9 @@ LRESULT CALLBACK CandidateWindow::WindowProc(HWND hwnd, UINT message, WPARAM wPa
 
 void CandidateWindow::hoverAt(POINT client) {
   PanelHit hit = hitAt(client);
-  if (hit.kind != PanelHit::kCandidate) hit = {};
+  bool hoverable = hit.kind == PanelHit::kCandidate ||
+                   (content_ && content_->symbolKeyboard && hit.kind != PanelHit::kNone);
+  if (!hoverable) hit = {};
   if (hit.kind == hover_.kind && hit.row == hover_.row && hit.index == hover_.index) return;
   hover_ = hit;
   InvalidateRect(hwnd_, nullptr, FALSE);
@@ -381,6 +386,9 @@ void CandidateWindow::hoverAt(POINT client) {
 
 PanelHit CandidateWindow::hitAt(POINT client) const {
   if (!clicked || !content_ || hiding_) return {};
+  if (content_->symbolKeyboard && symbolLayout_) {
+    return HitSymbolKeyboard(*symbolLayout_, client.x / scale_, client.y / scale_);
+  }
   return HitCandidates(cells_, !content_->pageLabel.empty() && !content_->vertical, cellsRight(), client.x / scale_, client.y / scale_ - shownRowTop());
 }
 
@@ -442,7 +450,9 @@ void CandidateWindow::updateHoverFromCursor() {
   PanelHit nextHover{};
   if (GetCursorPos(&pointer) && ScreenToClient(hwnd_, &pointer)) {
     PanelHit hit = hitAt(pointer);
-    if (hit.kind == PanelHit::kCandidate) nextHover = hit;
+    if (hit.kind == PanelHit::kCandidate || (content_ && content_->symbolKeyboard && hit.kind != PanelHit::kNone)) {
+      nextHover = hit;
+    }
   }
   hover_ = nextHover;
 }
@@ -474,6 +484,9 @@ float CandidateWindow::tailWidth() const {
 }
 
 D2D1_SIZE_F CandidateWindow::fittingSize() const {
+  if (content_->symbolKeyboard) {
+    return D2D1::SizeF(SymbolMetrics::kWidth, SymbolMetrics::kHeight);
+  }
   float width = 0;
   if (content_->showsProof) {
     std::string sentence;
@@ -500,7 +513,7 @@ float CandidateWindow::rowTop() const {
 }
 
 D2D1_RECT_F CandidateWindow::selectionRect() const {
-  if (!content_) return {};
+  if (!content_ || content_->symbolKeyboard) return {};
   const auto& rows = content_->rows;
   // While typing (selectedRow -1), the one row, drawn as when choosing though its digits type
   // Zhuyin, so choosing from it changes nothing on screen.
@@ -565,6 +578,15 @@ void CandidateWindow::moveTo(const RECT& frame, int extra) {
 }
 
 void CandidateWindow::measure(bool wordsChanged, bool cellsChanged) {
+  if (content_->symbolKeyboard) {
+    wordLines_.clear();
+    cells_.clear();
+    symbolLayout_ = BuildSymbolKeyboardLayout(*content_->symbolKeyboard, [this](const std::string& label) {
+      return fonts_.widthOf(Widen(label), fonts_.proof());
+    });
+    return;
+  }
+  symbolLayout_.reset();
   if (cachedLabels_ != content_->labels) {
     cachedLabels_ = content_->labels;
     labelLines_.clear();
@@ -704,7 +726,15 @@ void CandidateWindow::show(const PanelContent& content, const RECT& anchor, HWND
 // the same speech. The host provider of the window is enough to raise it on.
 void CandidateWindow::announceSelection() {
   std::wstring text;
-  if (content_->selectedRow >= 0 && content_->selectedRow < static_cast<int>(content_->rows.size())) {
+  if (content_->symbolKeyboard) {
+    const auto& sk = *content_->symbolKeyboard;
+    if (sk.selectedSlot >= 0 && sk.selectedSlot < kSymbolSlotCount && !sk.symbols[sk.selectedSlot].empty()) {
+      text = Widen(sk.symbols[sk.selectedSlot]);
+      if (sk.activeTab >= 0 && sk.activeTab < static_cast<int>(sk.tabs.size())) {
+        text += L"，" + Widen(sk.tabs[sk.activeTab]);
+      }
+    }
+  } else if (content_->selectedRow >= 0 && content_->selectedRow < static_cast<int>(content_->rows.size())) {
     const auto& row = content_->rows[content_->selectedRow];
     if (content_->selection >= 0 && content_->selection < static_cast<int>(row.size())) {
       text = Widen(row[content_->selection]) + L"，" + std::to_wstring(content_->selection + 1) + L"/" + std::to_wstring(row.size());
@@ -956,6 +986,12 @@ void CandidateWindow::paint() {
 
   target_->BeginDraw();
   target_->Clear(Fill(material_, light_));
+  if (content_->symbolKeyboard) {
+    drawSymbolKeyboard(target_.Get(), width, height);
+    DrawEdge(target_.Get(), width, height, scale_, light_);
+    if (target_->EndDraw() == D2DERR_RECREATE_TARGET) resetTarget();
+    return;
+  }
   // The proof row hugs the edge next to the text (the bottom above it), so it stays put while
   // the window resizes; when it comes, goes or changes sides, it fades between its places.
   bool moves = proofMoves();
@@ -1170,6 +1206,138 @@ void CandidateWindow::drawCandidates(ID2D1RenderTarget* target, float top, float
       target->DrawTextLayout(
           D2D1::Point2F(x - kChevronGap - pageLine_.width, top + kRowTop + kCellTop + (kCellLine - pageLine_.height) / 2),
           pageLine_.layout.Get(), muted, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+    }
+  }
+}
+
+void CandidateWindow::drawSymbolKeyboard(ID2D1RenderTarget* target, float /*width*/, float /*height*/) {
+  if (!content_ || !content_->symbolKeyboard || !symbolLayout_) return;
+  const SymbolKeyboardView& view = *content_->symbolKeyboard;
+  const SymbolKeyboardLayout& layout = *symbolLayout_;
+  const Palette& colors = PaletteOf(light_);
+  const Metrics::Colors::Theme theme = gTheme.load();
+  const D2D1_COLOR_F accentColor = Color(theme.accent);
+  const D2D1_COLOR_F accentSoftColor = Color(Legible(light_ ? theme.lightAccentSoft : theme.accentSoft, material_, light_));
+  const D2D1_COLOR_F textColor = Color(colors.text);
+  const D2D1_COLOR_F mutedColor = Color(Legible(colors.muted, material_, light_));
+  const D2D1_COLOR_F whiteColor = D2D1::ColorF(1, 1, 1, 1);
+  const D2D1_COLOR_F whiteMutedColor = D2D1::ColorF(1, 1, 1, 0.78f);
+  const D2D1_COLOR_F hoverColor = Color(colors.text, kHoverAlpha);
+  const D2D1_COLOR_F keyFill = light_ ? Color(0xffffff, material() ? 0.65f : 0.95f) : Color(0x2d3338, material() ? 0.60f : 0.92f);
+  const D2D1_COLOR_F fnKeyFill = light_ ? Color(0xe7ebee, material() ? 0.50f : 0.90f) : Color(0x262b30, material() ? 0.45f : 0.85f);
+  const D2D1_COLOR_F keyBorder = Color(colors.line, material() ? 0.75f : 1.0f);
+  const float tabRadius = RoundsCorners() ? SymbolMetrics::kTabRadius : 0;
+  const float keyRadius = RoundsCorners() ? SymbolMetrics::kKeyRadius : 0;
+
+  // 1. Category tabs
+  for (const auto& tab : layout.tabs) {
+    const bool active = tab.index == view.activeTab;
+    const bool hovered = hover_.kind == PanelHit::kSymbolTab && hover_.index == tab.index;
+    D2D1_RECT_F rect = D2D1::RectF(tab.rect.x, tab.rect.y, tab.rect.x + tab.rect.w, tab.rect.y + tab.rect.h);
+    if (active || hovered) {
+      if (ID2D1SolidColorBrush* fill = solidBrush(active ? accentColor : hoverColor)) {
+        target->FillRoundedRectangle(D2D1::RoundedRect(rect, tabRadius, tabRadius), fill);
+      }
+    }
+    Line line = Measure(fonts_, Widen(tab.label), fonts_.proof());
+    if (ID2D1SolidColorBrush* brush = solidBrush(active ? whiteColor : hovered ? textColor : mutedColor)) {
+      DrawLine(target, line, rect.left + (tab.rect.w - line.width) / 2.0f, rect.top, tab.rect.h, brush);
+    }
+  }
+
+  // 2. Pin button
+  {
+    const bool hovered = hover_.kind == PanelHit::kSymbolPin;
+    D2D1_RECT_F rect = D2D1::RectF(layout.pinRect.x, layout.pinRect.y, layout.pinRect.x + layout.pinRect.w, layout.pinRect.y + layout.pinRect.h);
+    if (view.pinned) {
+      if (ID2D1SolidColorBrush* fill = solidBrush(Color(theme.accent, 0.22f))) {
+        target->FillRoundedRectangle(D2D1::RoundedRect(rect, tabRadius, tabRadius), fill);
+      }
+      if (ID2D1SolidColorBrush* border = solidBrush(accentSoftColor)) {
+        target->DrawRoundedRectangle(D2D1::RoundedRect(rect, tabRadius, tabRadius), border, 1.0f);
+      }
+    } else if (hovered) {
+      if (ID2D1SolidColorBrush* fill = solidBrush(hoverColor)) {
+        target->FillRoundedRectangle(D2D1::RoundedRect(rect, tabRadius, tabRadius), fill);
+      }
+    }
+    Line line = Measure(fonts_, L"釘選", fonts_.key());
+    if (ID2D1SolidColorBrush* brush = solidBrush(view.pinned ? accentSoftColor : hovered ? textColor : mutedColor)) {
+      DrawLine(target, line, rect.left + (layout.pinRect.w - line.width) / 2.0f, rect.top, layout.pinRect.h, brush);
+    }
+  }
+
+  // 3. Close button (×)
+  {
+    const bool hovered = hover_.kind == PanelHit::kSymbolClose;
+    D2D1_RECT_F rect = D2D1::RectF(layout.closeRect.x, layout.closeRect.y, layout.closeRect.x + layout.closeRect.w, layout.closeRect.y + layout.closeRect.h);
+    if (hovered) {
+      if (ID2D1SolidColorBrush* fill = solidBrush(hoverColor)) {
+        target->FillRoundedRectangle(D2D1::RoundedRect(rect, tabRadius, tabRadius), fill);
+      }
+    }
+    Line line = Measure(fonts_, L"✕", fonts_.proof());
+    if (ID2D1SolidColorBrush* brush = solidBrush(hovered ? textColor : mutedColor)) {
+      DrawLine(target, line, rect.left + (layout.closeRect.w - line.width) / 2.0f, rect.top, layout.closeRect.h, brush);
+    }
+  }
+
+  // 4. 4-row ANSI keyboard
+  for (const auto& item : layout.keys) {
+    const bool isSlot = item.kind == SymbolKeyItem::Kind::kSlot;
+    const bool selected = isSlot && item.slot == view.selectedSlot;
+    const bool hovered = (isSlot && hover_.kind == PanelHit::kSymbolKey && hover_.index == item.slot) ||
+                         (item.kind == SymbolKeyItem::Kind::kTab && hover_.kind == PanelHit::kSymbolActionTab) ||
+                         (item.kind == SymbolKeyItem::Kind::kEnter && hover_.kind == PanelHit::kSymbolActionEnter) ||
+                         (item.kind == SymbolKeyItem::Kind::kBackspace && hover_.kind == PanelHit::kSymbolClose);
+    const std::string& sym = isSlot && item.slot >= 0 && item.slot < kSymbolSlotCount ? view.symbols[item.slot] : std::string();
+    const bool emptySlot = isSlot && sym.empty();
+
+    D2D1_RECT_F rect = D2D1::RectF(item.rect.x, item.rect.y, item.rect.x + item.rect.w, item.rect.y + item.rect.h);
+    D2D1_ROUNDED_RECT rounded = D2D1::RoundedRect(D2D1::RectF(rect.left + 0.5f, rect.top + 0.5f, rect.right - 0.5f, rect.bottom - 0.5f), keyRadius, keyRadius);
+    if (ID2D1SolidColorBrush* fill = solidBrush(selected ? accentColor : isSlot ? (emptySlot ? fnKeyFill : keyFill) : fnKeyFill)) {
+      target->FillRoundedRectangle(rounded, fill);
+    }
+    if (!selected && hovered) {
+      if (ID2D1SolidColorBrush* hFill = solidBrush(hoverColor)) {
+        target->FillRoundedRectangle(rounded, hFill);
+      }
+    }
+    if (!selected) {
+      if (ID2D1SolidColorBrush* border = solidBrush(keyBorder)) {
+        target->DrawRoundedRectangle(rounded, border, 1.0f);
+      }
+    }
+
+    // Top-left key legend
+    if (!item.legend.empty()) {
+      Line legend = Measure(fonts_, Widen(item.legend), fonts_.key());
+      if (ID2D1SolidColorBrush* brush = solidBrush(selected ? whiteMutedColor : mutedColor)) {
+        DrawLine(target, legend, rect.left + 4.5f, rect.top + 1.5f, 13.0f, brush);
+      }
+    }
+
+    // Center-bottom symbol for printable slots
+    if (isSlot && !sym.empty()) {
+      std::wstring wideSym = Widen(sym);
+      IDWriteTextFormat* fmt = fonts_.proof();
+      Line line = Measure(fonts_, wideSym, fmt);
+      const float maxW = item.rect.w - 6.0f;
+      if (line.width > maxW) {
+        line = Measure(fonts_, wideSym, fonts_.key());
+        if (line.layout && line.width > maxW) {
+          line.layout->SetMaxWidth(maxW);
+          DWRITE_TRIMMING trimming{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
+          ComPtr<IDWriteInlineObject> ellipsis;
+          fonts_.factory()->CreateEllipsisTrimmingSign(fonts_.key(), &ellipsis);
+          line.layout->SetTrimming(&trimming, ellipsis.Get());
+          line.width = maxW;
+        }
+      }
+      if (ID2D1SolidColorBrush* brush = solidBrush(selected ? whiteColor : textColor)) {
+        const float symX = rect.left + std::max(3.0f, (item.rect.w - line.width) / 2.0f + 2.0f);
+        DrawLine(target, line, symX, rect.top + 11.0f, item.rect.h - 12.0f, brush);
+      }
     }
   }
 }

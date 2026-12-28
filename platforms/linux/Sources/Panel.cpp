@@ -281,6 +281,10 @@ Panel::Panel(fcitx::Instance* instance, const Settings& settings) : settings_(se
   badgeFont_ = Font(kTextFont, kBadgeSize, PANGO_WEIGHT_MEDIUM);
   badgeGlyphAsciiFont_ = Font(kTextFont, 18, PANGO_WEIGHT_BOLD);
   badgeGlyphHanFont_ = Font(kTextFont, 17.5f, PANGO_WEIGHT_BOLD);
+  symbolTabFont_ = Font(kTextFont, 13, PANGO_WEIGHT_NORMAL);
+  symbolKeyFont_ = Font(kKeyFont, 10.5f, PANGO_WEIGHT_MEDIUM);
+  symbolGlyphFont_ = Font(kTextFont, 14, PANGO_WEIGHT_NORMAL);
+  symbolSmallFont_ = Font(kTextFont, 11, PANGO_WEIGHT_NORMAL);
   // Every column fits a two-character word.
   labelWidth_ = width("6", labelFont_);
   cellPadding_ = kCellSide + labelWidth_ + kLabelGap + kCellSide;
@@ -298,7 +302,8 @@ Panel::~Panel() {
   proof_.reset();
   badge_.reset();
   for (PangoFontDescription* font : {proofFont_, candidateFont_, labelFont_, pageFont_, keyFont_, badgeFont_,
-                                     badgeGlyphAsciiFont_, badgeGlyphHanFont_}) {
+                                     badgeGlyphAsciiFont_, badgeGlyphHanFont_,
+                                     symbolTabFont_, symbolKeyFont_, symbolGlyphFont_, symbolSmallFont_}) {
     if (font) pango_font_description_free(font);
   }
   if (context_) g_object_unref(context_);
@@ -459,11 +464,13 @@ float Panel::proofHeight() const {
 }
 
 float Panel::rowHeight() const {
+  if (content_ && content_->symbolKeyboard && symbolLayout_) return symbolLayout_->height;
   return content_ ? RowsHeight(cells_, content_->vertical && !content_->pageLabel.empty()) : 0;
 }
 
 float Panel::rowTop() const {
-  bool both = content_->showsProof && !content_->rows.empty();
+  bool hasBody = !content_->rows.empty() || content_->symbolKeyboard;
+  bool both = content_->showsProof && hasBody;
   return proofBelow_ ? 0 : proofHeight() + (both ? 1 : 0);
 }
 
@@ -482,6 +489,7 @@ float Panel::proofWidth(const PanelContent& c) const {
 
 float Panel::fittingWidth() const {
   float result = content_->showsProof ? proofWidth(*content_) : 0;
+  if (content_->symbolKeyboard && symbolLayout_) return std::max(result, symbolLayout_->width);
   if (content_->rows.empty()) return result;
   // The same from typing to choosing: a row is as wide as its cells, and a page label and chevron follow;
   // 直式's page label is under the column.
@@ -546,6 +554,15 @@ void Panel::createPanelWindow() {
 
 // Measures the words and labels that changed since the old content, then places every candidate in its row.
 void Panel::layOutRows(const std::optional<PanelContent>& old) {
+  if (content_->symbolKeyboard) {
+    words_.clear();
+    cells_.clear();
+    symbolLayout_ = BuildSymbolKeyboardLayout(*content_->symbolKeyboard, [this](const std::string& label) {
+      return width(label, symbolTabFont_);
+    });
+    return;
+  }
+  symbolLayout_.reset();
   // Laid out once for these rows, not on each frame or pointer move: Pango shapes every candidate.
   if (!old || old->rows != content_->rows) {
     words_.clear();
@@ -618,7 +635,8 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
   owner_ = &ic;
   anchor_ = anchor;
   // Keep the candidates next to the caret and the proof beyond them.
-  bool split = content.showsProof && !content.rows.empty();
+  bool hasBody = !content.rows.empty() || content.symbolKeyboard;
+  bool split = content.showsProof && hasBody;
   content_ = content;
   if (split) content_->showsProof = false;
   layOutRows(old);
@@ -633,7 +651,7 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
     startFade(panelFade_, 1);
   }
 
-  float separator = content_->showsProof && !content_->rows.empty() ? 1.f : 0.f;
+  float separator = content_->showsProof && hasBody ? 1.f : 0.f;
   int width = static_cast<int>(std::ceil(fittingWidth() * scale_));
   int height = static_cast<int>(std::ceil((proofHeight() + separator + rowHeight()) * scale_));
   int gap = static_cast<int>(std::lround(kGapToText * scale_));
@@ -646,8 +664,10 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
   // Wayland chooses a side from the surface size. Keep it stable when the
   // grid unfolds or collapses back to just the proof row.
   int gridRows = screen_->compositorPlaces() ? Controller::kExpandedRows : 1;
-  int needed = PlacementHeight(content.vertical, content.columns, scale_, ProofRowHeight(!content.spelling.empty()),
-                               height + proofRoom, gridRows) + hintRoom;
+  int needed = (content.symbolKeyboard ? height + proofRoom
+                                       : PlacementHeight(content.vertical, content.columns, scale_, ProofRowHeight(!content.spelling.empty()),
+                                                         height + proofRoom, gridRows)) +
+               hintRoom;
   proofBelow_ = panel_->above() || PlaceAbove(caret.top() - gap, screen_->height() - caret.bottom() - gap, needed);
   bool column = content.vertical && !content.rows.empty();
   bool pagedColumn = column && !content.pageLabel.empty();
@@ -717,6 +737,9 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
 
 PanelHit Panel::hitPanel(int x, int y) const {
   if (!clicked || !owner_ || !content_ || panelFade_.hiding() || x < 0) return {};
+  if (content_->symbolKeyboard && symbolLayout_) {
+    return HitSymbolKeyboard(*symbolLayout_, x / scale_, y / scale_ - shownRowTop());
+  }
   return HitCandidates(cells_, !content_->pageLabel.empty() && !content_->vertical, cellsRight(), x / scale_, y / scale_ - shownRowTop());
 }
 
@@ -727,7 +750,9 @@ void Panel::clickPanel(int x, int y) {
 
 void Panel::hoverPanel(int x, int y) {
   PanelHit hit = hitPanel(x, y);
-  if (hit.kind != PanelHit::kCandidate) hit = {};
+  bool hoverable = hit.kind == PanelHit::kCandidate ||
+                   (hit.kind >= PanelHit::kSymbolTab && hit.kind <= PanelHit::kSymbolActionEnter);
+  if (!hoverable) hit = {};
   if (hit.kind == hover_.kind && hit.row == hover_.row && hit.index == hover_.index) return;
   hover_ = hit;
   paintPanel();
@@ -803,6 +828,7 @@ void Panel::finishHide() {
   progress_ = 1;
   panel_->unmap();
   content_.reset();
+  symbolLayout_.reset();
   words_.clear();
   labels_.clear();
   textWidths_.clear();
@@ -948,7 +974,16 @@ void Panel::paintPanel() {
   bool moves = proofMoves();
   if (moves && oldContent_->showsProof) drawProofRow(cr, *oldContent_, oldProofBelow_, 1 - progress_, width, height);
   if (content_->showsProof) drawProofRow(cr, *content_, proofBelow_, moves ? progress_ : 1, width, height);
-  if (!content_->rows.empty()) {
+  if (content_->symbolKeyboard && symbolLayout_) {
+    bool clip = !moves && proofBelow_ && content_->showsProof;
+    if (clip) {
+      cairo_save(cr);
+      cairo_rectangle(cr, 0, 0, width, height - proofHeight() - 1);
+      cairo_clip(cr);
+    }
+    drawSymbolKeyboard(cr, shownRowTop(), width);
+    if (clip) cairo_restore(cr);
+  } else if (!content_->rows.empty()) {
     // While the window grows above the text, rows laid out for the final size
     // would run over the pinned proof row; keep them above it.
     bool clip = !moves && proofBelow_ && content_->showsProof;
@@ -1031,7 +1066,7 @@ void Panel::drawProofRow(cairo_t* cr, const PanelContent& c, bool below, float a
   float rowHeight = ProofRowHeight(!c.spelling.empty());
   float top = below ? height - rowHeight : 0;
   cairo_push_group(cr);
-  if (!c.rows.empty()) {
+  if (!c.rows.empty() || c.symbolKeyboard) {
     SetColor(cr, PaletteOf(light_).line, panel_->blurred ? 0.6f : 1);
     cairo_rectangle(cr, 0, below ? top - 1 : rowHeight, width, 1);
     cairo_fill(cr);
@@ -1206,6 +1241,131 @@ void Panel::drawCandidates(cairo_t* cr, float top, float windowWidth) {
     cairo_restore(cr);
     Line page(layout(content_->pageLabel, pageFont_));
     page.draw(cr, x - kChevronGap - page.width, top + kRowTop + kCellTop, kCellLine);
+  }
+}
+
+void Panel::drawSymbolKeyboard(cairo_t* cr, float top, float /*windowWidth*/) {
+  if (!content_ || !content_->symbolKeyboard || !symbolLayout_) return;
+  const SymbolKeyboardView& view = *content_->symbolKeyboard;
+  const SymbolKeyboardLayout& layout = *symbolLayout_;
+  const Palette& colors = PaletteOf(light_);
+  const uint32_t accentSoft = light_ ? theme_.lightAccentSoft : theme_.accentSoft;
+  const bool blurred = panel_ && panel_->blurred;
+  const uint32_t keyFillRgb = light_ ? 0xffffffu : 0x2d3338u;
+  const float keyFillAlpha = light_ ? (blurred ? 0.65f : 0.95f) : (blurred ? 0.60f : 0.92f);
+  const uint32_t fnKeyFillRgb = light_ ? 0xe7ebeeu : 0x262b30u;
+  const float fnKeyFillAlpha = light_ ? (blurred ? 0.50f : 0.90f) : (blurred ? 0.45f : 0.85f);
+  const float tabRadius = rounded_ ? SymbolMetrics::kTabRadius : 0;
+  const float keyRadius = rounded_ ? SymbolMetrics::kKeyRadius : 0;
+
+  // 1. Category tabs
+  for (const auto& tab : layout.tabs) {
+    const bool active = tab.index == view.activeTab;
+    const bool hovered = hover_.kind == PanelHit::kSymbolTab && hover_.index == tab.index;
+    const float x = tab.rect.x, y = top + tab.rect.y, w = tab.rect.w, h = tab.rect.h;
+    if (active || hovered) {
+      RoundedRect(cr, x, y, x + w, y + h, tabRadius);
+      if (active) SetColor(cr, theme_.accent);
+      else SetColor(cr, colors.text, kHoverAlpha);
+      cairo_fill(cr);
+    }
+    Line line(this->layout(tab.label, symbolTabFont_));
+    if (active) cairo_set_source_rgb(cr, 1, 1, 1);
+    else SetColor(cr, hovered ? colors.text : colors.muted);
+    line.draw(cr, x + (w - line.width) / 2.f, y, h);
+  }
+
+  // 2. Pin button
+  {
+    const bool hovered = hover_.kind == PanelHit::kSymbolPin;
+    const float x = layout.pinRect.x, y = top + layout.pinRect.y, w = layout.pinRect.w, h = layout.pinRect.h;
+    if (view.pinned) {
+      RoundedRect(cr, x + 0.5, y + 0.5, x + w - 0.5, y + h - 0.5, tabRadius);
+      SetColor(cr, theme_.accent, 0.22f);
+      cairo_fill_preserve(cr);
+      SetColor(cr, accentSoft);
+      cairo_set_line_width(cr, 1.0);
+      cairo_stroke(cr);
+    } else if (hovered) {
+      RoundedRect(cr, x, y, x + w, y + h, tabRadius);
+      SetColor(cr, colors.text, kHoverAlpha);
+      cairo_fill(cr);
+    }
+    Line line(this->layout("釘選", symbolKeyFont_));
+    SetColor(cr, view.pinned ? accentSoft : hovered ? colors.text : colors.muted);
+    line.draw(cr, x + (w - line.width) / 2.f, y, h);
+  }
+
+  // 3. Close button
+  {
+    const bool hovered = hover_.kind == PanelHit::kSymbolClose;
+    const float x = layout.closeRect.x, y = top + layout.closeRect.y, w = layout.closeRect.w, h = layout.closeRect.h;
+    if (hovered) {
+      RoundedRect(cr, x, y, x + w, y + h, tabRadius);
+      SetColor(cr, colors.text, kHoverAlpha);
+      cairo_fill(cr);
+    }
+    Line line(this->layout("✕", symbolTabFont_));
+    SetColor(cr, hovered ? colors.text : colors.muted);
+    line.draw(cr, x + (w - line.width) / 2.f, y, h);
+  }
+
+  // 4. 4-row ANSI keyboard
+  for (const auto& item : layout.keys) {
+    const bool isSlot = item.kind == SymbolKeyItem::Kind::kSlot;
+    const bool selected = isSlot && item.slot == view.selectedSlot;
+    const bool hovered = (isSlot && hover_.kind == PanelHit::kSymbolKey && hover_.index == item.slot) ||
+                         (item.kind == SymbolKeyItem::Kind::kTab && hover_.kind == PanelHit::kSymbolActionTab) ||
+                         (item.kind == SymbolKeyItem::Kind::kEnter && hover_.kind == PanelHit::kSymbolActionEnter) ||
+                         (item.kind == SymbolKeyItem::Kind::kBackspace && hover_.kind == PanelHit::kSymbolClose);
+    const std::string& sym = isSlot && item.slot >= 0 && item.slot < kSymbolSlotCount ? view.symbols[item.slot] : std::string();
+    const bool emptySlot = isSlot && sym.empty();
+    const float x = item.rect.x, y = top + item.rect.y, w = item.rect.w, h = item.rect.h;
+
+    RoundedRect(cr, x + 0.5, y + 0.5, x + w - 0.5, y + h - 0.5, keyRadius);
+    if (selected) SetColor(cr, theme_.accent);
+    else if (isSlot && !emptySlot) SetColor(cr, keyFillRgb, keyFillAlpha);
+    else SetColor(cr, fnKeyFillRgb, fnKeyFillAlpha);
+    cairo_fill(cr);
+    if (!selected && hovered) {
+      RoundedRect(cr, x + 0.5, y + 0.5, x + w - 0.5, y + h - 0.5, keyRadius);
+      SetColor(cr, colors.text, kHoverAlpha);
+      cairo_fill(cr);
+    }
+    if (!selected) {
+      RoundedRect(cr, x + 0.5, y + 0.5, x + w - 0.5, y + h - 0.5, keyRadius);
+      SetColor(cr, colors.line, blurred ? 0.75f : 1.0f);
+      cairo_set_line_width(cr, 1.0);
+      cairo_stroke(cr);
+    }
+
+    if (!item.legend.empty()) {
+      Line legend(this->layout(item.legend, symbolKeyFont_));
+      if (selected) cairo_set_source_rgba(cr, 1, 1, 1, 0.78);
+      else SetColor(cr, colors.muted);
+      legend.draw(cr, x + 4.5f, y + 1.5f, 13.0f);
+    }
+
+    if (isSlot && !sym.empty()) {
+      const float maxW = w - 6.0f;
+      PangoLayout* pl = this->layout(sym, symbolGlyphFont_);
+      Line line(pl);
+      if (line.width > maxW) {
+        PangoLayout* smallPl = this->layout(sym, symbolSmallFont_);
+        pango_layout_set_width(smallPl, static_cast<int>(maxW * PANGO_SCALE));
+        pango_layout_set_ellipsize(smallPl, PANGO_ELLIPSIZE_END);
+        Line small(smallPl);
+        if (selected) cairo_set_source_rgb(cr, 1, 1, 1);
+        else SetColor(cr, colors.text);
+        const float symX = x + std::max(3.0f, (w - std::min(small.width, maxW)) / 2.0f + 2.0f);
+        small.draw(cr, symX, y + 11.0f, h - 12.0f);
+      } else {
+        if (selected) cairo_set_source_rgb(cr, 1, 1, 1);
+        else SetColor(cr, colors.text);
+        const float symX = x + std::max(3.0f, (w - line.width) / 2.0f + 2.0f);
+        line.draw(cr, symX, y + 11.0f, h - 12.0f);
+      }
+    }
   }
 }
 

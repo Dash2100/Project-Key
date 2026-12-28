@@ -29,6 +29,77 @@ public sealed partial class MainWindow {
     await OpenUserFile(EditJapaneseExcluded, "japanese-exclude-phrases.txt", "# 每行一個不要出現的日文詞：詞、空白、讀音，格式同日文自訂詞\n# 選字時按 Delete 也會加到這裡\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n", "日文排除詞");
   }
 
+  [DllImport("ProjectKeyStats.dll", ExactSpelling = true)]
+  [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
+  [return: MarshalAs(UnmanagedType.LPUTF8Str)]
+  private static extern string? DefaultSymbolKeyboardTemplate();
+
+  private async void OnEditSymbolKeyboard(object sender, RoutedEventArgs e) {
+    string file = Path.Combine(UserDataFolder(), "symbol-keyboard.txt");
+    string template = DefaultSymbolKeyboardTemplate() ?? "";
+    string? original = null;
+    while (true) {
+      try {
+        original = File.Exists(file) ? File.ReadAllText(file, new System.Text.UTF8Encoding(false, true)) : "";
+        break;
+      } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.DecoderFallbackException) {
+        var error = new ContentDialog {
+          XamlRoot = Root.XamlRoot, Title = InterfaceLanguage.Text("自訂鍵盤符號表"),
+          Content = InterfaceLanguage.Text("無法讀取檔案，已保留原始檔案以避免資料遺失。"),
+          PrimaryButtonText = InterfaceLanguage.Text("重試"),
+          CloseButtonText = InterfaceLanguage.Text("取消")
+        };
+        if (await error.ShowAsync() != ContentDialogResult.Primary) return;
+      }
+    }
+    var editor = new TextBox {
+      AcceptsReturn = true, TextWrapping = TextWrapping.NoWrap, Height = 360,
+      FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas"),
+      IsSpellCheckEnabled = false, IsTextPredictionEnabled = false,
+      Text = original.Length == 0 ? template : original
+    };
+    var warning = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = false };
+    var content = new StackPanel { Spacing = 8 };
+    content.Children.Add(warning);
+    content.Children.Add(editor);
+    var dialog = new ContentDialog {
+      XamlRoot = Root.XamlRoot, Title = InterfaceLanguage.Text("自訂鍵盤符號表"), Content = content,
+      PrimaryButtonText = InterfaceLanguage.Text("儲存"), CloseButtonText = InterfaceLanguage.Text("取消")
+    };
+    dialog.PrimaryButtonClick += (_, args) => {
+      string text = editor.Text.ReplaceLineEndings("\n");
+      try {
+        Directory.CreateDirectory(UserDataFolder());
+        File.WriteAllText(file, text, new System.Text.UTF8Encoding(false));
+        return;
+      } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+        warning.Message = InterfaceLanguage.Text("無法儲存");
+      }
+      args.Cancel = true;
+      warning.IsOpen = true;
+      dialog.PrimaryButtonText = InterfaceLanguage.Text("重試");
+    };
+    await dialog.ShowAsync();
+  }
+
+  private async void OnResetSymbolKeyboard(object sender, RoutedEventArgs e) {
+    var dialog = new ContentDialog {
+      XamlRoot = Root.XamlRoot,
+      Title = InterfaceLanguage.Text("還原預設鍵盤符號表？"),
+      Content = InterfaceLanguage.Text("將刪除自訂的符號表設定，並恢復內建的「一般」、「數學」、「特殊」三頁。"),
+      PrimaryButtonText = InterfaceLanguage.Text("還原預設"),
+      CloseButtonText = InterfaceLanguage.Text("取消"),
+      DefaultButton = ContentDialogButton.Close
+    };
+    if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+    try {
+      string file = Path.Combine(UserDataFolder(), "symbol-keyboard.txt");
+      if (File.Exists(file)) File.Delete(file);
+    } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+      ResetSymbolKeyboard.Content = InterfaceLanguage.Text("無法刪除資料");
+    }
+  }
+
   [DllImport("ProjectKeyStats.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
   [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
   [return: MarshalAs(UnmanagedType.LPUTF8Str)]

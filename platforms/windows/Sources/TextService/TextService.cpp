@@ -383,6 +383,7 @@ STDMETHODIMP TextService::OnSetFocus(ITfDocumentMgr* focus, ITfDocumentMgr*) {
   if (composition_) {
     request(compositionContext_, {Protocol::Request::kDeactivate});
   } else {
+    if (windowsShown_) engine_.send({Protocol::Request::kDeactivate});
     if (candidateList_) candidateList_->end(threadMgr_);
     hideWindows();
   }
@@ -425,7 +426,7 @@ void TextService::noticeManagedKeyboard(bool documentDisabled) {
 // Commits what is composed, and ends a game's chat, whose mode the next app must not get.
 void TextService::leaveField() {
   if (composition_) request(compositionContext_, {Protocol::Request::kDeactivate});
-  else if (game_ == GameState::kChatting) engine_.send({Protocol::Request::kDeactivate});
+  else if (windowsShown_ || game_ == GameState::kChatting) engine_.send({Protocol::Request::kDeactivate});
 }
 
 // The app lost focus to another app.
@@ -1352,7 +1353,9 @@ LRESULT CALLBACK TextService::ClickProc(HWND hwnd, UINT message, WPARAM wParam, 
   if (message == clickMessage && self) {
     Metrics::PanelHit hit;
     if ((wParam >> 8) != (self->reviewing_ ? self->reviewPanel_ : 0)) return 0;
-    hit.kind = (wParam & 0xff) == Metrics::PanelHit::kChevron ? Metrics::PanelHit::kChevron : Metrics::PanelHit::kCandidate;
+    const uint32_t rawKind = static_cast<uint32_t>(wParam & 0xff);
+    if (rawKind > static_cast<uint32_t>(Metrics::PanelHit::kSymbolActionEnter)) return 0;
+    hit.kind = static_cast<Metrics::PanelHit::Kind>(rawKind);
     hit.row = HIWORD(lParam);
     hit.index = LOWORD(lParam);
     self->candidateClicked(hit);
@@ -1362,6 +1365,18 @@ LRESULT CALLBACK TextService::ClickProc(HWND hwnd, UINT message, WPARAM wParam, 
 }
 
 void TextService::candidateClicked(const Metrics::PanelHit& hit) {
+  if (hit.kind >= Metrics::PanelHit::kSymbolTab && hit.kind <= Metrics::PanelHit::kSymbolActionEnter) {
+    ITfContext* owned = nullptr;
+    ITfContext* target = compositionContext_;
+    if (!target) target = owned = focusedContext();
+    if (!target) return;
+    Protocol::Message message{Protocol::Request::kClickSymbol};
+    message.row = static_cast<int>(hit.kind);
+    message.index = hit.index;
+    request(target, message);
+    SafeRelease(owned);
+    return;
+  }
   if (reviewing_) {
     if (hit.kind == Metrics::PanelHit::kCandidate && hit.row == 0 && hit.index >= 0 && hit.index < 6 &&
         checkReview(layoutContext_)) {

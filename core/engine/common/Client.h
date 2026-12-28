@@ -4,9 +4,12 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
+
+#include "common/SymbolKeyboard.h"
 
 namespace ProjectKey {
 
@@ -37,6 +40,7 @@ struct PanelContent {
   bool excluding = false;       // the selection is drawn in Colors::kDanger: Delete again excludes it
   bool vertical = false;        // Setting::kVertical: the one row shown stands as a column, a candidate per line
   bool transient = false;       // hint auto-fades like the badge (kBadgeFadeInMs / kBadgeHoldMs / kBadgeFadeOutMs)
+  std::shared_ptr<const SymbolKeyboardView> symbolKeyboard;  // keyboard-style symbol table (#257)
   bool operator==(const PanelContent&) const = default;
 };
 

@@ -9155,6 +9155,160 @@ int main(int argc, char** argv) {
     prefs.remove(Setting::kKeyboardLayout);
   }
 
+  // #257: Keyboard-style symbol table (toggleable via Setting::kSymbolKeyboard, Tab paging, pin, custom file).
+  {
+    std::filesystem::path dir = TestRoot() / "symbol-keyboard-257";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    std::filesystem::create_directories(dir);
+    Environment local = env;
+    local.englishMode = false;
+    local.japaneseMode = false;
+    local.fullWidth = false;
+    local.symbolTable.reset();
+    local.symbolTableStamp.reset();
+    local.userModel = NewUserModel();
+    local.userPhrasesPath = Utf8(dir / "phrases.txt");
+    MemorySettings prefs;
+    local.settings = &prefs;
+    FakeClient host;
+    Controller ctrl(local, host);
+
+    // Off by default: ` still opens McBopomofo's symbol list.
+    assert(!prefs.flag(Setting::kSymbolKeyboard));
+    assert(ctrl.handleKey(Press("`")));
+    assert(host.panelVisible && !host.panel.symbolKeyboard && !host.panel.rows.empty());
+    assert(ctrl.handleKey(Special(ProjectKey::Key::kEscape)));
+    assert(!host.panelVisible && host.marked.empty());
+
+    // Enable keyboard-style symbol table.
+    prefs.set(Setting::kSymbolKeyboard, 1);
+    assert(ctrl.handleKey(Press("`")));
+    assert(ctrl.isSymbolKeyboardOpen());
+    assert(ctrl.willHandleTab(false) && ctrl.willHandleTab(true));
+    assert(host.panelVisible && host.panel.symbolKeyboard);
+    assert(host.panel.symbolKeyboard->tabs == (std::vector<std::string>{"一般", "數學", "特殊"}));
+    assert(host.panel.symbolKeyboard->activeTab == 0);
+    assert(host.panel.symbolKeyboard->selectedSlot == 1);
+    assert(!host.panel.symbolKeyboard->pinned);
+
+    // Direct key press in empty composition commits immediately and closes (also satisfies #249 workflow).
+    assert(ctrl.handleKey(Press(",")));
+    assert(!ctrl.isSymbolKeyboardOpen() && !host.panelVisible);
+    assert(host.committed == "，" && host.marked.empty());
+
+    // Double backtick types literal backtick.
+    host.committed.clear();
+    assert(ctrl.handleKey(Press("`")) && ctrl.handleKey(Press("`")));
+    assert(!ctrl.isSymbolKeyboardOpen() && host.committed == "`");
+
+    // Tab / Shift+Tab cycle pages; reopening always resets to page 0.
+    host.committed.clear();
+    assert(ctrl.handleKey(Press("`")));
+    assert(ctrl.handleKey(Special(ProjectKey::Key::kTab)));
+    assert(host.panel.symbolKeyboard->activeTab == 1);  // 數學
+    assert(ctrl.handleKey(Special(ProjectKey::Key::kTab)));
+    assert(host.panel.symbolKeyboard->activeTab == 2);  // 特殊
+    assert(ctrl.handleKey(Special(ProjectKey::Key::kTab)));
+    assert(host.panel.symbolKeyboard->activeTab == 0);  // wraps to 一般
+    KeyEvent shiftTab = Special(ProjectKey::Key::kTab);
+    shiftTab.shift = true;
+    assert(ctrl.handleKey(shiftTab));
+    assert(host.panel.symbolKeyboard->activeTab == 2);  // 特殊
+    // Pressing 'k' on 特殊 outputs ★.
+    assert(ctrl.handleKey(Press("k")));
+    assert(!ctrl.isSymbolKeyboardOpen() && host.committed == "★");
+
+    // Reopening starts back on page 0 (一般).
+    assert(ctrl.handleKey(Press("`")));
+    assert(host.panel.symbolKeyboard->activeTab == 0);
+    // Arrow navigation + Enter.
+    assert(ctrl.handleKey(Special(ProjectKey::Key::kDown)));  // from '1' down to 'q' (《)
+    assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)));
+    assert(!ctrl.isSymbolKeyboardOpen() && host.committed == "★《");
+
+    // Esc and Backspace close without committing.
+    assert(ctrl.handleKey(Press("`")) && ctrl.handleKey(Special(ProjectKey::Key::kEscape)));
+    assert(!ctrl.isSymbolKeyboardOpen() && host.committed == "★《");
+    assert(ctrl.handleKey(Press("`")) && ctrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+    assert(!ctrl.isSymbolKeyboardOpen() && host.committed == "★《");
+
+    // Pin mode keeps the keyboard open across multiple commits.
+    host.committed.clear();
+    assert(ctrl.handleKey(Press("`")));
+    ctrl.toggleSymbolPin();
+    assert(host.panel.symbolKeyboard->pinned);
+    ctrl.clickSymbolTab(2);  // 特殊
+    assert(host.panel.symbolKeyboard->activeTab == 2);
+    assert(ctrl.handleKey(Press("1")));  // ┌
+    assert(ctrl.isSymbolKeyboardOpen());
+    assert(ctrl.handleKey(Press("2")));  // ┬
+    assert(ctrl.handleKey(Press("3")));  // ┐
+    assert(ctrl.isSymbolKeyboardOpen() && host.committed == "┌┬┐");
+    ctrl.closeSymbolKeyboard();
+    assert(!ctrl.isSymbolKeyboardOpen() && !host.panelVisible);
+
+    // Mid-composition insertion: Tab switches pages instead of converting composition, symbol stays inline.
+    host.committed.clear();
+    Type(ctrl, "ji3");  // 我
+    assert(host.marked == "我");
+    assert(ctrl.handleKey(Press("`")));
+    assert(ctrl.isSymbolKeyboardOpen());
+    assert(ctrl.handleKey(Special(ProjectKey::Key::kTab)));  // 數學
+    assert(host.panel.symbolKeyboard->activeTab == 1);
+    assert(ctrl.handleKey(Press("8")));  // ℃
+    assert(!ctrl.isSymbolKeyboardOpen());
+    assert(host.marked == "我℃");
+    assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)));
+    assert(host.committed == "我℃");
+
+    // English mode leaves ` untouched.
+    TapShift(ctrl);
+    assert(ctrl.englishMode());
+    assert(!ctrl.handleKey(Press("`")));
+    assert(!ctrl.isSymbolKeyboardOpen());
+    TapShift(ctrl);
+
+    // Custom symbol-keyboard.txt: adding a page and editing keys hot-reloads on next open.
+    {
+      std::ofstream out(dir / kSymbolKeyboardFile, std::ios::binary);
+      out << DefaultSymbolTableTemplate() << "\n[自訂]\nq (・ω・)\nw ☆\n";
+    }
+    host.committed.clear();
+    assert(ctrl.handleKey(Press("`")));
+    assert(host.panel.symbolKeyboard->tabs.size() == 4 && host.panel.symbolKeyboard->tabs[3] == "自訂");
+    ctrl.clickSymbolTab(3);
+    ctrl.clickSymbolSlot(SymbolSlotFromChar('q'));
+    assert(!ctrl.isSymbolKeyboardOpen() && host.committed == "(・ω・)");
+
+    // Layout and hit-testing sanity check.
+    assert(ctrl.handleKey(Press("`")));
+    auto layout = BuildSymbolKeyboardLayout(*host.panel.symbolKeyboard, [](const std::string& s) { return static_cast<float>(s.size()) * 6.0f; });
+    assert(layout.tabs.size() == 4 && layout.keys.size() == 53);
+    auto tabHit = HitSymbolKeyboard(layout, layout.tabs[1].rect.x + 2, layout.tabs[1].rect.y + 2);
+    assert(tabHit.kind == Metrics::PanelHit::kSymbolTab && tabHit.index == 1);
+    auto pinHit = HitSymbolKeyboard(layout, layout.pinRect.x + 2, layout.pinRect.y + 2);
+    assert(pinHit.kind == Metrics::PanelHit::kSymbolPin);
+    auto closeHit = HitSymbolKeyboard(layout, layout.closeRect.x + 2, layout.closeRect.y + 2);
+    assert(closeHit.kind == Metrics::PanelHit::kSymbolClose);
+    ctrl.closeSymbolKeyboard();
+
+    // Corrupt user file never overwrites disk and falls back safely to defaults.
+    const std::string broken = "not a valid line\n";
+    {
+      std::ofstream out(dir / kSymbolKeyboardFile, std::ios::binary);
+      out << broken;
+    }
+    local.symbolTableStamp.reset();
+    assert(ctrl.handleKey(Press("`")));
+    assert(host.panel.symbolKeyboard->tabs == (std::vector<std::string>{"一般", "數學", "特殊"}));
+    assert(!host.indicator.empty());
+    std::ifstream check(dir / kSymbolKeyboardFile, std::ios::binary);
+    std::string preserved((std::istreambuf_iterator<char>(check)), std::istreambuf_iterator<char>());
+    assert(preserved == broken);
+    ctrl.closeSymbolKeyboard();
+  }
+
   std::printf("ControllerTest passed\n");
   return 0;
 }
