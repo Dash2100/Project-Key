@@ -493,15 +493,16 @@ SymbolKeyboardLayout BuildSymbolKeyboardLayout(const SymbolKeyboardView& view,
   using namespace SymbolMetrics;
   SymbolKeyboardLayout layout;
 
-  // Top bar: drag handle (leftmost), tabs, pin (left of close), close (rightmost).
-  const float topY = kPadTop + (kTopBarHeight - kTabHeight) / 2.0f;
-  layout.dragRect = {kPadX, topY, kDragHandleWidth, kTabHeight};
-  const float tabsLeft = kPadX + kDragHandleWidth + kDragHandleGap;
+  // Top drag handle bar across the top edge, followed by tabs, pin, and close on the header row.
+  layout.dragRect = {0.0f, 0.0f, kWidth, kDragBarHeight + kPadTop};
+  const float topBarY = kDragBarHeight + kPadTop;
+  const float topY = topBarY + (kTopBarHeight - kTabHeight) / 2.0f;
   const float closeX = kWidth - kPadX - kActionButtonSize;
   layout.closeRect = {closeX, topY, kActionButtonSize, kTabHeight};
   const float pinX = closeX - kActionButtonGap - kPinButtonWidth;
   layout.pinRect = {pinX, topY, kPinButtonWidth, kTabHeight};
 
+  const float tabsLeft = kPadX;
   const float tabsRightLimit = pinX - 8.0f;
   const float maxTabsWidth = std::max(0.0f, tabsRightLimit - tabsLeft);
   const int tabCount = static_cast<int>(view.tabs.size());
@@ -592,7 +593,7 @@ SymbolKeyboardLayout BuildSymbolKeyboardLayout(const SymbolKeyboardView& view,
   };
   const auto& slots = SymbolSlots();
   const float availW = kWidth - 2.0f * kPadX;
-  float y = kPadTop + kTopBarHeight + kTopBarGap;
+  float y = kDragBarHeight + kPadTop + kTopBarHeight + kTopBarGap;
   layout.keys.reserve(53);
   for (int r = 0; r < 4; ++r) {
     std::vector<CapDef> row;
@@ -642,6 +643,15 @@ Metrics::PanelHit HitSymbolKeyboard(const SymbolKeyboardLayout& layout, float x,
     }
   }
   return {};
+}
+
+bool IsSymbolDragArea(const SymbolKeyboardLayout& layout, float x, float y) {
+  if (layout.dragRect.contains(x, y)) return true;
+  const float topBarBottom = layout.dragRect.y + layout.dragRect.h + SymbolMetrics::kTopBarHeight;
+  if (x >= 0.0f && x < layout.width && y >= 0.0f && y < topBarBottom) {
+    return HitSymbolKeyboard(layout, x, y).kind == Metrics::PanelHit::kNone;
+  }
+  return false;
 }
 
 }  // namespace ProjectKey

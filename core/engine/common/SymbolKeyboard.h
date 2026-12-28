@@ -115,12 +115,13 @@ const char* SymbolFileErrorMessage(SymbolFileStatus status);
 namespace SymbolMetrics {
 constexpr float kWidth = 674.0f;
 constexpr float kPadX = 10.0f;
-constexpr float kPadTop = 8.0f;
+constexpr float kDragBarHeight = 14.0f;
+constexpr float kDragPillWidth = 36.0f;
+constexpr float kDragPillHeight = 4.0f;
+constexpr float kPadTop = 2.0f;
 constexpr float kPadBottom = 8.0f;
 constexpr float kTopBarHeight = 30.0f;
-constexpr float kTopBarGap = 8.0f;
-constexpr float kDragHandleWidth = 22.0f;
-constexpr float kDragHandleGap = 6.0f;
+constexpr float kTopBarGap = 6.0f;
 constexpr float kTabHeight = 28.0f;
 constexpr float kTabPadX = 13.0f;
 constexpr float kTabMinWidth = 48.0f;
@@ -134,7 +135,7 @@ constexpr float kKeyGap = 4.0f;
 constexpr float kRowGap = 4.0f;
 constexpr float kKeyRadius = 5.0f;
 constexpr float kRowsHeight = 4 * kKeyHeight + 3 * kRowGap;
-constexpr float kHeight = kPadTop + kTopBarHeight + kTopBarGap + kRowsHeight + kPadBottom;
+constexpr float kHeight = kDragBarHeight + kPadTop + kTopBarHeight + kTopBarGap + kRowsHeight + kPadBottom;
 }  // namespace SymbolMetrics
 
 struct SymbolRect {
@@ -172,5 +173,8 @@ SymbolKeyboardLayout BuildSymbolKeyboardLayout(const SymbolKeyboardView& view,
                                                const std::function<float(const std::string&)>& measureTab);
 
 Metrics::PanelHit HitSymbolKeyboard(const SymbolKeyboardLayout& layout, float x, float y);
+
+// True when (x, y) is on the top drag handle bar or blank space of the top bar (not on a tab or button).
+bool IsSymbolDragArea(const SymbolKeyboardLayout& layout, float x, float y);
 
 }  // namespace ProjectKey

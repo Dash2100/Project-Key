@@ -9845,9 +9845,13 @@ int main(int argc, char** argv) {
     // Layout and hit-testing sanity check.
     assert(ctrl.handleKey(Press("`")));
     auto layout = BuildSymbolKeyboardLayout(*host.panel.symbolKeyboard, [](const std::string& s) { return static_cast<float>(s.size()) * 6.0f; });
-    assert(layout.dragRect.w > 0 && layout.dragRect.h > 0);
+    assert(layout.dragRect.w == SymbolMetrics::kWidth && layout.dragRect.h > 0);
     assert(layout.tabs.size() == 4 && layout.keys.size() == 53);
-    assert(layout.tabs[0].rect.x >= layout.dragRect.x + layout.dragRect.w);
+    assert(layout.tabs[0].rect.y >= layout.dragRect.y + layout.dragRect.h);
+    assert(IsSymbolDragArea(layout, SymbolMetrics::kWidth / 2.0f, 4.0f));
+    assert(IsSymbolDragArea(layout, layout.pinRect.x - 10.0f, layout.pinRect.y + 4.0f));
+    assert(!IsSymbolDragArea(layout, layout.tabs[0].rect.x + 2.0f, layout.tabs[0].rect.y + 2.0f));
+    assert(!IsSymbolDragArea(layout, layout.pinRect.x + 2.0f, layout.pinRect.y + 2.0f));
     auto tabHit = HitSymbolKeyboard(layout, layout.tabs[1].rect.x + 2, layout.tabs[1].rect.y + 2);
     assert(tabHit.kind == Metrics::PanelHit::kSymbolTab && tabHit.index == 1);
     auto pinHit = HitSymbolKeyboard(layout, layout.pinRect.x + 2, layout.pinRect.y + 2);

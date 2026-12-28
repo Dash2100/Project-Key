@@ -348,7 +348,7 @@ NSColor *PKThemePresetColor(NSInteger choice) {
 - (BOOL)isDragHandleAt:(NSPoint)location {
   if (!self.hasSymbolKeyboard) return NO;
   NSPoint point = [self convertPoint:location fromView:nil];
-  return self.symbolLayout.dragRect.contains(static_cast<float>(point.x), static_cast<float>(point.y - self.shownRowTop));
+  return ProjectKey::IsSymbolDragArea(self.symbolLayout, static_cast<float>(point.x), static_cast<float>(point.y - self.shownRowTop));
 }
 
 - (void)hoverAt:(NSPoint)location {
@@ -779,26 +779,16 @@ NSColor *PKThemePresetColor(NSInteger choice) {
   const CGFloat tabRadius = ProjectKey::SymbolMetrics::kTabRadius;
   const CGFloat keyRadius = ProjectKey::SymbolMetrics::kKeyRadius;
 
-  // 0. Drag grip handle (6-dot 2x3 handle on left of top bar)
+  // 0. Top centered drag handle pill (grab anywhere on top bar / empty header to move keyboard)
   {
     BOOL active = self.draggingSymbol || _hoverDrag;
-    NSRect rect = NSMakeRect(layout.dragRect.x, top + layout.dragRect.y, layout.dragRect.w, layout.dragRect.h);
-    if (active) {
-      [hoverColor setFill];
-      [[NSBezierPath bezierPathWithRoundedRect:rect xRadius:tabRadius yRadius:tabRadius] fill];
-    }
-    [(active ? textColor : mutedColor) setFill];
-    CGFloat cx = NSMidX(rect);
-    CGFloat cy = NSMidY(rect);
-    const CGFloat dx = 2.25;
-    const CGFloat dy = 4.5;
-    const CGFloat r = 1.35;
-    for (int row = -1; row <= 1; ++row) {
-      for (int col = -1; col <= 1; col += 2) {
-        NSRect dot = NSMakeRect(cx + col * dx - r, cy + row * dy - r, r * 2, r * 2);
-        [[NSBezierPath bezierPathWithOvalInRect:dot] fill];
-      }
-    }
+    CGFloat cx = layout.dragRect.x + layout.dragRect.w / 2.0;
+    CGFloat cy = top + layout.dragRect.y + ProjectKey::SymbolMetrics::kDragBarHeight / 2.0 + 1.0;
+    CGFloat hw = ProjectKey::SymbolMetrics::kDragPillWidth / 2.0;
+    CGFloat hh = ProjectKey::SymbolMetrics::kDragPillHeight / 2.0;
+    NSRect pill = NSMakeRect(cx - hw, cy - hh, hw * 2.0, hh * 2.0);
+    [(active ? textColor : [mutedColor colorWithAlphaComponent:0.55]) setFill];
+    [[NSBezierPath bezierPathWithRoundedRect:pill xRadius:hh yRadius:hh] fill];
   }
 
   // 1. Category tabs

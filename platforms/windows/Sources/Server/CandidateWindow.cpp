@@ -440,7 +440,7 @@ LRESULT CALLBACK CandidateWindow::WindowProc(HWND hwnd, UINT message, WPARAM wPa
 
 bool CandidateWindow::isDragHandleAt(POINT client) const {
   if (!content_ || !content_->symbolKeyboard || !symbolLayout_ || hiding_) return false;
-  return symbolLayout_->dragRect.contains(client.x / scale_, client.y / scale_);
+  return IsSymbolDragArea(*symbolLayout_, client.x / scale_, client.y / scale_);
 }
 
 void CandidateWindow::hoverAt(POINT client) {
@@ -1332,26 +1332,16 @@ void CandidateWindow::drawSymbolKeyboard(ID2D1RenderTarget* target, float /*widt
   const float tabRadius = RoundsCorners() ? SymbolMetrics::kTabRadius : 0;
   const float keyRadius = RoundsCorners() ? SymbolMetrics::kKeyRadius : 0;
 
-  // 0. Drag grip handle (6-dot 2x3 handle on left of top bar)
+  // 0. Top centered drag handle pill (grab anywhere on top bar / empty header to move keyboard)
   {
     const bool active = draggingSymbol_ || hoverDrag_;
-    D2D1_RECT_F rect = D2D1::RectF(layout.dragRect.x, layout.dragRect.y, layout.dragRect.x + layout.dragRect.w, layout.dragRect.y + layout.dragRect.h);
-    if (active) {
-      if (ID2D1SolidColorBrush* fill = solidBrush(hoverColor)) {
-        target->FillRoundedRectangle(D2D1::RoundedRect(rect, tabRadius, tabRadius), fill);
-      }
-    }
-    if (ID2D1SolidColorBrush* dotBrush = solidBrush(active ? textColor : mutedColor)) {
-      const float cx = (rect.left + rect.right) / 2.0f;
-      const float cy = (rect.top + rect.bottom) / 2.0f;
-      const float dx = 2.25f;
-      const float dy = 4.5f;
-      const float r = 1.35f;
-      for (int row = -1; row <= 1; ++row) {
-        for (int col = -1; col <= 1; col += 2) {
-          target->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx + col * dx, cy + row * dy), r, r), dotBrush);
-        }
-      }
+    const float cx = layout.dragRect.x + layout.dragRect.w / 2.0f;
+    const float cy = layout.dragRect.y + SymbolMetrics::kDragBarHeight / 2.0f + 1.0f;
+    const float hw = SymbolMetrics::kDragPillWidth / 2.0f;
+    const float hh = SymbolMetrics::kDragPillHeight / 2.0f;
+    D2D1_RECT_F pill = D2D1::RectF(cx - hw, cy - hh, cx + hw, cy + hh);
+    if (ID2D1SolidColorBrush* brush = solidBrush(active ? textColor : Color(colors.muted, 0.55f))) {
+      target->FillRoundedRectangle(D2D1::RoundedRect(pill, hh, hh), brush);
     }
   }
 

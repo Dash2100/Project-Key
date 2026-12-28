@@ -770,7 +770,7 @@ bool Panel::isDragHandleAt(int x, int y) const {
       panelFade_.hiding() || x < 0) {
     return false;
   }
-  return symbolLayout_->dragRect.contains(x / panelScale_, y / panelScale_ - shownRowTop());
+  return IsSymbolDragArea(*symbolLayout_, x / panelScale_, y / panelScale_ - shownRowTop());
 }
 
 void Panel::pressPanel(int x, int y) {
@@ -1327,27 +1327,17 @@ void Panel::drawSymbolKeyboard(cairo_t* cr, float top, float /*windowWidth*/) {
   const float tabRadius = rounded_ ? SymbolMetrics::kTabRadius : 0;
   const float keyRadius = rounded_ ? SymbolMetrics::kKeyRadius : 0;
 
-  // 0. Drag grip handle (6-dot 2x3 handle on left of top bar when window can be freely positioned)
+  // 0. Top centered drag handle pill (when window can be freely positioned)
   if (screen_ && !screen_->compositorPlaces()) {
     const bool active = draggingSymbol_ || hoverDrag_;
-    const float x = layout.dragRect.x, y = top + layout.dragRect.y, w = layout.dragRect.w, h = layout.dragRect.h;
-    if (active) {
-      RoundedRect(cr, x, y, x + w, y + h, tabRadius);
-      SetColor(cr, colors.text, kHoverAlpha);
-      cairo_fill(cr);
-    }
-    SetColor(cr, active ? colors.text : colors.muted);
-    const float cx = x + w / 2.f;
-    const float cy = y + h / 2.f;
-    const float dx = 2.25f;
-    const float dy = 4.5f;
-    const float r = 1.35f;
-    for (int row = -1; row <= 1; ++row) {
-      for (int col = -1; col <= 1; col += 2) {
-        cairo_arc(cr, cx + col * dx, cy + row * dy, r, 0, 2.0 * M_PI);
-        cairo_fill(cr);
-      }
-    }
+    const float cx = layout.dragRect.x + layout.dragRect.w / 2.f;
+    const float cy = top + layout.dragRect.y + SymbolMetrics::kDragBarHeight / 2.f + 1.f;
+    const float hw = SymbolMetrics::kDragPillWidth / 2.f;
+    const float hh = SymbolMetrics::kDragPillHeight / 2.f;
+    RoundedRect(cr, cx - hw, cy - hh, cx + hw, cy + hh, hh);
+    if (active) SetColor(cr, colors.text);
+    else SetColor(cr, colors.muted, 0.55f);
+    cairo_fill(cr);
   }
 
   // 1. Category tabs
