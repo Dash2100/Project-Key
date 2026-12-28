@@ -204,6 +204,7 @@ void Controller::commitForModeSwitch(InputMode target) {
   const bool toEnglish = CurrentMode(env_) == InputMode::kChinese &&
                          target == InputMode::kEnglish &&
                          env_.settings->flag(Setting::kEnglishMode);
+  forgetEnglishRun();
   commit({}, toEnglish);
 }
 
@@ -230,7 +231,6 @@ void Controller::handleCapsLock(std::optional<bool> on) {
     target = now != InputMode::kEnglish ? InputMode::kEnglish : modeBeforeEnglish();
   }
   commitForModeSwitch(target);
-  forgetEnglishRun();
   env_.shiftWalk.reset();
   setMode(target);
 }
@@ -260,7 +260,6 @@ void Controller::setOpen(bool open) {
   if (!env_.settings->flag(Setting::kEnglishMode) || open != EnglishModeActive(env_)) return;
   InputMode target = open ? modeBeforeEnglish() : InputMode::kEnglish;
   commitForModeSwitch(target);
-  forgetEnglishRun();
   env_.shiftWalk.reset();
   setMode(target);
 }
@@ -368,7 +367,6 @@ void Controller::toggleMode() {
   }
   InputMode target = walk[(at(walk, now) + 1) % walk.size()];
   commitForModeSwitch(target);
-  forgetEnglishRun();
   setMode(target);
 }
 

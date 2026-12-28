@@ -9365,7 +9365,13 @@ int main(int argc, char** argv) {
       // while all-digit spans inside alphanumeric tokens (put57tin|g) are not hijacked as neutral-tone Han.
       assert(typeMixedSwitch(ctrl, host, "vu3cj07h", "ello", byShift) == "喜歡 hello");
       assert(typeMixedSwitch(ctrl, host, "vu3cj07py", "thon", byShift) == "喜歡 python");
-      assert(typeMixedSwitch(ctrl, host, "put57tin", "g", byShift) == "put57ting");
+      {
+        std::string got = typeMixedSwitch(ctrl, host, "put57tin", "g", byShift);
+        if (got != "put57ting") {
+          std::fprintf(stderr, "#264 put57tin mismatch: got='%s' expected='put57ting'\n", got.c_str());
+        }
+        assert(got == "put57ting");
+      }
 
       // Auto-cased MixedSlot immediately followed by untoned letters (including dotted/alphanumeric continuations)
       // recovers lowercase raw keys, while standalone MixedSlot with no untoned tail preserves canonical casing.
@@ -9401,6 +9407,26 @@ int main(int argc, char** argv) {
       assert(typeMixedSwitch(ctrl, host, "test.", "com", byShift) == "test.com");
       assert(typeMixedSwitch(ctrl, host, "gpt-", "4", byShift) == "gpt-4");
       assert(typeMixedSwitch(ctrl, host, "ji3m/4hello w", "orld", byShift) == "我用 hello world");
+
+      // Automatic CJK space inserted before recovered letters is tracked in spacedPrefix_, so URLs and emails
+      // still undo that space while preserving user-typed English spaces.
+      assert(typeMixedSwitch(ctrl, host, "ji3m/4h", "ttps://example.com", byShift) == "我用https://example.com");
+      assert(typeMixedSwitch(ctrl, host, "ji3m/4h", "ello@example.com", byShift) == "我用hello@example.com");
+      assert(typeMixedSwitch(ctrl, host, "ji3m/4clau", "de@example.com", byShift) == "我用claude@example.com");
+      assert(typeMixedSwitch(ctrl, host, "ji3m/4hello w", "orld@example.com", byShift) == "我用 hello world@example.com");
+      {
+        ctrl.reset();
+        local.englishMode = false;
+        host.committed.clear();
+        Type(ctrl, "ji3m/4");
+        assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)));
+        Type(ctrl, "h");
+        TapShift(ctrl);
+        for (char ch : std::string("ttps://example.com")) {
+          if (!ctrl.handleKey(Press(std::string(1, ch)))) host.committed += ch;
+        }
+        assert(host.committed == "我用https://example.com");
+      }
 
       // Backspace leaving an untoned slot in grid_ still recovers it on Shift.
       ctrl.reset();

@@ -1114,6 +1114,20 @@ void Controller::commit(std::string_view suffix, bool recoverEnglish) {
     std::string sent = composedText(text);
     std::string learning = std::exchange(pendingLearn_, "") + (hasKanaForm ? text : learningText(composer_->segments()));
     if (!suffix.empty()) sent.append(suffix);
+    if (recoverEnglish && !recovered.empty() && suffix.empty() && !env_.fullWidth &&
+        env_.settings->flag(Setting::kCjkSpacing) && client_.knowsTextBeforeCaret()) {
+      auto isAddressChar = [](char c) {
+        return std::isalnum(static_cast<unsigned char>(c)) ||
+               std::string_view("._+-:").find(c) != std::string_view::npos;
+      };
+      size_t pos = sent.size();
+      while (pos > 0 && isAddressChar(sent[pos - 1])) --pos;
+      std::string prefix = sent.substr(pos);
+      if (!prefix.empty() && prefix.size() < 96 && pos > 0 && sent[pos - 1] == ' ') {
+        std::string_view beforeSpace = pos > 1 ? std::string_view(sent).substr(0, pos - 1) : std::string_view(recentText_);
+        if (CjkSpaced(prefix, std::string(beforeSpace)).starts_with(' ')) spacedPrefix_ = std::move(prefix);
+      }
+    }
     rememberCommitted(sent);
     composer_->clear();
     learn(learning);
