@@ -618,15 +618,29 @@ void Panel::mapWindows(fcitx::InputContext& ic, bool split, bool hint, bool pree
   }
 }
 
+float Panel::proofUserScale() const {
+  return settings_.flag(Setting::kInputWindow)
+             ? Metrics::InputWindowScale(settings_.get(Setting::kInputWindowScale))
+             : 1.f;
+}
+
 void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fcitx::Rect& anchor, bool preedit) {
   if (!ok()) return;
   use(ic);
   scale_ = screen_->scale();  // GNOME's extension reports it after Project Key loads
+  const float userProofScale = proofUserScale();
+  proofScale_ = scale_ * userProofScale;
   light_ = light();
   theme_ = ThemeOf(settings_.get(Setting::kThemeColor), accentColor_.value_or(kNoColor), settings_.get(Setting::kCustomThemeColor));
   if (!panel_) createPanelWindow();
   bool wasVisible = panel_->mapped && !panelFade_.hiding();
-  bool animate = wasVisible && content_ && !ReducesMotion();
+  // Keep the candidates next to the caret and the proof beyond them.
+  bool hasBody = !content.rows.empty() || content.symbolKeyboard;
+  bool split = content.showsProof && hasBody;
+  bool proofOnly = content.showsProof && !hasBody;
+  float prevPanelScale = panelScale_;
+  panelScale_ = proofOnly ? proofScale_ : scale_;
+  bool animate = wasVisible && content_ && panelScale_ == prevPanelScale && !ReducesMotion();
   Rect from = shownSelectionRect();
   const Frame current = panel_->frame;
   std::optional<PanelContent> old = content_;
@@ -634,9 +648,6 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
   float oldRowTop = content_ ? shownRowTop() : 0;
   owner_ = &ic;
   anchor_ = anchor;
-  // Keep the candidates next to the caret and the proof beyond them.
-  bool hasBody = !content.rows.empty() || content.symbolKeyboard;
-  bool split = content.showsProof && hasBody;
   content_ = content;
   if (split) content_->showsProof = false;
   layOutRows(old);
@@ -652,12 +663,12 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
   }
 
   float separator = content_->showsProof && hasBody ? 1.f : 0.f;
-  int width = static_cast<int>(std::ceil(fittingWidth() * scale_));
-  int height = static_cast<int>(std::ceil((proofHeight() + separator + rowHeight()) * scale_));
+  int width = static_cast<int>(std::ceil(fittingWidth() * panelScale_));
+  int height = static_cast<int>(std::ceil((proofHeight() + separator + rowHeight()) * panelScale_));
   int gap = static_cast<int>(std::lround(kGapToText * scale_));
   fcitx::Rect caret = screen_->caret(ic, anchor);
   int left = caret.left() - static_cast<int>(std::lround(kAnchorInset * scale_));
-  int proofWindowHeight = split ? static_cast<int>(std::ceil(ProofRowHeight(!content.spelling.empty()) * scale_)) : 0;
+  int proofWindowHeight = split ? static_cast<int>(std::ceil(ProofRowHeight(!content.spelling.empty()) * proofScale_)) : 0;
   int proofGap = static_cast<int>(std::lround(kProofWindowGap * scale_));
   int proofRoom = split ? proofWindowHeight + proofGap : 0;
   int hintRoom = hintContent_ ? hintHeight() + static_cast<int>(std::lround(kHintGap * scale_)) : 0;
@@ -665,7 +676,8 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
   // grid unfolds or collapses back to just the proof row.
   int gridRows = screen_->compositorPlaces() ? Controller::kExpandedRows : 1;
   int needed = (content.symbolKeyboard ? height + proofRoom
-                                       : PlacementHeight(content.vertical, content.columns, scale_, ProofRowHeight(!content.spelling.empty()),
+                                       : PlacementHeight(content.vertical, content.columns, scale_,
+                                                         ProofRowHeight(!content.spelling.empty()) * userProofScale,
                                                          height + proofRoom, gridRows)) +
                hintRoom;
   proofBelow_ = panel_->above() || PlaceAbove(caret.top() - gap, screen_->height() - caret.bottom() - gap, needed);
@@ -675,7 +687,7 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
   int top = edge + CandidateTopOffset(proofBelow_, pagedColumn, FullPageHeight(column, content.columns, scale_), height);
   // Reserve space for the whole stack even on a short page.
   panel_->minimumSurfaceHeight = needed + gap + caret.height();
-  int proofWindowWidth = split ? static_cast<int>(std::ceil(proofWidth(content) * scale_)) : 0;
+  int proofWindowWidth = split ? static_cast<int>(std::ceil(proofWidth(content) * proofScale_)) : 0;
   const auto& shownHint = hintContent_ ? hintContent_ : fadingHint_;
   int hintWidth = shownHint ? static_cast<int>(std::ceil(proofWidth(*shownHint) * scale_)) : 0;
   auto span = AlignedPopups(left, screen_->width(), width, proofWindowWidth, hintWidth);
@@ -698,6 +710,7 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
     resize_.from.y = top + (resize_.pinMaxY ? height - current.height : 0);
   }
   resizing_ = animate && (resize_.changes() || oldRowTop != rowTop() || old->showsProof != content_->showsProof || oldProofBelow != proofBelow_);
+  panel_->cornerRadius = kWindowRadius * (proofOnly ? userProofScale : 1.f);
   if (resizing_) {
     const auto start = resize_.at(0);
     panel_->place({start.x, start.y, start.width, start.height});
@@ -716,6 +729,7 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
     panel_->proofFrame = {0, 0, proofWindowWidth, proofWindowHeight};
     if (needsRowWindows()) {
       if (!proof_) proof_ = screen_->createWindow([this] { paintProof(); }, [this] { paintProof(); });
+      proof_->cornerRadius = kWindowRadius * userProofScale;
       if (!proof_->mapped) proof_->setBlur(blurs());
     }
   } else if (proofContent_) {
@@ -738,9 +752,9 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
 PanelHit Panel::hitPanel(int x, int y) const {
   if (!clicked || !owner_ || !content_ || panelFade_.hiding() || x < 0) return {};
   if (content_->symbolKeyboard && symbolLayout_) {
-    return HitSymbolKeyboard(*symbolLayout_, x / scale_, y / scale_ - shownRowTop());
+    return HitSymbolKeyboard(*symbolLayout_, x / panelScale_, y / panelScale_ - shownRowTop());
   }
-  return HitCandidates(cells_, !content_->pageLabel.empty() && !content_->vertical, cellsRight(), x / scale_, y / scale_ - shownRowTop());
+  return HitCandidates(cells_, !content_->pageLabel.empty() && !content_->vertical, cellsRight(), x / panelScale_, y / panelScale_ - shownRowTop());
 }
 
 void Panel::clickPanel(int x, int y) {
@@ -950,7 +964,7 @@ void Panel::placeRows() {
 
 void Panel::paintHint() {
   const std::optional<PanelContent>& shown = hintContent_ ? hintContent_ : fadingHint_;
-  if (shown && hint_->mapped) paintProofWindow(*hint_, *shown, fadeAlpha(hintFade_));
+  if (shown && hint_->mapped) paintProofWindow(*hint_, *shown, fadeAlpha(hintFade_), scale_);
 }
 
 void Panel::paintPanel() {
@@ -961,10 +975,10 @@ void Panel::paintPanel() {
   cairo_push_group(cr);
   setFontOptions(blurred);
   pango_cairo_update_context(cr, context_);
-  cairo_scale(cr, scale_, scale_);
-  float width = panel_->frame.width / scale_, height = panel_->frame.height / scale_;
+  float width = panel_->frame.width / panelScale_, height = panel_->frame.height / panelScale_;
 
   cairo_save(cr);
+  cairo_scale(cr, panelScale_, panelScale_);
   cairo_rectangle(cr, 0, 0, width, height);
   cairo_clip(cr);
   DrawBackground(cr, width, height, rounded_, blurred, light_);
@@ -1000,20 +1014,21 @@ void Panel::paintPanel() {
   // Smithay can move only the newest popup after a preedit change. Keep
   // every visible pixel in that popup, even when blur needs separate regions.
   if (screen_->compositorPlaces()) {
-    auto drawRow = [&](const Frame& row, const PanelContent& content, float opacity) {
+    auto drawRow = [&](const Frame& row, const PanelContent& content, float opacity, float rowScale) {
       cairo_save(cr);
       cairo_translate(cr, 0, row.y - panel_->frame.y);
       cairo_rectangle(cr, 0, 0, row.width, row.height);
       cairo_clip(cr);
       cairo_push_group(cr);
-      drawProofWindow(cr, row, content, blurred);
+      cairo_scale(cr, rowScale, rowScale);
+      drawProofWindow(cr, row, content, blurred, rowScale);
       cairo_pop_group_to_source(cr);
       cairo_paint_with_alpha(cr, opacity);
       cairo_restore(cr);
     };
-    if (proofContent_) drawRow(panel_->proofFrame, *proofContent_, 1);
+    if (proofContent_) drawRow(panel_->proofFrame, *proofContent_, 1, proofScale_);
     const auto& hint = hintContent_ ? hintContent_ : fadingHint_;
-    if (hint) drawRow(panel_->hintFrame, *hint, fadeAlpha(hintFade_));
+    if (hint) drawRow(panel_->hintFrame, *hint, fadeAlpha(hintFade_), scale_);
   }
   cairo_pop_group_to_source(cr);
   float alpha = fadeAlpha(panelFade_);
@@ -1027,11 +1042,11 @@ void Panel::paintPanel() {
 }
 
 void Panel::paintProof() {
-  if (proofContent_ && proof_->mapped) paintProofWindow(*proof_, *proofContent_, fadeAlpha(panelFade_));
+  if (proofContent_ && proof_->mapped) paintProofWindow(*proof_, *proofContent_, fadeAlpha(panelFade_), proofScale_);
 }
 
-// A window showing a proof row alone: the Tab hint, or 直式's proof row.
-void Panel::paintProofWindow(Window& window, const PanelContent& content, float alpha) {
+// A window showing a proof row alone: the Tab hint, or the proof row.
+void Panel::paintProofWindow(Window& window, const PanelContent& content, float alpha, float windowScale) {
   if (window.backdropParent && window.commitBackdrop(alpha)) return;
   cairo_t* cr = window.beginPaint();
   if (!cr) return;
@@ -1048,16 +1063,16 @@ void Panel::paintProofWindow(Window& window, const PanelContent& content, float 
   cairo_push_group(cr);
   setFontOptions(blurred);
   pango_cairo_update_context(cr, context_);
-  cairo_scale(cr, scale_, scale_);
-  drawProofWindow(cr, window.frame, content, blurred);
+  cairo_scale(cr, windowScale, windowScale);
+  drawProofWindow(cr, window.frame, content, blurred, windowScale);
   cairo_pop_group_to_source(cr);
   PaintGroup(cr, window.setOpacity(alpha) ? 1 : alpha);
   window.endPaint(cr);
 }
 
-void Panel::drawProofWindow(cairo_t* cr, const Frame& frame, const PanelContent& content, bool blurred) {
-  float width = frame.width / scale_;
-  DrawBackground(cr, width, frame.height / scale_, rounded_, blurred, light_);
+void Panel::drawProofWindow(cairo_t* cr, const Frame& frame, const PanelContent& content, bool blurred, float windowScale) {
+  float width = frame.width / windowScale;
+  DrawBackground(cr, width, frame.height / windowScale, rounded_, blurred, light_);
   drawProof(cr, content, 0, width);
 }
 

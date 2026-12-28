@@ -71,6 +71,9 @@ int Settings::DefaultValue(Setting setting) {
       return 1;  // Ctrl, as Microsoft 注音
 #endif
     case Setting::kSwitchLife: return 50000000;
+    case Setting::kInputWindowScale:
+      static_assert(Metrics::kDefaultInputWindowScale == 100);
+      return 100;
     case Setting::kHalfWidthMarks: return kDefaultHalfWidthMarks;
     case Setting::kSimplifiedKeyboardLayout:
       return -1;  // the same as 繁體中文's
@@ -134,6 +137,7 @@ const char* Settings::Name(Setting setting) {
     case Setting::kShowModeOnFocus: return "ShowModeOnFocus";
     case Setting::kShowWidthFill: return "ShowWidthFill";
     case Setting::kInputWindow: return "InputWindow";
+    case Setting::kInputWindowScale: return "InputWindowScale";
     case Setting::kBadgeColor: return "BadgeColor";
     case Setting::kCustomBadgeColor: return "CustomBadgeColor";
     case Setting::kVertical: return "Vertical";

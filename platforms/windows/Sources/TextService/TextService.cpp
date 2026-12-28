@@ -1490,6 +1490,7 @@ void TextService::apply(ITfContext* context, const Protocol::Reply& reply, bool 
        !checkReview(context))) finishReview();
   if (reviewing_ && std::any_of(reply.operations.begin(), reply.operations.end(),
       [](const auto& op) { return op.op == Protocol::Op::kHidePanel; })) finishReview();
+  bool closes = false;
   if (reply.englishMode != englishMode_ || reply.japanese != japanese_ || reply.fullWidth != fullWidth_ || reply.simplified != simplified_ ||
       reply.widthOffered != widthOffered_ || reply.simplifiedOffered != simplifiedOffered_ || reply.update != update_ ||
       reply.game != game_) {
@@ -1504,7 +1505,10 @@ void TextService::apply(ITfContext* context, const Protocol::Reply& reply, bool 
     simplifiedOffered_ = reply.simplifiedOffered;
     update_ = reply.update;
     updateLangBar();
-    syncOpen(/*leaving=*/false);
+    // Open before a composition starts, but closed only once the document is written: closing ends a composition
+    // reached through IMM32, whose app would then take the text twice (Minecraft: GG from Tab as GGGG).
+    closes = englishMode_;
+    if (!closes) syncOpen(/*leaving=*/false);
   }
   UseTheme(reply);
   // Entering a password field turns off a Caps Lock lit by the mode switch, then leaves Caps Lock alone.
@@ -1531,6 +1535,7 @@ void TextService::apply(ITfContext* context, const Protocol::Reply& reply, bool 
   }
   if (!needsDocument || !context) {
     placeReply(reply, context, nullptr, nullptr);
+    if (closes) syncOpen(/*leaving=*/false);
     return;
   }
   // Invalidate queued clicks before the host can defer placement of the new preview.
@@ -1575,6 +1580,7 @@ void TextService::apply(ITfContext* context, const Protocol::Reply& reply, bool 
     else engine_.send({Protocol::Request::kFinishReview});
   }
   if (FAILED(hr)) placeReply(reply, context, nullptr, nullptr);
+  if (closes) syncOpen(/*leaving=*/false);
 }
 
 void TextService::placeReply(const Protocol::Reply& reply, ITfContext* context, const RECT* anchor, HWND window) {

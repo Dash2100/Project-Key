@@ -35,9 +35,12 @@ namespace {
 
 constexpr char kSeparator = '-';
 constexpr double kReadingFloorScore = -6.5;
+// Matches FLOOR = -6.8 in tools/bigram-trainer/supplement.py while keeping scored readings like 血 ㄒㄩㄝˋ (-6.62) non-rare.
+constexpr double kExactReadingFloor = -6.75;
 constexpr double kReadingDeadzone = -1.5;
 constexpr double kReadingMassWeight = 0.5;
 constexpr double kRareMassRatio = -1.5;
+constexpr double kRareFloorMassRatio = -2.4;
 constexpr uint64_t kPriorRareBit = uint64_t{1} << 63;
 constexpr uint64_t kPriorKeyMask = ~kPriorRareBit;
 constexpr double kEmojiScore = -10.0;
@@ -557,8 +560,16 @@ void Lexicon::buildReadingPriors() const {
             if (bestMass > 0.0) {
               double massRatio = myMass > 0.0 ? std::log10(myMass / bestMass) : -LatticeDecoder::kReadingCap;
               if (s <= kReadingFloorScore) penalty = std::min(penalty, kReadingMassWeight * massRatio);
-              rare = s <= kReadingFloorScore && raw <= -LatticeDecoder::kReadingCap && massRatio <= kRareMassRatio &&
-                     std::string_view("的得地").find(utf8) == std::string_view::npos;
+              // A floor reading (-6.8) of a mid-frequency character (bestSingle < -3.3) can never
+              // reach raw <= -kReadingCap (-3.5), so also flag exact-floor readings (<= -6.75)
+              // whose single-char gap passes the deadzone and whose phrase mass is vanishingly
+              // small (<= 1/250 of main), without flagging scored readings like 血 ㄒㄩㄝˋ (-6.62).
+              const bool rareGap = raw <= -LatticeDecoder::kReadingCap
+                                       ? s <= kReadingFloorScore && massRatio <= kRareMassRatio
+                                       : s <= kExactReadingFloor && raw <= kReadingDeadzone &&
+                                             massRatio <= kRareFloorMassRatio;
+              rare = rareGap &&
+                     std::string_view("的得地哪誰").find(utf8) == std::string_view::npos;
             }
           }
         }

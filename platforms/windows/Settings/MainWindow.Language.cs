@@ -219,7 +219,7 @@ public sealed partial class MainWindow {
     FullWidthToggle.OffContent = tr("關閉");
     FullWidthToggle.OnContent = tr("開啟");
     Localized93.Text = tr("標點符號");
-    Localized94.Description = tr("中文模式下搭配標點鍵輸入全形標點；選 Ctrl 時，注音的 Shift+標點鍵輸入半形");
+    Localized94.Description = tr("中文模式下搭配標點鍵輸入中文標點；選 Ctrl 時，注音的 Shift+標點鍵輸入鍵面上的符號");
     Localized94.Header = tr("標點組合鍵");
     HalfWidthPunctuationCard.Header = tr("標點寬度");
     HalfWidthPunctuationCard.Description = tr("中文模式的標點打成全形或半形；選「自訂」可逐個指定");
@@ -323,6 +323,8 @@ public sealed partial class MainWindow {
     Localized137.Header = tr("獨立輸入視窗");
     InputWindow.OffContent = tr("關閉");
     InputWindow.OnContent = tr("開啟");
+    InputWindowScaleCard.Header = tr("獨立輸入視窗縮放比例");
+    InputWindowScaleCard.Description = tr("調整獨立輸入視窗的顯示大小，不影響候選字視窗");
     Localized140.Text = tr("選字行為");
     CandidatePositionCard.Description = tr("開啟選字時，先選游標前或游標後的詞");
     CandidatePositionCard.Header = tr("選字起點");

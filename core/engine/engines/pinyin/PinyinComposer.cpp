@@ -601,8 +601,16 @@ void PinyinComposer::setTextBefore(const std::string& text) {
 }
 
 void PinyinComposer::setSentenceModel(std::shared_ptr<const SentenceModel> sentences) {
-  sentences_ = sentences && sentences->isLoaded() ? std::move(sentences) : nullptr;
+  sentences_ = sentences && sentences->isLoaded() && !sentences->isBidirectional() ? std::move(sentences) : nullptr;
   decoder_.setSentenceModel(sentences_);
+  walk();
+}
+
+void PinyinComposer::setBidirectionalModel(std::shared_ptr<const SentenceModel> bidirectional) {
+  bidirectional_ = bidirectional && bidirectional->isLoaded() && bidirectional->isBidirectional()
+                       ? std::move(bidirectional)
+                       : nullptr;
+  decoder_.setBidirectionalModel(bidirectional_);
   walk();
 }
 
@@ -641,7 +649,8 @@ void PinyinComposer::clear() {
   if (!FileReads::kComposersKeepPages) {
     if (bigram_) bigram_->releasePages();
     if (chars_) chars_->releasePages();
-    if (sentences_) sentences_->releasePages();
+    if (sentences_) sentences_->releaseComposedPages();
+    if (bidirectional_) bidirectional_->releaseComposedPages();
     if (lm_) lm_->releasePages();
   }
   FileReads::DropCache();

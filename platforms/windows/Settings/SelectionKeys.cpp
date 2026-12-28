@@ -3,6 +3,7 @@
 #include "Returned.h"
 #include "common/Settings.h"
 #include "common/SymbolKeyboard.h"
+#include "model/Models.h"
 #include "ocr/OcrModel.h"
 
 // What is wrong with the keys, in UTF-8; null when they can pick.
@@ -38,4 +39,10 @@ extern "C" __declspec(dllexport) char* OcrModelManifest() noexcept {
 // Default editable template for symbol-keyboard.txt (core/engine/common/SymbolKeyboard.h).
 extern "C" __declspec(dllexport) char* DefaultSymbolKeyboardTemplate() noexcept {
   return Returned(ProjectKey::DefaultSymbolTableTemplate());
+}
+
+// Dictionary & context model release tag prefix (core/engine/model/Models.h), so MainWindow.Models.cs
+// keeps no second copy.
+extern "C" __declspec(dllexport) char* ModelsReleasePrefix() noexcept {
+  return Returned(ProjectKey::kModelsReleasePrefix);
 }

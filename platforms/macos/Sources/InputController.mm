@@ -839,7 +839,7 @@ static void PublishMicrophones() {
 
 // Composers keep the model pages they read between compositions (FileReads::kComposersKeepPages); they go
 // back a while after the last key, and when the system runs short of memory.
-constexpr int64_t kReleasePagesAfterIdle = 60 * NSEC_PER_SEC;
+constexpr int64_t kReleasePagesAfterIdle = ProjectKey::kIdleReleaseSeconds * NSEC_PER_SEC;
 static dispatch_source_t gIdlePages, gMemoryPressure;
 
 static void ReleasePagesWhenIdle() {

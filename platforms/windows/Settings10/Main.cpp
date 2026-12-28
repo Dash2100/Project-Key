@@ -992,7 +992,7 @@ void SettingsWindow::BindWidthMarks(StackPanel panel, ComboBox controlPunctuatio
     panel.Children().Append(boxes);
   }
   addText(panel, "引號、書名號、頓號和刪節號沒有半形，一律是全形。", L"Secondary");
-  TextBlock control = addText(panel, "標點組合鍵是 Ctrl，注音模式下 Shift+標點鍵仍直接打出半形的 < > ? : ! \"。", L"Secondary");
+  TextBlock control = addText(panel, "標點組合鍵是 Ctrl，注音模式下 Shift+標點鍵打出 < > ? : ! \"，全形或半形依此設定。", L"Secondary");
   parts->push_back([control, controlPunctuation] {
     control.Visibility(controlPunctuation.SelectedIndex() == 1 ? Visibility::Visible : Visibility::Collapsed);
   });
@@ -1022,7 +1022,7 @@ void SettingsWindow::BuildMode() {
   AddCard(page, "Shift+Space 切換全形", "全形時英數與符號打成全形", fullWidthToggle);
   Group(page, "標點符號");
   auto controlPunctuation = Combo({"Shift", "Ctrl"});
-  AddCard(page, "標點組合鍵", "中文模式下搭配標點鍵輸入全形標點；選 Ctrl 時，注音的 Shift+標點鍵輸入半形", controlPunctuation);
+  AddCard(page, "標點組合鍵", "中文模式下搭配標點鍵輸入中文標點；選 Ctrl 時，注音的 Shift+標點鍵輸入鍵面上的符號", controlPunctuation);
   auto halfWidthPunctuation = Combo({"全形", "半形", "自訂"});
   StackPanel widthMarks;
   cards_[L"HalfWidthPunctuation"] = AddCard(page, "標點寬度", "中文模式的標點打成全形或半形；選「自訂」可逐個指定", halfWidthPunctuation);
@@ -1268,9 +1268,11 @@ void SettingsWindow::BuildWindow() {
   auto proofPreview = Combo({"永遠", "有可疑字時", "關閉"});
   auto choosingProof = Combo({"永遠", "有可疑字時", "關閉"});
   auto inputWindow = Toggle();
+  auto inputWindowScale = Combo({"80%", "100%", "120%", "150%", "175%", "200%"});
   cards_[L"ProofPreview"] = AddCard(page, "輸入時", "候選視窗上方列出整句，標出可疑字", proofPreview);
   cards_[L"ChoosingProof"] = AddCard(page, "選字時", nullptr, choosingProof);
   AddCard(page, "獨立輸入視窗", "整句只顯示在候選視窗，App 內先放一個空白", inputWindow);
+  cards_[L"InputWindowScale"] = AddCard(page, "獨立輸入視窗縮放比例", "調整獨立輸入視窗的顯示大小，不影響候選字視窗", inputWindowScale);
 
   Bind(typingCandidates, L"TypingCandidates", true);
   Bind(vertical, L"Vertical", 0);
@@ -1290,6 +1292,7 @@ void SettingsWindow::BuildWindow() {
   Bind(proofPreview, L"ProofPreview", 2);
   Bind(choosingProof, L"ChoosingProof", 2);
   Bind(inputWindow, L"InputWindow", false);
+  Bind(inputWindowScale, L"InputWindowScale", 100, {80, 100, 120, 150, 175, 200});
 }
 
 void SettingsWindow::BuildChoose() {
@@ -1562,6 +1565,7 @@ void SettingsWindow::BindAvailability() {
     card(L"NextDoubtful").Enable(doubtfulInput);
     card(L"ProofPreview").Enable(doubtfulInput && !on(L"InputWindow"));
     card(L"ChoosingProof").Enable(doubtfulInput && !on(L"InputWindow"));
+    card(L"InputWindowScale").Enable(on(L"InputWindow"));
     card(L"RowWidth").Enable(combos_.at(L"Vertical").SelectedIndex() == 0);
   };
   for (const wchar_t* name : {L"TraditionalChinese", L"Simplified", L"SimplifiedToggle", L"ShiftToggle", L"EnglishMode", L"BoBan", L"Abbreviated",

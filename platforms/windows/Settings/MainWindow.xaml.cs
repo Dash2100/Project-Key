@@ -136,6 +136,7 @@ public sealed partial class MainWindow : Window {
     Bind(ProofPreview, "ProofPreview", 2);
     Bind(ChoosingProof, "ChoosingProof", 2);
     Bind(InputWindow, "InputWindow", false);
+    Bind(InputWindowScale, "InputWindowScale", 100, [80, 100, 120, 150, 175, 200]);
     Bind(CandidatePosition, "CandidatePosition", 0);
     Bind(TypingCandidates, "TypingCandidates", true);
     Bind(Vertical, "Vertical", 0);
@@ -270,6 +271,7 @@ public sealed partial class MainWindow : Window {
     KeypadPicksCard.IsEnabled = canPickByKeypad;
     NextDoubtfulCard.IsEnabled = doubtfulInput;
     ProofPreviewCard.IsEnabled = ChoosingProofCard.IsEnabled = doubtfulInput && !InputWindow.IsOn;
+    InputWindowScaleCard.IsEnabled = InputWindow.IsOn;
     RowWidthCard.IsEnabled = Vertical.SelectedIndex == 0;
   }
 

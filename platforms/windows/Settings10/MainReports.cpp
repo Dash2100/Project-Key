@@ -230,6 +230,7 @@ std::wstring SettingsWindow::DiagnosticsReport() {
   if (Read(L"SimplifiedKeyboardLayout", -1) == -1) lines.push_back(L"SimplifiedKeyboardLayout: 與繁體相同");
   else choice(L"SimplifiedKeyboardLayout", -1, layouts);
   lines.push_back(L"CompositionLimit: " + std::to_wstring(Read(L"CompositionLimit", 0)));
+  lines.push_back(L"InputWindowScale: " + std::to_wstring(Read(L"InputWindowScale", 100)));
   constexpr std::pair<const wchar_t*, int> flags[] = {
       {L"TraditionalChinese", 1}, {L"Simplified", 0},       {L"EnglishMode", 1},        {L"BoBan", 0},
       {L"OmitTones", 0},          {L"DigitPicks", 0},       {L"ShuangpinKeys", 1},      {L"Abbreviated", 0},
