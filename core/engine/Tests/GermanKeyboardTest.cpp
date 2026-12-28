@@ -808,6 +808,17 @@ int main(int argc, char** argv) {
       const std::string expected = i < 8 ? full : ch;
       assert(TypeSingleMarkGerman(ctrl, client, GermanKey(ch)) == expected);
     }
+    // Standard Zhuyin _ (#268): — when full-width, _ when half-width or custom half-width.
+    settings.set(Setting::kKeyboardLayout, 0);
+    settings.set(Setting::kHalfWidthPunctuation, 0);
+    assert(TypeSingleMarkGerman(ctrl, client, GermanKey("_")) == "—");
+    settings.set(Setting::kHalfWidthPunctuation, 1);
+    assert(TypeSingleMarkGerman(ctrl, client, GermanKey("_")) == "_");
+    settings.set(Setting::kHalfWidthPunctuation, 2);
+    settings.set(Setting::kHalfWidthMarks, kDefaultHalfWidthMarks);
+    assert(TypeSingleMarkGerman(ctrl, client, GermanKey("_")) == "_");
+    settings.set(Setting::kHalfWidthMarks, 0);
+    assert(TypeSingleMarkGerman(ctrl, client, GermanKey("_")) == "—");
     settings.remove(Setting::kHalfWidthPunctuation);
     settings.remove(Setting::kHalfWidthMarks);
 

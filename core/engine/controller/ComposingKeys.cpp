@@ -375,6 +375,8 @@ bool Controller::typePunctuation(char& key, bool control, bool empty, bool hadEm
   if (japaneseComposer()) key = japaneseComposer()->mapPunctuationKey(key);
   // What goes into the composition in place of the reading's marks: the half-width form of the first, where it has
   // one and 標點寬度 wants it, or the keycap's own mark, full-width, where the reading is of another (， for <).
+  // In Standard/ETen/ETen26/IBM Zhuyin, _ falls back to _punctuation__ whose first candidate is — (U+2014) rather
+  // than ＿ (U+FF3F); still honor 標點寬度 for _ unless overridden by a user phrase (#268).
   std::string reading = !typesItself ? composer_->punctuationReading(key, control) : std::string();
   std::string literal;
   if (!reading.empty() && chinese) {
@@ -383,6 +385,9 @@ bool Controller::typePunctuation(char& key, bool control, bool empty, bool hadEm
       if (mark != FullWidth(key)) literal = FullWidth(key);
     } else if (std::string half = HalfWidthPunctuation(mark); !half.empty() && TypesHalfWidth(*env_.settings, half)) {
       literal = half;
+    } else if (!control && key == '_' && !env_.lm->isUserPhrase(reading, mark) &&
+               TypesHalfWidth(*env_.settings, "_")) {
+      literal = "_";
     }
   }
   // In Zhuyin mixed input, keep email/identifier joiners (@, _, +) unlocked inside the active run
