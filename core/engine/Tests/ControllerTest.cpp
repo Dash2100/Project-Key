@@ -9261,6 +9261,289 @@ int main(int argc, char** argv) {
     ctrl.setApp("");
     ctrl.showMode();
 
+    // #264: switching Chinese -> English mid-word in Zhuyin mixed input preserves trailing untoned letters
+    // without dropping them, turning them into Han, or inserting an unwanted space inside the word.
+    {
+      prefs.set(Setting::kMixedInput, 1);
+      prefs.set(Setting::kEnglishMode, 1);
+      prefs.set(Setting::kShiftToggle, 1);
+      prefs.set(Setting::kCjkSpacing, 1);
+      prefs.remove(Setting::kReturnAction);
+
+      auto typeMixedSwitch = [&](Controller& c, FakeClient& cl, const std::string& before, const std::string& after,
+                                 auto&& switchToEng) {
+        c.reset();
+        local.englishMode = false;
+        local.fullWidth = false;
+        cl.committed.clear();
+        cl.marked.clear();
+        auto feed = [&](const std::string& seq) {
+          for (char ch : seq) {
+            KeyEvent ev = ch == ' ' ? Special(ProjectKey::Key::kSpace)
+                          : std::isupper(static_cast<unsigned char>(ch)) ? Shifted(std::string(1, ch))
+                                                                         : Press(std::string(1, ch));
+            if (!c.handleKey(ev)) cl.committed += ch;
+          }
+        };
+        feed(before);
+        switchToEng(c);
+        assert(c.englishMode() && cl.marked.empty());
+        feed(after);
+        return cl.committed;
+      };
+      auto byShift = [](Controller& c) { TapShift(c); };
+
+      // Issue #264 exact repro cases, with and without kCjkSpacing.
+      for (int spacing : {1, 0}) {
+        prefs.set(Setting::kCjkSpacing, spacing);
+        const std::string sp = spacing ? " " : "";
+        assert(typeMixedSwitch(ctrl, host, "ji3m/4h", "ello", byShift) == "我用" + sp + "hello");
+        assert(typeMixedSwitch(ctrl, host, "ji3m/4ser", "ver", byShift) == "我用" + sp + "server");
+        assert(typeMixedSwitch(ctrl, host, "githu", "b", byShift) == "github");
+        assert(typeMixedSwitch(ctrl, host, "clau", "de", byShift) == "claude");
+        assert(typeMixedSwitch(ctrl, host, "ji3m/4clau", "de", byShift) == "我用" + sp + "claude");
+        assert(typeMixedSwitch(ctrl, host, "ji3m/4py", "thon", byShift) == "我用" + sp + "python");
+        assert(typeMixedSwitch(ctrl, host, "ji3m/4ja", "va", byShift) == "我用" + sp + "java");
+        assert(typeMixedSwitch(ctrl, host, "ji3m/4im", "port", byShift) == "我用" + sp + "import");
+        assert(typeMixedSwitch(ctrl, host, "ji3m/4fuji", "film", byShift) == "我用" + sp + "fujifilm");
+      }
+      prefs.set(Setting::kCjkSpacing, 1);
+
+      // Exhaustive split-position sweep over diverse English words (standalone and after "我用").
+      const std::vector<std::string> sweepWords = {
+          "hello", "server", "github", "claude", "python", "java", "import", "markdown", "layout", "keyboard",
+          "fujifilm", "pause", "kouke", "world", "apple", "typescript", "chrome", "swift", "react", "docker",
+          "window", "google", "airplane", "function", "variable", "terminal", "network", "browser"};
+      for (const std::string& word : sweepWords) {
+        for (size_t cut = 1; cut < word.size(); ++cut) {
+          std::string head = word.substr(0, cut);
+          std::string rest = word.substr(cut);
+          // Skip exact standalone officialCase acronyms/brands at the cut (e.g. "mac|...", "ai|..." if MixedSlot)
+          // where the preedit legitimately displayed canonical casing before Shift.
+          std::string gotStandalone = typeMixedSwitch(ctrl, host, head, rest, byShift);
+          std::string gotAfterHan = typeMixedSwitch(ctrl, host, "ji3m/4" + head, rest, byShift);
+          // Unless `head` itself is a standalone officialCase acronym/brand (e.g. "mac", "pr"), exact lowercase must match.
+          const bool exactCase = !mw->officialCase(head).has_value();
+          if (exactCase) {
+            if (gotStandalone != word || gotAfterHan != "我用 " + word) {
+              std::fprintf(stderr, "#264 exact sweep mismatch: word='%s' cut=%zu standalone='%s' afterHan='%s'\n",
+                           word.c_str(), cut, gotStandalone.c_str(), gotAfterHan.c_str());
+            }
+            assert(gotStandalone == word);
+            assert(gotAfterHan == "我用 " + word);
+          } else {
+            auto lowerAsciiSuffix = [](std::string s, size_t prefixBytes) {
+              for (size_t i = prefixBytes; i < s.size(); ++i) {
+                if (s[i] >= 'A' && s[i] <= 'Z') s[i] = static_cast<char>(s[i] - 'A' + 'a');
+              }
+              return s;
+            };
+            assert(ProjectKey::Lowercase(gotStandalone) == word);
+            assert(lowerAsciiSuffix(gotAfterHan, std::string("我用 ").size()) == "我用 " + word);
+          }
+        }
+      }
+
+      // Non-standard Zhuyin layouts (ETen 41-key, Hsu, ETen26): recover mid-word untoned letters on Shift,
+      // and never turn finished neutral-tone (˙) Chinese words into raw letters when the tone key is a letter.
+      prefs.set(Setting::kKeyboardLayout, 1);  // 倚天
+      assert(typeMixedSwitch(ctrl, host, "h", "ello", byShift) == "hello");
+      assert(typeMixedSwitch(ctrl, host, "clau", "de", byShift) == "claude");
+      prefs.set(Setting::kKeyboardLayout, 2);  // 許氏
+      assert(typeMixedSwitch(ctrl, host, "h", "ello", byShift) == "hello");
+      assert(typeMixedSwitch(ctrl, host, "clau", "de", byShift) == "claude");
+      assert(typeMixedSwitch(ctrl, host, "cefhxms", "", byShift) == "喜歡");
+      assert(typeMixedSwitch(ctrl, host, "j dws", "", byShift) == "知道");
+      assert(typeMixedSwitch(ctrl, host, "pldeos", "", byShift) == "朋友");
+      assert(typeMixedSwitch(ctrl, host, "cefhxmsh", "ello", byShift) == "喜歡 hello");
+      prefs.set(Setting::kKeyboardLayout, 3);  // 倚天26
+      assert(typeMixedSwitch(ctrl, host, "krkved", "", byShift) == "客氣");
+      assert(typeMixedSwitch(ctrl, host, "krkvedh", "ello", byShift) == "客氣 hello");
+      prefs.remove(Setting::kKeyboardLayout);
+
+      // Neutral-tone fallback on Standard layout (喜歡 = vu3cj07) followed by mid-word English + Shift,
+      // while all-digit spans inside alphanumeric tokens (put57tin|g) are not hijacked as neutral-tone Han.
+      assert(typeMixedSwitch(ctrl, host, "vu3cj07h", "ello", byShift) == "喜歡 hello");
+      assert(typeMixedSwitch(ctrl, host, "vu3cj07py", "thon", byShift) == "喜歡 python");
+      assert(typeMixedSwitch(ctrl, host, "put57tin", "g", byShift) == "put57ting");
+
+      // Auto-cased MixedSlot immediately followed by untoned letters (including dotted/alphanumeric continuations)
+      // recovers lowercase raw keys, while standalone MixedSlot with no untoned tail preserves canonical casing.
+      assert(typeMixedSwitch(ctrl, host, "uin", "t32", byShift) == "uint32");
+      assert(typeMixedSwitch(ctrl, host, "sqlc.c", "om", byShift) == "sqlc.com");
+      assert(typeMixedSwitch(ctrl, host, "defined.ci", "r", byShift) == "defined.cir");
+      assert(typeMixedSwitch(ctrl, host, "redistribute.va", "r", byShift) == "redistribute.var");
+      assert(typeMixedSwitch(ctrl, host, "ji3m/4github", " copilot", byShift) == "我用 GitHub copilot");
+
+      // kReturnAction == 1 (openWord_ == true): readingShown_ must not commit the open letter as Han.
+      prefs.set(Setting::kReturnAction, 1);
+      assert(typeMixedSwitch(ctrl, host, "ji3m/4h", "ello", byShift) == "我用 hello");
+      assert(typeMixedSwitch(ctrl, host, "ji3m/4py", "thon", byShift) == "我用 python");
+      assert(typeMixedSwitch(ctrl, host, "clau", "de", byShift) == "claude");
+      prefs.remove(Setting::kReturnAction);
+
+      // Caps Lock and system setOpen(false) switches behave identically to Shift.
+      prefs.set(Setting::kCapsLockToggle, 1);
+      assert(typeMixedSwitch(ctrl, host, "ji3m/4h", "ello", [](Controller& c) { c.handleCapsLock(); }) == "我用 hello");
+      assert(typeMixedSwitch(ctrl, host, "ji3m/4py", "thon", [](Controller& c) { c.handleCapsLock(); }) == "我用 python");
+      prefs.remove(Setting::kCapsLockToggle);
+      assert(typeMixedSwitch(ctrl, host, "ji3m/4h", "ello", [](Controller& c) { c.setOpen(false); }) == "我用 hello");
+      assert(typeMixedSwitch(ctrl, host, "ji3m/4py", "thon", [](Controller& c) { c.setOpen(false); }) == "我用 python");
+
+      // Leading capital + untoned letter(s) + Shift.
+      assert(typeMixedSwitch(ctrl, host, "He", "llo", byShift) == "Hello");
+      assert(typeMixedSwitch(ctrl, host, "Py", "thon", byShift) == "Python");
+      assert(typeMixedSwitch(ctrl, host, "Ko", "tlin", byShift) == "Kotlin");
+      assert(typeMixedSwitch(ctrl, host, "Uin", "t32", byShift) == "Uint32");
+
+      // Continuation characters right after an established pure-English slot, and after an English soft space.
+      assert(typeMixedSwitch(ctrl, host, "user1", "23", byShift) == "user123");
+      assert(typeMixedSwitch(ctrl, host, "test.", "com", byShift) == "test.com");
+      assert(typeMixedSwitch(ctrl, host, "gpt-", "4", byShift) == "gpt-4");
+      assert(typeMixedSwitch(ctrl, host, "ji3m/4hello w", "orld", byShift) == "我用 hello world");
+
+      // Backspace leaving an untoned slot in grid_ still recovers it on Shift.
+      ctrl.reset();
+      local.englishMode = false;
+      host.committed.clear();
+      typeRaw("ji3m/4py");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+      TapShift(ctrl);
+      assert(ctrl.englishMode() && host.marked.empty());
+      for (char ch : std::string("ython")) {
+        assert(!ctrl.handleKey(Press(std::string(1, ch))));
+        host.committed += ch;
+      }
+      assert(host.committed == "我用 python");
+
+      // Already-committed Chinese followed by h|ello (grid_ empty, only pendingKeys_), with both aware and blind clients,
+      // and switching back to Chinese preserves CJK spacing on both sides.
+      {
+        struct BlindClient : FakeClient {
+          std::string textBeforeCaret() override { return {}; }
+          bool knowsTextBeforeCaret() const override { return false; }
+        };
+        for (bool blindMode : {false, true}) {
+          BlindClient blind;
+          FakeClient aware;
+          FakeClient& cl = blindMode ? static_cast<FakeClient&>(blind) : aware;
+          Controller c(local, cl);
+          local.englishMode = false;
+          Type(c, "ji3m/4");
+          assert(c.handleKey(Special(ProjectKey::Key::kReturn)));
+          assert(cl.committed == "我用");
+          Type(c, "h");
+          TapShift(c);
+          assert(c.englishMode() && cl.committed == "我用 h");
+          for (char ch : std::string("ello")) {
+            assert(!c.handleKey(Press(std::string(1, ch))));
+            cl.committed += ch;
+          }
+          TapShift(c);
+          assert(!c.englishMode());
+          Type(c, "ji3");
+          assert(c.handleKey(Special(ProjectKey::Key::kReturn)));
+          assert(cl.committed == "我用 hello 我");
+        }
+      }
+
+      // PersonalModel learns the completed Chinese prefix ("我用") and must NOT learn discarded untoned Han ("恩").
+      {
+        auto personal = std::make_shared<PersonalModel>();
+        Environment learnEnv = local;
+        learnEnv.personal = personal;
+        learnEnv.englishMode = false;
+        prefs.set(Setting::kRememberChoices, 1);
+        FakeClient learnHost;
+        Controller learnCtrl(learnEnv, learnHost);
+        Type(learnCtrl, "ji3m/4py");
+        TapShift(learnCtrl);
+        assert(learnHost.committed == "我用 py");
+        PersonalModel expected;
+        expected.learn("我用");
+        assert(personal->counts() == expected.counts());
+        prefs.remove(Setting::kRememberChoices);
+      }
+
+      // Negative cases: must NOT falsely emit raw keys.
+      // 1) kMixedInput == 0
+      prefs.set(Setting::kMixedInput, 0);
+      assert(typeMixedSwitch(ctrl, host, "ji3m/4h", "ello", byShift) == "我用 ello");
+      prefs.set(Setting::kMixedInput, 1);
+
+      // 2) Abandoned Zhuyin syllables containing digits or Zhuyin punctuation after Chinese.
+      assert(typeMixedSwitch(ctrl, host, "ji3m/4w8", "ok", byShift) == "我用 ok");
+      assert(typeMixedSwitch(ctrl, host, "ji3m/41u", "ok", byShift) == "我用 ok");
+      assert(typeMixedSwitch(ctrl, host, "ji3m/4m/", "ok", byShift) == "我用 ok");
+
+      // 3) kAbbreviated (簡拼) and kOmitTones (省略聲調) keep untoned Chinese words intact.
+      prefs.set(Setting::kAbbreviated, 1);
+      assert(typeMixedSwitch(ctrl, host, "jm", "ok", byShift) != "jmok");
+      prefs.remove(Setting::kAbbreviated);
+      prefs.set(Setting::kOmitTones, 1);
+      assert(typeMixedSwitch(ctrl, host, "ji", "ok", byShift) != "jiok");
+      prefs.remove(Setting::kOmitTones);
+
+      // 4) Candidate panel open (choosing_ == true) commits the Chinese, not raw keys.
+      ctrl.reset();
+      local.englishMode = false;
+      host.committed.clear();
+      Type(ctrl, "ji3m/4");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kDown)));
+      TapShift(ctrl);
+      assert(ctrl.englishMode() && host.committed == "我用");
+
+      // 5) Cursor in the middle of the composition does not move pending keys to the end.
+      ctrl.reset();
+      local.englishMode = false;
+      host.committed.clear();
+      Type(ctrl, "ji3m/4");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kLeft)));
+      Type(ctrl, "h");
+      TapShift(ctrl);
+      assert(ctrl.englishMode() && host.committed == "我用");
+
+      // 6) deactivate() does not emit pending letters.
+      ctrl.reset();
+      local.englishMode = false;
+      host.committed.clear();
+      Type(ctrl, "ji3m/4h");
+      ctrl.deactivate();
+      assert(host.committed == "我用");
+
+      // 7) Full-width mode does not emit half-width recovered letters.
+      ctrl.reset();
+      local.englishMode = false;
+      local.fullWidth = true;
+      host.committed.clear();
+      Type(ctrl, "ji3m/4h");
+      TapShift(ctrl);
+      assert(ctrl.englishMode() && host.committed == "我用");
+      local.fullWidth = false;
+
+      // 8) Switching 中 -> 日 (not 英) does not recover pending letters as English.
+      {
+        Environment jpEnv = local;
+        jpEnv.japanese = env.lm;
+        jpEnv.englishMode = false;
+        jpEnv.japaneseMode = false;
+        jpEnv.typedIn = InputMode::kChinese;
+        jpEnv.typedBefore = InputMode::kJapanese;
+        jpEnv.shiftWalk.reset();
+        MemorySettings jpPrefs = prefs;
+        jpPrefs.set(Setting::kJapanese, 1);
+        jpEnv.settings = &jpPrefs;
+        FakeClient jpHost;
+        Controller jpCtrl(jpEnv, jpHost);
+        Type(jpCtrl, "ji3m/4h");
+        TapShift(jpCtrl);
+        assert(!jpCtrl.englishMode() && jpEnv.japaneseMode && jpHost.committed == "我用");
+      }
+
+      ctrl.reset();
+      local.englishMode = false;
+    }
+
     // 4. Pinyin (romanized) mixed input also keeps emails (including hyphenated domains), identifiers, and alphanumeric runs intact.
     prefs.set(Setting::kKeyboardLayout, 5);  // 漢語拼音
     for (const char* token : {"snowlinouo@gmail.com", "user123@gmail.com", "john_doe@gmail.com",

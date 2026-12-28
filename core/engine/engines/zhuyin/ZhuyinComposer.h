@@ -109,6 +109,9 @@ class ZhuyinComposer final : public GridComposer {
   bool insertMixedPunctuation(char key, const std::string& halfWidth = "");
   bool trailingPureEnglish() const;
   bool insertEnglishSpace();
+  // When switching from Chinese to English mid-word, strips trailing untoned Zhuyin slots and pending keys
+  // at the end of the composition and returns their raw ASCII keys so the English word continues unbroken.
+  std::string takePendingEnglish(bool* mutatedGrid = nullptr);
   bool startsNumber(char key) const;
   bool continueNumber(char key);
   void finishNumber(std::string_view symbol = {});

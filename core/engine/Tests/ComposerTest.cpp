@@ -2126,6 +2126,55 @@ int main(int argc, char** argv) {
     assert(z.forgetLearnedWord(z.segments().front(), "github"));
     assert(z.text() == "GitHub");
 
+    // #264: takePendingEnglish() recovers trailing untoned Zhuyin slots and pending letters without disturbing completed Han.
+    {
+      z.clear();
+      z.setOpenWord(false);
+      z.setMixedConfig({mixed, isEng, /*englishEnabled=*/true, /*englishPhraseFirst=*/false});
+      typeZh(z, "ji3m/4h");
+      bool mutated = true;
+      assert(z.takePendingEnglish(&mutated) == "h" && !mutated && z.text() == "我用" && !z.hasPendingReading());
+
+      z.clear();
+      typeZh(z, "ji3m/4py");
+      mutated = false;
+      assert(z.takePendingEnglish(&mutated) == "py" && mutated && z.text() == "我用" && !z.hasPendingReading());
+
+      z.clear();
+      z.setOpenWord(true);
+      typeZh(z, "ji3m/4h");
+      mutated = false;
+      assert(z.takePendingEnglish(&mutated) == "h" && mutated && z.text() == "我用" && !z.hasPendingReading());
+      z.setOpenWord(false);
+
+      // Cursor not at end, non-letter pending Zhuyin, abbreviated mode, or englishEnabled=false returns empty.
+      z.clear();
+      typeZh(z, "ji3m/4");
+      z.setCursor(1);
+      typeZh(z, "h");
+      assert(z.takePendingEnglish(&mutated).empty() && !mutated);
+
+      z.clear();
+      typeZh(z, "ji3m/4w8");
+      assert(z.takePendingEnglish(&mutated).empty() && !mutated && z.hasPendingReading());
+
+      // Neutral-tone fallback syllables (stored with toned=false) must not be pulled into the English tail.
+      z.clear();
+      typeZh(z, "vu3cj07h");
+      mutated = true;
+      assert(z.takePendingEnglish(&mutated) == "h" && !mutated && z.text() == "喜歡");
+
+      abbr.clear();
+      typeZh(abbr, "jm");
+      assert(abbr.takePendingEnglish(&mutated).empty() && !mutated);
+
+      z.clear();
+      z.setMixedConfig({mixed, isEng, /*englishEnabled=*/false, /*englishPhraseFirst=*/false});
+      typeZh(z, "ji3m/4h");
+      assert(z.takePendingEnglish(&mutated).empty() && !mutated);
+      z.setMixedConfig({mixed, isEng, /*englishEnabled=*/true, /*englishPhraseFirst=*/false});
+    }
+
     // 7. typeKeys walks once, after the last key (#85): the same composition and candidates as walking after each.
     for (bool abbreviated : {false, true}) {
       for (const char* keys : {"ji3m/4github", "up next", "cp56", "su3ja", "ji3m/4githubej/ n m/4gitlab", "hello world"}) {

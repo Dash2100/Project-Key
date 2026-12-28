@@ -93,6 +93,71 @@ bool ZhuyinComposer::insertEnglishSpace() {
   return true;
 }
 
+std::string ZhuyinComposer::takePendingEnglish(bool* mutatedGrid) {
+  if (mutatedGrid) *mutatedGrid = false;
+  if (!mixedActive() || !mixedConfig_.englishEnabled || abbreviated_ || omitTones_ ||
+      grid_.cursor() != grid_.length()) {
+    return {};
+  }
+
+  size_t end = grid_.length();
+  if (readingShown_ && end > 0) --end;
+
+  size_t start = end;
+  while (start > 0) {
+    const SlotMeta& m = meta_[start - 1];
+    if (m.locked || m.isMixed || m.toned || m.rawKeys.empty()) break;
+    if (reading_.keyboardLayout()->syllableFromKeySequence(m.rawKeys).hasToneMarker()) break;
+    --start;
+  }
+
+  std::string tail;
+  for (size_t s = start; s < end; ++s) tail += meta_[s].rawKeys;
+  tail += pendingKeys_;
+  tail = ReplaceSoftSpaces(std::move(tail));
+  if (tail.empty()) return {};
+
+  bool prevMixedEnglish = start > 0 && meta_[start - 1].isMixed && meta_[start - 1].mixed.pureEnglish;
+  bool continuesEnglish = prevMixedEnglish || isNumberSlot(start) || (start == 0 && leadingCapital_ != 0);
+
+  auto isAsciiLetter = [](char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+  };
+  auto isEnglishContinuation = [&](char c) {
+    return isAsciiLetter(c) || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '_' || c == '+';
+  };
+
+  const bool allLetters = std::all_of(tail.begin(), tail.end(), isAsciiLetter);
+  if (!allLetters && !(continuesEnglish && std::all_of(tail.begin(), tail.end(), isEnglishContinuation))) {
+    return {};
+  }
+
+  // If an unlocked, auto-cased pure-English slot directly precedes a letter-starting tail with no space
+  // (e.g. `ui` -> "UI" + `n` in `uint32`, or `sql` -> "SQL" + `c.c` in `sqlc.com`), recover its raw typed keys.
+  if (isAsciiLetter(tail.front()) && prevMixedEnglish && !meta_[start - 1].locked &&
+      !meta_[start - 1].mixed.rawKeys.empty() &&
+      meta_[start - 1].mixed.display != meta_[start - 1].mixed.rawKeys) {
+    std::string prevRaw = ReplaceSoftSpaces(meta_[start - 1].mixed.rawKeys);
+    if (!prevRaw.empty() && std::all_of(prevRaw.begin(), prevRaw.end(), isAsciiLetter)) {
+      tail = prevRaw + tail;
+      --start;
+    }
+  }
+
+  const bool gridChanged = readingShown_ || start < end;
+  hideReading();
+  for (size_t s = start; s < end; ++s) deleteReadingBeforeCursor();
+  endReading();
+  runnerUps_.clear();
+  if (gridChanged) {
+    undoableChoices_.clear();
+    fallbackWords_.reset();
+    walk();
+    if (mutatedGrid) *mutatedGrid = true;
+  }
+  return tail;
+}
+
 bool ZhuyinComposer::mixedActive() const {
   return mixedConfig_.mixedWords != nullptr || (mixedConfig_.englishEnabled && mixedConfig_.isEnglish != nullptr);
 }
@@ -310,6 +375,7 @@ struct ZhuyinComposer::Edge {
   std::vector<bool> subToned;
   std::vector<bool> subOverwritten;
   bool toned = false;
+  bool neutralTone = false;
   bool overwritten = false;
   bool hasTrailingSpace = false;
   bool spacePhrase = false;
@@ -466,6 +532,9 @@ void ZhuyinComposer::addZhuyinEdges(KeyRun& run) const {
       bool lacksTone = !resolvedToned && i > 0 && IsNumberKey(rawKeys[i - 1]);
       e.score = over ? -6.0 : lacksTone ? (isToneKey(rawKeys[i - 1]) ? -0.5 : -12.0) : 0.04 * static_cast<double>(pos - i);
       e.toned = resolvedToned;
+      bool allDigits = std::all_of(rawKeys.begin() + static_cast<std::ptrdiff_t>(i),
+                                   rawKeys.begin() + static_cast<std::ptrdiff_t>(pos), IsNumberKey);
+      e.neutralTone = !resolvedToned && !over && !allDigits && e.score > -2.0 && isToneKey(rawKeys[pos - 1]);
       e.overwritten = over;
       e.hasTrailingSpace = (rawKeys[pos - 1] == ' ');
       e.readings = {reading};
@@ -951,8 +1020,11 @@ void ZhuyinComposer::addInitialsEdge(KeyRun& run, size_t i) const {
 
 void ZhuyinComposer::addUnknownLatinEdges(KeyRun& run, size_t i) const {
   if (abbreviated_ || omitTones_ || !mixedConfig_.englishEnabled) return;
-  // Never swallow a leading clean toned Zhuyin syllable (e.g. fm4 in 去K書): canStartRun already starts after it.
-  if (run.hasSingleZhuyin[i] && run.singleZhuyin[i].toned && !run.singleZhuyin[i].overwritten) return;
+  // Never swallow a leading clean toned Zhuyin syllable (e.g. fm4 in 去K書, or neutral-tone cj07 in 喜歡): canStartRun already starts after it.
+  if (run.hasSingleZhuyin[i] && (run.singleZhuyin[i].toned || run.singleZhuyin[i].neutralTone) &&
+      !run.singleZhuyin[i].overwritten) {
+    return;
+  }
   const std::string& rawKeys = run.rawKeys;
   const size_t N = run.N;
   if (N - i < 4) return;
@@ -1607,7 +1679,7 @@ void ZhuyinComposer::reparseActiveRun(bool forceWalk, bool ending) {
   run.canStartRun.assign(N + 1, false);
   run.canStartRun[0] = true;
   for (const Edge& e : run.edges) {
-    if ((e.kind == EdgeKind::kZhuyin || e.kind == EdgeKind::kZhuyinPhrase) && e.toned && !e.overwritten) {
+    if ((e.kind == EdgeKind::kZhuyin || e.kind == EdgeKind::kZhuyinPhrase) && (e.toned || e.neutralTone) && !e.overwritten) {
       run.canStartRun[e.to] = true;
     } else if (e.kind == EdgeKind::kEnglishSpace || e.kind == EdgeKind::kPunctuation) {
       run.canStartRun[e.to] = true;
