@@ -246,7 +246,10 @@ public sealed partial class MainWindow {
     if (vk is >= 0x10 and <= 0x12 or 0x5B or 0x5C or (>= 0xA0 and <= 0xA5)) return false;
     if (mods == ModAlt && vk is 0x73 or 0x09 or 0x1B) return false;  // Alt+F4, Alt+Tab, Alt+Esc
     if ((mods & (ModControl | ModAlt | (allowGlobalKeys ? ModWin : 0))) != 0) return true;
-    if (!allowLoneModifier && mods == ModShift && vk is (>= 0xBA and <= 0xC0) or (>= 0xDB and <= 0xDF) or 0xE2) return true;
+    if (!allowLoneModifier && mods == ModShift && vk is (>= 0xBA and <= 0xC0) or (>= 0xDB and <= 0xDF) or 0xE2) {
+      uint ch = MapVirtualKeyW((uint)vk, 2) & 0x7FFF;  // MAPVK_VK_TO_CHAR
+      if (ch == 0 || !char.IsLetter((char)ch)) return true;  // reject Shift+letter on non-US layouts (e.g. German Ö Ä Ü ß)
+    }
     return vk is (>= 0x70 and <= 0x87) or 0x5D or 0x2D or 0x2E or 0x24 or 0x23 or 0x21 or 0x22 or 0x91 or 0x13 or 0x90
         or (>= 0xA6 and <= 0xB7);
   }

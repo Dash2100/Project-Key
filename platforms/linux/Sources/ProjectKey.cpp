@@ -1412,6 +1412,15 @@ class Engine : public fcitx::InputMethodEngineV2 {
       default:
         k.characters = fcitx::Key::keySymToUTF8(sym);  // the layout has applied Shift and Caps Lock
         k.dead = sym >= FcitxKey_dead_grave && sym <= FcitxKey_dead_longsolidusoverlay;
+        if (k.dead && k.characters.empty()) {
+          switch (sym) {
+            case FcitxKey_dead_grave: k.characters = "`"; break;
+            case FcitxKey_dead_circumflex: k.characters = "^"; break;
+            case FcitxKey_dead_tilde: k.characters = "~"; break;
+            case FcitxKey_dead_acute: k.characters = "\xc2\xb4"; break;
+            default: break;
+          }
+        }
         // evdev's KEY_1 to KEY_9 (2 to 10), 8 below X's codes.
         if (key.code() >= 10 && key.code() <= 18) k.digitKey = static_cast<char>('1' + key.code() - 10);
         break;

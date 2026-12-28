@@ -489,4 +489,12 @@ int main() {
     // Nothing to look for, or nothing like it.
     for (const char* query : {"", " ／ ", "藍牙", "zzzz"}) assert(find(query).empty());
   }
+  // RecordedKey: reject bare Shift+letter including German non-ASCII keysyms, allow Shift+ASCII symbol (~).
+  assert(RecordedKey(true, "Odiaeresis", false, false, true, false, false, false, true).empty());
+  assert(RecordedKey(true, "Adiaeresis", false, false, true, false, false, false, true).empty());
+  assert(RecordedKey(true, "Udiaeresis", false, false, true, false, false, false, true).empty());
+  assert(RecordedKey(true, "ssharp", false, false, true, false, false, false, true).empty());
+  assert(RecordedKey(true, "A", false, false, true, false, false, false, true).empty());
+  assert(RecordedKey(true, "asciitilde", false, false, true, false, false, false, true) == "asciitilde");
+  assert(RecordedKey(true, "Odiaeresis", false, false, true, true, false, false, true) == "Control+Odiaeresis");
 }

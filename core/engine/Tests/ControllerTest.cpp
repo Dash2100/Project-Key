@@ -4556,8 +4556,9 @@ int main(int argc, char** argv) {
     assert(controller.handleKey(Special(ProjectKey::Key::kEscape)) && client.marked.empty());
     // #182: pressed again with nothing looked up, the shortcut types ： with Ctrl's punctuation, and is the app's without.
     int punctuation = settings.get(Setting::kControlPunctuation);
-    for (const char* mark : {":", ";"}) {  // the character with Shift applied, or not
+    for (const char* mark : {":", ";"}) {  // the character with Shift applied, or not (US ; key is physical 39)
       lookup.characters = mark;
+      lookup.physicalKey = mark[0] == ';' ? 39 : 0;
       settings.set(Setting::kControlPunctuation, 0);
       auto before = client.committed.size();
       assert(controller.handleKey(lookup) && controller.isComposing());
@@ -4565,6 +4566,7 @@ int main(int argc, char** argv) {
       assert(client.committed.size() == before);
     }
     lookup.characters = ":";
+    lookup.physicalKey = 0;
     settings.set(Setting::kControlPunctuation, 1);
     for (int i = 0; i < 2; i++) {  // and the lookup opens again after it
       auto before = client.committed.size();

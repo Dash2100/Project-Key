@@ -12,8 +12,18 @@
 namespace ProjectKey {
 
 inline std::string Lowercase(std::string s) {
-  for (char& c : s) {
-    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+  for (size_t i = 0; i < s.size(); i++) {
+    unsigned char c = static_cast<unsigned char>(s[i]);
+    if (c >= 'A' && c <= 'Z') {
+      s[i] = static_cast<char>(c - 'A' + 'a');
+    } else if (c == 0xC3 && i + 1 < s.size()) {
+      // UTF-8 Latin-1 uppercase (U+00C0..U+00D6, U+00D8..U+00DE), including German Ä Ö Ü.
+      unsigned char next = static_cast<unsigned char>(s[i + 1]);
+      if ((next >= 0x80 && next <= 0x96) || (next >= 0x98 && next <= 0x9E)) {
+        s[i + 1] = static_cast<char>(next + 0x20);
+      }
+      i++;
+    }
   }
   return s;
 }
