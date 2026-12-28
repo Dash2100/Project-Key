@@ -1065,7 +1065,7 @@ void LatticeDecoder::Rerank::applyBidirectional() {
   if (targetLen + leftPrefix.size() < 3) return;
 
   // On long / multi-ambiguity sentences with >= 2 disjoint local spans, score each span
-  // independently and allow composing multiple winning local edits (breaking the Top-3 cap).
+  // independently and allow composing multiple winning local edits (breaking the kBidirectionalTopK cap).
   if (applyLocalSpanBidirectional(*bidir, cands, leftPrefix)) return;
 
   if (cands.size() > kBidirectionalTopK) {
