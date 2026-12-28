@@ -105,14 +105,14 @@ class LatticeDecoder {
   static constexpr double kSentenceWeight = 3.0;
   static constexpr double kChatSentenceWeight = 3.0;
   static constexpr double kBidirectionalWeight = 1.5;
-  static constexpr double kBidirectionalGap = 2.5;
-  static constexpr size_t kBidirectionalTopK = 3;
+  static constexpr double kBidirectionalGap = 3.5;
+  static constexpr size_t kBidirectionalTopK = 4;
   static constexpr size_t kBidirectionalMaxDiff = 4;
   static constexpr size_t kBidirectionalMaxQueries = 8;
   static constexpr size_t kBidirectionalContext = 16;
-  static constexpr size_t kSentencePaths = 10;
+  static constexpr size_t kSentencePaths = 24;
   static constexpr int kSentenceJoins = 3;
-  static constexpr size_t kSentenceProposals = 12;
+  static constexpr size_t kSentenceProposals = 16;
   static constexpr double kSentenceProposalGain = -1.5;
   static constexpr double kSentenceFunctionWorse = 2.0;
   static constexpr double kSentenceProposalMargin = 0.2;
@@ -128,7 +128,7 @@ class LatticeDecoder {
   static constexpr double kReadingCap = 3.5;
   static constexpr double kRecurBonus = 3.5;
   static constexpr double kSentenceDoubtfulGap = 1.8;
-  static constexpr double kSentencePathPruneGap = 3.5;
+  static constexpr double kSentencePathPruneGap = 4.5;
   static constexpr double kSandhiPenalty = 3.5;
   static constexpr double kWalkBeam = 8.0;
 

@@ -478,6 +478,9 @@ struct SettingsForm: View {
   @AppStorage(PKControlPunctuationKey) private var controlPunctuation = 0
   @AppStorage(PKHalfWidthPunctuationKey) private var halfWidthPunctuation = 0
   @AppStorage(PKBackslashKeyKey) private var backslashKey = false
+  @AppStorage(PKSymbolKeyboardKey) private var symbolKeyboard = false
+  @State private var resettingSymbolKeyboard = false
+  @State private var resetSymbolKeyboardFailed = false
   @AppStorage(PKTabInterceptKey) private var tabIntercept = false
   @AppStorage(PKDictationKey) private var dictation = false
   @AppStorage(PKDictationKeyCodeKey) private var dictationKeyCode = Int(kVK_RightOption)
@@ -606,6 +609,8 @@ struct SettingsForm: View {
     add(.mode, "標點寬度", "標點符號\t全形\t半形\t自訂\t中文模式的標點打成全形或半形；選「自訂」可逐個指定")
     add(.mode, "自訂標點寬度", "標點符號\t點標點切換：底色填滿是全形，只填左半是半形", halfWidthPunctuation == 2)
     add(.mode, "\\ 鍵輸入反斜線", "標點符號")
+    add(.mode, "鍵盤式符號表", "標點符號\t按 ` 開啟鍵盤式符號表，按 Tab 切換頁面；關閉時顯示清單式符號表")
+    add(.mode, "自訂鍵盤符號表", "標點符號\t編輯各鍵符號或新增分頁，存檔後下次按 ` 生效", symbolKeyboard)
     add(.mode, "表情符號表", "表情符號\t按 ~ 開啟；關閉時直接打出～\t按 %s 開啟；~ 直接打出～")
     add(.mode, "表情符號表鍵", "表情符號")
     add(.mode, "英文轉中文或日文", "跨語言轉換（⇥）\t用英文輸入 ji3，按 ⇥ 成「我」，開日文時 kitte 成「切手」")
@@ -767,6 +772,7 @@ struct SettingsForm: View {
       ("SimplifiedToggle", simplifiedToggle),
       ("FullWidthToggle", fullWidthToggle),
       ("BackslashKey", backslashKey),
+      ("SymbolKeyboard", symbolKeyboard),
       ("EmojiList", emojiList),
       ("EnglishToZhuyin", englishToZhuyin),
       ("ZhuyinToEnglish", zhuyinToEnglish),
@@ -1243,6 +1249,32 @@ struct SettingsForm: View {
       }
       Toggle(isOn: $backslashKey) { SettingTitle("\\ 鍵輸入反斜線") }
       .disabled(!chinese)
+      Toggle(isOn: $symbolKeyboard) {
+        SettingTitle("鍵盤式符號表")
+        Text(ui("按 ` 開啟鍵盤式符號表，按 Tab 切換頁面；關閉時顯示清單式符號表"))
+      }
+      if symbolKeyboard {
+        LabeledContent {
+          HStack(spacing: 8) {
+            Button(ui("編輯…")) { PKEditSymbolKeyboard() }
+            Button(ui("還原預設")) { resettingSymbolKeyboard = true }
+          }
+        } label: {
+          SettingTitle("自訂鍵盤符號表")
+          Text(ui("編輯各鍵符號或新增分頁，存檔後下次按 ` 生效"))
+        }
+        .alert(ui("還原預設鍵盤符號表？"), isPresented: $resettingSymbolKeyboard) {
+          Button(ui("還原預設"), role: .destructive) {
+            if !PKResetSymbolKeyboard() { resetSymbolKeyboardFailed = true }
+          }
+          Button(ui("取消"), role: .cancel) {}
+        } message: {
+          Text(ui("將刪除自訂的符號表設定，並恢復內建的「一般」、「數學」、「特殊」三頁。"))
+        }
+        .alert(ui("無法刪除資料"), isPresented: $resetSymbolKeyboardFailed) {
+          Button(ui("好")) {}
+        }
+      }
     }
     Section(ui("表情符號")) {
       Toggle(isOn: $emojiList) {
@@ -2969,20 +3001,32 @@ private func formatModifiersPrefix(_ flags: NSEvent.ModifierFlags) -> String {
   return result
 }
 
+private func layoutKeyLabel(_ keyCode: Int, shiftHeld: Bool = false) -> String? {
+  guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
+        let raw = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { return nil }
+  let data = Unmanaged<CFData>.fromOpaque(raw).takeUnretainedValue() as Data
+  return data.withUnsafeBytes { bytes -> String? in
+    guard let layout = bytes.bindMemory(to: UCKeyboardLayout.self).baseAddress else { return nil }
+    var deadState: UInt32 = 0
+    var chars = [UniChar](repeating: 0, count: 4)
+    var length = 0
+    let mods: UInt32 = shiftHeld ? UInt32((shiftKey >> 8) & 0xFF) : 0
+    let status = UCKeyTranslate(layout, UInt16(keyCode), UInt16(kUCKeyActionDisplay), mods,
+                                UInt32(LMGetKbdType()), OptionBits(kUCKeyTranslateNoDeadKeysMask),
+                                &deadState, chars.count, &length, &chars)
+    guard status == noErr, length > 0 else { return nil }
+    let text = String(utf16CodeUnits: chars, count: length).trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !text.isEmpty, text.unicodeScalars.allSatisfy({ $0.value >= 0x21 && $0.value != 0x7F }) else { return nil }
+    if shiftHeld { return text }
+    let upper = text.uppercased()
+    // Preserve characters whose uppercase expands to multiple characters (e.g. German ß -> SS).
+    return upper.count == text.count ? upper : text
+  }
+}
+
 private func formatKeyName(_ keyCode: Int, shiftHeld: Bool = false) -> String {
   if let modifier = findModifier(keyCode) { return modifier.label }
   switch keyCode {
-  case Int(kVK_ANSI_Grave): return shiftHeld ? "~" : "`"
-  case Int(kVK_ANSI_Minus): return shiftHeld ? "_" : "-"
-  case Int(kVK_ANSI_Equal): return shiftHeld ? "+" : "="
-  case Int(kVK_ANSI_LeftBracket): return shiftHeld ? "{" : "["
-  case Int(kVK_ANSI_RightBracket): return shiftHeld ? "}" : "]"
-  case Int(kVK_ANSI_Backslash): return shiftHeld ? "|" : "\\"
-  case Int(kVK_ANSI_Semicolon): return shiftHeld ? ":" : ";"
-  case Int(kVK_ANSI_Quote): return shiftHeld ? "\"" : "'"
-  case Int(kVK_ANSI_Comma): return shiftHeld ? "<" : ","
-  case Int(kVK_ANSI_Period): return shiftHeld ? ">" : "."
-  case Int(kVK_ANSI_Slash): return shiftHeld ? "?" : "/"
   case Int(kVK_Space): return "Space"
   case Int(kVK_Tab): return "⇥"
   case Int(kVK_Return): return "↩"
@@ -3018,8 +3062,28 @@ private func formatKeyName(_ keyCode: Int, shiftHeld: Bool = false) -> String {
   case Int(kVK_F18): return "F18"
   case Int(kVK_F19): return "F19"
   case Int(kVK_F20): return "F20"
-  default:
+  case Int(kVK_ANSI_Keypad0), Int(kVK_ANSI_Keypad1), Int(kVK_ANSI_Keypad2), Int(kVK_ANSI_Keypad3),
+       Int(kVK_ANSI_Keypad4), Int(kVK_ANSI_Keypad5), Int(kVK_ANSI_Keypad6), Int(kVK_ANSI_Keypad7),
+       Int(kVK_ANSI_Keypad8), Int(kVK_ANSI_Keypad9), Int(kVK_ANSI_KeypadMultiply), Int(kVK_ANSI_KeypadPlus),
+       Int(kVK_ANSI_KeypadMinus), Int(kVK_ANSI_KeypadDecimal), Int(kVK_ANSI_KeypadDivide),
+       Int(kVK_ANSI_KeypadEquals), Int(kVK_ANSI_KeypadEnter), Int(kVK_ANSI_KeypadClear):
     return ansiKeyLabel(keyCode) ?? "Key \(keyCode)"
+  default:
+    if let label = layoutKeyLabel(keyCode, shiftHeld: shiftHeld) { return label }
+    switch keyCode {
+    case Int(kVK_ANSI_Grave): return shiftHeld ? "~" : "`"
+    case Int(kVK_ANSI_Minus): return shiftHeld ? "_" : "-"
+    case Int(kVK_ANSI_Equal): return shiftHeld ? "+" : "="
+    case Int(kVK_ANSI_LeftBracket): return shiftHeld ? "{" : "["
+    case Int(kVK_ANSI_RightBracket): return shiftHeld ? "}" : "]"
+    case Int(kVK_ANSI_Backslash): return shiftHeld ? "|" : "\\"
+    case Int(kVK_ANSI_Semicolon): return shiftHeld ? ":" : ";"
+    case Int(kVK_ANSI_Quote): return shiftHeld ? "\"" : "'"
+    case Int(kVK_ANSI_Comma): return shiftHeld ? "<" : ","
+    case Int(kVK_ANSI_Period): return shiftHeld ? ">" : "."
+    case Int(kVK_ANSI_Slash): return shiftHeld ? "?" : "/"
+    default: return ansiKeyLabel(keyCode) ?? "Key \(keyCode)"
+    }
   }
 }
 
@@ -3047,7 +3111,7 @@ private func ansiKeyLabel(_ keyCode: Int) -> String? {
 }
 
 private let shiftSymbolKeyCodes: Set<Int> = [
-  Int(kVK_ANSI_Grave), Int(kVK_ANSI_Minus), Int(kVK_ANSI_Equal),
+  Int(kVK_ANSI_Grave), Int(kVK_ISO_Section), Int(kVK_ANSI_Minus), Int(kVK_ANSI_Equal),
   Int(kVK_ANSI_LeftBracket), Int(kVK_ANSI_RightBracket), Int(kVK_ANSI_Backslash),
   Int(kVK_ANSI_Semicolon), Int(kVK_ANSI_Quote), Int(kVK_ANSI_Comma),
   Int(kVK_ANSI_Period), Int(kVK_ANSI_Slash),
@@ -3063,6 +3127,7 @@ private let nonTypingFunctionKeyCodes: Set<Int> = [
 
 private func formatHotkey(keyCode: Int, modifiers: Int) -> String {
   let flags = NSEvent.ModifierFlags(rawValue: UInt(modifiers)).intersection(hotkeyModifierMask)
+  if flags == .shift && keyCode == Int(kVK_ANSI_Grave) { return "~" }
   if flags == .shift && shiftSymbolKeyCodes.contains(keyCode) {
     return formatKeyName(keyCode, shiftHeld: true)
   }
@@ -3075,7 +3140,14 @@ private func isAcceptableHotkey(keyCode: Int, modifiers: NSEvent.ModifierFlags, 
   let relevant = modifiers.intersection(hotkeyModifierMask)
   if !relevant.intersection([.control, .option, .command]).isEmpty { return true }
   if nonTypingFunctionKeyCodes.contains(keyCode) { return true }
-  if !allowLoneModifier && relevant == .shift && shiftSymbolKeyCodes.contains(keyCode) { return true }
+  if !allowLoneModifier && relevant == .shift && shiftSymbolKeyCodes.contains(keyCode) {
+    // Classify the shifted character so German Shift+ß (?) is allowed while Shift+ü/ö/ä (Ü/Ö/Ä) stay rejected.
+    if let label = layoutKeyLabel(keyCode, shiftHeld: true),
+       label.unicodeScalars.allSatisfy({ CharacterSet.letters.contains($0) }) {
+      return false
+    }
+    return true
+  }
   return false
 }
 
@@ -3948,5 +4020,17 @@ private let interfaceMessages: [String: [String]] = [
   "螢幕擷取": ["屏幕撷取", "Screen capture", "画面キャプチャ"],
   "尚未發布": ["尚未发布", "Not yet released", "未公開"],
   "macOS 因安全輸入切到英文，請切到其他 App 再切回來。": ["macOS 因安全输入切到英语，请切到其他 App 再切回来。", "macOS switched to English for secure input. Switch to another app and back.", "セキュア入力で英字入力になりました。別のアプリに切り替えてから戻ってください。"],
+  "鍵盤式符號表": ["键盘式符号表", "Keyboard symbol table", "キーボード式記号表"],
+  "按 ` 開啟鍵盤式符號表，按 Tab 切換頁面；關閉時顯示清單式符號表": ["按 ` 开启键盘式符号表，按 Tab 切换页面；关闭时显示清单式符号表", "Press ` to open the keyboard symbol table and Tab to switch pages. When off, shows the list menu.", "「`」でキーボード式記号表を開き、Tab でページを切り替えます。オフの場合はリスト表示になります。"],
+  "自訂鍵盤符號表": ["自定义键盘符号表", "Custom symbol table", "記号表のカスタマイズ"],
+  "編輯各鍵符號或新增分頁，存檔後下次按 ` 生效": ["编辑各键符号或新增分页，存档后下次按 ` 生效", "Edit key symbols or add pages; changes take effect next time you press `.", "各キーの記号を編集またはページを追加できます。保存後、次回「`」を押したときに反映されます。"],
+  "還原預設": ["还原默认", "Reset to default", "デフォルトに戻す"],
+  "還原預設鍵盤符號表？": ["还原默认键盘符号表？", "Reset the symbol table to defaults?", "記号表をデフォルトに戻しますか？"],
+  "將刪除自訂的符號表設定，並恢復內建的「一般」、「數學」、「特殊」三頁。": ["将删除自定义的符号表设置，并恢复内建的“一般”、“数学”、“特殊”三页。", "Removes your custom symbol table and restores the built-in General, Math, and Special pages.", "カスタム記号表を削除し、内蔵の「一般」「数学」「特殊」ページに戻します。"],
+  "無法讀取檔案，已保留原始檔案以避免資料遺失。": ["无法读取文件，已保留原始文件以避免数据遗失。", "Couldn't read the file. The original file was kept to prevent data loss.", "ファイルを読み込めませんでした。データ損失を防ぐため元のファイルを保持しています。"],
+  "鍵盤符號表檔案超過 256 KB 上限。": ["键盘符号表文件超过 256 KB 上限。", "The symbol table file exceeds the 256 KB limit.", "記号表ファイルが 256 KB の上限を超えています。"],
+  "鍵盤符號表已在其他視窗變更。請先複製內容，再重新開啟。": ["键盘符号表已在其他窗口变更。请先复制内容，再重新开启。", "The symbol table changed in another window. Copy your edits and reopen it.", "記号表が別のウィンドウで変更されました。内容をコピーしてから開き直してください。"],
+  "釘選": ["钉选", "Pin", "固定"],
+  "取消釘選": ["取消钉选", "Unpin", "固定解除"],
 // End generated messages
 ]

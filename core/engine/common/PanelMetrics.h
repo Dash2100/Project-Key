@@ -283,10 +283,21 @@ inline std::string ReservedPageLabel(std::string_view pageLabel) {
   return widest + "/" + widest;
 }
 
-// What a click on the candidate rows lands on.
+// What a click on the candidate rows (or keyboard symbol table) lands on.
+// Values only append (Windows Protocol::kClickMessage encodes Kind in the low byte).
 struct PanelHit {
-  enum Kind { kNone, kCandidate, kChevron } kind = kNone;
-  int row = 0, index = 0;  // kCandidate: in PanelContent::rows
+  enum Kind {
+    kNone = 0,
+    kCandidate = 1,
+    kChevron = 2,
+    kSymbolTab = 3,
+    kSymbolKey = 4,
+    kSymbolPin = 5,
+    kSymbolClose = 6,
+    kSymbolActionTab = 7,
+    kSymbolActionEnter = 8,
+  } kind = kNone;
+  int row = 0, index = 0;  // kCandidate: in PanelContent::rows; kSymbolTab/kSymbolKey: tab/slot index
 };
 
 // rows: where each shown candidate sits. x is from the window's left, y from the top of the rows.

@@ -139,18 +139,31 @@ sentence.bin
   No source text is included. This file is licensed under CC BY-SA 4.0.
 
 bidir.bin
-  Character-level bidirectional masked language model weights (12 layers, 12
-  heads, width 768, 8,726-character vocabulary matching sentence.bin, stored as
-  Group-32 symmetric 4-bit integers with FP16 scales and row-wise INT8
-  embeddings in PKBM0002 format, exported by tools/lm-trainer/export_bidir.py).
-  Initialized from google-bert/bert-base-chinese
+  Character-level bidirectional masked language model weights (16 layers, 12
+  heads, width 768, ~102M parameters, 8,726-character vocabulary matching
+  sentence.bin, stored as Group-32 symmetric 4-bit integers with FP16 scales
+  and row-wise INT8 embeddings in PKBM0002 format, exported by
+  tools/lm-trainer/export_bidir.py). Initialized from
+  google-bert/bert-base-chinese
   (https://huggingface.co/google-bert/bert-base-chinese, under the Apache
   License 2.0), restricted to Project Key's 8,726-character vocabulary, adapted
   on the publishable Taiwan Traditional Chinese corpus listed above (strictly
-  6-gram folded-decontaminated against all evaluation sets), and trained with
-  Group-32 INT4 quantization-aware training (QAT) and engine-aligned listwise
-  reranking distillation using Breeze-7B-Instruct-v1_0 (Apache License 2.0) plus
-  anti-overcorrection and domain-balanced regularization.
+  6-gram folded-decontaminated against all evaluation sets), expanded from 12
+  to 16 layers via frozen-base Llama-Pro depth expansion (4 zero-initialized
+  layers trained with masked language modeling on the same corpus), and refined
+  with Group-32 INT4 quantization-aware training (QAT), engine-aligned listwise
+  reranking distillation toward a 3-way Apache-2.0 teacher ensemble —
+  Breeze-7B-Base-v1_0 (MediaTek-Research/Breeze-7B-Base-v1_0,
+  https://huggingface.co/MediaTek-Research/Breeze-7B-Base-v1_0, by MediaTek
+  Research, Apache License 2.0), Taiwan-LLM-7B-v2.1-base
+  (yentinglin/Taiwan-LLM-7B-v2.1-base,
+  https://huggingface.co/yentinglin/Taiwan-LLM-7B-v2.1-base, Apache License
+  2.0), and Gemma 4 E4B (google/gemma-4-E4B,
+  https://huggingface.co/google/gemma-4-E4B, by Google DeepMind, Apache License
+  2.0) — and WiSE-FT weight averaging. Teachers only scored candidate
+  sentences: no text they wrote was trained on (other than the rewritten
+  Legislative Yuan Gazette passages already listed above), and no teacher model
+  is included.
   No source text is included. This file is licensed under CC BY-SA 4.0.
 
 data.txt
@@ -310,15 +323,23 @@ sentence.bin
   不含原文。這個檔案以 CC BY-SA 4.0 授權。
 
 bidir.bin
-  字元級雙向遮罩語言模型權重（12 層、12 頭、寬度 768，與 sentence.bin 共用
-  8,726 字詞表，以 Group-32 對稱 4 位元整數搭配 FP16 縮放係數及逐列 INT8 詞嵌
-  入儲存為 PKBM0002 格式，由 tools/lm-trainer/export_bidir.py 匯出）。起始權重
-  來自 google-bert/bert-base-chinese
+  字元級雙向遮罩語言模型權重（16 層、12 頭、寬度 768，約 1.02 億參數，與
+  sentence.bin 共用 8,726 字詞表，以 Group-32 對稱 4 位元整數搭配 FP16 縮放係數
+  及逐列 INT8 詞嵌入儲存為 PKBM0002 格式，由 tools/lm-trainer/export_bidir.py 匯
+  出）。起始權重來自 google-bert/bert-base-chinese
   （https://huggingface.co/google-bert/bert-base-chinese，Apache License 2.0），
   裁切至 Project Key 8,726 字詞表後，以上列可公開散布之臺灣繁體中文語料（與所有
-  評測集折疊 6-gram 零重疊）進行語域適應與 Group-32 INT4 量化感知訓練（QAT），
-  並結合 Breeze-7B-Instruct-v1_0（Apache License 2.0）之引擎對齊候選清單蒸餾、
-  反過度修正與跨領域正則微調。
+  評測集折疊 6-gram 零重疊）進行語域適應，再以凍結基底之 Llama-Pro 深度擴展自
+  12 層擴增至 16 層（新增 4 層零初始化區塊進行遮罩語言模型續訓），並以 Group-32
+  INT4 量化感知訓練（QAT）、引擎對齊候選清單蒸餾與 WiSE-FT 加權平均微調；候選評
+  分結合三組 Apache License 2.0 教師模型：Breeze-7B-Base-v1_0
+  （MediaTek-Research/Breeze-7B-Base-v1_0，
+  https://huggingface.co/MediaTek-Research/Breeze-7B-Base-v1_0，聯發創新基地）、
+  Taiwan-LLM-7B-v2.1-base（yentinglin/Taiwan-LLM-7B-v2.1-base，
+  https://huggingface.co/yentinglin/Taiwan-LLM-7B-v2.1-base）與 Gemma 4 E4B
+  （google/gemma-4-E4B，https://huggingface.co/google/gemma-4-E4B，Google
+  DeepMind）。教師模型僅用於候選句評分（除上列已記載之公報改寫文本外），不隨附
+  模型本體。
   不含原文。這個檔案以 CC BY-SA 4.0 授權。
 
 data.txt

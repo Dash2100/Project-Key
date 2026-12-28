@@ -352,6 +352,10 @@ bool Controller::typePunctuation(char& key, bool control, bool empty, bool hadEm
       commit();
       empty = true;
     }
+    if (key == '`' && symbolKeyboardSupported_ && env_.settings->flag(Setting::kSymbolKeyboard)) {
+      openSymbolKeyboard();
+      return true;
+    }
     if (openSymbolList(key == '`' ? "_punctuation_list" : "_emoji_groups")) return true;
   }
   const bool chinese = CurrentMode(env_) == InputMode::kChinese;

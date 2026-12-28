@@ -1338,12 +1338,16 @@ int main(int argc, char** argv) {
     assert(!a.marked.empty() && game.handleKey(enter) && !a.committed.empty() && game.gameState() == GameState::kChatting);
     assert(!game.handleKey(Special(Key::kReturn)) && game.gameState() == GameState::kChatting);  // the Enter still held
     assert(!game.handleKey(enter) && game.gameState() == GameState::kSuspended);
-    // From then on Enter opens it by itself; held, only once. Escape first cancels what is composed.
+    // From then on Enter opens it by itself; held, only once (both legacy zero-physicalKey and repeat=true). Escape first cancels what is composed.
     assert(!game.handleKey(enter) && game.gameState() == GameState::kChatting);
     assert(!game.handleKey(Special(Key::kReturn)) && game.gameState() == GameState::kChatting);
+    KeyEvent heldEnter = enter;
+    heldEnter.repeat = true;
+    assert(!game.handleKey(heldEnter) && game.gameState() == GameState::kChatting);
     Type(game, "su3");
     while (!a.marked.empty()) game.handleKey(escape);
     assert(game.gameState() == GameState::kChatting && !game.handleKey(escape) && game.gameState() == GameState::kSuspended);
+    assert(!game.handleKey(heldEnter) && game.gameState() == GameState::kSuspended);
 
     // 英 typed in the chat does not outlast it, and 英 before it comes back.
     game.handleKey(enter);
@@ -4589,8 +4593,9 @@ int main(int argc, char** argv) {
     assert(controller.handleKey(Special(ProjectKey::Key::kEscape)) && client.marked.empty());
     // #182: pressed again with nothing looked up, the shortcut types ： with Ctrl's punctuation, and is the app's without.
     int punctuation = settings.get(Setting::kControlPunctuation);
-    for (const char* mark : {":", ";"}) {  // the character with Shift applied, or not
+    for (const char* mark : {":", ";"}) {  // the character with Shift applied, or not (US ; key is physical 39)
       lookup.characters = mark;
+      lookup.physicalKey = mark[0] == ';' ? 39 : 0;
       settings.set(Setting::kControlPunctuation, 0);
       auto before = client.committed.size();
       assert(controller.handleKey(lookup) && controller.isComposing());
@@ -4598,6 +4603,7 @@ int main(int argc, char** argv) {
       assert(client.committed.size() == before);
     }
     lookup.characters = ":";
+    lookup.physicalKey = 0;
     settings.set(Setting::kControlPunctuation, 1);
     for (int i = 0; i < 2; i++) {  // and the lookup opens again after it
       auto before = client.committed.size();
@@ -9589,6 +9595,416 @@ int main(int argc, char** argv) {
     assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "a@b-c.com");
     assert(typeAndCommit("ni.") == "你。");
     prefs.remove(Setting::kKeyboardLayout);
+    // #250: Consecutive half-width punctuation, digit+punctuation runs, and emoticons in Zhuyin mixed mode.
+    {
+      prefs.set(Setting::kKeyboardLayout, 0);
+      prefs.set(Setting::kControlPunctuation, 1);
+      prefs.set(Setting::kHalfWidthPunctuation, 0);
+      prefs.set(Setting::kMixedInput, 1);
+      prefs.set(Setting::kTabSwitchesMode, 1);
+
+      // 1. Standalone consecutive punctuation, digit+dots, formatted numbers, and emoticons.
+      for (const char* token : {
+               "..", "...", "....", ".....", "..........",
+               "0..0", "0...0", "0....0", "1..10", "10..5", "0..3", "0..9",
+               "2026...", "3.14...", "...0", "...00", "...0..", "..0..", "..00",
+               "--", "---", "----", ",,", ",,,", ";;", ";;;", "//", "///",
+               "-.-", ".-.", ";-;",
+               "0-0", "0--0", "2026-12-27", "0912-345-678",
+               "1/2", "12/27", "2026/12/27", "50/50",
+               "1,000", "10,000", "10,300", "1,000.50",
+               "-_-", "._.", ";_;", "O.O", "O..O", "T.T", "Q.Q", "o.o", "o..o"}) {
+        std::string got = typeAndCommit(token);
+        if (got != token) {
+          std::fprintf(stderr, "#250 standalone mismatch: keys='%s' got='%s'\n", token, got.c_str());
+        }
+        assert(got == token);
+      }
+
+      // 2. Mixed seamlessly with Chinese and English before, between, and after.
+      for (auto [keys, expected] : std::vector<std::pair<std::string, std::string>>{
+               {"ji3g4.....", "我是....."},
+               {".....su3cl3", ".....你好"},
+               {"ji3g4.....su3cl3", "我是.....你好"},
+               {"ji30..0su3", "我0..0你"},
+               {"su3cl30..0", "你好0..0"},
+               {"0..0su3cl3", "0..0你好"},
+               {"github...", "GitHub..."},
+               {"...github", "...GitHub"},
+               {"github...gitlab", "GitHub...GitLab"},
+               {"github...2026", "GitHub...2026"},
+               {"2026...github", "2026...GitHub"},
+               {"ji3m/4github...su3cl3", "我用GitHub...你好"},
+               {"ji3-_-su3", "我-_-你"},
+               {"ji3._.su3", "我._.你"},
+               {"ji3o.osu3", "我o.o你"},
+               {"ji32026-12-27su3", "我2026-12-27你"},
+               {"ji312/27su3", "我12/27你"},
+               {"12/272u03", "12/27點"},
+               {"ji31,000su3", "我1,000你"},
+               {"....3", "...偶"},
+               {"----6", "---而"},
+               {",,,,u,3", ",,,,也"},
+               {"...04", "...案"},
+               {"..04", "..案"},
+               {"...284", "...大"}}) {
+        std::string got = typeAndCommit(keys);
+        if (got != expected) {
+          std::fprintf(stderr, "#250 mixed mismatch: keys='%s' got='%s' expected='%s'\n",
+                       keys.c_str(), got.c_str(), expected.c_str());
+        }
+        assert(got == expected);
+      }
+
+      // 3. Zhuyin & self-correction safety: single marks, valid toned syllables, and typos must NOT regress.
+      for (auto [keys, expected] : std::vector<std::pair<std::string, std::string>>{
+               {". ", "歐"},
+               {".3", "偶"},
+               {"-6", "而"},
+               {"-4", "二"},
+               {"u,3", "也"},
+               {"u.3", "有"},
+               {"u..3", "有"},
+               {"..3", "偶"},
+               {"--4", "二"},
+               {"u,,3", "也"},
+               {"1/4", "蹦"},
+               {"2/3", "等"},
+               {"5/4", "政"},
+               {"5/304", "整案"},
+               {"10-4", "10二"},
+               {"10-6", "10而"},
+               {"10u,3", "10也"},
+               {"284", "大"},
+               {"2.4", "鬥"},
+               {".-4", "二"},
+               {"0-4", "二"},
+               {"ji3_su3", "我—你"},
+               {"-6_-4", "而—二"},
+               {"2026. ", "2026歐"}}) {
+        std::string got = typeAndCommit(keys);
+        if (got != expected) {
+          std::fprintf(stderr, "#250 Zhuyin-safety mismatch: keys='%s' got='%s' expected='%s'\n",
+                       keys.c_str(), got.c_str(), expected.c_str());
+        }
+        assert(got == expected);
+      }
+
+      // 4. Space after ..... or 0..0 inserts a space (never turns ..... into 歐); Tab stays in Chinese mode.
+      for (const char* token : {".....", "0..0", "---", "2026-12-27", "12/27"}) {
+        ctrl.reset();
+        local.englishMode = false;
+        host.committed.clear();
+        host.marked.clear();
+        typeRaw(token);
+        assert(host.marked == token);
+        assert(ctrl.handleKey(Special(ProjectKey::Key::kSpace)));
+        assert(host.marked == std::string(token) + " ");
+        assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)));
+        assert(host.committed == std::string(token) + " ");
+
+        ctrl.reset();
+        local.englishMode = false;
+        host.committed.clear();
+        host.marked.clear();
+        typeRaw(token);
+        assert(ctrl.handleKey(Special(ProjectKey::Key::kTab)));
+        assert(host.committed == token && host.marked.empty() && !ctrl.englishMode());
+      }
+
+      // 5. Backspace and mid-run editing on ..... and 0..0.
+      ctrl.reset();
+      host.committed.clear();
+      host.marked.clear();
+      typeRaw(".....");
+      assert(host.marked == ".....");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)) && host.marked == "....");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)) && host.marked == "...");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)) && host.marked == "..");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)) && host.marked == ".");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)) && host.marked.empty());
+
+      ctrl.reset();
+      host.committed.clear();
+      host.marked.clear();
+      typeRaw("0..0");
+      assert(host.marked == "0..0");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kLeft)));
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kLeft)));
+      typeRaw("ji3");
+      assert(host.marked == "0.我.0");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "0.我.0");
+
+      // 6. CJK spacing: no unwanted space before .....; space between Han and 0..0.
+      prefs.set(Setting::kCjkSpacing, 1);
+      assert(typeAndCommit("su3cl3.....") == "你好.....");
+      assert(typeAndCommit("su3cl30..0") == "你好 0..0");
+      prefs.remove(Setting::kCjkSpacing);
+
+      // 7. Abbreviated and omit-tones modes: 3+ dots and 0..0 work; 2-key phrases stay Zhuyin.
+      for (auto setting : {Setting::kAbbreviated, Setting::kOmitTones}) {
+        prefs.set(setting, 1);
+        assert(typeAndCommit(".....") == ".....");
+        assert(typeAndCommit("...") == "...");
+        assert(typeAndCommit("0..0") == "0..0");
+        assert(typeAndCommit("0...0") == "0...0");
+        assert(typeAndCommit("ji3g4.....") == "我是.....");
+        assert(typeAndCommit(".-") != ".-");  // 偶爾 stays Chinese
+        prefs.remove(setting);
+      }
+
+      // 8. ETen (1) and IBM (4) layouts also support ..... and 0..0; MixedInput=0 and BoBan=1 stay off.
+      for (int layout : {1, 4}) {
+        prefs.set(Setting::kKeyboardLayout, layout);
+        assert(typeAndCommit(".....") == ".....");
+        assert(typeAndCommit("0..0") == "0..0");
+        assert(typeAndCommit("---") == "---");
+      }
+      prefs.set(Setting::kKeyboardLayout, 1);
+      assert(typeAndCommit("===") == "===");
+      assert(typeAndCommit("5..0") == "5..0");
+      assert(typeAndCommit("1-5") == "1-5");
+      assert(typeAndCommit("2-6") == "2-6");
+      assert(typeAndCommit("0912-345-678") == "0912-345-678");
+      assert(typeAndCommit("1,234,567") == "1,234,567");
+      assert(typeAndCommit(",,93") == "診");  // doubled consonant initial self-correction
+      assert(typeAndCommit(",,9 ") == "真");
+      assert(typeAndCommit("be-- ") == "兵");
+      for (const char* tail : {"83", "82", "84", "93", "92", "94", "03", "02", "04", "8 ", "9 ", "0 "}) {
+        assert(typeAndCommit(std::string("..") + tail) == typeAndCommit(std::string(".") + tail));
+      }
+      assert(typeAndCommit("...83") == "..." + typeAndCommit("83"));
+      assert(typeAndCommit("...80") == "...80");
+      prefs.set(Setting::kKeyboardLayout, 4);
+      assert(typeAndCommit("--f ") == "哈");
+      prefs.set(Setting::kKeyboardLayout, 0);
+
+      // 9. Regression guards: long alternating chains, doubled-key first-tone correction, number+政/整/等, mid-date editing.
+      assert(typeAndCommit("github...hello...world...gitlab...github...") ==
+             "GitHub...hello...world...GitLab...GitHub...");
+      assert(typeAndCommit("ru// ") == "經");
+      assert(typeAndCommit("wu// ") == "聽");
+      assert(typeAndCommit("wu,, ") == "貼");
+      assert(typeAndCommit("2.. ") == "都");
+      assert(typeAndCommit("5.. ") == typeAndCommit("5. "));
+      assert(typeAndCommit("su32.. ") == "你都");
+      assert(typeAndCommit("202.. ") == "202.. ");
+      assert(typeAndCommit("it.. ") == "it.. ");
+      assert(typeAndCommit("test// ") == "test// ");
+      assert(typeAndCommit("you.. ") == "you.. ");
+      assert(typeAndCommit("what.. ") == "what.. ");
+      assert(typeAndCommit("2030-12-27") == "2030-12-27");
+      assert(typeAndCommit("2031/12/27") == "2031/12/27");
+      assert(typeAndCommit("2040-01-05") == "2040-01-05");
+      assert(typeAndCommit("1040-12-27") == "1040-12-27");
+      assert(typeAndCommit("su32030-12-27") == "你2030-12-27");
+      assert(typeAndCommit("hello...2030...") == "hello...2030...");
+      assert(typeAndCommit("hello2030-12-27") == "hello2030-12-27");
+      assert(typeAndCommit("fu/328302-2345-6789") == "請打02-2345-6789");
+      assert(typeAndCommit("ji32830912-345-678") == "我打0912-345-678");
+      assert(typeAndCommit("ji3942026-12-27") == "我愛2026-12-27");
+      assert(typeAndCommit("u.32030-12-27") == "有2030-12-27");
+      assert(typeAndCommit("c96u.32030...") == "還有2030...");
+      assert(typeAndCommit("5 c.42030-12-27") == "之後2030-12-27");
+      assert(typeAndCommit("u.32040-01-05") == "有2040-01-05");
+      assert(typeAndCommit("2/32026-12-27") == "等2026-12-27");
+      assert(typeAndCommit("03-422-7151") == "03-422-7151");
+      assert(typeAndCommit("565/412su06") == "執政12年");
+      assert(typeAndCommit("2845/412su06") == "大正12年");
+      assert(typeAndCommit("xu3194-410cl4") == "禮拜二10號");
+      assert(typeAndCommit("u 193-4100") == "一百二100");
+      assert(typeAndCommit("2u4-42030-12-27") == "第二2030-12-27");
+      assert(typeAndCommit("g6-42030-12-27") == "十二2030-12-27");
+      assert(typeAndCommit("b06-62030...") == "然而2030...");
+      assert(typeAndCommit("github03-422-7151") == "GitHub03-422-7151");
+      assert(typeAndCommit("google04-422-3456") == "google04-422-3456");
+      assert(typeAndCommit("hello2u4-42030-12-27") == "hello第二2030-12-27");
+      assert(typeAndCommit("hellob06-62030...") == "hello然而2030...");
+      assert(typeAndCommit("125/454g4xu4") == "12政治勢力");
+      assert(typeAndCommit("102/32u4") == "10等地");
+      assert(typeAndCommit("12-4193") == "12二百");
+
+      // Mid-run edits on formatted dates & thousands preserve separators and accept replacement digits/words.
+      ctrl.reset();
+      host.committed.clear();
+      host.marked.clear();
+      typeRaw("12/27");
+      for (int i = 0; i < 2; ++i) assert(ctrl.handleKey(Special(ProjectKey::Key::kLeft)));
+      typeRaw("su3");
+      assert(host.marked == "12/你27");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "12/你27");
+
+      ctrl.reset();
+      host.committed.clear();
+      host.marked.clear();
+      typeRaw("2026-12-27");
+      for (int i = 0; i < 5; ++i) assert(ctrl.handleKey(Special(ProjectKey::Key::kLeft)));
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+      typeRaw("-");
+      assert(host.marked == "2026-12-27");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "2026-12-27");
+
+      ctrl.reset();
+      host.committed.clear();
+      host.marked.clear();
+      typeRaw("2026-12-27");
+      for (int i = 0; i < 3; ++i) assert(ctrl.handleKey(Special(ProjectKey::Key::kLeft)));
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+      typeRaw("3");
+      assert(host.marked == "2026-3-27");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "2026-3-27");
+
+      ctrl.reset();
+      host.committed.clear();
+      host.marked.clear();
+      typeRaw("1,000");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kHome)));
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kForwardDelete)));
+      typeRaw("3");
+      assert(host.marked == "3,000");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "3,000");
+
+      // Typing a Zhuyin syllable before an edited number at start keeps Zhuyin (N4).
+      ctrl.reset();
+      host.committed.clear();
+      host.marked.clear();
+      typeRaw("20260");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kHome)));
+      typeRaw("94");
+      assert(host.marked == "愛2026");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "愛2026");
+
+      // Backspace after 2026..... then typing .3 yields 2026....偶 (N5); typing 3 after kept .... protects kept dots.
+      ctrl.reset();
+      host.committed.clear();
+      host.marked.clear();
+      typeRaw("2026.....");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+      typeRaw(".3");
+      assert(host.marked == "2026....偶");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "2026....偶");
+
+      ctrl.reset();
+      host.committed.clear();
+      host.marked.clear();
+      typeRaw(".....");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+      typeRaw("3");
+      assert(host.marked == "....3");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "....3");
+
+      ctrl.reset();
+      host.committed.clear();
+      host.marked.clear();
+      typeRaw("12/27");
+      for (int i = 0; i < 4; ++i) assert(ctrl.handleKey(Special(ProjectKey::Key::kLeft)));
+      typeRaw("ji3");
+      assert(host.marked == "1我2/27");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "1我2/27");
+
+      // Backspace on recognized emoticons keeps the shortened literal prefix while direct typing stays unchanged.
+      for (const auto& [full, shorter] : std::vector<std::pair<std::string, std::string>>{
+               {"-_-", "-_"}, {"._.", "._"}, {";_;", ";_"}}) {
+        ctrl.reset();
+        host.committed.clear();
+        host.marked.clear();
+        typeRaw(full);
+        assert(host.marked == full);
+        assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+        assert(host.marked == shorter);
+        assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == shorter);
+      }
+      ctrl.reset();
+      host.committed.clear();
+      host.marked.clear();
+      typeRaw("-_-");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+      assert(host.marked == "-_");
+      typeRaw("-");
+      assert(host.marked == "-_-");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "-_-");
+
+      ctrl.reset();
+      host.committed.clear();
+      host.marked.clear();
+      typeRaw("o.o");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+      assert(host.marked == "o.");
+      typeRaw("o");
+      assert(host.marked == "o.o");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "o.o");
+
+      ctrl.reset();
+      host.committed.clear();
+      host.marked.clear();
+      typeRaw("o.o");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+      typeRaw("su3");
+      assert(host.marked == "o.你");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "o.你");
+
+      // Shortened emoticon prefixes stay literal across subsequent typing (-_- + BS + su3 -> -_你).
+      for (const auto& [full, shorter] : std::vector<std::pair<std::string, std::string>>{
+               {"-_-", "-_"}, {"._.", "._"}, {";_;", ";_"}}) {
+        ctrl.reset();
+        host.committed.clear();
+        host.marked.clear();
+        typeRaw(full);
+        assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+        typeRaw("su3cl3");
+        assert(host.marked == shorter + "你好");
+        assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == shorter + "你好");
+      }
+      ctrl.reset();
+      host.committed.clear();
+      host.marked.clear();
+      typeRaw("su3-_-");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+      typeRaw("cl3");
+      assert(host.marked == "你-_好");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "你-_好");
+
+      // Bounded formatted-number parsing handles long repeated 1/4 and long thousands runs linearly.
+      {
+        std::string rep14, expectBeng;
+        for (int i = 0; i < 40; ++i) {
+          rep14 += "1/4";
+          expectBeng += "蹦";
+        }
+        assert(typeAndCommit(rep14) == expectBeng);
+        std::string longNum = "1,234,567,890,123,456,789,012,345,678,901,234,567,890,123,456,789,012,345";
+        assert(typeAndCommit(longNum) == longNum);
+        std::string chainIn, chainExpect;
+        for (int i = 0; i < 12; ++i) {
+          chainIn += "github...gitlab...";
+          chainExpect += "GitHub...GitLab...";
+        }
+        assert(typeAndCommit(chainIn) == chainExpect);
+        // 64/65-key chunk boundaries preserve consecutive dots, tones after dots, and pure digit runs.
+        assert(typeAndCommit(std::string(64, '.')) == std::string(64, '.'));
+        assert(typeAndCommit(std::string(65, '.')) == std::string(65, '.'));
+        assert(typeAndCommit(std::string(65, '.') + "3") == std::string(64, '.') + "偶");
+        std::string digits64 = "56" + std::string(62, '8');
+        std::string digits65 = "56" + std::string(63, '8');
+        assert(typeAndCommit(digits64) == digits64);
+        assert(typeAndCommit(digits65) == digits65);
+        // Completed toned syllable with a separator (1/4 -> 蹦) is not rewritten to a fraction on commit/end.
+        std::string beng8 = typeAndCommit("1/48");
+        assert(beng8.starts_with("蹦") && beng8 != "1/48");
+      }
+
+      prefs.set(Setting::kMixedInput, 0);
+      assert(typeAndCommit(".....") != ".....");
+      assert(typeAndCommit("0..0") != "0..0");
+      prefs.set(Setting::kMixedInput, 1);
+
+      prefs.set(Setting::kBoBan, 1);
+      assert(typeAndCommit(".....") != ".....");
+      prefs.remove(Setting::kBoBan);
+      prefs.remove(Setting::kTabSwitchesMode);
+    }
   }
 
   // Separate input window scale setting: default, clamping, and placement height reservation.
@@ -9607,6 +10023,312 @@ int main(int argc, char** argv) {
     const int baseReserve = Metrics::PlacementHeight(false, 6, 1.0f, Metrics::ProofRowHeight(false), 0);
     const int scaledReserve = Metrics::PlacementHeight(false, 6, 1.0f, Metrics::ProofRowHeight(false) * 1.5f, 0);
     assert(scaledReserve > baseReserve);
+  }
+
+  // #257: Keyboard-style symbol table (toggleable via Setting::kSymbolKeyboard, Tab paging, pin, custom file).
+  {
+    std::filesystem::path dir = TestRoot() / "symbol-keyboard-257";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    std::filesystem::create_directories(dir);
+    Environment local = env;
+    local.englishMode = false;
+    local.japaneseMode = false;
+    local.fullWidth = false;
+    local.symbolTable.reset();
+    local.symbolTableStamp.reset();
+    local.userModel = NewUserModel();
+    local.userPhrasesPath = Utf8(dir / "phrases.txt");
+    MemorySettings prefs;
+    local.settings = &prefs;
+    FakeClient host;
+    Controller ctrl(local, host);
+
+    // Off by default: ` still opens McBopomofo's symbol list.
+    assert(!prefs.flag(Setting::kSymbolKeyboard));
+    assert(ctrl.handleKey(Press("`")));
+    assert(host.panelVisible && !host.panel.symbolKeyboard && !host.panel.rows.empty());
+    assert(ctrl.handleKey(Special(ProjectKey::Key::kEscape)));
+    assert(!host.panelVisible && host.marked.empty());
+
+    // Enable keyboard-style symbol table.
+    prefs.set(Setting::kSymbolKeyboard, 1);
+    assert(ctrl.handleKey(Press("`")));
+    assert(ctrl.isSymbolKeyboardOpen());
+    assert(ctrl.willHandleTab(false) && ctrl.willHandleTab(true));
+    assert(host.panelVisible && host.panel.symbolKeyboard);
+    assert(host.panel.symbolKeyboard->tabs == (std::vector<std::string>{"一般", "數學", "特殊"}));
+    assert(host.panel.symbolKeyboard->activeTab == 0);
+    assert(host.panel.symbolKeyboard->selectedSlot == 1);
+    assert(!host.panel.symbolKeyboard->pinned);
+
+    // Direct key press in empty composition commits immediately and closes (also satisfies #249 workflow).
+    assert(ctrl.handleKey(Press(",")));
+    assert(!ctrl.isSymbolKeyboardOpen() && !host.panelVisible);
+    assert(host.committed == "，" && host.marked.empty());
+
+    // Double backtick types literal backtick.
+    host.committed.clear();
+    assert(ctrl.handleKey(Press("`")) && ctrl.handleKey(Press("`")));
+    assert(!ctrl.isSymbolKeyboardOpen() && host.committed == "`");
+
+    // Tab / Shift+Tab cycle pages; reopening always resets to page 0.
+    host.committed.clear();
+    assert(ctrl.handleKey(Press("`")));
+    assert(ctrl.handleKey(Special(ProjectKey::Key::kTab)));
+    assert(host.panel.symbolKeyboard->activeTab == 1);  // 數學
+    assert(ctrl.handleKey(Special(ProjectKey::Key::kTab)));
+    assert(host.panel.symbolKeyboard->activeTab == 2);  // 特殊
+    assert(ctrl.handleKey(Special(ProjectKey::Key::kTab)));
+    assert(host.panel.symbolKeyboard->activeTab == 0);  // wraps to 一般
+    KeyEvent shiftTab = Special(ProjectKey::Key::kTab);
+    shiftTab.shift = true;
+    assert(ctrl.handleKey(shiftTab));
+    assert(host.panel.symbolKeyboard->activeTab == 2);  // 特殊
+    // Pressing 'k' on 特殊 outputs ★.
+    assert(ctrl.handleKey(Press("k")));
+    assert(!ctrl.isSymbolKeyboardOpen() && host.committed == "★");
+
+    // Reopening starts back on page 0 (一般).
+    assert(ctrl.handleKey(Press("`")));
+    assert(host.panel.symbolKeyboard->activeTab == 0);
+    // Arrow navigation + Enter.
+    assert(ctrl.handleKey(Special(ProjectKey::Key::kDown)));  // from '1' down to 'q' (《)
+    assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)));
+    assert(!ctrl.isSymbolKeyboardOpen() && host.committed == "★《");
+
+    // Esc and Backspace close without committing.
+    assert(ctrl.handleKey(Press("`")) && ctrl.handleKey(Special(ProjectKey::Key::kEscape)));
+    assert(!ctrl.isSymbolKeyboardOpen() && host.committed == "★《");
+    assert(ctrl.handleKey(Press("`")) && ctrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+    assert(!ctrl.isSymbolKeyboardOpen() && host.committed == "★《");
+
+    // Pin mode keeps the keyboard open across multiple commits.
+    host.committed.clear();
+    assert(ctrl.handleKey(Press("`")));
+    ctrl.toggleSymbolPin();
+    assert(host.panel.symbolKeyboard->pinned);
+    ctrl.clickSymbolTab(2);  // 特殊
+    assert(host.panel.symbolKeyboard->activeTab == 2);
+    assert(ctrl.handleKey(Press("1")));  // ┌
+    assert(ctrl.isSymbolKeyboardOpen());
+    assert(ctrl.handleKey(Press("2")));  // ┬
+    assert(ctrl.handleKey(Press("3")));  // ┐
+    assert(ctrl.isSymbolKeyboardOpen() && host.committed == "┌┬┐");
+    ctrl.closeSymbolKeyboard();
+    assert(!ctrl.isSymbolKeyboardOpen() && !host.panelVisible);
+
+    // Mid-composition insertion: Tab switches pages instead of converting composition, symbol stays inline.
+    host.committed.clear();
+    Type(ctrl, "ji3");  // 我
+    assert(host.marked == "我");
+    assert(ctrl.handleKey(Press("`")));
+    assert(ctrl.isSymbolKeyboardOpen());
+    assert(ctrl.handleKey(Special(ProjectKey::Key::kTab)));  // 數學
+    assert(host.panel.symbolKeyboard->activeTab == 1);
+    assert(ctrl.handleKey(Press("8")));  // ℃
+    assert(!ctrl.isSymbolKeyboardOpen());
+    assert(host.marked == "我℃");
+    assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)));
+    assert(host.committed == "我℃");
+
+    // English mode leaves ` untouched.
+    TapShift(ctrl);
+    assert(ctrl.englishMode());
+    assert(!ctrl.handleKey(Press("`")));
+    assert(!ctrl.isSymbolKeyboardOpen());
+    TapShift(ctrl);
+
+    // Custom symbol-keyboard.txt: adding a page and editing keys hot-reloads on next open.
+    {
+      std::ofstream out(dir / kSymbolKeyboardFile, std::ios::binary);
+      out << DefaultSymbolTableTemplate() << "\n[自訂]\nq (・ω・)\nw ☆\n";
+    }
+    host.committed.clear();
+    assert(ctrl.handleKey(Press("`")));
+    assert(host.panel.symbolKeyboard->tabs.size() == 4 && host.panel.symbolKeyboard->tabs[3] == "自訂");
+    ctrl.clickSymbolTab(3);
+    ctrl.clickSymbolSlot(SymbolSlotFromChar('q'));
+    assert(!ctrl.isSymbolKeyboardOpen() && host.committed == "(・ω・)");
+
+    // Layout and hit-testing sanity check.
+    assert(ctrl.handleKey(Press("`")));
+    auto layout = BuildSymbolKeyboardLayout(*host.panel.symbolKeyboard, [](const std::string& s) { return static_cast<float>(s.size()) * 6.0f; });
+    assert(layout.dragRect.w == SymbolMetrics::kWidth && layout.dragRect.h > 0);
+    assert(layout.tabs.size() == 4 && layout.keys.size() == 53);
+    assert(layout.tabs[0].rect.y >= layout.dragRect.y + layout.dragRect.h);
+    assert(IsSymbolDragArea(layout, SymbolMetrics::kWidth / 2.0f, 4.0f));
+    assert(IsSymbolDragArea(layout, layout.pinRect.x - 10.0f, layout.pinRect.y + 4.0f));
+    assert(!IsSymbolDragArea(layout, layout.tabs[0].rect.x + 2.0f, layout.tabs[0].rect.y + 2.0f));
+    assert(!IsSymbolDragArea(layout, layout.pinRect.x + 2.0f, layout.pinRect.y + 2.0f));
+    auto tabHit = HitSymbolKeyboard(layout, layout.tabs[1].rect.x + 2, layout.tabs[1].rect.y + 2);
+    assert(tabHit.kind == Metrics::PanelHit::kSymbolTab && tabHit.index == 1);
+    auto pinHit = HitSymbolKeyboard(layout, layout.pinRect.x + 2, layout.pinRect.y + 2);
+    assert(pinHit.kind == Metrics::PanelHit::kSymbolPin);
+    auto closeHit = HitSymbolKeyboard(layout, layout.closeRect.x + 2, layout.closeRect.y + 2);
+    assert(closeHit.kind == Metrics::PanelHit::kSymbolClose);
+    ctrl.closeSymbolKeyboard();
+
+    // Independent input window (Setting::kInputWindow): opening the symbol keyboard mid-composition
+    // preserves the proof row and keeps updating it when pinned symbols are inserted.
+    prefs.set(Setting::kInputWindow, 1);
+    host.committed.clear();
+    Type(ctrl, "ji3");  // 我
+    assert(host.panel.showsProof && !host.panel.segments.empty() && host.panel.segments.front() == "我");
+    assert(ctrl.handleKey(Press("`")));
+    assert(ctrl.isSymbolKeyboardOpen() && host.panel.symbolKeyboard);
+    assert(host.panel.showsProof && !host.panel.segments.empty() && host.panel.segments.front() == "我");
+    ctrl.toggleSymbolPin();
+    assert(ctrl.handleKey(Press(",")));  // ，
+    assert(ctrl.isSymbolKeyboardOpen() && host.panel.showsProof);
+    std::string proofSentence;
+    for (const auto& seg : host.panel.segments) proofSentence += seg;
+    assert(proofSentence == "我，");
+    ctrl.closeSymbolKeyboard();
+    assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "我，");
+    prefs.set(Setting::kInputWindow, 0);
+
+    // Overflowing 16-tab custom file: activeTab is always visible and ‹ / › pills make every page reachable.
+    {
+      SymbolKeyboardView many;
+      for (int p = 1; p <= 16; ++p) many.tabs.push_back("頁" + std::to_string(p));
+      many.activeTab = 15;
+      auto manyLayout = BuildSymbolKeyboardLayout(many, [](const std::string& s) { return static_cast<float>(s.size()) * 8.0f; });
+      bool foundActive = false, hasPrev = false;
+      for (const auto& tab : manyLayout.tabs) {
+        if (tab.index == 15 && tab.label == "頁16") foundActive = true;
+        if (tab.label == "‹") hasPrev = true;
+      }
+      assert(foundActive && hasPrev);
+      many.activeTab = 0;
+      auto firstLayout = BuildSymbolKeyboardLayout(many, [](const std::string& s) { return static_cast<float>(s.size()) * 8.0f; });
+      bool foundFirst = false, hasNext = false;
+      for (const auto& tab : firstLayout.tabs) {
+        if (tab.index == 0 && tab.label == "頁1") foundFirst = true;
+        if (tab.label == "›") hasNext = true;
+      }
+      assert(foundFirst && hasNext);
+    }
+
+    // Corrupt user file never overwrites disk and falls back safely to defaults.
+    const std::string broken = "not a valid line\n";
+    {
+      std::ofstream out(dir / kSymbolKeyboardFile, std::ios::binary);
+      out << broken;
+    }
+    local.symbolTableStamp.reset();
+    assert(ctrl.handleKey(Press("`")));
+    assert(host.panel.symbolKeyboard->tabs == (std::vector<std::string>{"一般", "數學", "特殊"}));
+    assert(!host.indicator.empty());
+    {
+      std::ifstream check(dir / kSymbolKeyboardFile, std::ios::binary);
+      std::string preserved((std::istreambuf_iterator<char>(check)), std::istreambuf_iterator<char>());
+      assert(preserved == broken);
+    }
+    ctrl.closeSymbolKeyboard();
+
+    // UTF-8 page name truncation never leaves an incomplete trailing lead byte.
+    {
+      std::string eleven;
+      for (int i = 0; i < 11; ++i) eleven += "數";
+      SymbolTable parsed = ParseSymbolTable("[" + eleven + "]\nq ★\n");
+      assert(parsed.pages.size() == 1);
+      assert(parsed.pages[0].name.size() == 30);  // 10 complete 3-byte chars
+      assert(IsValidUtf8(parsed.pages[0].name));
+      assert(!parsed.problem.empty());
+    }
+
+    // Mid-composition insertion of a custom hyphenated symbol (-_-) succeeds without dropping it.
+    {
+      std::ofstream out(dir / kSymbolKeyboardFile, std::ios::binary);
+      out << "[顏文字]\nq -_-\n";
+    }
+    local.symbolTableStamp.reset();
+    host.committed.clear();
+    Type(ctrl, "ji3");  // 我
+    assert(ctrl.handleKey(Press("`")));
+    assert(ctrl.handleKey(Press("q")));
+    assert(!ctrl.isSymbolKeyboardOpen());
+    assert(host.marked == "我-_-");
+    assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)));
+    assert(host.committed == "我-_-");
+
+    // Non-US layout (e.g. QWERTZ): held repeat key keeps physicalKey consistent and does not double-count stats.
+    {
+      std::filesystem::remove(dir / kSymbolKeyboardFile);
+      host.committed.clear();
+      assert(ctrl.handleKey(Press("`")));
+      ctrl.toggleSymbolPin();
+      KeyEvent qwertzZ = Press("z");
+      qwertzZ.physicalKey = 21;  // physical Y key (” on 一般)
+      assert(ctrl.handleKey(qwertzZ));
+      qwertzZ.repeat = true;
+      assert(ctrl.handleKey(qwertzZ));
+      assert(host.committed == "””");
+      ctrl.closeSymbolKeyboard();
+    }
+
+    // Legacy client without symbol keyboard support falls back to the standard list menu.
+    {
+      ctrl.setSymbolKeyboardSupported(false);
+      assert(ctrl.handleKey(Press("`")));
+      assert(!ctrl.isSymbolKeyboardOpen());
+      assert(host.panelVisible && !host.panel.symbolKeyboard && !host.panel.rows.empty());
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kEscape)));
+      ctrl.setSymbolKeyboardSupported(true);
+    }
+
+    // Safe file helper: rejects directory, invalid UTF-8, > 256 KB, and concurrent edit conflicts.
+    {
+      const std::string symPath = Utf8(dir / kSymbolKeyboardFile);
+      const std::string dirPath = Utf8(dir / "not-a-file");
+      std::filesystem::create_directories(dir / "not-a-file");
+      std::string content;
+      bool existed = false;
+      assert(ReadSymbolKeyboardFile(dirPath, content, existed) == SymbolFileStatus::kReadError);
+
+      {
+        std::ofstream bad(dir / kSymbolKeyboardFile, std::ios::binary);
+        bad << "[\xFF]\nq ★\n";
+      }
+      assert(ReadSymbolKeyboardFile(symPath, content, existed) == SymbolFileStatus::kInvalidUtf8);
+      // ReloadSymbolTable does not mark loaded on failure, and recovers once broken file is removed.
+      local.symbolTableLoaded = false;
+      local.symbolTableStamp.reset();
+      local.symbolTableFailedStamp.reset();
+      ReloadSymbolTable(local);
+      assert(!local.symbolTableLoaded && !local.symbolTableStamp.has_value());
+      assert(local.symbolTable && !local.symbolTable->problem.empty());
+
+      // Deleting the broken file immediately clears the error on next ReloadSymbolTable.
+      std::filesystem::remove(dir / kSymbolKeyboardFile);
+      ReloadSymbolTable(local);
+      assert(local.symbolTableLoaded && local.symbolTable && local.symbolTable->problem.empty());
+      assert(ReadSymbolKeyboardFile(symPath, content, existed) == SymbolFileStatus::kOk && !existed && content.empty());
+      std::string huge(kMaxSymbolFileBytes + 1, 'a');
+      assert(SaveSymbolKeyboardFile(symPath, content, existed, huge) == SymbolFileStatus::kTooLarge);
+
+      // Concurrent editors: first save wins; second editor gets kConflict and never overwrites.
+      const std::string v1 = "[A]\nq ★\n";
+      const std::string v2 = "[B]\nq ☆\n";
+      assert(SaveSymbolKeyboardFile(symPath, "", false, v1) == SymbolFileStatus::kOk);
+      assert(SaveSymbolKeyboardFile(symPath, "", false, v2) == SymbolFileStatus::kConflict);
+      assert(ReadSymbolKeyboardFile(symPath, content, existed) == SymbolFileStatus::kOk && existed && content == v1);
+      // Deleting the file via ResetSymbolKeyboardFile while another editor holds v1 reports kConflict.
+      assert(ResetSymbolKeyboardFile(symPath));
+      assert(SaveSymbolKeyboardFile(symPath, v1, true, v2) == SymbolFileStatus::kConflict);
+      assert(!std::filesystem::exists(dir / kSymbolKeyboardFile));
+      assert(ResetSymbolKeyboardFile(symPath));  // idempotent when already absent
+
+      // A directory at symbol-keyboard.txt causes FileStamp to return nullopt, yet ReloadSymbolTable
+      // must detect it even from a previously loaded missing-file state and report a read problem.
+      std::filesystem::create_directories(dir / kSymbolKeyboardFile);
+      ReloadSymbolTable(local);
+      assert(!local.symbolTableLoaded && local.symbolTable && !local.symbolTable->problem.empty());
+      std::filesystem::remove_all(dir / kSymbolKeyboardFile);
+      ReloadSymbolTable(local);
+      assert(local.symbolTableLoaded && local.symbolTable && local.symbolTable->problem.empty());
+    }
   }
 
   std::printf("ControllerTest passed\n");
