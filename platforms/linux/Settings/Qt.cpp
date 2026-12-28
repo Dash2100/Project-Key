@@ -987,9 +987,9 @@ class SettingsWindow {
       }
       auto folder = UserData();
       if (folder.empty()) return;
-      std::error_code ec;
-      std::filesystem::remove(folder / ProjectKey::kSymbolKeyboardFile, ec);
-      if (ec) reset->setText(Interface::Tr("無法刪除資料"));
+      if (!ProjectKey::ResetSymbolKeyboardFile((folder / ProjectKey::kSymbolKeyboardFile).string())) {
+        reset->setText(Interface::Tr("無法刪除資料"));
+      }
     });
     box->addWidget(edit);
     box->addWidget(reset);

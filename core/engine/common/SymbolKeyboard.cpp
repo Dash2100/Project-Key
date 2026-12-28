@@ -467,6 +467,15 @@ SymbolFileStatus SaveSymbolKeyboardFile(const std::string& utf8Path,
   return ok ? SymbolFileStatus::kOk : SymbolFileStatus::kWriteError;
 }
 
+bool ResetSymbolKeyboardFile(const std::string& utf8Path) {
+  if (utf8Path.empty()) return false;
+  LearningFile::Lock lock(utf8Path);
+  if (!lock) return false;
+  std::error_code ec;
+  std::filesystem::remove(Path(utf8Path), ec);
+  return !ec;
+}
+
 const char* SymbolFileErrorMessage(SymbolFileStatus status) {
   switch (status) {
     case SymbolFileStatus::kOk: return "";

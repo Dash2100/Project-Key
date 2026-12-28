@@ -104,6 +104,10 @@ SymbolFileStatus SaveSymbolKeyboardFile(const std::string& utf8Path,
                                         bool expectedExisted,
                                         std::string_view content);
 
+// Removes symbol-keyboard.txt under the same cross-process lock used by SaveSymbolKeyboardFile.
+// Returns true if removed or already absent.
+bool ResetSymbolKeyboardFile(const std::string& utf8Path);
+
 // Translation key for a SymbolFileStatus error (empty string for kOk).
 const char* SymbolFileErrorMessage(SymbolFileStatus status);
 

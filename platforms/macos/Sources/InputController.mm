@@ -868,6 +868,7 @@ ProjectKey::Environment &SharedEnvironment() {
     // What the user typed, learned on this Mac only. Only the installed input method learns:
     // the tests run from a bare executable without a bundle and must not touch the user's file.
     if (NSBundle.mainBundle.bundleIdentifier) {
+      env->symbolTablePath = [PKSupportDirectory() URLByAppendingPathComponent:@(ProjectKey::kSymbolKeyboardFile)].fileSystemRepresentation;
       env->personal = std::make_shared<ProjectKey::PersonalModel>();
       env->userChoices = std::make_shared<ProjectKey::UserChoices>();
       PrepareLearning(env, NO);

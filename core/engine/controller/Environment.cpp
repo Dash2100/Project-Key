@@ -220,6 +220,7 @@ void ReloadUserPhrases(Environment& env) {
 }
 
 std::string SymbolTablePath(const Environment& env) {
+  if (!env.symbolTablePath.empty()) return env.symbolTablePath;
   if (env.userPhrasesPath.empty()) return {};
   return Utf8(Path(env.userPhrasesPath).parent_path() / kSymbolKeyboardFile);
 }

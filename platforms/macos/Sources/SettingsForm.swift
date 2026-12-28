@@ -3991,5 +3991,6 @@ private let interfaceMessages: [String: [String]] = [
   "鍵盤符號表檔案超過 256 KB 上限。": ["键盘符号表文件超过 256 KB 上限。", "The symbol table file exceeds the 256 KB limit.", "記号表ファイルが 256 KB の上限を超えています。"],
   "鍵盤符號表已在其他視窗變更。請先複製內容，再重新開啟。": ["键盘符号表已在其他窗口变更。请先复制内容，再重新开启。", "The symbol table changed in another window. Copy your edits and reopen it.", "記号表が別のウィンドウで変更されました。内容をコピーしてから開き直してください。"],
   "釘選": ["钉选", "Pin", "固定"],
+  "取消釘選": ["取消钉选", "Unpin", "固定解除"],
 // End generated messages
 ]

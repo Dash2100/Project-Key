@@ -585,10 +585,8 @@ void PKEditSymbolKeyboard(void) {
 BOOL PKResetSymbolKeyboard(void) {
   if (!NSBundle.mainBundle.bundleIdentifier) return YES;
   NSURL *file = [PKSupportDirectory() URLByAppendingPathComponent:@(ProjectKey::kSymbolKeyboardFile)];
-  NSError *error = nil;
-  if (![NSFileManager.defaultManager removeItemAtURL:file error:&error] &&
-      !(error.domain == NSCocoaErrorDomain && error.code == NSFileNoSuchFileError)) {
-    NSLog(@"Project Key: cannot remove %@: %@", file.path, error);
+  if (!ProjectKey::ResetSymbolKeyboardFile(file.fileSystemRepresentation)) {
+    NSLog(@"Project Key: cannot remove %@", file.path);
     return NO;
   }
   return YES;

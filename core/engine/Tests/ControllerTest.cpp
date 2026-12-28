@@ -1338,12 +1338,16 @@ int main(int argc, char** argv) {
     assert(!a.marked.empty() && game.handleKey(enter) && !a.committed.empty() && game.gameState() == GameState::kChatting);
     assert(!game.handleKey(Special(Key::kReturn)) && game.gameState() == GameState::kChatting);  // the Enter still held
     assert(!game.handleKey(enter) && game.gameState() == GameState::kSuspended);
-    // From then on Enter opens it by itself; held, only once. Escape first cancels what is composed.
+    // From then on Enter opens it by itself; held, only once (both legacy zero-physicalKey and repeat=true). Escape first cancels what is composed.
     assert(!game.handleKey(enter) && game.gameState() == GameState::kChatting);
     assert(!game.handleKey(Special(Key::kReturn)) && game.gameState() == GameState::kChatting);
+    KeyEvent heldEnter = enter;
+    heldEnter.repeat = true;
+    assert(!game.handleKey(heldEnter) && game.gameState() == GameState::kChatting);
     Type(game, "su3");
     while (!a.marked.empty()) game.handleKey(escape);
     assert(game.gameState() == GameState::kChatting && !game.handleKey(escape) && game.gameState() == GameState::kSuspended);
+    assert(!game.handleKey(heldEnter) && game.gameState() == GameState::kSuspended);
 
     // 英 typed in the chat does not outlast it, and 英 before it comes back.
     game.handleKey(enter);
@@ -9993,10 +9997,11 @@ int main(int argc, char** argv) {
       assert(SaveSymbolKeyboardFile(symPath, "", false, v1) == SymbolFileStatus::kOk);
       assert(SaveSymbolKeyboardFile(symPath, "", false, v2) == SymbolFileStatus::kConflict);
       assert(ReadSymbolKeyboardFile(symPath, content, existed) == SymbolFileStatus::kOk && existed && content == v1);
-      // Deleting the file while another editor holds v1 also reports kConflict instead of resurrecting it.
-      std::filesystem::remove(dir / kSymbolKeyboardFile);
+      // Deleting the file via ResetSymbolKeyboardFile while another editor holds v1 reports kConflict.
+      assert(ResetSymbolKeyboardFile(symPath));
       assert(SaveSymbolKeyboardFile(symPath, v1, true, v2) == SymbolFileStatus::kConflict);
       assert(!std::filesystem::exists(dir / kSymbolKeyboardFile));
+      assert(ResetSymbolKeyboardFile(symPath));  // idempotent when already absent
     }
   }
 

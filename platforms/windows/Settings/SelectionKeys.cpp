@@ -76,6 +76,15 @@ extern "C" __declspec(dllexport) int SaveSymbolKeyboardText(const wchar_t* file,
   }
 }
 
+extern "C" __declspec(dllexport) int ResetSymbolKeyboardText(const wchar_t* file) noexcept {
+  if (!file) return 0;
+  try {
+    return ProjectKey::ResetSymbolKeyboardFile(ProjectKey::Utf8(file)) ? 1 : 0;
+  } catch (...) {
+    return 0;
+  }
+}
+
 extern "C" __declspec(dllexport) char* SymbolKeyboardFileError(int status) noexcept {
   return Returned(ProjectKey::SymbolFileErrorMessage(static_cast<ProjectKey::SymbolFileStatus>(status)));
 }

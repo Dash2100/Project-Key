@@ -416,9 +416,9 @@ fire_and_forget SettingsWindow::ResetSymbolKeyboardFile(Button button) {
   dialog.CloseButtonText(Tr("取消"));
   dialog.DefaultButton(ContentDialogButton::Close);
   if (co_await ShowDialog(dialog, root) != ContentDialogResult::Primary) co_return;
-  std::error_code error;
-  fs::remove(UserData() / L"symbol-keyboard.txt", error);
-  if (error) button.Content(box_value(Tr("無法刪除資料")));
+  if (!ProjectKey::ResetSymbolKeyboardFile(Utf8(UserData() / L"symbol-keyboard.txt"))) {
+    button.Content(box_value(Tr("無法刪除資料")));
+  }
 }
 
 }  // namespace ProjectKey::Settings10

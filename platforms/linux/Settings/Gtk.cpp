@@ -824,9 +824,9 @@ void AskResetSymbolKeyboard(GtkButton* button, gpointer) {
     if (!g_str_equal(response, "reset")) return;
     auto folder = UserData();
     if (folder.empty()) return;
-    std::error_code ec;
-    std::filesystem::remove(folder / ProjectKey::kSymbolKeyboardFile, ec);
-    if (ec) gtk_button_set_label(GTK_BUTTON(data), Interface::Tr("無法刪除資料"));
+    if (!ProjectKey::ResetSymbolKeyboardFile((folder / ProjectKey::kSymbolKeyboardFile).string())) {
+      gtk_button_set_label(GTK_BUTTON(data), Interface::Tr("無法刪除資料"));
+    }
   }), button);
   adw_dialog_present(dialog, GTK_WIDGET(button));
 }

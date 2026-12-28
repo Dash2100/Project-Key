@@ -104,7 +104,8 @@ struct Environment {
   std::optional<FileVersion> japanesePhrasesStamp, japaneseExcludedStamp;  // 日's
   uint64_t userPhrasesVersion = 0;  // changes with each load
   Romanization userPhrasesRomanization = Romanization::kNone;  // the layout's they were read in (Lexicon::loadUserPhrases)
-  // User-customizable keyboard symbol table (symbol-keyboard.txt beside phrases.txt).
+  // User-customizable keyboard symbol table (symbol-keyboard.txt beside phrases.txt, or symbolTablePath when set).
+  std::string symbolTablePath;
   std::shared_ptr<const SymbolTable> symbolTable;
   bool symbolTableLoaded = false;
   std::optional<FileVersion> symbolTableStamp;

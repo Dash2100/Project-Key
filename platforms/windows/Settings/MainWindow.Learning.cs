@@ -45,6 +45,10 @@ public sealed partial class MainWindow {
                                                    int expectedExisted,
                                                    [MarshalAs(UnmanagedType.LPUTF8Str)] string text);
 
+  [DllImport("ProjectKeyStats.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+  [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
+  private static extern int ResetSymbolKeyboardText(string file);
+
   [DllImport("ProjectKeyStats.dll", ExactSpelling = true)]
   [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
   [return: MarshalAs(UnmanagedType.LPUTF8Str)]
@@ -128,8 +132,8 @@ public sealed partial class MainWindow {
     if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
     try {
       string file = Path.Combine(UserDataFolder(), "symbol-keyboard.txt");
-      if (File.Exists(file)) File.Delete(file);
-    } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+      if (ResetSymbolKeyboardText(file) == 0) ResetSymbolKeyboard.Content = InterfaceLanguage.Text("無法刪除資料");
+    } catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) {
       ResetSymbolKeyboard.Content = InterfaceLanguage.Text("無法刪除資料");
     }
   }

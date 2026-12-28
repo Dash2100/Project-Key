@@ -632,6 +632,14 @@ class Session : public fcitx::InputContextProperty, public Client {
         panel_.setKeyboardContent(std::nullopt);
       } else {  // the candidates go in the keyboard, as on macOS
         panel_.hide(ic_);
+        if (shown_) {
+          shown_.reset();
+          fcitx::InputPanel& panel = ic_.inputPanel();
+          panel.setAuxUp(fcitx::Text());
+          panel.setAuxDown(fcitx::Text());
+          panel.setCandidateList(nullptr);
+          ic_.updateUserInterface(fcitx::UserInterfaceComponent::InputPanel);
+        }
         panel_.setKeyboardContent(content);
         return;
       }
@@ -721,7 +729,7 @@ class Session : public fcitx::InputContextProperty, public Client {
         aux.append(active ? "[" + sk.tabs[i] + "]" : sk.tabs[i],
                    active ? fcitx::TextFormatFlag::HighLight : fcitx::TextFormatFlag::NoFlag);
       }
-      if (sk.pinned) aux.append("  [釘選]");
+      if (sk.pinned) aux.append(std::string("  [") + Interface::Tr("釘選") + "]");
       aux.append("  [Tab]");
       panel.setAuxUp(aux);
       panel.setAuxDown(fcitx::Text());
@@ -966,7 +974,7 @@ class Session : public fcitx::InputContextProperty, public Client {
   class SymbolPinWord : public fcitx::CandidateWord {
    public:
     SymbolPinWord(Session* session, bool pinned)
-        : fcitx::CandidateWord(fcitx::Text(pinned ? "取消釘選" : "釘選")), session_(session) {}
+        : fcitx::CandidateWord(fcitx::Text(Interface::Tr(pinned ? "取消釘選" : "釘選"))), session_(session) {}
     void select(fcitx::InputContext*) const override {
       Active active(session_);
       session_->controller.toggleSymbolPin();
