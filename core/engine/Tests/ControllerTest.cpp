@@ -9899,10 +9899,105 @@ int main(int argc, char** argv) {
     assert(ctrl.handleKey(Press("`")));
     assert(host.panel.symbolKeyboard->tabs == (std::vector<std::string>{"一般", "數學", "特殊"}));
     assert(!host.indicator.empty());
-    std::ifstream check(dir / kSymbolKeyboardFile, std::ios::binary);
-    std::string preserved((std::istreambuf_iterator<char>(check)), std::istreambuf_iterator<char>());
-    assert(preserved == broken);
+    {
+      std::ifstream check(dir / kSymbolKeyboardFile, std::ios::binary);
+      std::string preserved((std::istreambuf_iterator<char>(check)), std::istreambuf_iterator<char>());
+      assert(preserved == broken);
+    }
     ctrl.closeSymbolKeyboard();
+
+    // UTF-8 page name truncation never leaves an incomplete trailing lead byte.
+    {
+      std::string eleven;
+      for (int i = 0; i < 11; ++i) eleven += "數";
+      SymbolTable parsed = ParseSymbolTable("[" + eleven + "]\nq ★\n");
+      assert(parsed.pages.size() == 1);
+      assert(parsed.pages[0].name.size() == 30);  // 10 complete 3-byte chars
+      assert(IsValidUtf8(parsed.pages[0].name));
+      assert(!parsed.problem.empty());
+    }
+
+    // Mid-composition insertion of a custom hyphenated symbol (-_-) succeeds without dropping it.
+    {
+      std::ofstream out(dir / kSymbolKeyboardFile, std::ios::binary);
+      out << "[顏文字]\nq -_-\n";
+    }
+    local.symbolTableStamp.reset();
+    host.committed.clear();
+    Type(ctrl, "ji3");  // 我
+    assert(ctrl.handleKey(Press("`")));
+    assert(ctrl.handleKey(Press("q")));
+    assert(!ctrl.isSymbolKeyboardOpen());
+    assert(host.marked == "我-_-");
+    assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)));
+    assert(host.committed == "我-_-");
+
+    // Non-US layout (e.g. QWERTZ): held repeat key keeps physicalKey consistent and does not double-count stats.
+    {
+      std::filesystem::remove(dir / kSymbolKeyboardFile);
+      host.committed.clear();
+      assert(ctrl.handleKey(Press("`")));
+      ctrl.toggleSymbolPin();
+      KeyEvent qwertzZ = Press("z");
+      qwertzZ.physicalKey = 21;  // physical Y key (” on 一般)
+      assert(ctrl.handleKey(qwertzZ));
+      qwertzZ.repeat = true;
+      assert(ctrl.handleKey(qwertzZ));
+      assert(host.committed == "””");
+      ctrl.closeSymbolKeyboard();
+    }
+
+    // Legacy client without symbol keyboard support falls back to the standard list menu.
+    {
+      ctrl.setSymbolKeyboardSupported(false);
+      assert(ctrl.handleKey(Press("`")));
+      assert(!ctrl.isSymbolKeyboardOpen());
+      assert(host.panelVisible && !host.panel.symbolKeyboard && !host.panel.rows.empty());
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kEscape)));
+      ctrl.setSymbolKeyboardSupported(true);
+    }
+
+    // Safe file helper: rejects directory, invalid UTF-8, > 256 KB, and concurrent edit conflicts.
+    {
+      const std::string symPath = Utf8(dir / kSymbolKeyboardFile);
+      const std::string dirPath = Utf8(dir / "not-a-file");
+      std::filesystem::create_directories(dir / "not-a-file");
+      std::string content;
+      bool existed = false;
+      assert(ReadSymbolKeyboardFile(dirPath, content, existed) == SymbolFileStatus::kReadError);
+
+      {
+        std::ofstream bad(dir / kSymbolKeyboardFile, std::ios::binary);
+        bad << "[\xFF]\nq ★\n";
+      }
+      assert(ReadSymbolKeyboardFile(symPath, content, existed) == SymbolFileStatus::kInvalidUtf8);
+      // ReloadSymbolTable does not mark loaded on failure, and recovers once broken file is removed.
+      local.symbolTableLoaded = false;
+      local.symbolTableStamp.reset();
+      local.symbolTableFailedStamp.reset();
+      ReloadSymbolTable(local);
+      assert(!local.symbolTableLoaded && !local.symbolTableStamp.has_value());
+      assert(local.symbolTable && !local.symbolTable->problem.empty());
+
+      // Deleting the broken file immediately clears the error on next ReloadSymbolTable.
+      std::filesystem::remove(dir / kSymbolKeyboardFile);
+      ReloadSymbolTable(local);
+      assert(local.symbolTableLoaded && local.symbolTable && local.symbolTable->problem.empty());
+      assert(ReadSymbolKeyboardFile(symPath, content, existed) == SymbolFileStatus::kOk && !existed && content.empty());
+      std::string huge(kMaxSymbolFileBytes + 1, 'a');
+      assert(SaveSymbolKeyboardFile(symPath, content, existed, huge) == SymbolFileStatus::kTooLarge);
+
+      // Concurrent editors: first save wins; second editor gets kConflict and never overwrites.
+      const std::string v1 = "[A]\nq ★\n";
+      const std::string v2 = "[B]\nq ☆\n";
+      assert(SaveSymbolKeyboardFile(symPath, "", false, v1) == SymbolFileStatus::kOk);
+      assert(SaveSymbolKeyboardFile(symPath, "", false, v2) == SymbolFileStatus::kConflict);
+      assert(ReadSymbolKeyboardFile(symPath, content, existed) == SymbolFileStatus::kOk && existed && content == v1);
+      // Deleting the file while another editor holds v1 also reports kConflict instead of resurrecting it.
+      std::filesystem::remove(dir / kSymbolKeyboardFile);
+      assert(SaveSymbolKeyboardFile(symPath, v1, true, v2) == SymbolFileStatus::kConflict);
+      assert(!std::filesystem::exists(dir / kSymbolKeyboardFile));
+    }
   }
 
   std::printf("ControllerTest passed\n");

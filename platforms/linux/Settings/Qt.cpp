@@ -416,29 +416,19 @@ static void EditSymbolKeyboard(QWidget* parent) {
   const auto folder = UserData();
   const auto path = folder / ProjectKey::kSymbolKeyboardFile;
   const auto title = QString::fromUtf8(Interface::Tr("自訂鍵盤符號表"));
-  std::error_code ec;
-  bool readOk = !folder.empty();
-  std::string content;
-  if (readOk && std::filesystem::exists(path, ec) && !ec) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) {
-      readOk = false;
-    } else {
-      content.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-      if (in.bad()) readOk = false;
-    }
-  } else if (ec) {
-    readOk = false;
-  }
-  if (!readOk) {
-    QMessageBox::warning(parent, title, Interface::Tr("無法讀取檔案，已保留原始檔案以避免資料遺失。"));
+  std::string original;
+  bool existed = false;
+  const auto readStatus = folder.empty() ? ProjectKey::SymbolFileStatus::kReadError
+                                         : ProjectKey::ReadSymbolKeyboardFile(path.string(), original, existed);
+  if (readStatus != ProjectKey::SymbolFileStatus::kOk) {
+    QMessageBox::warning(parent, title, Interface::Tr(ProjectKey::SymbolFileErrorMessage(readStatus)));
     return;
   }
   QDialog dialog(parent);
   dialog.setWindowTitle(title);
   dialog.resize(660, 460);
   auto* layout = new QVBoxLayout(&dialog);
-  auto* editor = new QPlainTextEdit(QString::fromStdString(content.empty() ? ProjectKey::DefaultSymbolTableTemplate() : content));
+  auto* editor = new QPlainTextEdit(QString::fromStdString(original.empty() ? ProjectKey::DefaultSymbolTableTemplate() : original));
   editor->setLineWrapMode(QPlainTextEdit::NoWrap);
   QFont mono("monospace");
   mono.setStyleHint(QFont::Monospace);
@@ -454,11 +444,9 @@ static void EditSymbolKeyboard(QWidget* parent) {
   QObject::connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
   QObject::connect(save, &QPushButton::clicked, [&] {
     std::string text = editor->toPlainText().toStdString();
-    bool saved = ProjectKey::SavePrivateFile(path.string(), [&](std::ostream& out) {
-      out.write(text.data(), static_cast<std::streamsize>(text.size()));
-    });
-    if (saved) dialog.accept();
-    else QMessageBox::warning(&dialog, title, Interface::Tr("無法儲存"));
+    auto saveStatus = ProjectKey::SaveSymbolKeyboardFile(path.string(), original, existed, text);
+    if (saveStatus == ProjectKey::SymbolFileStatus::kOk) dialog.accept();
+    else QMessageBox::warning(&dialog, title, Interface::Tr(ProjectKey::SymbolFileErrorMessage(saveStatus)));
   });
   dialog.exec();
 }

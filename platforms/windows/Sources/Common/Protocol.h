@@ -17,15 +17,17 @@
 namespace ProjectKey::Protocol {
 
 // 2: kShowHint, kHideHint. 3: PanelContent::expanded, KeyEvent::numpad. 4: kDictation. 5: the server draws the
-// windows (kPlace, kHideWindows), and each reply operation carries its length.
+// windows (kPlace, kHideWindows), and each reply operation carries its length. 6: keyboard-style symbol table
+// (PanelContent::symbolKeyboard, Request::kClickSymbol, KeyEvent::repeat).
 //
 // From 5 on, versions only add: a message or reply gets new fields at its end and new operations, which
 // a reader of an older version skips by their length, so an app that keeps an older text service loaded
 // after an update goes on typing with the new server. A reply is written in the version the text service
 // wrote its message in: version 4 text services refuse any other, and read operations without lengths.
-constexpr uint32_t kVersion = 5;
+constexpr uint32_t kVersion = 6;
 constexpr uint32_t kOldestVersion = 4;
 constexpr uint32_t kFirstFramed = 5;
+constexpr uint32_t kFirstSymbolKeyboard = 6;
 
 enum class Request : uint8_t {
   kKeyDown = 1,       // KeyEvent
@@ -370,12 +372,14 @@ inline std::string WriteMessage(const Message& m) {
   w.boolean(m.place.scrolls);
   w.boolean(m.key.emojiList);
   const bool hasFieldKind = m.fieldKind != FieldKind::kNormal;
-  if (m.key.physicalKey || m.reviewable || m.place.reviewPanel || m.pollsRefine || m.contextUnknown || hasFieldKind) w.u8(m.key.physicalKey);
-  if (m.reviewable || m.place.reviewPanel || m.pollsRefine || m.contextUnknown || hasFieldKind) w.boolean(m.reviewable);
-  if (m.place.reviewPanel || m.pollsRefine || m.contextUnknown || hasFieldKind) w.u32(m.place.reviewPanel);
-  if (m.pollsRefine || m.contextUnknown || hasFieldKind) w.boolean(m.pollsRefine);
-  if (m.contextUnknown || hasFieldKind) w.boolean(m.contextUnknown);
-  if (hasFieldKind) w.u8(static_cast<uint8_t>(m.fieldKind));
+  const bool hasRepeat = m.key.repeat;
+  if (m.key.physicalKey || m.reviewable || m.place.reviewPanel || m.pollsRefine || m.contextUnknown || hasFieldKind || hasRepeat) w.u8(m.key.physicalKey);
+  if (m.reviewable || m.place.reviewPanel || m.pollsRefine || m.contextUnknown || hasFieldKind || hasRepeat) w.boolean(m.reviewable);
+  if (m.place.reviewPanel || m.pollsRefine || m.contextUnknown || hasFieldKind || hasRepeat) w.u32(m.place.reviewPanel);
+  if (m.pollsRefine || m.contextUnknown || hasFieldKind || hasRepeat) w.boolean(m.pollsRefine);
+  if (m.contextUnknown || hasFieldKind || hasRepeat) w.boolean(m.contextUnknown);
+  if (hasFieldKind || hasRepeat) w.u8(static_cast<uint8_t>(m.fieldKind));
+  if (hasRepeat) w.boolean(m.key.repeat);
   return w.bytes();
 }
 
@@ -415,6 +419,7 @@ inline bool ReadMessage(const std::string& bytes, Message& m) {
   if (r.more()) m.pollsRefine = r.boolean();
   if (r.more()) m.contextUnknown = r.boolean();  // absent from a text service from before it: the context counts as known
   if (r.more()) m.fieldKind = static_cast<FieldKind>(std::min<uint8_t>(r.u8(), static_cast<uint8_t>(FieldKind::kLatin)));
+  if (r.more()) m.key.repeat = r.boolean();
   return r.ok();
 }
 
@@ -470,7 +475,7 @@ inline std::string WriteReply(const Reply& reply, uint32_t version = kVersion) {
         break;
       case Op::kShowPanel:
         WritePanel(payload, o.panel);
-        if (version >= kFirstFramed && o.panel.symbolKeyboard) WriteSymbolKeyboard(payload, *o.panel.symbolKeyboard);
+        if (version >= kFirstSymbolKeyboard && o.panel.symbolKeyboard) WriteSymbolKeyboard(payload, *o.panel.symbolKeyboard);
         break;
       case Op::kShowHint: WritePanel(payload, o.panel); break;
       case Op::kDictation: WriteDictation(payload, o.dictation); break;

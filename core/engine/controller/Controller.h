@@ -195,6 +195,7 @@ class Controller {
   void clickCandidate(int row, int index);
   void toggleGrid();
   // Keyboard-style symbol table (#257) mouse & state interactions.
+  void setSymbolKeyboardSupported(bool supported) { symbolKeyboardSupported_ = supported; }
   bool isSymbolKeyboardOpen() const { return symbolKeyboard_.has_value(); }
   void clickSymbolTab(int tab);
   void clickSymbolSlot(int slot);
@@ -615,6 +616,7 @@ class Controller {
   // Text pushed out by kCompositionLimit before the sentence finishes; learned together on explicit commit.
   std::string pendingLearn_;
   std::optional<PanelContent> panel_;
+  bool symbolKeyboardSupported_ = true;
 };
 
 }  // namespace ProjectKey

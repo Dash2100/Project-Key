@@ -3,11 +3,16 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <optional>
 #include <sstream>
 #include <utility>
 
 #include "common/Client.h"
+#include "common/LearningFile.h"
+#include "common/PrivateFile.h"
+#include "common/Utf8.h"
 
 namespace ProjectKey {
 
@@ -99,6 +104,47 @@ std::string_view TrimRight(std::string_view s) {
 std::string_view TrimBoth(std::string_view s) {
   while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
   return TrimRight(s);
+}
+
+// Length in bytes of a valid RFC 3629 UTF-8 sequence starting at s[pos], or 0 if invalid or NUL.
+size_t ValidUtf8SequenceLength(std::string_view s, size_t pos) {
+  if (pos >= s.size()) return 0;
+  const unsigned char b0 = static_cast<unsigned char>(s[pos]);
+  if (b0 == 0) return 0;
+  if (b0 < 0x80) return 1;
+  auto isCont = [&](size_t idx) {
+    return idx < s.size() && (static_cast<unsigned char>(s[idx]) & 0xC0) == 0x80;
+  };
+  if (b0 >= 0xC2 && b0 <= 0xDF) {
+    return isCont(pos + 1) ? 2 : 0;
+  }
+  if (b0 >= 0xE0 && b0 <= 0xEF) {
+    if (!isCont(pos + 1) || !isCont(pos + 2)) return 0;
+    const unsigned char b1 = static_cast<unsigned char>(s[pos + 1]);
+    if (b0 == 0xE0 && b1 < 0xA0) return 0;  // overlong
+    if (b0 == 0xED && b1 >= 0xA0) return 0;  // UTF-16 surrogate
+    return 3;
+  }
+  if (b0 >= 0xF0 && b0 <= 0xF4) {
+    if (!isCont(pos + 1) || !isCont(pos + 2) || !isCont(pos + 3)) return 0;
+    const unsigned char b1 = static_cast<unsigned char>(s[pos + 1]);
+    if (b0 == 0xF0 && b1 < 0x90) return 0;  // overlong
+    if (b0 == 0xF4 && b1 >= 0x90) return 0;  // > U+10FFFF
+    return 4;
+  }
+  return 0;
+}
+
+// Truncates `s` to at most `maxBytes` strictly at a complete UTF-8 codepoint boundary.
+std::string_view TruncateUtf8Boundary(std::string_view s, size_t maxBytes) {
+  size_t pos = 0;
+  while (pos < s.size()) {
+    size_t seqLen = ValidUtf8SequenceLength(s, pos);
+    if (seqLen == 0) break;
+    if (pos + seqLen > maxBytes) break;
+    pos += seqLen;
+  }
+  return s.substr(0, pos);
 }
 
 SymbolTable MakeDefaultSymbolTable() {
@@ -291,8 +337,7 @@ SymbolTable ParseSymbolTable(std::string_view text) {
       }
       if (name.size() > kMaxSymbolPageNameBytes) {
         recordProblem(lineNo, "分頁名稱過長");
-        name = name.substr(0, kMaxSymbolPageNameBytes);
-        while (!name.empty() && (static_cast<unsigned char>(name.back()) & 0xC0) == 0x80) name.remove_suffix(1);
+        name = TruncateUtf8Boundary(name, kMaxSymbolPageNameBytes);
         if (name.empty()) {
           skippingOverflowPage = true;
           continue;
@@ -347,6 +392,91 @@ SymbolTable ParseSymbolTable(std::string_view text) {
     table.pages = DefaultSymbolTable().pages;
   }
   return table;
+}
+
+bool IsValidUtf8(std::string_view text) {
+  for (size_t pos = 0; pos < text.size();) {
+    size_t seqLen = ValidUtf8SequenceLength(text, pos);
+    if (seqLen == 0) return false;
+    pos += seqLen;
+  }
+  return true;
+}
+
+SymbolFileStatus ReadSymbolKeyboardFile(const std::string& utf8Path, std::string& content, bool& existed) {
+  content.clear();
+  existed = false;
+  if (utf8Path.empty()) return SymbolFileStatus::kReadError;
+  try {
+    const auto p = Path(utf8Path);
+    std::error_code ec;
+    const auto symStatus = std::filesystem::symlink_status(p, ec);
+    if (ec && ec != std::errc::no_such_file_or_directory) return SymbolFileStatus::kReadError;
+    const bool symExists = !ec && std::filesystem::exists(symStatus);
+    ec.clear();
+    const auto status = std::filesystem::status(p, ec);
+    if (ec) {
+      if (ec == std::errc::no_such_file_or_directory && !symExists) return SymbolFileStatus::kOk;
+      return SymbolFileStatus::kReadError;
+    }
+    if (!std::filesystem::exists(status)) {
+      return symExists ? SymbolFileStatus::kReadError : SymbolFileStatus::kOk;
+    }
+    if (!std::filesystem::is_regular_file(status)) return SymbolFileStatus::kReadError;
+    existed = true;
+    const auto fileSize = std::filesystem::file_size(p, ec);
+    if (ec) return SymbolFileStatus::kReadError;
+    if (fileSize > kMaxSymbolFileBytes) return SymbolFileStatus::kTooLarge;
+    std::ifstream in(p, std::ios::binary);
+    if (!in) return SymbolFileStatus::kReadError;
+    std::string buf(kMaxSymbolFileBytes + 1, '\0');
+    in.read(buf.data(), static_cast<std::streamsize>(buf.size()));
+    const size_t readBytes = static_cast<size_t>(in.gcount());
+    if (in.bad()) return SymbolFileStatus::kReadError;
+    if (readBytes > kMaxSymbolFileBytes) return SymbolFileStatus::kTooLarge;
+    buf.resize(readBytes);
+    if (!IsValidUtf8(buf)) return SymbolFileStatus::kInvalidUtf8;
+    content = std::move(buf);
+    return SymbolFileStatus::kOk;
+  } catch (...) {
+    content.clear();
+    return SymbolFileStatus::kReadError;
+  }
+}
+
+SymbolFileStatus SaveSymbolKeyboardFile(const std::string& utf8Path,
+                                        std::string_view expectedOriginal,
+                                        bool expectedExisted,
+                                        std::string_view content) {
+  if (utf8Path.empty()) return SymbolFileStatus::kWriteError;
+  if (content.size() > kMaxSymbolFileBytes) return SymbolFileStatus::kTooLarge;
+  if (!IsValidUtf8(content)) return SymbolFileStatus::kInvalidUtf8;
+  LearningFile::Lock lock(utf8Path);
+  if (!lock) return SymbolFileStatus::kWriteError;
+  std::string current;
+  bool currentExisted = false;
+  if (ReadSymbolKeyboardFile(utf8Path, current, currentExisted) != SymbolFileStatus::kOk) {
+    return SymbolFileStatus::kConflict;
+  }
+  if (currentExisted != expectedExisted || current != expectedOriginal) {
+    return SymbolFileStatus::kConflict;
+  }
+  const bool ok = SavePrivateFile(utf8Path, [&](std::ostream& out) {
+    out.write(content.data(), static_cast<std::streamsize>(content.size()));
+  });
+  return ok ? SymbolFileStatus::kOk : SymbolFileStatus::kWriteError;
+}
+
+const char* SymbolFileErrorMessage(SymbolFileStatus status) {
+  switch (status) {
+    case SymbolFileStatus::kOk: return "";
+    case SymbolFileStatus::kReadError:
+    case SymbolFileStatus::kInvalidUtf8: return "無法讀取檔案，已保留原始檔案以避免資料遺失。";
+    case SymbolFileStatus::kTooLarge: return "鍵盤符號表檔案超過 256 KB 上限。";
+    case SymbolFileStatus::kConflict: return "鍵盤符號表已在其他視窗變更。請先複製內容，再重新開啟。";
+    case SymbolFileStatus::kWriteError: return "無法儲存";
+  }
+  return "無法儲存";
 }
 
 SymbolKeyboardLayout BuildSymbolKeyboardLayout(const SymbolKeyboardView& view,

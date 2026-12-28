@@ -1197,11 +1197,15 @@ class ClientAdapter : public ProjectKey::Client {
     PKCandidatePanel.shared.scrolled = ^BOOL(NSInteger rows) {
       return [owner scrollCandidates:rows];
     };
-    if (PKOnScreenKeyboard.shared.visible && !panel.symbolKeyboard) {
-      [PKOnScreenKeyboard.shared updatePanel:Content(panel)];
-      [PKCandidatePanel.shared hide];
-      [PKCandidatePanel.proof hide];
-      return;
+    if (PKOnScreenKeyboard.shared.visible) {
+      if (panel.symbolKeyboard) {
+        [PKOnScreenKeyboard.shared updatePanel:nil];
+      } else {
+        [PKOnScreenKeyboard.shared updatePanel:Content(panel)];
+        [PKCandidatePanel.shared hide];
+        [PKCandidatePanel.proof hide];
+        return;
+      }
     }
     CGFloat textSize = 0;
     // LINE can report a plausible but stale position for index zero during keyDown.
@@ -1551,7 +1555,8 @@ ProjectKey::KeyEvent KeyEventFrom(NSEvent *event) {
       0,0,82,79,80,81,75,76,77,71,0,72,73,124,89,0,
       63,64,65,61,66,67,0,87,0,0,0,0,0,68,0,88,
       0,0,110,102,104,111,62,107,60,109,59,105,106,108,103,0};
-  if (!event.isARepeat && event.keyCode < 128) key.physicalKey = positions[event.keyCode];
+  key.repeat = event.isARepeat;
+  if (event.keyCode < 128) key.physicalKey = positions[event.keyCode];
   switch (event.keyCode) {
     case kVK_Space: key.key = Key::kSpace; break;
     case kVK_Return:

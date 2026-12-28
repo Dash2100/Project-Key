@@ -106,7 +106,9 @@ struct Environment {
   Romanization userPhrasesRomanization = Romanization::kNone;  // the layout's they were read in (Lexicon::loadUserPhrases)
   // User-customizable keyboard symbol table (symbol-keyboard.txt beside phrases.txt).
   std::shared_ptr<const SymbolTable> symbolTable;
+  bool symbolTableLoaded = false;
   std::optional<FileVersion> symbolTableStamp;
+  std::optional<FileVersion> symbolTableFailedStamp;
   uint64_t symbolTableVersion = 0;
   Settings* settings = nullptr;
   // Whether text (letters and spaces) is English words; UseNewestModels makes it the bundled english-words.txt's.

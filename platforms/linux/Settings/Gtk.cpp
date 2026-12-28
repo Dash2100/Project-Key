@@ -742,7 +742,14 @@ void EditWords(GtkWindow* parent, const std::string& name) {
 }
 
 void EditSymbolKeyboard(GtkWindow* parent) {
-  struct Editor { std::filesystem::path path; GtkTextBuffer* buffer; GtkLabel* error; AdwDialog* dialog; };
+  struct Editor {
+    std::filesystem::path path;
+    GtkTextBuffer* buffer;
+    GtkLabel* error;
+    AdwDialog* dialog;
+    std::string original;
+    bool existed = false;
+  };
   AdwDialog* dialog = adw_dialog_new();
   adw_dialog_set_title(dialog, Interface::Tr("自訂鍵盤符號表"));
   adw_dialog_set_content_width(dialog, 660);
@@ -775,26 +782,15 @@ void EditSymbolKeyboard(GtkWindow* parent) {
   auto path = folder / ProjectKey::kSymbolKeyboardFile;
   auto* state = new Editor{path, gtk_text_view_get_buffer(view), error, dialog};
   g_object_set_data_full(G_OBJECT(dialog), "editor", state, [](gpointer p) { delete static_cast<Editor*>(p); });
-  std::error_code ec;
-  bool readOk = !folder.empty();
-  std::string content;
-  if (readOk && std::filesystem::exists(path, ec) && !ec) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) {
-      readOk = false;
-    } else {
-      content.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-      if (in.bad()) readOk = false;
-    }
-  } else if (ec) {
-    readOk = false;
-  }
-  if (!readOk) {
-    gtk_label_set_text(error, Interface::Tr("無法讀取檔案，已保留原始檔案以避免資料遺失。"));
+  const auto readStatus = folder.empty()
+                              ? ProjectKey::SymbolFileStatus::kReadError
+                              : ProjectKey::ReadSymbolKeyboardFile(path.string(), state->original, state->existed);
+  if (readStatus != ProjectKey::SymbolFileStatus::kOk) {
+    gtk_label_set_text(error, Interface::Tr(ProjectKey::SymbolFileErrorMessage(readStatus)));
     gtk_widget_set_sensitive(save, false);
     gtk_widget_set_visible(scroll, false);
   } else {
-    std::string initial = content.empty() ? ProjectKey::DefaultSymbolTableTemplate() : content;
+    std::string initial = state->original.empty() ? ProjectKey::DefaultSymbolTableTemplate() : state->original;
     gtk_text_buffer_set_text(state->buffer, initial.c_str(), static_cast<int>(initial.size()));
   }
   g_signal_connect_swapped(cancel, "clicked", G_CALLBACK(adw_dialog_close), dialog);
@@ -805,11 +801,10 @@ void EditSymbolKeyboard(GtkWindow* parent) {
     char* rawText = gtk_text_buffer_get_text(state->buffer, &start, &end, true);
     std::string body = rawText ? rawText : "";
     g_free(rawText);
-    bool saved = ProjectKey::SavePrivateFile(state->path.string(), [&](std::ostream& out) {
-      out.write(body.data(), static_cast<std::streamsize>(body.size()));
-    });
-    if (!saved) {
-      gtk_label_set_text(state->error, Interface::Tr("無法儲存"));
+    const auto saveStatus =
+        ProjectKey::SaveSymbolKeyboardFile(state->path.string(), state->original, state->existed, body);
+    if (saveStatus != ProjectKey::SymbolFileStatus::kOk) {
+      gtk_label_set_text(state->error, Interface::Tr(ProjectKey::SymbolFileErrorMessage(saveStatus)));
       return;
     }
     adw_dialog_close(state->dialog);

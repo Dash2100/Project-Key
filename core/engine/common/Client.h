@@ -131,7 +131,8 @@ struct KeyEvent {
   bool numpad = false;  // a key on the numeric keypad
   char digitKey = 0;    // '1' to '9' for the digit row's keys, whatever the layout types with them
   bool dead = false;    // the system's layout types nothing with it alone, but with the key after it (^ then e: ê)
-  uint8_t physicalKey = 0;  // Linux input code, zero for repeats and synthetic events
+  uint8_t physicalKey = 0;  // Linux input code; zero only for synthetic events
+  bool repeat = false;      // key auto-repeat event (excluded from typing statistics)
   bool emojiList = false;  // the platform's own key for the emoji groups, which opens them where ~ would (Setting::kEmojiList)
   char altKey = 0;         // runner-up layout key when a touch lands near a key border (0 for none)
   float altPenalty = 0.0f; // positive log10 spatial penalty relative to the primary key

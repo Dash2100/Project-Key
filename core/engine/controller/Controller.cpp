@@ -559,7 +559,7 @@ bool Controller::handleKey(const KeyEvent& event) {
     if (opened || game_.opensChat(event, pointerHidden, now)) startChat(/*byKey=*/true, now);
     if (!opened) return false;
   }
-  if (event.physicalKey) {
+  if (event.physicalKey && !event.repeat) {
     if (auto* counts = stats()) {
       counts->resume();
       int limit = env_.settings->get(Setting::kSwitchLife);
@@ -707,16 +707,46 @@ void Controller::applySymbolKeyboardAction(SymbolKeyboardController::Action acti
     case SymbolKeyboardController::Action::Commit:
     case SymbolKeyboardController::Action::CommitAndStay: {
       const bool stay = action == SymbolKeyboardController::Action::CommitAndStay;
-      if (!stay) symbolKeyboard_.reset();
       if (composer_->isEmpty()) {
-        if (!stay) hidePanel();
+        if (!stay) {
+          symbolKeyboard_.reset();
+          hidePanel();
+        }
         insertText(committed);
         rememberCommitted(committed);
         if (stay) showSymbolKeyboard();
       } else {
+        auto insertSymbolLiteral = [&]() -> bool {
+          if (committed.empty()) return false;
+          if (composer_->insertLiteral(committed)) return true;
+          // Lexicon::IsLiteral only accepts '-' as a standalone atom; split around '-'.
+          size_t inserted = 0;
+          for (size_t pos = 0; pos < committed.size();) {
+            std::string part;
+            if (committed[pos] == '-') {
+              part = "-";
+              ++pos;
+            } else {
+              size_t dash = committed.find('-', pos);
+              size_t end = dash == std::string::npos ? committed.size() : dash;
+              part = committed.substr(pos, end - pos);
+              pos = end;
+            }
+            if (!composer_->insertLiteral(part)) {
+              while (inserted-- > 0) composer_->backspace();
+              return false;
+            }
+            ++inserted;
+          }
+          return inserted > 0;
+        };
+        if (!insertSymbolLiteral()) {
+          client_.beep();
+          return;
+        }
+        if (!stay) symbolKeyboard_.reset();
         zhuyinEdited_ = true;
         roman_ = {};
-        composer_->insertLiteral(committed);
         refresh();
       }
       return;

@@ -1253,7 +1253,6 @@ struct SettingsForm: View {
         SettingTitle("鍵盤式符號表")
         Text(ui("按 ` 開啟鍵盤式符號表，按 Tab 切換頁面；關閉時顯示清單式符號表"))
       }
-      .disabled(!chinese)
       if symbolKeyboard {
         LabeledContent {
           HStack(spacing: 8) {
@@ -1264,7 +1263,6 @@ struct SettingsForm: View {
           SettingTitle("自訂鍵盤符號表")
           Text(ui("編輯各鍵符號或新增分頁，存檔後下次按 ` 生效"))
         }
-        .disabled(!chinese)
         .alert(ui("還原預設鍵盤符號表？"), isPresented: $resettingSymbolKeyboard) {
           Button(ui("還原預設"), role: .destructive) {
             if !PKResetSymbolKeyboard() { resetSymbolKeyboardFailed = true }
@@ -3990,6 +3988,8 @@ private let interfaceMessages: [String: [String]] = [
   "還原預設鍵盤符號表？": ["还原默认键盘符号表？", "Reset the symbol table to defaults?", "記号表をデフォルトに戻しますか？"],
   "將刪除自訂的符號表設定，並恢復內建的「一般」、「數學」、「特殊」三頁。": ["将删除自定义的符号表设置，并恢复内建的“一般”、“数学”、“特殊”三页。", "Removes your custom symbol table and restores the built-in General, Math, and Special pages.", "カスタム記号表を削除し、内蔵の「一般」「数学」「特殊」ページに戻します。"],
   "無法讀取檔案，已保留原始檔案以避免資料遺失。": ["无法读取文件，已保留原始文件以避免数据遗失。", "Couldn't read the file. The original file was kept to prevent data loss.", "ファイルを読み込めませんでした。データ損失を防ぐため元のファイルを保持しています。"],
+  "鍵盤符號表檔案超過 256 KB 上限。": ["键盘符号表文件超过 256 KB 上限。", "The symbol table file exceeds the 256 KB limit.", "記号表ファイルが 256 KB の上限を超えています。"],
+  "鍵盤符號表已在其他視窗變更。請先複製內容，再重新開啟。": ["键盘符号表已在其他窗口变更。请先复制内容，再重新开启。", "The symbol table changed in another window. Copy your edits and reopen it.", "記号表が別のウィンドウで変更されました。内容をコピーしてから開き直してください。"],
   "釘選": ["钉选", "Pin", "固定"],
 // End generated messages
 ]

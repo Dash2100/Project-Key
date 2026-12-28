@@ -188,7 +188,7 @@ int main() {
   unknown.op = static_cast<Protocol::Op>(99);
   newer.operations.insert(newer.operations.begin() + 1, unknown);
   std::string newerBytes = Protocol::WriteReply(newer);
-  newerBytes[0] = 6;
+  newerBytes[0] = static_cast<char>(Protocol::kVersion + 1);
   Protocol::Reply readNewer;
   assert(Protocol::ReadReply(newerBytes, readNewer) && readNewer.operations.size() == 5 &&
          readNewer.operations[1].composition.text == "我們好");
@@ -479,9 +479,22 @@ int main() {
     assert(decodedReply.operations[0].panel.symbolKeyboard);
     assert(*decodedReply.operations[0].panel.symbolKeyboard == view);
 
-    // Version 4 clients never receive the trailing symbol keyboard payload.
+    // Version 4 and 5 clients never receive the trailing symbol keyboard payload.
     std::string v4 = Protocol::WriteReply(symReply, 4);
     assert(v4.find("數學") == std::string::npos);
+    std::string v5 = Protocol::WriteReply(symReply, 5);
+    assert(v5.find("數學") == std::string::npos);
+    Protocol::Reply decodedV5;
+    assert(Protocol::ReadReply(v5, decodedV5) && decodedV5.operations.size() == 1 && !decodedV5.operations[0].panel.symbolKeyboard);
+
+    // KeyEvent::repeat round-trips while defaulting to false when omitted.
+    Protocol::Message repMsg{Protocol::Request::kKeyDown};
+    repMsg.key.characters = "z";
+    repMsg.key.physicalKey = 21;
+    repMsg.key.repeat = true;
+    Protocol::Message decodedRep;
+    assert(Protocol::ReadMessage(Protocol::WriteMessage(repMsg), decodedRep));
+    assert(decodedRep.key.physicalKey == 21 && decodedRep.key.repeat);
 
     Protocol::Message symClick{Protocol::Request::kClickSymbol};
     symClick.row = static_cast<int>(Metrics::PanelHit::kSymbolKey);

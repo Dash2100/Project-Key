@@ -41,6 +41,7 @@ std::string Session::answer(Protocol::Message& message) {
     recorder_.context = message.context;
     if (message.type == Protocol::Request::kKeyDown) recorder_.contextUnknown = message.contextUnknown;
     controller_->setDeferredRerank(message.refines);
+    controller_->setSymbolKeyboardSupported(message.version >= Protocol::kFirstSymbolKeyboard);
     if (message.type != Protocol::Request::kRefine && message.type != Protocol::Request::kPlace &&
         message.type != Protocol::Request::kState) awaitingRefine_ = false;
     if (message.type == Protocol::Request::kShowMode) {

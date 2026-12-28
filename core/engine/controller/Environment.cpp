@@ -231,38 +231,41 @@ void ReloadSymbolTable(Environment& env) {
     return;
   }
   const auto stamp = FileStamp(path);
-  if (env.symbolTable && stamp == env.symbolTableStamp) return;
-  env.symbolTableStamp = stamp;
-  env.symbolTableVersion++;
+  if (env.symbolTableLoaded && env.symbolTable && stamp == env.symbolTableStamp) return;
   if (!stamp) {
+    env.symbolTableLoaded = true;
+    env.symbolTableStamp = stamp;
+    env.symbolTableFailedStamp.reset();
+    env.symbolTableVersion++;
     env.symbolTable = std::make_shared<SymbolTable>(DefaultSymbolTable());
     return;
   }
-  constexpr size_t kMaxSymbolFileBytes = 256 * 1024;
-  std::ifstream in(Path(path), std::ios::binary);
-  if (!in) {
+  std::string text;
+  bool existed = false;
+  const SymbolFileStatus status = ReadSymbolKeyboardFile(path, text, existed);
+  if (status != SymbolFileStatus::kOk) {
+    // Never mark loaded on read failure: if permissions are later restored without changing
+    // mtime/size/inode, or if the broken file is deleted, the next open must retry immediately.
     auto fallback = std::make_shared<SymbolTable>(DefaultSymbolTable());
-    fallback->problem = "無法讀取鍵盤符號表，暫時使用預設符號表";
+    fallback->problem = status == SymbolFileStatus::kTooLarge
+                            ? "鍵盤符號表檔案過大，暫時使用預設符號表"
+                            : status == SymbolFileStatus::kInvalidUtf8
+                                  ? "鍵盤符號表編碼無效，暫時使用預設符號表"
+                                  : "無法讀取鍵盤符號表，暫時使用預設符號表";
+    const bool sameFailure = env.symbolTableFailedStamp == stamp && env.symbolTable &&
+                             env.symbolTable->problem == fallback->problem;
+    env.symbolTableLoaded = false;
+    env.symbolTableStamp.reset();
+    env.symbolTableFailedStamp = stamp;
     env.symbolTable = std::move(fallback);
+    if (!sameFailure) env.symbolTableVersion++;
     return;
   }
-  std::string text(kMaxSymbolFileBytes + 1, '\0');
-  in.read(text.data(), static_cast<std::streamsize>(text.size()));
-  const size_t readBytes = static_cast<size_t>(in.gcount());
-  if (in.bad()) {
-    auto fallback = std::make_shared<SymbolTable>(DefaultSymbolTable());
-    fallback->problem = "無法讀取鍵盤符號表，暫時使用預設符號表";
-    env.symbolTable = std::move(fallback);
-    return;
-  }
-  if (readBytes > kMaxSymbolFileBytes) {
-    auto fallback = std::make_shared<SymbolTable>(DefaultSymbolTable());
-    fallback->problem = "鍵盤符號表檔案過大，暫時使用預設符號表";
-    env.symbolTable = std::move(fallback);
-    return;
-  }
-  text.resize(readBytes);
-  env.symbolTable = std::make_shared<SymbolTable>(ParseSymbolTable(text));
+  env.symbolTableLoaded = true;
+  env.symbolTableStamp = stamp;
+  env.symbolTableFailedStamp.reset();
+  env.symbolTableVersion++;
+  env.symbolTable = std::make_shared<SymbolTable>(existed ? ParseSymbolTable(text) : DefaultSymbolTable());
 }
 
 std::vector<std::string> DictationWords(const Environment& env) {

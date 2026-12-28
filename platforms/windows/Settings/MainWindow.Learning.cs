@@ -34,23 +34,56 @@ public sealed partial class MainWindow {
   [return: MarshalAs(UnmanagedType.LPUTF8Str)]
   private static extern string? DefaultSymbolKeyboardTemplate();
 
+  [DllImport("ProjectKeyStats.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+  [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
+  private static extern int ReadSymbolKeyboardText(string file, out IntPtr text, out int existed);
+
+  [DllImport("ProjectKeyStats.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+  [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
+  private static extern int SaveSymbolKeyboardText(string file,
+                                                   [MarshalAs(UnmanagedType.LPUTF8Str)] string expectedOriginal,
+                                                   int expectedExisted,
+                                                   [MarshalAs(UnmanagedType.LPUTF8Str)] string text);
+
+  [DllImport("ProjectKeyStats.dll", ExactSpelling = true)]
+  [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
+  [return: MarshalAs(UnmanagedType.LPUTF8Str)]
+  private static extern string? SymbolKeyboardFileError(int status);
+
+  private static string SymbolFileError(int status, string fallback) {
+    try {
+      return InterfaceLanguage.Text(SymbolKeyboardFileError(status) ?? fallback);
+    } catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) {
+      return InterfaceLanguage.Text(fallback);
+    }
+  }
+
   private async void OnEditSymbolKeyboard(object sender, RoutedEventArgs e) {
     string file = Path.Combine(UserDataFolder(), "symbol-keyboard.txt");
     string template = DefaultSymbolKeyboardTemplate() ?? "";
-    string? original = null;
+    string original = "";
+    int existed = 0;
     while (true) {
+      int status;
+      IntPtr ptr = IntPtr.Zero;
       try {
-        original = File.Exists(file) ? File.ReadAllText(file, new System.Text.UTF8Encoding(false, true)) : "";
-        break;
-      } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.DecoderFallbackException) {
-        var error = new ContentDialog {
-          XamlRoot = Root.XamlRoot, Title = InterfaceLanguage.Text("自訂鍵盤符號表"),
-          Content = InterfaceLanguage.Text("無法讀取檔案，已保留原始檔案以避免資料遺失。"),
-          PrimaryButtonText = InterfaceLanguage.Text("重試"),
-          CloseButtonText = InterfaceLanguage.Text("取消")
-        };
-        if (await error.ShowAsync() != ContentDialogResult.Primary) return;
+        status = ReadSymbolKeyboardText(file, out ptr, out existed);
+        if (status == 0) {
+          original = ptr != IntPtr.Zero ? (Marshal.PtrToStringUTF8(ptr) ?? "") : "";
+          break;
+        }
+      } catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) {
+        status = 1;
+      } finally {
+        if (ptr != IntPtr.Zero) Marshal.FreeCoTaskMem(ptr);
       }
+      var error = new ContentDialog {
+        XamlRoot = Root.XamlRoot, Title = InterfaceLanguage.Text("自訂鍵盤符號表"),
+        Content = SymbolFileError(status, "無法讀取檔案，已保留原始檔案以避免資料遺失。"),
+        PrimaryButtonText = InterfaceLanguage.Text("重試"),
+        CloseButtonText = InterfaceLanguage.Text("取消")
+      };
+      if (await error.ShowAsync() != ContentDialogResult.Primary) return;
     }
     var editor = new TextBox {
       AcceptsReturn = true, TextWrapping = TextWrapping.NoWrap, Height = 360,
@@ -68,13 +101,14 @@ public sealed partial class MainWindow {
     };
     dialog.PrimaryButtonClick += (_, args) => {
       string text = editor.Text.ReplaceLineEndings("\n");
+      int status;
       try {
-        Directory.CreateDirectory(UserDataFolder());
-        File.WriteAllText(file, text, new System.Text.UTF8Encoding(false));
-        return;
-      } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
-        warning.Message = InterfaceLanguage.Text("無法儲存");
+        status = text.Contains('\0') ? 2 : SaveSymbolKeyboardText(file, original, existed, text);
+      } catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) {
+        status = 5;
       }
+      if (status == 0) return;
+      warning.Message = SymbolFileError(status, "無法儲存");
       args.Cancel = true;
       warning.IsOpen = true;
       dialog.PrimaryButtonText = InterfaceLanguage.Text("重試");

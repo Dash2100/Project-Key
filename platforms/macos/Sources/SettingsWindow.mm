@@ -545,28 +545,22 @@ void PKEditSymbolKeyboard(void) {
   if (!NSBundle.mainBundle.bundleIdentifier) return;
   NSURL *folder = PKSupportDirectory();
   NSURL *url = [folder URLByAppendingPathComponent:@(ProjectKey::kSymbolKeyboardFile)];
+  const std::string utf8Path(url.fileSystemRepresentation);
   [NSApp activateIgnoringOtherApps:YES];
-  NSString *original = @"";
+  std::string original;
+  bool existed = false;
   while (YES) {
-    if (![NSFileManager.defaultManager fileExistsAtPath:url.path]) {
-      original = @"";
-      break;
-    }
-    NSError *readError = nil;
-    NSString *loaded = [NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:&readError];
-    if (loaded) {
-      original = loaded;
-      break;
-    }
+    auto status = ProjectKey::ReadSymbolKeyboardFile(utf8Path, original, existed);
+    if (status == ProjectKey::SymbolFileStatus::kOk) break;
     NSAlert *error = [NSAlert new];
     error.messageText = StorageText("自訂鍵盤符號表");
-    error.informativeText = StorageText("無法讀取檔案，已保留原始檔案以避免資料遺失。");
+    error.informativeText = StorageText(ProjectKey::SymbolFileErrorMessage(status));
     [error addButtonWithTitle:StorageText("重試")];
     [error addButtonWithTitle:StorageText("取消")];
     if ([error runModal] != NSAlertFirstButtonReturn) return;
   }
-  std::string tmpl = ProjectKey::DefaultSymbolTableTemplate();
-  NSString *initial = original.length > 0 ? original : [[NSString alloc] initWithBytes:tmpl.data() length:tmpl.size() encoding:NSUTF8StringEncoding];
+  const std::string initialUtf8 = original.empty() ? ProjectKey::DefaultSymbolTableTemplate() : original;
+  NSString *initial = [[NSString alloc] initWithBytes:initialUtf8.data() length:initialUtf8.size() encoding:NSUTF8StringEncoding];
   NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 560, 360)];
   scroll.hasVerticalScroller = YES;
   NSTextView *editor = PKCreatePlainTextEditor(scroll.bounds);
@@ -580,12 +574,11 @@ void PKEditSymbolKeyboard(void) {
   [alert addButtonWithTitle:StorageText("取消")];
   alert.window.initialFirstResponder = editor;
   while ([alert runModal] == NSAlertFirstButtonReturn) {
-    NSError *writeError = nil;
-    if ([NSFileManager.defaultManager createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:&writeError] &&
-        [editor.string writeToURL:url atomically:YES encoding:NSUTF8StringEncoding error:&writeError]) {
-      return;
-    }
-    alert.informativeText = StorageText("無法儲存");
+    NSData *data = [editor.string dataUsingEncoding:NSUTF8StringEncoding];
+    std::string body = data ? std::string(static_cast<const char *>(data.bytes), data.length) : std::string();
+    auto status = ProjectKey::SaveSymbolKeyboardFile(utf8Path, original, existed, body);
+    if (status == ProjectKey::SymbolFileStatus::kOk) return;
+    alert.informativeText = StorageText(ProjectKey::SymbolFileErrorMessage(status));
   }
 }
 

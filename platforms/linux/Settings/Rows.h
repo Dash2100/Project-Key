@@ -1339,7 +1339,7 @@ bool RowEnabled(const Row& row, Value value) {
   if (key == "BoBan") return hasZhuyin;
   if (key == "SpaceAction" || key == "ZhuyinReconversion") return zhuyinSentence;
   if (key == "OmitTones") return canOmitTones;
-  if (key == "FuzzySounds" || key == "HalfWidthPunctuation" || key == "HalfWidthMarks" || key == "BackslashKey" || key == "SymbolKeyboard" || key == "SymbolKeyboardFile" || key == "CjkSpacing") return chinese;
+  if (key == "FuzzySounds" || key == "HalfWidthPunctuation" || key == "HalfWidthMarks" || key == "BackslashKey" || key == "CjkSpacing") return chinese;
   if (key == "Abbreviated" || key == "MixedInput") return chineseSentence;
   if (key == "KeypadPicks") return canPickByKeypad;
   if (key == kCustomSelectionKeys) return value("SelectionKeys") == "自訂";

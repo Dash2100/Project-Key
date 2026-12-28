@@ -627,10 +627,14 @@ class Session : public fcitx::InputContextProperty, public Client {
   // its top line, then the selection's row as the candidate list, or the
   // expanded grid's rows as lines of text.
   void showPanel(const PanelContent& content) override {
-    if (panel_.keyboardShown() && !content.symbolKeyboard) {  // the candidates go in the keyboard, as on macOS
-      panel_.hide(ic_);
-      panel_.setKeyboardContent(content);
-      return;
+    if (panel_.keyboardShown()) {
+      if (content.symbolKeyboard) {
+        panel_.setKeyboardContent(std::nullopt);
+      } else {  // the candidates go in the keyboard, as on macOS
+        panel_.hide(ic_);
+        panel_.setKeyboardContent(content);
+        return;
+      }
     }
     if (ownPanel()) {
       panel_.show(ic_, content, panelAnchor(), /*preedit=*/true);
@@ -731,6 +735,8 @@ class Session : public fcitx::InputContextProperty, public Client {
         labels.push_back(std::string(SymbolSlots()[slot].legend) + " ");
         list->append<SymbolWord>(this, sk.symbols[slot], slot);
       }
+      labels.push_back("");
+      list->append<SymbolPinWord>(this, sk.pinned);
       list->setPageSize(std::max(1, static_cast<int>(labels.size())));
       list->setLabels(labels);
       if (cursor >= 0) list->setGlobalCursorIndex(cursor);
@@ -956,6 +962,18 @@ class Session : public fcitx::InputContextProperty, public Client {
    private:
     Session* session_;
     int slot_;
+  };
+  class SymbolPinWord : public fcitx::CandidateWord {
+   public:
+    SymbolPinWord(Session* session, bool pinned)
+        : fcitx::CandidateWord(fcitx::Text(pinned ? "取消釘選" : "釘選")), session_(session) {}
+    void select(fcitx::InputContext*) const override {
+      Active active(session_);
+      session_->controller.toggleSymbolPin();
+    }
+
+   private:
+    Session* session_;
   };
 
   fcitx::Instance* instance_;
@@ -1419,7 +1437,8 @@ class Engine : public fcitx::InputMethodEngineV2 {
 
     KeyEvent k;
     fcitx::KeyStates states = key.states();
-    if (!states.test(fcitx::KeyState::Repeat) && key.code() >= 9 && key.code() < 136) k.physicalKey = key.code() - 8;
+    k.repeat = states.test(fcitx::KeyState::Repeat);
+    if (key.code() >= 9 && key.code() < 136) k.physicalKey = key.code() - 8;
     k.shift = states.test(fcitx::KeyState::Shift);
     k.control = states.test(fcitx::KeyState::Ctrl);
     k.alt = states.test(fcitx::KeyState::Alt);

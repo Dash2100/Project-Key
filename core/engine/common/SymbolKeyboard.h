@@ -22,7 +22,17 @@ constexpr int kSymbolSlotCount = 47;
 constexpr size_t kMaxSymbolPages = 16;
 constexpr size_t kMaxSymbolPageNameBytes = 32;
 constexpr size_t kMaxSymbolValueBytes = 32;
+constexpr size_t kMaxSymbolFileBytes = 256 * 1024;
 constexpr char kSymbolKeyboardFile[] = "symbol-keyboard.txt";
+
+enum class SymbolFileStatus : int {
+  kOk = 0,
+  kReadError = 1,
+  kInvalidUtf8 = 2,
+  kTooLarge = 3,
+  kConflict = 4,
+  kWriteError = 5,
+};
 
 struct SymbolPage {
   std::string name;
@@ -79,6 +89,23 @@ std::string DefaultSymbolTableTemplate();
 // Parses a user symbol-keyboard.txt file. Never throws; records the first bad line in `problem`
 // and falls back to DefaultSymbolTable() pages if the file yields no valid pages.
 SymbolTable ParseSymbolTable(std::string_view text);
+
+// Strict UTF-8 validation (RFC 3629, rejecting embedded NUL bytes).
+bool IsValidUtf8(std::string_view text);
+
+// Reads symbol-keyboard.txt safely (regular file, <= kMaxSymbolFileBytes, valid UTF-8).
+// Missing file returns kOk with existed=false and empty content.
+SymbolFileStatus ReadSymbolKeyboardFile(const std::string& utf8Path, std::string& content, bool& existed);
+
+// Saves symbol-keyboard.txt atomically under a cross-process lock, verifying size, UTF-8 validity,
+// and that the file has not changed or been created/deleted since it was read.
+SymbolFileStatus SaveSymbolKeyboardFile(const std::string& utf8Path,
+                                        std::string_view expectedOriginal,
+                                        bool expectedExisted,
+                                        std::string_view content);
+
+// Translation key for a SymbolFileStatus error (empty string for kOk).
+const char* SymbolFileErrorMessage(SymbolFileStatus status);
 
 // Shared layout metrics and hit-testing (logical pixels), identical across Windows, macOS and Linux.
 namespace SymbolMetrics {

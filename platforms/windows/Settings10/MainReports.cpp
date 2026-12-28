@@ -358,22 +358,15 @@ fire_and_forget SettingsWindow::OpenUserFile(Button button, const wchar_t* name,
 }
 
 fire_and_forget SettingsWindow::OpenSymbolKeyboardFile(Button button) {
-  fs::path file = UserData() / L"symbol-keyboard.txt";
+  std::string path = Utf8(UserData() / L"symbol-keyboard.txt");
   std::string original;
+  bool existed = false;
   while (true) {
-    std::error_code error;
-    if (!fs::exists(file, error) && !error) {
-      original.clear();
-      break;
-    }
-    std::ifstream in(file, std::ios::binary);
-    if (in) {
-      original.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-      if (!in.bad()) break;
-    }
+    auto status = ProjectKey::ReadSymbolKeyboardFile(path, original, existed);
+    if (status == ProjectKey::SymbolFileStatus::kOk) break;
     ContentDialog err;
     err.Title(box_value(Tr("自訂鍵盤符號表")));
-    err.Content(box_value(Tr("無法讀取檔案，已保留原始檔案以避免資料遺失。")));
+    err.Content(box_value(Tr(ProjectKey::SymbolFileErrorMessage(status))));
     err.PrimaryButtonText(Tr("重試"));
     err.CloseButtonText(Tr("取消"));
     if (co_await ShowDialog(err, root) != ContentDialogResult::Primary) co_return;
@@ -398,20 +391,17 @@ fire_and_forget SettingsWindow::OpenSymbolKeyboardFile(Button button) {
   dialog.Content(content);
   dialog.PrimaryButtonText(Tr("儲存"));
   dialog.CloseButtonText(Tr("取消"));
-  dialog.PrimaryButtonClick([file, editor, warning](ContentDialog const& sender, ContentDialogButtonClickEventArgs args) {
+  dialog.PrimaryButtonClick([path, original, existed, editor, warning](ContentDialog const& sender, ContentDialogButtonClickEventArgs args) {
     std::string text = to_string(editor.Text());
     std::string normalized;
     for (size_t i = 0; i < text.size(); ++i) {
       if (text[i] == '\r' && i + 1 < text.size() && text[i + 1] == '\n') continue;
       normalized += text[i] == '\r' ? '\n' : text[i];
     }
-    if (ProjectKey::SavePrivateFile(Utf8(file), [&](std::ostream& out) {
-          out.write(normalized.data(), static_cast<std::streamsize>(normalized.size()));
-        })) {
-      return;
-    }
+    auto status = ProjectKey::SaveSymbolKeyboardFile(path, original, existed, normalized);
+    if (status == ProjectKey::SymbolFileStatus::kOk) return;
     args.Cancel(true);
-    warning.Text(Tr("無法儲存"));
+    warning.Text(Tr(ProjectKey::SymbolFileErrorMessage(status)));
     warning.Visibility(Visibility::Visible);
     sender.PrimaryButtonText(Tr("重試"));
   });
