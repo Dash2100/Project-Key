@@ -612,7 +612,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 可自由替換或刪除；未提供時改用基礎排序。
 
-僅包含詞雙連／三連統計（`bigram.bin`，約 2.67 億字多領域語料 `min_count=4`）、字元三元組統計（`chars.bin`）、約 4,230 萬參數之字元級 GPT-2 權重（`sentence.bin`；12 層、8 頭、寬度 512、Group-32 對稱 4 位元整數量化 `PKSM0003` 搭配逐列 INT8 詞嵌入，自 120M 教師蒸餾並結合 Gemma 4 E4B 與 Breeze-7B-Instruct-v1_0 之候選評分、量化感知訓練及跨領域正交微調與 WiSE-FT 加權平均）以及字元級雙向遮罩語言模型權重（`bidir.bin`；12 層、12 頭、寬度 768、Group-32 對稱 4 位元整數量化感知訓練 `PKBM0002`，由 `google-bert/bert-base-chinese` 裁切至 8,726 字詞表並以同批可公開臺灣繁體中文語料與 Breeze-7B-Instruct-v1_0 評分微調），**不含任何原始訓練文本**。
+僅包含詞雙連／三連統計（`bigram.bin`，約 2.67 億字多領域語料 `min_count=4`）、字元三元組統計（`chars.bin`）、約 4,230 萬參數之字元級 GPT-2 權重（`sentence.bin`；12 層、8 頭、寬度 512、Group-32 對稱 4 位元整數量化 `PKSM0003` 搭配逐列 INT8 詞嵌入，自 120M 教師蒸餾並結合 Gemma 4 E4B 與 Breeze-7B-Instruct-v1_0 之候選評分、量化感知訓練及跨領域正交微調與 WiSE-FT 加權平均）以及約 1.02 億參數之字元級雙向遮罩語言模型權重（`bidir.bin`；16 層、12 頭、寬度 768、Group-32 對稱 4 位元整數量化感知訓練 `PKBM0002`，由 `google-bert/bert-base-chinese` 裁切至 8,726 字詞表後經凍結基底 Llama-Pro 深度擴展至 16 層，並以同批可公開臺灣繁體中文語料結合 `Breeze-7B-Base-v1_0`、`Taiwan-LLM-7B-v2.1-base` 與 `Gemma 4 E4B` 三教師評分及 WiSE-FT 微調），**不含任何原始訓練文本**。
 
 訓練語料來自臺灣繁體中文多源混合語料：`chars.bin` 使用下表無額外標註之基礎語料（約 **1.64 億字**）；`bigram.bin`（約 **2.67 億字**）與神經整句模型（`sentence.bin`、`bidir.bin`）另納入標示「`bigram.bin`、`sentence.bin`、`bidir.bin`」之擴充多領域語料；標示「僅 `sentence.bin`、`bidir.bin`」者只用於神經整句模型，其起始與微調訓練語料連同其餘來源約 **7.8 億字**（含重複採樣）：
 
@@ -636,8 +636,10 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 | **聊天訊息**（`bigram.bin`、`sentence.bin`、`bidir.bin`） | g0v Slack `#rand0m` 頻道 | <https://g0v-slack-archive.g0v.ronny.tw/index/channel/CGU1SLHNH> | `CC0-1.0`（頻道說明） | 標註不釋出的訊息不採用 |
 | **例句語料**（僅 `sentence.bin`、`bidir.bin`） | Tatoeba 繁體中文華語例句（`cmn_sentences` 匯出檔） | <https://tatoeba.org> | `CC-BY-2.0-FR` | Tatoeba 貢獻者；日常例句 |
 | **程式產生**（僅 `sentence.bin`、`bidir.bin`） | [`tools/lm-trainer/colloquial.py`](tools/lm-trainer/colloquial.py) 寫出的句子 | 本專案 | `LicenseRef-MITNC-1.0` | 的／得／地、在／再等功能詞的口語句型 |
-| **Hugging Face 模型（評分）**（僅 `sentence.bin`） | `google/gemma-4-E4B`（Gemma 4 E4B，Google DeepMind） | <https://huggingface.co/google/gemma-4-E4B> | `Apache-2.0`（依模型說明，<https://ai.google.dev/gemma/docs/gemma_4_license>） | 只為候選句評分，作為最後微調目標的一部分；未使用其寫出的文字訓練，模型本身不隨附 |
-| **Hugging Face 模型（起始權重）**（僅 `bidir.bin`） | `google-bert/bert-base-chinese` | <https://huggingface.co/google-bert/bert-base-chinese> | `Apache-2.0` | 作為 `bidir.bin` 起始權重，裁切至 Project Key 8,726 字詞表後以臺灣繁體中文語料微調與 INT4 量化感知訓練 |
+| **Hugging Face 模型（評分）**（僅 `sentence.bin`、`bidir.bin`） | `google/gemma-4-E4B`（Gemma 4 E4B，Google DeepMind） | <https://huggingface.co/google/gemma-4-E4B> | `Apache-2.0`（依模型說明，<https://ai.google.dev/gemma/docs/gemma_4_license>） | 只為候選句評分，作為最後微調目標的一部分；未使用其寫出的文字訓練，模型本身不隨附 |
+| **Hugging Face 模型（評分）**（僅 `bidir.bin`） | `MediaTek-Research/Breeze-7B-Base-v1_0`（聯發創新基地） | <https://huggingface.co/MediaTek-Research/Breeze-7B-Base-v1_0> | `Apache-2.0` | 只為 `bidir.bin` 16 層清單蒸餾之候選句評分；未使用其寫出的文字訓練，模型本身不隨附 |
+| **Hugging Face 模型（評分）**（僅 `bidir.bin`） | `yentinglin/Taiwan-LLM-7B-v2.1-base` | <https://huggingface.co/yentinglin/Taiwan-LLM-7B-v2.1-base> | `Apache-2.0` | 只為 `bidir.bin` 16 層清單蒸餾之候選句評分；未使用其寫出的文字訓練，模型本身不隨附 |
+| **Hugging Face 模型（起始權重）**（僅 `bidir.bin`） | `google-bert/bert-base-chinese` | <https://huggingface.co/google-bert/bert-base-chinese> | `Apache-2.0` | 作為 `bidir.bin` 起始權重，裁切至 Project Key 8,726 字詞表後經 Llama-Pro 12→16 層擴展，以臺灣繁體中文語料微調與 INT4 量化感知訓練 |
 
 ### 日文語言模型
 

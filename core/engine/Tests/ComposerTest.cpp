@@ -871,17 +871,17 @@ int main(int argc, char** argv) {
   sure.setSentenceModel(nullptr);
   particleModel.reset();
   std::remove(particlePath.c_str());
-  // ㄈㄨˋ ㄉㄜ˙: the word 附得 is a walk path cut before the model reads, and 負得 (得 for the walk's 的) is
-  // adopted after the paths. That takes the one round of proposals (kSentenceProposalRounds): 附得, proposed
-  // only from 負得, is not read.
+  // ㄇㄛˋ ㄒㄧㄚˊ ㄇㄛˋ ㄈㄨˋ ㄉㄜ˙: 附得 inside 末峽末附得 is a walk path cut past kSentencePaths before the model
+  // reads, and 末峽末負得 (得 for the walk's 的) is adopted after the paths. That takes the one round of
+  // proposals (kSentenceProposalRounds): 末峽末附得, proposed only from 末峽末負得, is not read.
   std::string cutPath = tempPath("ComposerTest-sentence-cut.bin");
-  WriteSentenceModel(cutPath, {"負", "父", "復", "富", "副", "付", "附", "婦", "複", "覆", "赴", "的", "得", "地"}, "得");
+  WriteSentenceModel(cutPath, {"末", "峽", "負", "父", "復", "富", "副", "付", "附", "婦", "複", "覆", "赴", "的", "得", "地"}, "得");
   auto cutModel = std::make_shared<ProjectKey::SentenceModel>();
   assert(cutModel->load(cutPath));
   Composer cut(lm, contextModel);
   cut.setSentenceModel(cutModel);
-  type(cut, "zj42k7");
-  assert(cut.text() == "負得");
+  type(cut, "ai4vu86ai4zj42k7");
+  assert(cut.text() == "末峽末負得");
   cut.setSentenceModel(nullptr);
   cutModel.reset();
   std::remove(cutPath.c_str());
