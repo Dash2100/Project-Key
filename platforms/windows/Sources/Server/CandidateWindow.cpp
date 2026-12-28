@@ -343,6 +343,7 @@ LRESULT CALLBACK CandidateWindow::WindowProc(HWND hwnd, UINT message, WPARAM wPa
             self->placed_ = {x, y, x + w, y + h};
             self->badge_.avoid(self->placed_);
             SetWindowPos(hwnd, HWND_TOPMOST, x, y, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE);
+            if (self->dragged) self->dragged();
           }
           return 0;
         }
@@ -361,9 +362,20 @@ LRESULT CALLBACK CandidateWindow::WindowProc(HWND hwnd, UINT message, WPARAM wPa
       if (self) {
         POINT pt{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
         if (self->isDragHandleAt(pt)) {
+          RECT r = self->frame();
+          if (self->resizing_) {
+            self->resizing_ = false;
+            self->oldContent_.reset();
+            self->progress_ = 1;
+            if (!self->sliding_ && !self->fading_) KillTimer(hwnd, kAnimationTimer);
+            const int tw = self->resize_.target.width;
+            const int th = self->resize_.target.height;
+            r = {r.left, r.top, r.left + tw, r.top + th};
+            self->placed_ = r;
+            SetWindowPos(hwnd, HWND_TOPMOST, r.left, r.top, tw, th, SWP_NOACTIVATE);
+          }
           POINT screen{};
           GetCursorPos(&screen);
-          RECT r = self->frame();
           self->draggingSymbol_ = true;
           self->hoverDrag_ = true;
           self->pressed_ = {};
@@ -914,7 +926,9 @@ void CandidateWindow::showProof(const PanelContent& proof, CandidateWindow& colu
     column.show(rows, anchor, owner, appearance, height + gap, 1.f, proofScale);
     RECT work = WorkArea(anchor);
     RECT frame;
-    frame.left = std::max(work.left, std::min(anchor.left - static_cast<int>(std::lround(kAnchorInset * dpiScale)), work.right - width));
+    frame.left = (column.content_ && column.content_->symbolKeyboard && column.symbolDraggedPos_)
+                     ? column.placed_.left
+                     : std::max(work.left, std::min(anchor.left - static_cast<int>(std::lround(kAnchorInset * dpiScale)), work.right - width));
     frame.top = PanelY(column.proofBelow_, column.placed_.top, column.placed_.bottom, gap, height);
     frame.right = frame.left + width;
     frame.bottom = frame.top + height;
@@ -941,7 +955,9 @@ void CandidateWindow::showProof(const PanelContent& proof, CandidateWindow& colu
   column.show(rows, anchor, owner, appearance, height + gap, 1.f, proofScale);
   proofBelow_ = column.proofBelow_;  // on the column's side of the text
   RECT work = WorkArea(anchor);
-  placed_.left = std::max(work.left, std::min(anchor.left - static_cast<int>(std::lround(kAnchorInset * dpiScale)), work.right - width));
+  placed_.left = (column.content_ && column.content_->symbolKeyboard && column.symbolDraggedPos_)
+                     ? column.placed_.left
+                     : std::max(work.left, std::min(anchor.left - static_cast<int>(std::lround(kAnchorInset * dpiScale)), work.right - width));
   placed_.top = PanelY(proofBelow_, column.placed_.top, column.placed_.bottom, gap, height);
   placed_.right = placed_.left + width;
   placed_.bottom = placed_.top + height;
@@ -953,6 +969,21 @@ void CandidateWindow::showProof(const PanelContent& proof, CandidateWindow& colu
   if (!wasVisible) appear();
   if (fading_) SetTimer(hwnd_, kAnimationTimer, kFrameMs, nullptr);
   else KillTimer(hwnd_, kAnimationTimer);
+}
+
+void CandidateWindow::followPanel(const CandidateWindow& column) {
+  if (!visible() || !content_) return;
+  const int width = placed_.right - placed_.left;
+  const int height = placed_.bottom - placed_.top;
+  const int gap = static_cast<int>(std::lround(kProofWindowGap * dpiScale_));
+  proofBelow_ = column.proofBelow_;
+  RECT next{column.placed_.left, PanelY(proofBelow_, column.placed_.top, column.placed_.bottom, gap, height),
+            column.placed_.left + width, 0};
+  next.bottom = next.top + height;
+  if (SameRect(next, placed_)) return;
+  placed_ = next;
+  badge_.avoid(placed_);
+  SetWindowPos(hwnd_, HWND_TOPMOST, placed_.left, placed_.top, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE);
 }
 
 // A window that just appeared shows no material for its first frames, so it comes up cloaked and

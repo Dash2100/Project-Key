@@ -545,7 +545,8 @@ void Panel::createPanelWindow() {
                                  [this] {
                                    if (owner_ && content_ && panel_->mapped) show(*owner_, givenContent(), anchor_);
                                  });
-  panel_->pressed = [this](int x, int y) { pressPanel(x, y); };
+  panel_->pressed = [this](int x, int y, int rootX, int rootY) { pressPanel(x, y, rootX, rootY); };
+  panel_->dragged = [this](int rootX, int rootY) { dragPanel(rootX, rootY); };
   panel_->clicked = [this](int x, int y) { clickPanel(x, y); };
   panel_->moved = [this](int x, int y) { hoverPanel(x, y); };
   panel_->scrolled = [this](int notches) {
@@ -697,7 +698,7 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
   auto span = AlignedPopups(left, screen_->width(), width, proofWindowWidth, hintWidth);
   left = span.left;
   panel_->minimumSurfaceWidth = split || shownHint ? span.right() : 0;
-  if (content.symbolKeyboard && symbolDraggedPos_ && !screen_->compositorPlaces()) {
+  if (content.symbolKeyboard && symbolDraggedPos_ && screen_->canDrag()) {
     left = symbolDraggedPos_->first;
     top = symbolDraggedPos_->second;
   }
@@ -766,20 +767,50 @@ PanelHit Panel::hitPanel(int x, int y) const {
 }
 
 bool Panel::isDragHandleAt(int x, int y) const {
-  if (!screen_ || screen_->compositorPlaces() || !owner_ || !content_ || !content_->symbolKeyboard || !symbolLayout_ ||
+  if (!screen_ || !screen_->canDrag() || !owner_ || !content_ || !content_->symbolKeyboard || !symbolLayout_ ||
       panelFade_.hiding() || x < 0) {
     return false;
   }
   return IsSymbolDragArea(*symbolLayout_, x / panelScale_, y / panelScale_ - shownRowTop());
 }
 
-void Panel::pressPanel(int x, int y) {
-  if (!isDragHandleAt(x, y)) return;
+void Panel::pressPanel(int x, int y, int rootX, int rootY) {
+  if (!isDragHandleAt(x, y) || !panel_) return;
+  if (resizing_) {
+    resizing_ = false;
+    oldContent_.reset();
+    progress_ = 1;
+    Frame settled{panel_->frame.x, panel_->frame.y, resize_.target.width, resize_.target.height};
+    resize_.target = {settled.x, settled.y, settled.width, settled.height};
+    panel_->place(settled);
+    placeRows();
+  }
   draggingSymbol_ = true;
   hoverDrag_ = true;
-  dragStartX_ = x;
-  dragStartY_ = y;
+  dragOffsetX_ = rootX - panel_->frame.x;
+  dragOffsetY_ = rootY - panel_->frame.y;
   paintPanel();
+  screen_->flush();
+}
+
+void Panel::dragPanel(int rootX, int rootY) {
+  if (!draggingSymbol_ || !panel_ || !screen_ || !screen_->canDrag()) return;
+  Frame f = panel_->frame;
+  const int nextX = std::clamp(rootX - dragOffsetX_, -f.width + 48, screen_->width() - 48);
+  const int nextY = std::clamp(rootY - dragOffsetY_, 0, screen_->height() - 36);
+  if (nextX == f.x && nextY == f.y) return;
+  f.x = nextX;
+  f.y = nextY;
+  symbolDraggedPos_ = {f.x, f.y};
+  resize_.target.x = f.x;
+  resize_.target.y = f.y;
+  panel_->place(f);
+  placeRows();
+  if (badge_ && badge_->mapped) {
+    avoidPanel();
+    paintBadge();
+  }
+  screen_->flush();
 }
 
 void Panel::clickPanel(int x, int y) {
@@ -794,24 +825,7 @@ void Panel::clickPanel(int x, int y) {
 }
 
 void Panel::hoverPanel(int x, int y) {
-  if (draggingSymbol_ && panel_ && screen_ && !screen_->compositorPlaces()) {
-    if (x < 0) return;
-    const int dx = x - dragStartX_;
-    const int dy = y - dragStartY_;
-    if (dx == 0 && dy == 0) return;
-    Frame f = panel_->frame;
-    f.x = std::clamp(f.x + dx, -f.width + 48, screen_->width() - 48);
-    f.y = std::clamp(f.y + dy, 0, screen_->height() - 36);
-    symbolDraggedPos_ = {f.x, f.y};
-    panel_->place(f);
-    placeRows();
-    if (badge_ && badge_->mapped) {
-      avoidPanel();
-      paintBadge();
-    }
-    screen_->sync();
-    return;
-  }
+  if (draggingSymbol_) return;
   const bool nextHoverDrag = isDragHandleAt(x, y);
   PanelHit hit = nextHoverDrag ? PanelHit{} : hitPanel(x, y);
   bool hoverable = hit.kind == PanelHit::kCandidate ||
@@ -1327,8 +1341,8 @@ void Panel::drawSymbolKeyboard(cairo_t* cr, float top, float /*windowWidth*/) {
   const float tabRadius = rounded_ ? SymbolMetrics::kTabRadius : 0;
   const float keyRadius = rounded_ ? SymbolMetrics::kKeyRadius : 0;
 
-  // 0. Top centered drag handle pill (when window can be freely positioned)
-  if (screen_ && !screen_->compositorPlaces()) {
+  // 0. Top centered drag handle pill (when backend supports window dragging)
+  if (screen_ && screen_->canDrag()) {
     const bool active = draggingSymbol_ || hoverDrag_;
     const float cx = layout.dragRect.x + layout.dragRect.w / 2.f;
     const float cy = top + layout.dragRect.y + SymbolMetrics::kDragBarHeight / 2.f + 1.f;

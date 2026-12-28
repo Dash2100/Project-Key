@@ -2026,7 +2026,7 @@ static int InterfaceLanguage() {
   [osk syncLayoutForRomanization:(layout >= 5)];
   [osk toggle];
   if (osk.visible) {
-    if (_controller->panel()) {
+    if (_controller->panel() && !_controller->panel()->symbolKeyboard) {
       [osk updatePanel:Content(*_controller->panel())];
       [PKCandidatePanel.shared hide];
       [PKCandidatePanel.proof hide];

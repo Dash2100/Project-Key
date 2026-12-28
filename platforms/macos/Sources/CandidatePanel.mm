@@ -989,6 +989,15 @@ NSColor *PKThemePresetColor(NSInteger choice) {
 - (void)pressedEvent:(NSEvent *)event {
   if (_hiding) return;
   if ([_view isDragHandleAt:event.locationInWindow]) {
+    if (_morphTimer) {
+      [_morphTimer invalidate];
+      _morphTimer = nil;
+      _view.progress = 1;
+      NSRect settled = NSMakeRect(_panel.frame.origin.x, _panel.frame.origin.y, _target.size.width, _target.size.height);
+      [_panel setFrame:settled display:YES];
+      [_panel invalidateShadow];
+      _target = settled;
+    }
     NSPoint screenPoint = NSEvent.mouseLocation;
     _draggingSymbol = YES;
     _view.draggingSymbol = YES;
@@ -1008,6 +1017,14 @@ NSColor *PKThemePresetColor(NSInteger choice) {
   [_panel setFrameOrigin:origin];
   _target.origin = origin;
   [PKModeIndicator.shared avoid:_panel.frame];
+  if (self == PKCandidatePanel.shared && PKCandidatePanel.proof.isVisible) {
+    PKCandidatePanel *proof = PKCandidatePanel.proof;
+    NSSize pSize = proof->_panel.frame.size;
+    CGFloat py = _aboveText ? NSMaxY(_target) + kProofWindowGap : NSMinY(_target) - kProofWindowGap - pSize.height;
+    proof->_target = NSMakeRect(NSMinX(_target), py, pSize.width, pSize.height);
+    [proof->_panel setFrameOrigin:proof->_target.origin];
+    [PKModeIndicator.shared avoid:proof->_target];
+  }
 }
 
 - (void)releasedAt:(NSPoint)location {

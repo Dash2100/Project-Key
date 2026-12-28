@@ -120,7 +120,8 @@ class Panel {
   void layOutRows(const std::optional<PanelContent>& old);
   void mapWindows(fcitx::InputContext& ic, bool split, bool hint, bool preedit);
   bool tickPanel();
-  void pressPanel(int x, int y);
+  void pressPanel(int x, int y, int rootX, int rootY);
+  void dragPanel(int rootX, int rootY);
   void clickPanel(int x, int y);
   void hoverPanel(int x, int y);
   bool isDragHandleAt(int x, int y) const;
@@ -221,7 +222,7 @@ class Panel {
   Metrics::PanelHit hover_;  // the candidate under the pointer
   bool hoverDrag_ = false;
   bool draggingSymbol_ = false;
-  int dragStartX_ = 0, dragStartY_ = 0;
+  int dragOffsetX_ = 0, dragOffsetY_ = 0;
   std::optional<std::pair<int, int>> symbolDraggedPos_;
   std::vector<std::vector<Metrics::CellBox>> cells_;  // where content_'s candidates sit, for drawing and hitPanel
   std::optional<SymbolKeyboardLayout> symbolLayout_;

@@ -1389,6 +1389,17 @@ void TextService::candidateClicked(const Metrics::PanelHit& hit) {
     ITfContext* target = compositionContext_;
     if (!target) target = owned = focusedContext();
     if (!target) target = layoutContext_;
+    if (target) {
+      syncFieldKind(target);
+      if (fieldKind_ == FieldKind::kPassword) {
+        Protocol::Message close{Protocol::Request::kClickSymbol};
+        close.row = static_cast<int>(Metrics::PanelHit::kSymbolClose);
+        if (std::optional<Protocol::Reply> reply = engine_.send(close)) placeReply(*reply, nullptr, nullptr, nullptr);
+        symbolKeyboardShown_ = false;
+        SafeRelease(owned);
+        return;
+      }
+    }
     Protocol::Message message{Protocol::Request::kClickSymbol};
     message.row = static_cast<int>(hit.kind);
     message.index = hit.index;

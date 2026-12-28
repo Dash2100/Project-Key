@@ -153,6 +153,9 @@ void Show(Windows& w, uint64_t connection, const std::vector<Protocol::Operation
   w.candidates.scrolled = [clicks, scrolls](int rows) {
     if (clicks && scrolls) PostMessageW(clicks, clickMessage, Protocol::kScrolled, rows);
   };
+  w.candidates.dragged = [&w] {
+    if (w.proof.visible()) w.proof.followPanel(w.candidates);
+  };
   if (operations.empty()) {  // the document laid out again
     if (!anchor) return;
     if (w.candidates.visible() && w.candidates.content()) {

@@ -104,6 +104,8 @@ class X11Screen final : public Screen {
   std::unique_ptr<Window> createWindow(std::function<void()> exposed, std::function<void()> moved) override;
   fcitx::Rect caret(const fcitx::InputContext&, const fcitx::Rect& anchor) const override { return anchor; }
   bool repeatsOldCaret() const override { return true; }
+  bool canDrag() const override { return true; }
+  void flush() override { xcb_flush(connection_); }
   // shortcut: the whole X screen is the work area, so a panel can overlap a dock or straddle monitors; use RandR and _NET_WORKAREA if that shows.
   int width() const override { return screen_->width_in_pixels; }
   int height() const override { return screen_->height_in_pixels; }
@@ -222,7 +224,9 @@ void X11Screen::sync() {
       auto* button = reinterpret_cast<xcb_button_press_event_t*>(event);
       for (X11Window* window : windows) {
         if (window->id_ != button->event) continue;
-        if (button->detail == XCB_BUTTON_INDEX_1 && window->pressed) window->pressed(button->event_x, button->event_y);
+        if (button->detail == XCB_BUTTON_INDEX_1 && window->pressed) {
+          window->pressed(button->event_x, button->event_y, button->root_x, button->root_y);
+        }
         break;
       }
     } else if (type == XCB_BUTTON_RELEASE) {
@@ -239,10 +243,10 @@ void X11Screen::sync() {
     } else if (type == XCB_MOTION_NOTIFY) {
       auto* motion = reinterpret_cast<xcb_motion_notify_event_t*>(event);
       for (X11Window* window : windows) {
-        if (window->id_ == motion->event && window->moved) {
-          window->moved(motion->event_x, motion->event_y);
-          break;
-        }
+        if (window->id_ != motion->event) continue;
+        if (window->dragged) window->dragged(motion->root_x, motion->root_y);
+        if (window->moved) window->moved(motion->event_x, motion->event_y);
+        break;
       }
     } else if (type == XCB_LEAVE_NOTIFY) {
       auto* leave = reinterpret_cast<xcb_leave_notify_event_t*>(event);
