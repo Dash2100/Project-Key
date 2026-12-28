@@ -436,6 +436,8 @@ GtkWidget* WidthMarksRow(GtkWidget* row, const std::string& saved) {
     gtk_box_append(GTK_BOX(column), line);
     GtkWidget* flow = gtk_flow_box_new();
     gtk_flow_box_set_selection_mode(GTK_FLOW_BOX(flow), GTK_SELECTION_NONE);
+    // Non-homogeneous flow boxes measure natural width as one child before GTK 4.18, collapsing to one column under GTK_ALIGN_START.
+    gtk_flow_box_set_homogeneous(GTK_FLOW_BOX(flow), true);
     gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(flow), group == 0 ? 8 : 6);  // 符號 on two lines
     gtk_flow_box_set_column_spacing(GTK_FLOW_BOX(flow), 2);
     gtk_flow_box_set_row_spacing(GTK_FLOW_BOX(flow), 2);
