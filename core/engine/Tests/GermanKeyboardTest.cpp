@@ -661,10 +661,28 @@ int main(int argc, char** argv) {
       assert(client.marked.empty());
       settings.set(Setting::kControlPunctuation, 1);
     }
-    // Plain <>"?:! pass through in Zhuyin Ctrl mode; plain ' still types 、 in Standard; AltGr/dead symbols still work:
+    // With ControlPunctuation=1 (#259), Shift's <>"?:! follow 標點寬度 (full-width in 全形, pass-through in 半形,
+    // and split in 自訂 where ？：！ are full-width and <>" are half-width). Plain ' still types 、 in Standard.
+    settings.set(Setting::kHalfWidthPunctuation, 0);
+    for (const auto& [ch, expected] : std::vector<std::pair<std::string, std::string>>{
+             {"<", "＜"}, {">", "＞"}, {"\"", "＂"}, {"?", "？"}, {":", "："}, {"!", "！"}}) {
+      assert(TypeSingleMarkGerman(ctrl, client, GermanKey(ch)) == expected);
+    }
+    settings.set(Setting::kHalfWidthPunctuation, 1);
     for (const char* pass : {"<", ">", "\"", "?", ":", "!"}) {
       assert(TypeSingleMarkGerman(ctrl, client, GermanKey(pass), /*expectHandled=*/false).empty());
     }
+    settings.set(Setting::kHalfWidthPunctuation, 2);
+    settings.set(Setting::kHalfWidthMarks, kDefaultHalfWidthMarks);
+    for (const auto& [ch, expected] : std::vector<std::pair<std::string, std::string>>{
+             {"?", "？"}, {":", "："}, {"!", "！"}}) {
+      assert(TypeSingleMarkGerman(ctrl, client, GermanKey(ch)) == expected);
+    }
+    for (const char* pass : {"<", ">", "\""}) {
+      assert(TypeSingleMarkGerman(ctrl, client, GermanKey(pass), /*expectHandled=*/false).empty());
+    }
+    settings.remove(Setting::kHalfWidthPunctuation);
+    settings.remove(Setting::kHalfWidthMarks);
     assert(TypeSingleMarkGerman(ctrl, client, GermanKey("'")) == "、");
     for (const auto& [ch, expected] : std::vector<std::pair<std::string, std::string>>{
              {"[", "「"}, {"]", "」"}, {"{", "『"}, {"}", "』"}, {"\\", "、"},
@@ -834,12 +852,21 @@ int main(int argc, char** argv) {
         {"Y", "Ｙ"}, {"Z", "Ｚ"},
     };
     assert(subListChecks.size() == 54);
+    // Verify ALL 54 _punctuation_list_<key> entries (28 symbols/digits + 26 A..Z) via German Shift+´ + key:
+    // Single-mark keys (, . ; : ? / ' = \) commit directly without a 1-item popup (#249);
+    // multi-mark sub-lists open their distinct candidate list and commit their specific member.
+    const std::string_view singleMarkSubKeys = ",.;:?/'=\\";
     for (const auto& [subKey, expectedMember] : subListChecks) {
       EscapeAll(ctrl, client);
       client.committed.clear();
       assert(ctrl.handleKey(GermanKey("`")));
       const auto mainList = ctrl.candidates();
       assert(ctrl.handleKey(GermanKey(subKey)));
+      if (subKey.size() == 1 && singleMarkSubKeys.find(subKey[0]) != std::string_view::npos) {
+        if (!client.marked.empty()) assert(ctrl.handleKey(Special(Key::kReturn)));
+        assert(!client.panelVisible && client.committed == expectedMember && client.marked.empty());
+        continue;
+      }
       assert(client.panelVisible && !ctrl.candidates().empty() && ctrl.candidates() != mainList);
       const auto& subCands = ctrl.candidates();
       if (std::find(subCands.begin(), subCands.end(), expectedMember) == subCands.end()) {

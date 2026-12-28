@@ -3109,8 +3109,9 @@ private func isAcceptableHotkey(keyCode: Int, modifiers: NSEvent.ModifierFlags, 
   if !relevant.intersection([.control, .option, .command]).isEmpty { return true }
   if nonTypingFunctionKeyCodes.contains(keyCode) { return true }
   if !allowLoneModifier && relevant == .shift && shiftSymbolKeyCodes.contains(keyCode) {
-    // Reject Shift+letter on non-US layouts (e.g. German Ü Ö Ä ß) so typing uppercase letters stays safe.
-    if let label = layoutKeyLabel(keyCode), label.unicodeScalars.allSatisfy({ CharacterSet.letters.contains($0) }) {
+    // Classify the shifted character so German Shift+ß (?) is allowed while Shift+ü/ö/ä (Ü/Ö/Ä) stay rejected.
+    if let label = layoutKeyLabel(keyCode, shiftHeld: true),
+       label.unicodeScalars.allSatisfy({ CharacterSet.letters.contains($0) }) {
       return false
     }
     return true
