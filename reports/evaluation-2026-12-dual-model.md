@@ -79,7 +79,7 @@
 
 ## 三、跨平台引擎效能與記憶體實測
 
-完整細節（含最佳化前後完整對照與 Part 4B 混打明細）同步收錄於 [docs/engine-performance.md](../docs/engine-performance.md#桌面前綴快取擴容與雙向-mlm-head-並行化100-位元一致延遲優化)。
+完整細節（含最佳化前後完整對照；Part 4B 混打基線見同文上一節）同步收錄於 [docs/engine-performance.md](../docs/engine-performance.md#桌面前綴快取擴容與雙向-mlm-head-並行化100-位元一致延遲優化)。
 
 ### 3.1 Windows x64（Ryzen 9 9900X，預設雙常駐，快取擴容與 MLM Head 並行化後）
 
@@ -97,7 +97,7 @@
 | 300 句 `--candidates`（`refine`） | **7.72 ms** | **39.98 ms**（`-19.6%`） | max `179.15 ms`（`-16.3%`） | **`36.33 MiB`** / `351.84 MiB` |
 | 100 句 `--context`（`refine`） | **9.46 ms** | **46.98 ms**（`-28.2%`） | max `204.83 ms`（`-16.8%`） | **`35.39 MiB`** / `346.36 MiB` |
 | `RefineReplay pause`（聲調 / Enter） | **0.15** / **0.21 ms** | **0.40** / **0.53 ms** | Enter max `3.85 ms`（≥30ms：**0**） | **`33.61 MiB`** / `353.55 MiB` |
-| `RefineReplay wide` Enter / `cancel` | **0.52** / **0.36 ms** | **49.97** / **0.88 ms** | wide `89.49` / `133.23 ms`（≥30ms：**35**，`-18.6%`） | **`33.25`** / **`23.05 MiB`**（wide 較優化前 `-6.08 MiB`） |
+| `RefineReplay wide` Enter / `cancel` | **0.52** / **0.36 ms** | **49.97** / **0.88 ms** | wide `89.49` / `133.23 ms`（≥30ms：**35**，`-18.6%`） | wide **`33.25 MiB`**（較優化前 `-6.08 MiB`；RSS `355.53 MiB`）／cancel **`23.05 MiB`**（RSS `298.70 MiB`） |
 
 ### 3.3 Linux x64（WSL GCC `-O3`，快取擴容與 MLM Head 並行化後）
 

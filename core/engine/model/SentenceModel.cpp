@@ -1920,12 +1920,17 @@ std::vector<std::vector<double>> SentenceModel::scoreMaskedQueries(
         }
         if (c == 0) {
           releaseMatrix(head.headW, head.headW);
-          if (normalize) {
+          if (cancel) {
+            if (cancel->isStale()) stale.store(true, std::memory_order_relaxed);
+            else if (cancel->isBidirExpired()) timedOut.store(true, std::memory_order_relaxed);
+          }
+          if (normalize && !stale.load(std::memory_order_relaxed) && !timedOut.load(std::memory_order_relaxed)) {
             const int slice0End = std::min(vocab_, (vocab_ + kVocabSlices - 1) / kVocabSlices);
             populateRange(tokEmbBase, tokEmbBase + static_cast<size_t>(slice0End) * e);
           }
         }
       });
+      if (stale.load(std::memory_order_relaxed) || timedOut.load(std::memory_order_relaxed)) return;
 
       // Stream tokenEmbedding in kVocabSlices slices (~2.1 MiB each) only when logSumExp is needed.
       for (int s = 0; s < vocabStages; ++s) {

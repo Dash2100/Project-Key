@@ -559,7 +559,7 @@ Windows 的等待放在延後的 refine 請求，釋放伺服器鎖後最多等 
 
 ### 桌面前綴快取擴容與雙向 MLM Head 並行化（100% 位元一致延遲優化）
 
-上述 `kSentencePaths = 24` 使單句前綴數升至 `150–240` 個，導致原本桌面 `kCacheSize = 128` 與 `kPrefixBudget = 64/112` 在句中即開始淘汰並重算熱前綴（Part 1 前綴計算量由 `33.8k` 跳升至 `78.9k`）。為此僅調整 [SentenceModel.h](../core/engine/model/SentenceModel.h) 與 [SentenceModel.cpp](../core/engine/model/SentenceModel.cpp)：將桌面（非 iOS）`kCacheSize` 提至 `256`、`kPrefixBudget` 提至 `160`、`scoreMaskedQueries()` `kMaxChunkRows` 提至 `256`，於桌面 x86-64 將 `kRunRows` / `kPrefixRows` 提至 `64`（ARM / macOS / iOS 維持 `32`），並將 16 層雙向模型最終層 MLM `headW` 投影＋GELU＋LayerNorm 納入 `BurstStages` 多執行緒並行（iOS 記憶體上限與全部輸出位元完全不變：11 組非盲測 3,362 句 0 句差異，三平台 Part 1／Part 2／`RefineReplay` 0 句差異）。
+上述 `kSentencePaths = 24` 使單句前綴數升至 `150–240` 個，導致原本桌面 `kCacheSize = 128` 與 `kPrefixBudget = 64/112` 在句中即開始淘汰並重算熱前綴（Part 1 前綴計算量由 `33.8k` 跳升至 `78.9k`）。為此僅調整 [SentenceModel.h](../core/engine/model/SentenceModel.h) 與 [SentenceModel.cpp](../core/engine/model/SentenceModel.cpp)：將桌面（非 iOS）`kCacheSize` 提至 `256`、`kPrefixBudget` 提至 `160`、`scoreMaskedQueries()` `kMaxChunkRows` 提至 `256`，於桌面 x86-64 將 `kRunRows` / `kPrefixRows` 提至 `64`（ARM / macOS / iOS 維持 `32`），並於非 Accelerate 路徑（Windows / Linux / 獨立 NEON 建置；macOS 預設 Accelerate 建置走獨立路徑）將 16 層雙向模型最終層 MLM `headW` 投影＋GELU＋LayerNorm 納入 `BurstStages` 多執行緒並行（iOS 記憶體上限與全部輸出位元完全不變：11 組非盲測 3,362 句 0 句差異，三平台 Part 1／Part 2／`RefineReplay` 0 句差異）。
 
 | 平台與項目（`modelsv2-2026-12-29`，最佳化前 → 後） | `refine`／`tone` P50 / P95 / max（ms） | Enter P50 / P95 / P99 / max（ms） | Enter ≥ 30 ms | 計算量（前綴）與記憶體 |
 |---|---|---|---:|---|
