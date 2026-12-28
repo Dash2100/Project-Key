@@ -142,6 +142,7 @@ class ZhuyinComposer final : public GridComposer {
     bool hasLeadingCapital = false;
     bool locked = false;
     bool fallback = false;  // unknown alphanumeric fallback (can still yield to Zhuyin on Space)
+    bool emoticon = false;  // recognized chat emoticon (-_-, ._., ;_;, O.O, o.o)
   };
 
   bool applyChoice(size_t start, const Candidate& candidate, const Segment& segment,
@@ -217,10 +218,18 @@ class ZhuyinComposer final : public GridComposer {
   void addZhuyinEdges(KeyRun& run) const;
   void addPhraseEdges(KeyRun& run) const;
   void addReorderedEdges(KeyRun& run) const;
-  void addNumberEdges(KeyRun& run) const;
-  void addTrailingNumberEdges(KeyRun& run, const std::vector<bool>& englishEnds) const;
-  void addMixedWordEdges(KeyRun& run) const;
-  void addEnglishEdges(KeyRun& run) const;
+  void addPunctuationRunEdges(KeyRun& run, size_t i) const;
+  void addNumberSpanEdges(KeyRun& run, size_t start, size_t i, bool trailing, bool leadingMultiDot, bool splitField,
+                          std::vector<bool>& numberChunkStarts) const;
+  void addNumberEdges(KeyRun& run, size_t i, bool onlyDigits, std::vector<bool>& numberChunkStarts) const;
+  void addFormattedNumberEdges(KeyRun& run, size_t i, const std::vector<std::vector<size_t>>& phrasesByFrom) const;
+  void addTrailingNumberEdges(KeyRun& run, size_t k, std::vector<bool>& numberChunkStarts) const;
+  void addMixedWordEdges(KeyRun& run, size_t i) const;
+  void addEnglishEdges(KeyRun& run, size_t i) const;
+  bool isZhuyinPunct(char key) const;
+  bool isDigitJoinPunct(char key) const;
+  bool isLiteralRunKey(char key) const;
+  bool splitsDigitField(const KeyRun& run, size_t i) const;
   bool isCleanZhuyinSpan(const KeyRun& run, size_t from, size_t to) const;
   bool isSingleCorrectedOpen(std::string_view token) const;
   bool spellsCleanZhuyin(std::string_view token) const;
@@ -237,9 +246,11 @@ class ZhuyinComposer final : public GridComposer {
   void insertPath(const KeyRun& run, const std::vector<Edge>& bestEdges);
   void offerRunnerUps(const KeyRun& run, const std::vector<Edge>& bestEdges, bool hasMixedEdge);
   bool isNumberSlot(size_t cursor) const;
+  bool isLiteralRunSlot(size_t cursor) const;
   bool numberSpells(char tone) const;
-  bool insertNumberKey(char key, bool kept = false);
-  void keepNumber(size_t cursor);
+  bool tryReparseWithKey(char key, const std::function<bool()>& accept);
+  bool insertLiteralKey(char key, bool kept = false);
+  void keepLiteralRun(size_t cursor);
   std::optional<std::pair<std::string, Candidate>> numberOffer(size_t at) const;
 
   std::shared_ptr<const CharModel> chars_;

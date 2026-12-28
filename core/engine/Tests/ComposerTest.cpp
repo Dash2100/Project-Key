@@ -2128,7 +2128,8 @@ int main(int argc, char** argv) {
 
     // 7. typeKeys walks once, after the last key (#85): the same composition and candidates as walking after each.
     for (bool abbreviated : {false, true}) {
-      for (const char* keys : {"ji3m/4github", "up next", "cp56", "su3ja", "ji3m/4githubej/ n m/4gitlab", "hello world"}) {
+      for (const char* keys : {"ji3m/4github", "up next", "cp56", "su3ja", "ji3m/4githubej/ n m/4gitlab", "hello world",
+                               ".....", "0..0", "2026-12-27", "12/27", "1,000", "ji3...su3"}) {
         auto make = [&] {
           auto composer = std::make_unique<ProjectKey::ZhuyinComposer>(
               lm, nullptr, nullptr, Composer::kContextWeight, Composer::kTrigramWeight, nullptr, Composer::kCharWeight,
@@ -2142,6 +2143,46 @@ int main(int argc, char** argv) {
         assert(once->text() == each->text() && once->segments() == each->segments());
         for (const ProjectKey::Segment& segment : once->segments()) assert(once->candidates(segment) == each->candidates(segment));
       }
+    }
+
+    // 8. #250: consecutive half-width punctuation, digit+punct runs, editing, and runner-ups in ZhuyinComposer.
+    {
+      z.setUserChoices(nullptr);
+      z.setMixedConfig({mixed, isEng, /*englishEnabled=*/true, /*englishPhraseFirst=*/false});
+      for (const char* seq : {".....", "...", "---", ",,,", ";;;", "///", "0..0", "1..10", "2026-12-27", "12/27", "1,000"}) {
+        z.clear();
+        typeZh(z, seq);
+        assert(z.text() == seq && !z.hasPendingReading());
+      }
+      // Space after literal punctuation run uses insertEnglishSpace() rather than turning into first-tone Zhuyin.
+      z.clear();
+      typeZh(z, ".....");
+      assert(z.trailingPureEnglish());
+      assert(z.completeWithFirstTone() == ProjectKey::IComposer::KeyResult::kInvalid);
+      assert(z.insertEnglishSpace());
+      typeZh(z, "hello");
+      assert(z.text() == "..... hello");
+
+      // Backspacing a long punctuation run keeps remaining dots while allowing following Zhuyin words (284 -> 大).
+      z.clear();
+      typeZh(z, ".....");
+      assert(z.backspace() && z.text() == "....");
+      typeZh(z, "284");
+      assert(z.text() == "....大");
+
+      // Forward-delete inside a formatted date keeps the remaining characters literal.
+      z.clear();
+      typeZh(z, "2026-12-27");
+      z.setCursor(4);
+      assert(z.deleteForward() && z.text() == "202612-27");
+
+      // Clean toned Zhuyin wins on 1/4 (蹦) while offering 1/4 as a runner-up candidate.
+      z.clear();
+      typeZh(z, "1/4");
+      assert(z.text() == "蹦");
+      auto cands = z.candidates(z.segments().back(), /*fromEnd=*/true);
+      assert(std::find(cands.begin(), cands.end(), "1/4") != cands.end());
+      assert(z.choose(z.segments().back(), "1/4", /*fromEnd=*/true) && z.text() == "1/4");
     }
   }
 
@@ -2545,6 +2586,42 @@ int main(int argc, char** argv) {
     assert(!synthLm->readingPrior("ㄒㄩㄝˋ", "血").rare);
     assert(synthLm->readingPrior("ㄓㄜˊ", "摘").rare);
     assert(!synthLm->readingPrior("ㄓㄞ", "摘").rare);
+  }
+
+  // #250 64/65-key chunk boundaries (without Controller overflow) and finishNumber/endOpenSyllable after 1/4 + 8.
+  {
+    ProjectKey::ZhuyinComposer zh(lm, nullptr, nullptr, Composer::kContextWeight, Composer::kTrigramWeight, nullptr,
+                                  Composer::kCharWeight, nullptr, /*abbreviated=*/false, /*omitTones=*/false, false);
+    ProjectKey::ZhuyinMixedConfig cfg;
+    cfg.englishEnabled = true;
+    cfg.isEnglish = [](const std::string& w) { return w == "github" || w == "gitlab" || w == "hello"; };
+    zh.setMixedConfig(cfg);
+    auto runKeys = [&](const std::string& keys) {
+      zh.clear();
+      assert(zh.typeKeys(keys));
+      return zh.text() + zh.pendingReading();
+    };
+    assert(runKeys(std::string(64, '.')) == std::string(64, '.'));
+    assert(runKeys(std::string(65, '.')) == std::string(65, '.'));
+    assert(runKeys(std::string(65, '.') + "3") == std::string(64, '.') + "偶");
+    std::string digits64 = "56" + std::string(62, '8');
+    std::string digits65 = "56" + std::string(63, '8');
+    assert(runKeys(digits64) == digits64);
+    assert(runKeys(digits65) == digits65);
+    assert(runKeys(std::string(64, '8') + std::string(8, '.')) == std::string(64, '8') + std::string(8, '.'));
+    assert(runKeys(std::string(64, '8') + std::string(9, '.')) == std::string(64, '8') + std::string(9, '.'));
+    assert(runKeys(std::string(63, '8') + "..3") == std::string(63, '8') + "..3");
+    assert(runKeys(std::string(64, '8') + "..3") == std::string(64, '8') + "..3");
+    assert(runKeys("..3") == "偶");
+    assert(runKeys("hello" + std::string(64, '8')) == "hello" + std::string(64, '8'));
+    assert(runKeys("hello" + std::string(65, '8')) == "hello" + std::string(65, '8'));
+    assert(runKeys("hello" + std::string(66, '8')) == "hello" + std::string(66, '8'));
+    zh.clear();
+    assert(zh.typeKeys("1/48"));
+    zh.finishNumber();
+    assert(zh.text() == "蹦" && zh.pendingReading() == "ㄚ");
+    zh.endOpenSyllable();
+    assert(zh.text().starts_with("蹦") && zh.text() != "1/48");
   }
 
   std::printf("ComposerTest passed\n");

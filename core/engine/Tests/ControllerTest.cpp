@@ -9280,6 +9280,416 @@ int main(int argc, char** argv) {
     assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "a@b-c.com");
     assert(typeAndCommit("ni.") == "你。");
     prefs.remove(Setting::kKeyboardLayout);
+    // #250: Consecutive half-width punctuation, digit+punctuation runs, and emoticons in Zhuyin mixed mode.
+    {
+      prefs.set(Setting::kKeyboardLayout, 0);
+      prefs.set(Setting::kControlPunctuation, 1);
+      prefs.set(Setting::kHalfWidthPunctuation, 0);
+      prefs.set(Setting::kMixedInput, 1);
+      prefs.set(Setting::kTabSwitchesMode, 1);
+
+      // 1. Standalone consecutive punctuation, digit+dots, formatted numbers, and emoticons.
+      for (const char* token : {
+               "..", "...", "....", ".....", "..........",
+               "0..0", "0...0", "0....0", "1..10", "10..5", "0..3", "0..9",
+               "2026...", "3.14...", "...0", "...00", "...0..", "..0..", "..00",
+               "--", "---", "----", ",,", ",,,", ";;", ";;;", "//", "///",
+               "-.-", ".-.", ";-;",
+               "0-0", "0--0", "2026-12-27", "0912-345-678",
+               "1/2", "12/27", "2026/12/27", "50/50",
+               "1,000", "10,000", "10,300", "1,000.50",
+               "-_-", "._.", ";_;", "O.O", "O..O", "T.T", "Q.Q", "o.o", "o..o"}) {
+        std::string got = typeAndCommit(token);
+        if (got != token) {
+          std::fprintf(stderr, "#250 standalone mismatch: keys='%s' got='%s'\n", token, got.c_str());
+        }
+        assert(got == token);
+      }
+
+      // 2. Mixed seamlessly with Chinese and English before, between, and after.
+      for (auto [keys, expected] : std::vector<std::pair<std::string, std::string>>{
+               {"ji3g4.....", "我是....."},
+               {".....su3cl3", ".....你好"},
+               {"ji3g4.....su3cl3", "我是.....你好"},
+               {"ji30..0su3", "我0..0你"},
+               {"su3cl30..0", "你好0..0"},
+               {"0..0su3cl3", "0..0你好"},
+               {"github...", "GitHub..."},
+               {"...github", "...GitHub"},
+               {"github...gitlab", "GitHub...GitLab"},
+               {"github...2026", "GitHub...2026"},
+               {"2026...github", "2026...GitHub"},
+               {"ji3m/4github...su3cl3", "我用GitHub...你好"},
+               {"ji3-_-su3", "我-_-你"},
+               {"ji3._.su3", "我._.你"},
+               {"ji3o.osu3", "我o.o你"},
+               {"ji32026-12-27su3", "我2026-12-27你"},
+               {"ji312/27su3", "我12/27你"},
+               {"12/272u03", "12/27點"},
+               {"ji31,000su3", "我1,000你"},
+               {"....3", "...偶"},
+               {"----6", "---而"},
+               {",,,,u,3", ",,,,也"},
+               {"...04", "...案"},
+               {"..04", "..案"},
+               {"...284", "...大"}}) {
+        std::string got = typeAndCommit(keys);
+        if (got != expected) {
+          std::fprintf(stderr, "#250 mixed mismatch: keys='%s' got='%s' expected='%s'\n",
+                       keys.c_str(), got.c_str(), expected.c_str());
+        }
+        assert(got == expected);
+      }
+
+      // 3. Zhuyin & self-correction safety: single marks, valid toned syllables, and typos must NOT regress.
+      for (auto [keys, expected] : std::vector<std::pair<std::string, std::string>>{
+               {". ", "歐"},
+               {".3", "偶"},
+               {"-6", "而"},
+               {"-4", "二"},
+               {"u,3", "也"},
+               {"u.3", "有"},
+               {"u..3", "有"},
+               {"..3", "偶"},
+               {"--4", "二"},
+               {"u,,3", "也"},
+               {"1/4", "蹦"},
+               {"2/3", "等"},
+               {"5/4", "政"},
+               {"5/304", "整案"},
+               {"10-4", "10二"},
+               {"10-6", "10而"},
+               {"10u,3", "10也"},
+               {"284", "大"},
+               {"2.4", "鬥"},
+               {".-4", "二"},
+               {"0-4", "二"},
+               {"ji3_su3", "我—你"},
+               {"-6_-4", "而—二"},
+               {"2026. ", "2026歐"}}) {
+        std::string got = typeAndCommit(keys);
+        if (got != expected) {
+          std::fprintf(stderr, "#250 Zhuyin-safety mismatch: keys='%s' got='%s' expected='%s'\n",
+                       keys.c_str(), got.c_str(), expected.c_str());
+        }
+        assert(got == expected);
+      }
+
+      // 4. Space after ..... or 0..0 inserts a space (never turns ..... into 歐); Tab stays in Chinese mode.
+      for (const char* token : {".....", "0..0", "---", "2026-12-27", "12/27"}) {
+        ctrl.reset();
+        local.englishMode = false;
+        host.committed.clear();
+        host.marked.clear();
+        typeRaw(token);
+        assert(host.marked == token);
+        assert(ctrl.handleKey(Special(ProjectKey::Key::kSpace)));
+        assert(host.marked == std::string(token) + " ");
+        assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)));
+        assert(host.committed == std::string(token) + " ");
+
+        ctrl.reset();
+        local.englishMode = false;
+        host.committed.clear();
+        host.marked.clear();
+        typeRaw(token);
+        assert(ctrl.handleKey(Special(ProjectKey::Key::kTab)));
+        assert(host.committed == token && host.marked.empty() && !ctrl.englishMode());
+      }
+
+      // 5. Backspace and mid-run editing on ..... and 0..0.
+      ctrl.reset();
+      host.committed.clear();
+      host.marked.clear();
+      typeRaw(".....");
+      assert(host.marked == ".....");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)) && host.marked == "....");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)) && host.marked == "...");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)) && host.marked == "..");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)) && host.marked == ".");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)) && host.marked.empty());
+
+      ctrl.reset();
+      host.committed.clear();
+      host.marked.clear();
+      typeRaw("0..0");
+      assert(host.marked == "0..0");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kLeft)));
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kLeft)));
+      typeRaw("ji3");
+      assert(host.marked == "0.我.0");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "0.我.0");
+
+      // 6. CJK spacing: no unwanted space before .....; space between Han and 0..0.
+      prefs.set(Setting::kCjkSpacing, 1);
+      assert(typeAndCommit("su3cl3.....") == "你好.....");
+      assert(typeAndCommit("su3cl30..0") == "你好 0..0");
+      prefs.remove(Setting::kCjkSpacing);
+
+      // 7. Abbreviated and omit-tones modes: 3+ dots and 0..0 work; 2-key phrases stay Zhuyin.
+      for (auto setting : {Setting::kAbbreviated, Setting::kOmitTones}) {
+        prefs.set(setting, 1);
+        assert(typeAndCommit(".....") == ".....");
+        assert(typeAndCommit("...") == "...");
+        assert(typeAndCommit("0..0") == "0..0");
+        assert(typeAndCommit("0...0") == "0...0");
+        assert(typeAndCommit("ji3g4.....") == "我是.....");
+        assert(typeAndCommit(".-") != ".-");  // 偶爾 stays Chinese
+        prefs.remove(setting);
+      }
+
+      // 8. ETen (1) and IBM (4) layouts also support ..... and 0..0; MixedInput=0 and BoBan=1 stay off.
+      for (int layout : {1, 4}) {
+        prefs.set(Setting::kKeyboardLayout, layout);
+        assert(typeAndCommit(".....") == ".....");
+        assert(typeAndCommit("0..0") == "0..0");
+        assert(typeAndCommit("---") == "---");
+      }
+      prefs.set(Setting::kKeyboardLayout, 1);
+      assert(typeAndCommit("===") == "===");
+      assert(typeAndCommit("5..0") == "5..0");
+      assert(typeAndCommit("1-5") == "1-5");
+      assert(typeAndCommit("2-6") == "2-6");
+      assert(typeAndCommit("0912-345-678") == "0912-345-678");
+      assert(typeAndCommit("1,234,567") == "1,234,567");
+      assert(typeAndCommit(",,93") == "診");  // doubled consonant initial self-correction
+      assert(typeAndCommit(",,9 ") == "真");
+      assert(typeAndCommit("be-- ") == "兵");
+      for (const char* tail : {"83", "82", "84", "93", "92", "94", "03", "02", "04", "8 ", "9 ", "0 "}) {
+        assert(typeAndCommit(std::string("..") + tail) == typeAndCommit(std::string(".") + tail));
+      }
+      assert(typeAndCommit("...83") == "..." + typeAndCommit("83"));
+      assert(typeAndCommit("...80") == "...80");
+      prefs.set(Setting::kKeyboardLayout, 4);
+      assert(typeAndCommit("--f ") == "哈");
+      prefs.set(Setting::kKeyboardLayout, 0);
+
+      // 9. Regression guards: long alternating chains, doubled-key first-tone correction, number+政/整/等, mid-date editing.
+      assert(typeAndCommit("github...hello...world...gitlab...github...") ==
+             "GitHub...hello...world...GitLab...GitHub...");
+      assert(typeAndCommit("ru// ") == "經");
+      assert(typeAndCommit("wu// ") == "聽");
+      assert(typeAndCommit("wu,, ") == "貼");
+      assert(typeAndCommit("2.. ") == "都");
+      assert(typeAndCommit("5.. ") == typeAndCommit("5. "));
+      assert(typeAndCommit("su32.. ") == "你都");
+      assert(typeAndCommit("202.. ") == "202.. ");
+      assert(typeAndCommit("it.. ") == "it.. ");
+      assert(typeAndCommit("test// ") == "test// ");
+      assert(typeAndCommit("you.. ") == "you.. ");
+      assert(typeAndCommit("what.. ") == "what.. ");
+      assert(typeAndCommit("2030-12-27") == "2030-12-27");
+      assert(typeAndCommit("2031/12/27") == "2031/12/27");
+      assert(typeAndCommit("2040-01-05") == "2040-01-05");
+      assert(typeAndCommit("1040-12-27") == "1040-12-27");
+      assert(typeAndCommit("su32030-12-27") == "你2030-12-27");
+      assert(typeAndCommit("hello...2030...") == "hello...2030...");
+      assert(typeAndCommit("hello2030-12-27") == "hello2030-12-27");
+      assert(typeAndCommit("fu/328302-2345-6789") == "請打02-2345-6789");
+      assert(typeAndCommit("ji32830912-345-678") == "我打0912-345-678");
+      assert(typeAndCommit("ji3942026-12-27") == "我愛2026-12-27");
+      assert(typeAndCommit("u.32030-12-27") == "有2030-12-27");
+      assert(typeAndCommit("c96u.32030...") == "還有2030...");
+      assert(typeAndCommit("5 c.42030-12-27") == "之後2030-12-27");
+      assert(typeAndCommit("u.32040-01-05") == "有2040-01-05");
+      assert(typeAndCommit("2/32026-12-27") == "等2026-12-27");
+      assert(typeAndCommit("03-422-7151") == "03-422-7151");
+      assert(typeAndCommit("565/412su06") == "執政12年");
+      assert(typeAndCommit("2845/412su06") == "大正12年");
+      assert(typeAndCommit("xu3194-410cl4") == "禮拜二10號");
+      assert(typeAndCommit("u 193-4100") == "一百二100");
+      assert(typeAndCommit("2u4-42030-12-27") == "第二2030-12-27");
+      assert(typeAndCommit("g6-42030-12-27") == "十二2030-12-27");
+      assert(typeAndCommit("b06-62030...") == "然而2030...");
+      assert(typeAndCommit("github03-422-7151") == "GitHub03-422-7151");
+      assert(typeAndCommit("google04-422-3456") == "google04-422-3456");
+      assert(typeAndCommit("hello2u4-42030-12-27") == "hello第二2030-12-27");
+      assert(typeAndCommit("hellob06-62030...") == "hello然而2030...");
+      assert(typeAndCommit("125/454g4xu4") == "12政治勢力");
+      assert(typeAndCommit("102/32u4") == "10等地");
+      assert(typeAndCommit("12-4193") == "12二百");
+
+      // Mid-run edits on formatted dates & thousands preserve separators and accept replacement digits/words.
+      ctrl.reset();
+      host.committed.clear();
+      host.marked.clear();
+      typeRaw("12/27");
+      for (int i = 0; i < 2; ++i) assert(ctrl.handleKey(Special(ProjectKey::Key::kLeft)));
+      typeRaw("su3");
+      assert(host.marked == "12/你27");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "12/你27");
+
+      ctrl.reset();
+      host.committed.clear();
+      host.marked.clear();
+      typeRaw("2026-12-27");
+      for (int i = 0; i < 5; ++i) assert(ctrl.handleKey(Special(ProjectKey::Key::kLeft)));
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+      typeRaw("-");
+      assert(host.marked == "2026-12-27");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "2026-12-27");
+
+      ctrl.reset();
+      host.committed.clear();
+      host.marked.clear();
+      typeRaw("2026-12-27");
+      for (int i = 0; i < 3; ++i) assert(ctrl.handleKey(Special(ProjectKey::Key::kLeft)));
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+      typeRaw("3");
+      assert(host.marked == "2026-3-27");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "2026-3-27");
+
+      ctrl.reset();
+      host.committed.clear();
+      host.marked.clear();
+      typeRaw("1,000");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kHome)));
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kForwardDelete)));
+      typeRaw("3");
+      assert(host.marked == "3,000");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "3,000");
+
+      // Typing a Zhuyin syllable before an edited number at start keeps Zhuyin (N4).
+      ctrl.reset();
+      host.committed.clear();
+      host.marked.clear();
+      typeRaw("20260");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kHome)));
+      typeRaw("94");
+      assert(host.marked == "愛2026");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "愛2026");
+
+      // Backspace after 2026..... then typing .3 yields 2026....偶 (N5); typing 3 after kept .... protects kept dots.
+      ctrl.reset();
+      host.committed.clear();
+      host.marked.clear();
+      typeRaw("2026.....");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+      typeRaw(".3");
+      assert(host.marked == "2026....偶");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "2026....偶");
+
+      ctrl.reset();
+      host.committed.clear();
+      host.marked.clear();
+      typeRaw(".....");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+      typeRaw("3");
+      assert(host.marked == "....3");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "....3");
+
+      ctrl.reset();
+      host.committed.clear();
+      host.marked.clear();
+      typeRaw("12/27");
+      for (int i = 0; i < 4; ++i) assert(ctrl.handleKey(Special(ProjectKey::Key::kLeft)));
+      typeRaw("ji3");
+      assert(host.marked == "1我2/27");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "1我2/27");
+
+      // Backspace on recognized emoticons keeps the shortened literal prefix while direct typing stays unchanged.
+      for (const auto& [full, shorter] : std::vector<std::pair<std::string, std::string>>{
+               {"-_-", "-_"}, {"._.", "._"}, {";_;", ";_"}}) {
+        ctrl.reset();
+        host.committed.clear();
+        host.marked.clear();
+        typeRaw(full);
+        assert(host.marked == full);
+        assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+        assert(host.marked == shorter);
+        assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == shorter);
+      }
+      ctrl.reset();
+      host.committed.clear();
+      host.marked.clear();
+      typeRaw("-_-");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+      assert(host.marked == "-_");
+      typeRaw("-");
+      assert(host.marked == "-_-");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "-_-");
+
+      ctrl.reset();
+      host.committed.clear();
+      host.marked.clear();
+      typeRaw("o.o");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+      assert(host.marked == "o.");
+      typeRaw("o");
+      assert(host.marked == "o.o");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "o.o");
+
+      ctrl.reset();
+      host.committed.clear();
+      host.marked.clear();
+      typeRaw("o.o");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+      typeRaw("su3");
+      assert(host.marked == "o.你");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "o.你");
+
+      // Shortened emoticon prefixes stay literal across subsequent typing (-_- + BS + su3 -> -_你).
+      for (const auto& [full, shorter] : std::vector<std::pair<std::string, std::string>>{
+               {"-_-", "-_"}, {"._.", "._"}, {";_;", ";_"}}) {
+        ctrl.reset();
+        host.committed.clear();
+        host.marked.clear();
+        typeRaw(full);
+        assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+        typeRaw("su3cl3");
+        assert(host.marked == shorter + "你好");
+        assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == shorter + "你好");
+      }
+      ctrl.reset();
+      host.committed.clear();
+      host.marked.clear();
+      typeRaw("su3-_-");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+      typeRaw("cl3");
+      assert(host.marked == "你-_好");
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "你-_好");
+
+      // Bounded formatted-number parsing handles long repeated 1/4 and long thousands runs linearly.
+      {
+        std::string rep14, expectBeng;
+        for (int i = 0; i < 40; ++i) {
+          rep14 += "1/4";
+          expectBeng += "蹦";
+        }
+        assert(typeAndCommit(rep14) == expectBeng);
+        std::string longNum = "1,234,567,890,123,456,789,012,345,678,901,234,567,890,123,456,789,012,345";
+        assert(typeAndCommit(longNum) == longNum);
+        std::string chainIn, chainExpect;
+        for (int i = 0; i < 12; ++i) {
+          chainIn += "github...gitlab...";
+          chainExpect += "GitHub...GitLab...";
+        }
+        assert(typeAndCommit(chainIn) == chainExpect);
+        // 64/65-key chunk boundaries preserve consecutive dots, tones after dots, and pure digit runs.
+        assert(typeAndCommit(std::string(64, '.')) == std::string(64, '.'));
+        assert(typeAndCommit(std::string(65, '.')) == std::string(65, '.'));
+        assert(typeAndCommit(std::string(65, '.') + "3") == std::string(64, '.') + "偶");
+        std::string digits64 = "56" + std::string(62, '8');
+        std::string digits65 = "56" + std::string(63, '8');
+        assert(typeAndCommit(digits64) == digits64);
+        assert(typeAndCommit(digits65) == digits65);
+        // Completed toned syllable with a separator (1/4 -> 蹦) is not rewritten to a fraction on commit/end.
+        std::string beng8 = typeAndCommit("1/48");
+        assert(beng8.starts_with("蹦") && beng8 != "1/48");
+      }
+
+      prefs.set(Setting::kMixedInput, 0);
+      assert(typeAndCommit(".....") != ".....");
+      assert(typeAndCommit("0..0") != "0..0");
+      prefs.set(Setting::kMixedInput, 1);
+
+      prefs.set(Setting::kBoBan, 1);
+      assert(typeAndCommit(".....") != ".....");
+      prefs.remove(Setting::kBoBan);
+      prefs.remove(Setting::kTabSwitchesMode);
+    }
   }
 
   // Separate input window scale setting: default, clamping, and placement height reservation.
