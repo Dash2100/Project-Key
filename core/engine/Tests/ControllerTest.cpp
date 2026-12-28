@@ -1338,12 +1338,16 @@ int main(int argc, char** argv) {
     assert(!a.marked.empty() && game.handleKey(enter) && !a.committed.empty() && game.gameState() == GameState::kChatting);
     assert(!game.handleKey(Special(Key::kReturn)) && game.gameState() == GameState::kChatting);  // the Enter still held
     assert(!game.handleKey(enter) && game.gameState() == GameState::kSuspended);
-    // From then on Enter opens it by itself; held, only once. Escape first cancels what is composed.
+    // From then on Enter opens it by itself; held, only once (both legacy zero-physicalKey and repeat=true). Escape first cancels what is composed.
     assert(!game.handleKey(enter) && game.gameState() == GameState::kChatting);
     assert(!game.handleKey(Special(Key::kReturn)) && game.gameState() == GameState::kChatting);
+    KeyEvent heldEnter = enter;
+    heldEnter.repeat = true;
+    assert(!game.handleKey(heldEnter) && game.gameState() == GameState::kChatting);
     Type(game, "su3");
     while (!a.marked.empty()) game.handleKey(escape);
     assert(game.gameState() == GameState::kChatting && !game.handleKey(escape) && game.gameState() == GameState::kSuspended);
+    assert(!game.handleKey(heldEnter) && game.gameState() == GameState::kSuspended);
 
     // 英 typed in the chat does not outlast it, and 英 before it comes back.
     game.handleKey(enter);
@@ -9710,6 +9714,312 @@ int main(int argc, char** argv) {
     const int baseReserve = Metrics::PlacementHeight(false, 6, 1.0f, Metrics::ProofRowHeight(false), 0);
     const int scaledReserve = Metrics::PlacementHeight(false, 6, 1.0f, Metrics::ProofRowHeight(false) * 1.5f, 0);
     assert(scaledReserve > baseReserve);
+  }
+
+  // #257: Keyboard-style symbol table (toggleable via Setting::kSymbolKeyboard, Tab paging, pin, custom file).
+  {
+    std::filesystem::path dir = TestRoot() / "symbol-keyboard-257";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    std::filesystem::create_directories(dir);
+    Environment local = env;
+    local.englishMode = false;
+    local.japaneseMode = false;
+    local.fullWidth = false;
+    local.symbolTable.reset();
+    local.symbolTableStamp.reset();
+    local.userModel = NewUserModel();
+    local.userPhrasesPath = Utf8(dir / "phrases.txt");
+    MemorySettings prefs;
+    local.settings = &prefs;
+    FakeClient host;
+    Controller ctrl(local, host);
+
+    // Off by default: ` still opens McBopomofo's symbol list.
+    assert(!prefs.flag(Setting::kSymbolKeyboard));
+    assert(ctrl.handleKey(Press("`")));
+    assert(host.panelVisible && !host.panel.symbolKeyboard && !host.panel.rows.empty());
+    assert(ctrl.handleKey(Special(ProjectKey::Key::kEscape)));
+    assert(!host.panelVisible && host.marked.empty());
+
+    // Enable keyboard-style symbol table.
+    prefs.set(Setting::kSymbolKeyboard, 1);
+    assert(ctrl.handleKey(Press("`")));
+    assert(ctrl.isSymbolKeyboardOpen());
+    assert(ctrl.willHandleTab(false) && ctrl.willHandleTab(true));
+    assert(host.panelVisible && host.panel.symbolKeyboard);
+    assert(host.panel.symbolKeyboard->tabs == (std::vector<std::string>{"一般", "數學", "特殊"}));
+    assert(host.panel.symbolKeyboard->activeTab == 0);
+    assert(host.panel.symbolKeyboard->selectedSlot == 1);
+    assert(!host.panel.symbolKeyboard->pinned);
+
+    // Direct key press in empty composition commits immediately and closes (also satisfies #249 workflow).
+    assert(ctrl.handleKey(Press(",")));
+    assert(!ctrl.isSymbolKeyboardOpen() && !host.panelVisible);
+    assert(host.committed == "，" && host.marked.empty());
+
+    // Double backtick types literal backtick.
+    host.committed.clear();
+    assert(ctrl.handleKey(Press("`")) && ctrl.handleKey(Press("`")));
+    assert(!ctrl.isSymbolKeyboardOpen() && host.committed == "`");
+
+    // Tab / Shift+Tab cycle pages; reopening always resets to page 0.
+    host.committed.clear();
+    assert(ctrl.handleKey(Press("`")));
+    assert(ctrl.handleKey(Special(ProjectKey::Key::kTab)));
+    assert(host.panel.symbolKeyboard->activeTab == 1);  // 數學
+    assert(ctrl.handleKey(Special(ProjectKey::Key::kTab)));
+    assert(host.panel.symbolKeyboard->activeTab == 2);  // 特殊
+    assert(ctrl.handleKey(Special(ProjectKey::Key::kTab)));
+    assert(host.panel.symbolKeyboard->activeTab == 0);  // wraps to 一般
+    KeyEvent shiftTab = Special(ProjectKey::Key::kTab);
+    shiftTab.shift = true;
+    assert(ctrl.handleKey(shiftTab));
+    assert(host.panel.symbolKeyboard->activeTab == 2);  // 特殊
+    // Pressing 'k' on 特殊 outputs ★.
+    assert(ctrl.handleKey(Press("k")));
+    assert(!ctrl.isSymbolKeyboardOpen() && host.committed == "★");
+
+    // Reopening starts back on page 0 (一般).
+    assert(ctrl.handleKey(Press("`")));
+    assert(host.panel.symbolKeyboard->activeTab == 0);
+    // Arrow navigation + Enter.
+    assert(ctrl.handleKey(Special(ProjectKey::Key::kDown)));  // from '1' down to 'q' (《)
+    assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)));
+    assert(!ctrl.isSymbolKeyboardOpen() && host.committed == "★《");
+
+    // Esc and Backspace close without committing.
+    assert(ctrl.handleKey(Press("`")) && ctrl.handleKey(Special(ProjectKey::Key::kEscape)));
+    assert(!ctrl.isSymbolKeyboardOpen() && host.committed == "★《");
+    assert(ctrl.handleKey(Press("`")) && ctrl.handleKey(Special(ProjectKey::Key::kBackspace)));
+    assert(!ctrl.isSymbolKeyboardOpen() && host.committed == "★《");
+
+    // Pin mode keeps the keyboard open across multiple commits.
+    host.committed.clear();
+    assert(ctrl.handleKey(Press("`")));
+    ctrl.toggleSymbolPin();
+    assert(host.panel.symbolKeyboard->pinned);
+    ctrl.clickSymbolTab(2);  // 特殊
+    assert(host.panel.symbolKeyboard->activeTab == 2);
+    assert(ctrl.handleKey(Press("1")));  // ┌
+    assert(ctrl.isSymbolKeyboardOpen());
+    assert(ctrl.handleKey(Press("2")));  // ┬
+    assert(ctrl.handleKey(Press("3")));  // ┐
+    assert(ctrl.isSymbolKeyboardOpen() && host.committed == "┌┬┐");
+    ctrl.closeSymbolKeyboard();
+    assert(!ctrl.isSymbolKeyboardOpen() && !host.panelVisible);
+
+    // Mid-composition insertion: Tab switches pages instead of converting composition, symbol stays inline.
+    host.committed.clear();
+    Type(ctrl, "ji3");  // 我
+    assert(host.marked == "我");
+    assert(ctrl.handleKey(Press("`")));
+    assert(ctrl.isSymbolKeyboardOpen());
+    assert(ctrl.handleKey(Special(ProjectKey::Key::kTab)));  // 數學
+    assert(host.panel.symbolKeyboard->activeTab == 1);
+    assert(ctrl.handleKey(Press("8")));  // ℃
+    assert(!ctrl.isSymbolKeyboardOpen());
+    assert(host.marked == "我℃");
+    assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)));
+    assert(host.committed == "我℃");
+
+    // English mode leaves ` untouched.
+    TapShift(ctrl);
+    assert(ctrl.englishMode());
+    assert(!ctrl.handleKey(Press("`")));
+    assert(!ctrl.isSymbolKeyboardOpen());
+    TapShift(ctrl);
+
+    // Custom symbol-keyboard.txt: adding a page and editing keys hot-reloads on next open.
+    {
+      std::ofstream out(dir / kSymbolKeyboardFile, std::ios::binary);
+      out << DefaultSymbolTableTemplate() << "\n[自訂]\nq (・ω・)\nw ☆\n";
+    }
+    host.committed.clear();
+    assert(ctrl.handleKey(Press("`")));
+    assert(host.panel.symbolKeyboard->tabs.size() == 4 && host.panel.symbolKeyboard->tabs[3] == "自訂");
+    ctrl.clickSymbolTab(3);
+    ctrl.clickSymbolSlot(SymbolSlotFromChar('q'));
+    assert(!ctrl.isSymbolKeyboardOpen() && host.committed == "(・ω・)");
+
+    // Layout and hit-testing sanity check.
+    assert(ctrl.handleKey(Press("`")));
+    auto layout = BuildSymbolKeyboardLayout(*host.panel.symbolKeyboard, [](const std::string& s) { return static_cast<float>(s.size()) * 6.0f; });
+    assert(layout.dragRect.w == SymbolMetrics::kWidth && layout.dragRect.h > 0);
+    assert(layout.tabs.size() == 4 && layout.keys.size() == 53);
+    assert(layout.tabs[0].rect.y >= layout.dragRect.y + layout.dragRect.h);
+    assert(IsSymbolDragArea(layout, SymbolMetrics::kWidth / 2.0f, 4.0f));
+    assert(IsSymbolDragArea(layout, layout.pinRect.x - 10.0f, layout.pinRect.y + 4.0f));
+    assert(!IsSymbolDragArea(layout, layout.tabs[0].rect.x + 2.0f, layout.tabs[0].rect.y + 2.0f));
+    assert(!IsSymbolDragArea(layout, layout.pinRect.x + 2.0f, layout.pinRect.y + 2.0f));
+    auto tabHit = HitSymbolKeyboard(layout, layout.tabs[1].rect.x + 2, layout.tabs[1].rect.y + 2);
+    assert(tabHit.kind == Metrics::PanelHit::kSymbolTab && tabHit.index == 1);
+    auto pinHit = HitSymbolKeyboard(layout, layout.pinRect.x + 2, layout.pinRect.y + 2);
+    assert(pinHit.kind == Metrics::PanelHit::kSymbolPin);
+    auto closeHit = HitSymbolKeyboard(layout, layout.closeRect.x + 2, layout.closeRect.y + 2);
+    assert(closeHit.kind == Metrics::PanelHit::kSymbolClose);
+    ctrl.closeSymbolKeyboard();
+
+    // Independent input window (Setting::kInputWindow): opening the symbol keyboard mid-composition
+    // preserves the proof row and keeps updating it when pinned symbols are inserted.
+    prefs.set(Setting::kInputWindow, 1);
+    host.committed.clear();
+    Type(ctrl, "ji3");  // 我
+    assert(host.panel.showsProof && !host.panel.segments.empty() && host.panel.segments.front() == "我");
+    assert(ctrl.handleKey(Press("`")));
+    assert(ctrl.isSymbolKeyboardOpen() && host.panel.symbolKeyboard);
+    assert(host.panel.showsProof && !host.panel.segments.empty() && host.panel.segments.front() == "我");
+    ctrl.toggleSymbolPin();
+    assert(ctrl.handleKey(Press(",")));  // ，
+    assert(ctrl.isSymbolKeyboardOpen() && host.panel.showsProof);
+    std::string proofSentence;
+    for (const auto& seg : host.panel.segments) proofSentence += seg;
+    assert(proofSentence == "我，");
+    ctrl.closeSymbolKeyboard();
+    assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)) && host.committed == "我，");
+    prefs.set(Setting::kInputWindow, 0);
+
+    // Overflowing 16-tab custom file: activeTab is always visible and ‹ / › pills make every page reachable.
+    {
+      SymbolKeyboardView many;
+      for (int p = 1; p <= 16; ++p) many.tabs.push_back("頁" + std::to_string(p));
+      many.activeTab = 15;
+      auto manyLayout = BuildSymbolKeyboardLayout(many, [](const std::string& s) { return static_cast<float>(s.size()) * 8.0f; });
+      bool foundActive = false, hasPrev = false;
+      for (const auto& tab : manyLayout.tabs) {
+        if (tab.index == 15 && tab.label == "頁16") foundActive = true;
+        if (tab.label == "‹") hasPrev = true;
+      }
+      assert(foundActive && hasPrev);
+      many.activeTab = 0;
+      auto firstLayout = BuildSymbolKeyboardLayout(many, [](const std::string& s) { return static_cast<float>(s.size()) * 8.0f; });
+      bool foundFirst = false, hasNext = false;
+      for (const auto& tab : firstLayout.tabs) {
+        if (tab.index == 0 && tab.label == "頁1") foundFirst = true;
+        if (tab.label == "›") hasNext = true;
+      }
+      assert(foundFirst && hasNext);
+    }
+
+    // Corrupt user file never overwrites disk and falls back safely to defaults.
+    const std::string broken = "not a valid line\n";
+    {
+      std::ofstream out(dir / kSymbolKeyboardFile, std::ios::binary);
+      out << broken;
+    }
+    local.symbolTableStamp.reset();
+    assert(ctrl.handleKey(Press("`")));
+    assert(host.panel.symbolKeyboard->tabs == (std::vector<std::string>{"一般", "數學", "特殊"}));
+    assert(!host.indicator.empty());
+    {
+      std::ifstream check(dir / kSymbolKeyboardFile, std::ios::binary);
+      std::string preserved((std::istreambuf_iterator<char>(check)), std::istreambuf_iterator<char>());
+      assert(preserved == broken);
+    }
+    ctrl.closeSymbolKeyboard();
+
+    // UTF-8 page name truncation never leaves an incomplete trailing lead byte.
+    {
+      std::string eleven;
+      for (int i = 0; i < 11; ++i) eleven += "數";
+      SymbolTable parsed = ParseSymbolTable("[" + eleven + "]\nq ★\n");
+      assert(parsed.pages.size() == 1);
+      assert(parsed.pages[0].name.size() == 30);  // 10 complete 3-byte chars
+      assert(IsValidUtf8(parsed.pages[0].name));
+      assert(!parsed.problem.empty());
+    }
+
+    // Mid-composition insertion of a custom hyphenated symbol (-_-) succeeds without dropping it.
+    {
+      std::ofstream out(dir / kSymbolKeyboardFile, std::ios::binary);
+      out << "[顏文字]\nq -_-\n";
+    }
+    local.symbolTableStamp.reset();
+    host.committed.clear();
+    Type(ctrl, "ji3");  // 我
+    assert(ctrl.handleKey(Press("`")));
+    assert(ctrl.handleKey(Press("q")));
+    assert(!ctrl.isSymbolKeyboardOpen());
+    assert(host.marked == "我-_-");
+    assert(ctrl.handleKey(Special(ProjectKey::Key::kReturn)));
+    assert(host.committed == "我-_-");
+
+    // Non-US layout (e.g. QWERTZ): held repeat key keeps physicalKey consistent and does not double-count stats.
+    {
+      std::filesystem::remove(dir / kSymbolKeyboardFile);
+      host.committed.clear();
+      assert(ctrl.handleKey(Press("`")));
+      ctrl.toggleSymbolPin();
+      KeyEvent qwertzZ = Press("z");
+      qwertzZ.physicalKey = 21;  // physical Y key (” on 一般)
+      assert(ctrl.handleKey(qwertzZ));
+      qwertzZ.repeat = true;
+      assert(ctrl.handleKey(qwertzZ));
+      assert(host.committed == "””");
+      ctrl.closeSymbolKeyboard();
+    }
+
+    // Legacy client without symbol keyboard support falls back to the standard list menu.
+    {
+      ctrl.setSymbolKeyboardSupported(false);
+      assert(ctrl.handleKey(Press("`")));
+      assert(!ctrl.isSymbolKeyboardOpen());
+      assert(host.panelVisible && !host.panel.symbolKeyboard && !host.panel.rows.empty());
+      assert(ctrl.handleKey(Special(ProjectKey::Key::kEscape)));
+      ctrl.setSymbolKeyboardSupported(true);
+    }
+
+    // Safe file helper: rejects directory, invalid UTF-8, > 256 KB, and concurrent edit conflicts.
+    {
+      const std::string symPath = Utf8(dir / kSymbolKeyboardFile);
+      const std::string dirPath = Utf8(dir / "not-a-file");
+      std::filesystem::create_directories(dir / "not-a-file");
+      std::string content;
+      bool existed = false;
+      assert(ReadSymbolKeyboardFile(dirPath, content, existed) == SymbolFileStatus::kReadError);
+
+      {
+        std::ofstream bad(dir / kSymbolKeyboardFile, std::ios::binary);
+        bad << "[\xFF]\nq ★\n";
+      }
+      assert(ReadSymbolKeyboardFile(symPath, content, existed) == SymbolFileStatus::kInvalidUtf8);
+      // ReloadSymbolTable does not mark loaded on failure, and recovers once broken file is removed.
+      local.symbolTableLoaded = false;
+      local.symbolTableStamp.reset();
+      local.symbolTableFailedStamp.reset();
+      ReloadSymbolTable(local);
+      assert(!local.symbolTableLoaded && !local.symbolTableStamp.has_value());
+      assert(local.symbolTable && !local.symbolTable->problem.empty());
+
+      // Deleting the broken file immediately clears the error on next ReloadSymbolTable.
+      std::filesystem::remove(dir / kSymbolKeyboardFile);
+      ReloadSymbolTable(local);
+      assert(local.symbolTableLoaded && local.symbolTable && local.symbolTable->problem.empty());
+      assert(ReadSymbolKeyboardFile(symPath, content, existed) == SymbolFileStatus::kOk && !existed && content.empty());
+      std::string huge(kMaxSymbolFileBytes + 1, 'a');
+      assert(SaveSymbolKeyboardFile(symPath, content, existed, huge) == SymbolFileStatus::kTooLarge);
+
+      // Concurrent editors: first save wins; second editor gets kConflict and never overwrites.
+      const std::string v1 = "[A]\nq ★\n";
+      const std::string v2 = "[B]\nq ☆\n";
+      assert(SaveSymbolKeyboardFile(symPath, "", false, v1) == SymbolFileStatus::kOk);
+      assert(SaveSymbolKeyboardFile(symPath, "", false, v2) == SymbolFileStatus::kConflict);
+      assert(ReadSymbolKeyboardFile(symPath, content, existed) == SymbolFileStatus::kOk && existed && content == v1);
+      // Deleting the file via ResetSymbolKeyboardFile while another editor holds v1 reports kConflict.
+      assert(ResetSymbolKeyboardFile(symPath));
+      assert(SaveSymbolKeyboardFile(symPath, v1, true, v2) == SymbolFileStatus::kConflict);
+      assert(!std::filesystem::exists(dir / kSymbolKeyboardFile));
+      assert(ResetSymbolKeyboardFile(symPath));  // idempotent when already absent
+
+      // A directory at symbol-keyboard.txt causes FileStamp to return nullopt, yet ReloadSymbolTable
+      // must detect it even from a previously loaded missing-file state and report a read problem.
+      std::filesystem::create_directories(dir / kSymbolKeyboardFile);
+      ReloadSymbolTable(local);
+      assert(!local.symbolTableLoaded && local.symbolTable && !local.symbolTable->problem.empty());
+      std::filesystem::remove_all(dir / kSymbolKeyboardFile);
+      ReloadSymbolTable(local);
+      assert(local.symbolTableLoaded && local.symbolTable && local.symbolTable->problem.empty());
+    }
   }
 
   std::printf("ControllerTest passed\n");

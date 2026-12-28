@@ -239,6 +239,7 @@ class TextService : public ITfTextInputProcessorEx,
   TfGuidAtom inputAtom_ = TF_INVALID_GUIDATOM, activeAtom_ = TF_INVALID_GUIDATOM;
   EngineClient engine_;
   bool windowsShown_ = false;  // the server may show windows for this document, which its layout changes move
+  bool symbolKeyboardShown_ = false;  // the server is showing the keyboard-style symbol table
   CandidateList* candidateList_ = nullptr;  // the candidates for apps that draw them themselves
   LangBarButton* langBar_ = nullptr;
   bool englishMode_ = false;

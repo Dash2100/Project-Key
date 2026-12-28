@@ -124,7 +124,7 @@ rm -rf "$SETTINGS"
 mkdir -p "$SETTINGS/Contents/MacOS" "$SETTINGS/Contents/Resources"
 # shellcheck disable=SC2086
 c++ $CXXFLAGS -fobjc-arc -ISources Sources/SettingsApp/main.mm Sources/SettingsWindow.mm Sources/CandidatePanel.mm $CORE/common/Settings.cpp \
-  $CORE/model/LearningRecords.cpp $CORE/model/UserChoices.cpp $CORE/model/PersonalModel.cpp $BUILD/SettingsForm.o $STORAGE_LINK \
+  $CORE/common/SymbolKeyboard.cpp $CORE/model/LearningRecords.cpp $CORE/model/UserChoices.cpp $CORE/model/PersonalModel.cpp $BUILD/SettingsForm.o $STORAGE_LINK \
   -framework Cocoa -framework QuartzCore -framework Carbon -framework ApplicationServices -framework UserNotifications -o "$SETTINGS/Contents/MacOS/ProjectKeySettings"
 cp Resources/SettingsApp/Info.plist "$SETTINGS/Contents/"
 . ./build-updater.sh

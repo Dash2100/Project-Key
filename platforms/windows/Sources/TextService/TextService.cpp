@@ -386,7 +386,14 @@ STDMETHODIMP TextService::OnSetFocus(ITfDocumentMgr* focus, ITfDocumentMgr*) {
   refreshDictationConfig(true);
   if (composition_) {
     request(compositionContext_, {Protocol::Request::kDeactivate});
+    symbolKeyboardShown_ = false;
   } else {
+    if (symbolKeyboardShown_) {
+      Protocol::Message close{Protocol::Request::kClickSymbol};
+      close.row = static_cast<int>(Metrics::PanelHit::kSymbolClose);
+      engine_.send(close);
+      symbolKeyboardShown_ = false;
+    }
     if (candidateList_) candidateList_->end(threadMgr_);
     hideWindows();
   }
@@ -428,8 +435,16 @@ void TextService::noticeManagedKeyboard(bool documentDisabled) {
 
 // Commits what is composed, and ends a game's chat, whose mode the next app must not get.
 void TextService::leaveField() {
-  if (composition_) request(compositionContext_, {Protocol::Request::kDeactivate});
-  else if (game_ == GameState::kChatting) engine_.send({Protocol::Request::kDeactivate});
+  if (composition_) {
+    request(compositionContext_, {Protocol::Request::kDeactivate});
+  } else if (game_ == GameState::kChatting) {
+    engine_.send({Protocol::Request::kDeactivate});
+  } else if (symbolKeyboardShown_) {
+    Protocol::Message close{Protocol::Request::kClickSymbol};
+    close.row = static_cast<int>(Metrics::PanelHit::kSymbolClose);
+    engine_.send(close);
+  }
+  symbolKeyboardShown_ = false;
 }
 
 // The app lost focus to another app.
@@ -492,7 +507,8 @@ bool TextService::keyboardDisabled(ITfContext* context) {
 KeyEvent TextService::keyEvent(WPARAM vk, LPARAM lParam) const {
   KeyEvent event;
   event.shift = IsDown(VK_SHIFT);
-  if (!(lParam & (1u << 30))) {
+  event.repeat = (lParam & (1u << 30)) != 0;
+  {
     unsigned scan = (lParam >> 16) & 0xff;
     if (!(lParam & (1u << 24))) {
       if (scan <= 88) event.physicalKey = static_cast<uint8_t>(scan);
@@ -1356,7 +1372,9 @@ LRESULT CALLBACK TextService::ClickProc(HWND hwnd, UINT message, WPARAM wParam, 
   if (message == clickMessage && self) {
     Metrics::PanelHit hit;
     if ((wParam >> 8) != (self->reviewing_ ? self->reviewPanel_ : 0)) return 0;
-    hit.kind = (wParam & 0xff) == Metrics::PanelHit::kChevron ? Metrics::PanelHit::kChevron : Metrics::PanelHit::kCandidate;
+    const uint32_t rawKind = static_cast<uint32_t>(wParam & 0xff);
+    if (rawKind > static_cast<uint32_t>(Metrics::PanelHit::kSymbolActionEnter)) return 0;
+    hit.kind = static_cast<Metrics::PanelHit::Kind>(rawKind);
     hit.row = HIWORD(lParam);
     hit.index = LOWORD(lParam);
     self->candidateClicked(hit);
@@ -1366,6 +1384,33 @@ LRESULT CALLBACK TextService::ClickProc(HWND hwnd, UINT message, WPARAM wParam, 
 }
 
 void TextService::candidateClicked(const Metrics::PanelHit& hit) {
+  if (hit.kind >= Metrics::PanelHit::kSymbolTab && hit.kind <= Metrics::PanelHit::kSymbolActionEnter) {
+    ITfContext* owned = nullptr;
+    ITfContext* target = compositionContext_;
+    if (!target) target = owned = focusedContext();
+    if (!target) target = layoutContext_;
+    if (target) {
+      syncFieldKind(target);
+      if (fieldKind_ == FieldKind::kPassword) {
+        Protocol::Message close{Protocol::Request::kClickSymbol};
+        close.row = static_cast<int>(Metrics::PanelHit::kSymbolClose);
+        if (std::optional<Protocol::Reply> reply = engine_.send(close)) placeReply(*reply, nullptr, nullptr, nullptr);
+        symbolKeyboardShown_ = false;
+        SafeRelease(owned);
+        return;
+      }
+    }
+    Protocol::Message message{Protocol::Request::kClickSymbol};
+    message.row = static_cast<int>(hit.kind);
+    message.index = hit.index;
+    if (target) {
+      request(target, message);
+    } else if (hit.kind != Metrics::PanelHit::kSymbolKey && hit.kind != Metrics::PanelHit::kSymbolActionEnter) {
+      if (std::optional<Protocol::Reply> reply = engine_.send(message)) placeReply(*reply, nullptr, nullptr, nullptr);
+    }
+    SafeRelease(owned);
+    return;
+  }
   if (reviewing_) {
     if (hit.kind == Metrics::PanelHit::kCandidate && hit.row == 0 && hit.index >= 0 && hit.index < 6 &&
         checkReview(layoutContext_)) {
@@ -1584,6 +1629,9 @@ void TextService::placeReply(const Protocol::Reply& reply, ITfContext* context, 
     windowsShown_ |= shows;
     if (o.op == Protocol::Op::kDictation) dictationShown_ = o.dictation.state != DictationView::kHidden;
   }
+  if (panel) {
+    symbolKeyboardShown_ = panel->op == Protocol::Op::kShowPanel && panel->panel.symbolKeyboard != nullptr;
+  }
   // An app that draws the candidates itself (CandidateList) keeps the window hidden.
   bool appDraws = false;
   if (panel && panel->op == Protocol::Op::kShowPanel && anchor && candidateList_) {
@@ -1624,6 +1672,7 @@ void TextService::place(const RECT* anchor, HWND window, bool appDraws) {
 }
 
 void TextService::hideWindows() {
+  symbolKeyboardShown_ = false;
   if (!windowsShown_ && !dictationShown_) return;
   windowsShown_ = false;
   engine_.send({Protocol::Request::kHideWindows});

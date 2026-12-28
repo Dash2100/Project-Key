@@ -1040,6 +1040,11 @@ inline bool RemoveUserData() {
     std::filesystem::remove(data / name, error);  // false, without an error, when it is not there
     if (error) removed = false;
   }
+  {
+    std::error_code error;
+    std::filesystem::remove(data / "symbol-keyboard.txt", error);
+    if (error) removed = false;
+  }
   return removed;
 }
 
@@ -1183,7 +1188,7 @@ struct Row {
   // kHeading begins another group on the page, under its title; an empty title for none.
   // kInputMethod shares a line with the preceding language toggle.
   enum Kind {
-    kToggle, kChoice, kStats, kKey, kShortcut, kLearningRecords, kEditPhrases, kShowFolder, kRestore, kSpeechModel, kHeading, kInputMethod,
+    kToggle, kChoice, kStats, kKey, kShortcut, kLearningRecords, kEditPhrases, kEditSymbolKeyboard, kShowFolder, kRestore, kSpeechModel, kHeading, kInputMethod,
     kMicrophone,  // 麥克風: a kChoice of the microphones there are (MicrophoneChoice)
     kThemeColor,  // a swatch for each of values, then the color CustomThemeColor keeps (ThemeSwatches)
     kSelectionKeys,  // 自訂選字鍵's field: saved once SelectionKeysError finds nothing wrong, which it shows otherwise
@@ -1272,6 +1277,7 @@ bool ShowRow(const Row& row, Value value) {
   }
   if (key == "CapsLockToggle") return value("EnglishMode") == "True";
   if (key == "HalfWidthMarks") return value("HalfWidthPunctuation") == "自訂";
+  if (key == "SymbolKeyboardFile") return value("SymbolKeyboard") == "True";
   if (key == "EnglishPhraseFirst") return value("ZhuyinToEnglish") == "True" || !RowEnabled(Row{Row::kToggle, "ZhuyinToEnglish", ""}, value);
   if (key == "AutomaticSpeech" || key == "SpeechChinese" || key == "SpeechEnglish" || key == "SpeechJapanese") return BothSpeechModels();
   return true;
@@ -1543,6 +1549,8 @@ inline const std::vector<Group>& Groups() {
            {Row::kChoice, "HalfWidthPunctuation", "標點寬度", "中文模式的標點打成全形或半形；選「自訂」可逐個指定", {"全形", "半形", "自訂"}},
            {Row::kWidthMarks, "HalfWidthMarks", "自訂標點寬度", "點標點切換：底色填滿是全形，只填左半是半形"},
            {Row::kToggle, "BackslashKey", "\\ 鍵輸入反斜線"},
+           {Row::kToggle, "SymbolKeyboard", "鍵盤式符號表", "按 ` 開啟鍵盤式符號表，按 Tab 切換頁面；關閉時顯示清單式符號表"},
+           {Row::kEditSymbolKeyboard, "SymbolKeyboardFile", "自訂鍵盤符號表", "編輯各鍵符號或新增分頁，存檔後下次按 ` 生效"},
            {Row::kHeading, "", "表情符號"},
            {Row::kToggle, "EmojiList", "表情符號表"},
            {Row::kShortcut, "EmojiKey", "表情符號表鍵", nullptr, {}, {}, "EmojiList"},

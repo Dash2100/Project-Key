@@ -101,15 +101,17 @@ LRESULT CALLBACK WorkProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
 
 // Keep the candidates closest to the text in either layout.
 void ShowPanel(Windows& w, const PanelContent& content, const RECT& anchor, HWND owner) {
-  if (!content.showsProof || content.rows.empty()) {
+  bool hasBody = !content.rows.empty() || content.symbolKeyboard;
+  if (!content.showsProof || !hasBody) {
     w.proof.hide();
-    float userScale = content.showsProof ? w.proofScale : 1.f;
+    float userScale = content.showsProof && !hasBody ? w.proofScale : 1.f;
     w.candidates.show(content, anchor, owner, w.appearance, 0, userScale, w.proofScale);
     return;
   }
   PanelContent proof = content, rows = content;
   proof.rows.clear();
   proof.pageLabel.clear();
+  proof.symbolKeyboard.reset();
   rows.showsProof = false;
   w.proof.showProof(proof, w.candidates, rows, anchor, owner, w.appearance, w.proofScale);
 }
@@ -151,6 +153,9 @@ void Show(Windows& w, uint64_t connection, const std::vector<Protocol::Operation
   w.candidates.scrolled = [clicks, scrolls](int rows) {
     if (clicks && scrolls) PostMessageW(clicks, clickMessage, Protocol::kScrolled, rows);
   };
+  w.candidates.dragged = [&w] {
+    if (w.proof.visible()) w.proof.followPanel(w.candidates);
+  };
   if (operations.empty()) {  // the document laid out again
     if (!anchor) return;
     if (w.candidates.visible() && w.candidates.content()) {
@@ -160,7 +165,7 @@ void Show(Windows& w, uint64_t connection, const std::vector<Protocol::Operation
         w.proof.showProof(proof, w.candidates, rows, *anchor, owner, w.appearance, w.proofScale);
       } else {
         PanelContent content = *w.candidates.content();
-        float userScale = content.showsProof && content.rows.empty() ? w.proofScale : 1.f;
+        float userScale = content.showsProof && content.rows.empty() && !content.symbolKeyboard ? w.proofScale : 1.f;
         w.candidates.show(content, *anchor, owner, w.appearance, 0, userScale, w.proofScale);
       }
     }

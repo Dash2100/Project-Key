@@ -38,6 +38,8 @@ class CandidateWindow {
   // Place the proof beyond the candidates.
   void showProof(const PanelContent& proof, CandidateWindow& column, const PanelContent& rows, const RECT& anchor, HWND owner,
                  int appearance, float proofScale = 1.f);
+  // Moves a visible proof window to stay aligned with `column` while the user drags it.
+  void followPanel(const CandidateWindow& column);
   void hide(int durationMs = Metrics::kWindowFadeMs);
   // Destroys the window; the next show makes a new one. On the thread that showed it.
   void close();
@@ -49,6 +51,8 @@ class CandidateWindow {
   std::function<void(const Metrics::PanelHit&)> clicked;
   // The wheel over it: that many rows on, back when negative. Only while it takes clicks.
   std::function<void(int rows)> scrolled;
+  // Invoked while the user drags the symbol keyboard so sibling windows (e.g. proof) can follow.
+  std::function<void()> dragged;
 
  private:
   static LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
@@ -57,6 +61,7 @@ class CandidateWindow {
     float width = 0, height = 0, baseline = 0;
   };
   Metrics::PanelHit hitAt(POINT client) const;
+  bool isDragHandleAt(POINT client) const;
   void hoverAt(POINT client);  // the candidate under the pointer, drawn on a faint highlight
   bool ensureWindow();
   bool useAppearance(int appearance);    // Setting::kAppearance, as the system's mode is now; true when changed
@@ -95,6 +100,7 @@ class CandidateWindow {
   void drawProofRow(ID2D1RenderTarget* target, const PanelContent& content, bool below, float alpha, float width, float height);
   void drawProof(ID2D1RenderTarget* target, const PanelContent& content, float top);
   void drawCandidates(ID2D1RenderTarget* target, float top, float width);
+  void drawSymbolKeyboard(ID2D1RenderTarget* target, float width, float height);
   float keyWidth(const PanelContent& content) const;
 
   ModeBadge& badge_;
@@ -145,6 +151,11 @@ class CandidateWindow {
   Metrics::PanelHit hover_;
   int wheelRest_ = 0;  // what the wheel turned short of a notch (WHEEL_DELTA), as a precise touchpad sends it
   std::vector<std::vector<Metrics::CellBox>> cells_;  // where content_'s candidates sit, for drawing and hitAt
+  std::optional<SymbolKeyboardLayout> symbolLayout_;  // layout for PanelContent::symbolKeyboard
+  bool draggingSymbol_ = false;
+  bool hoverDrag_ = false;
+  POINT dragOffset_{0, 0};
+  std::optional<POINT> symbolDraggedPos_;  // screen origin kept while the symbol keyboard stays open
   std::wstring announced_;  // what screen readers last heard of the selection; empty while typing or hidden
 };
 

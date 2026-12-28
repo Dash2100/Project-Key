@@ -105,6 +105,7 @@ public sealed partial class MainWindow : Window {
     Bind(HalfWidthPunctuation, "HalfWidthPunctuation", 0);
     BindWidthMarks();
     Bind(BackslashKey, "BackslashKey", false);
+    Bind(SymbolKeyboard, "SymbolKeyboard", false);
     Bind(ModePerApp, "ModePerApp", false);
     BindGameMode();
     Bind(ShowModeOnFocus, "ShowModeOnFocus", true);
@@ -238,6 +239,7 @@ public sealed partial class MainWindow : Window {
     ShiftToggleCard.IsEnabled = canShift;
     ShiftSideCard.IsEnabled = canShift && ShiftToggle.IsOn;
     HalfWidthPunctuationCard.IsEnabled = HalfWidthMarksCard.IsEnabled = BackslashKeyCard.IsEnabled = CjkSpacingCard.IsEnabled = chinese;
+    SymbolKeyboardEditCard.IsEnabled = SymbolKeyboard.IsOn;
     ZhuyinReconversionCard.IsEnabled = chinese;
     JapanesePrivateCard.Visibility = JapaneseTraditionalCard.Visibility = japaneseOn ? Visibility.Visible : Visibility.Collapsed;
     CapsLockToggleCard.Visibility = englishMode ? Visibility.Visible : Visibility.Collapsed;
@@ -275,7 +277,7 @@ public sealed partial class MainWindow : Window {
 
   private void FollowAvailability() {
     foreach (var toggle in new[] { TraditionalChinese, Simplified, SimplifiedToggle, ShiftToggle, EnglishMode, BoBan, Abbreviated, MixedInput, FullWidthToggle,
-                                 Dictation, Ocr, TypingCandidates, InputWindow, ZhuyinToEnglish, EnglishToZhuyin, ShowModeBadge })
+                                 SymbolKeyboard, Dictation, Ocr, TypingCandidates, InputWindow, ZhuyinToEnglish, EnglishToZhuyin, ShowModeBadge })
       toggle.Toggled += (_, _) => UpdateAvailability();
     foreach (var box in new[] { Japanese, InputMethod, SimplifiedInputMethod, Vertical })
       box.SelectionChanged += (_, _) => UpdateAvailability();
@@ -504,7 +506,7 @@ public sealed partial class MainWindow : Window {
     await SendToServer(32);  // Protocol.h: Request::kReloadOcr unregisters OCR hotkey on default reset
     if (result != ContentDialogResult.Secondary) return;
     try {
-      foreach (string name in new[] { "phrases.txt", "exclude-phrases.txt", "japanese-phrases.txt", "japanese-exclude-phrases.txt", "personal.txt", "choices.txt", "pinyin-choices.txt", "typing-stats.txt" }) {
+      foreach (string name in new[] { "phrases.txt", "exclude-phrases.txt", "japanese-phrases.txt", "japanese-exclude-phrases.txt", "symbol-keyboard.txt", "personal.txt", "choices.txt", "pinyin-choices.txt", "typing-stats.txt" }) {
         // File.Delete does nothing for a file that is not there, but throws for a folder that is not.
         if (Directory.Exists(UserDataFolder())) File.Delete(Path.Combine(UserDataFolder(), name));
       }

@@ -43,6 +43,11 @@ FOUNDATION_EXPORT NSColor *PKThemePresetColor(NSInteger choice);
 @property(nonatomic) BOOL excluding;  // the selection is drawn as a warning: Delete again excludes it
 @property(nonatomic) BOOL vertical;   // 直式: the one row shown stands as a column, a candidate per line
 @property(nonatomic) BOOL transient;  // hint auto-fades like the badge
+@property(nonatomic, copy, nullable) NSArray<NSString *> *symbolTabs;
+@property(nonatomic) NSInteger symbolActiveTab;
+@property(nonatomic, copy, nullable) NSArray<NSString *> *symbolKeys;
+@property(nonatomic) NSInteger symbolSelectedSlot;
+@property(nonatomic) BOOL symbolPinned;
 @end
 
 extern const NSInteger PKMaxGridColumns;
@@ -65,6 +70,8 @@ extern const NSInteger PKMaxGridColumns;
 @property(nonatomic, readonly) NSRect anchorRect;
 // A left click on the candidate at rows[row][index], or on the chevron (row -1). While nil, clicks go to the app.
 @property(nonatomic, copy, nullable) void (^clicked)(NSInteger row, NSInteger index);
+// A left click on the keyboard-style symbol table (PanelHit::Kind and index).
+@property(nonatomic, copy, nullable) void (^symbolClicked)(NSInteger kind, NSInteger index);
 // The wheel or a two-finger swipe over it, while it takes clicks: that many rows on, back when negative.
 // Returns whether the selection moved, which a trackpad then feels.
 @property(nonatomic, copy, nullable) BOOL (^scrolled)(NSInteger rows);

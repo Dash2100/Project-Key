@@ -47,6 +47,7 @@ using ProjectKey::Key;
 - (void)refreshPanelAnchor:(NSUInteger)revision;
 - (void)retakeTypedKeys;
 - (void)clickCandidateRow:(NSInteger)row index:(NSInteger)index;  // row -1: the chevron
+- (void)clickSymbolKind:(NSInteger)kind index:(NSInteger)index;
 - (BOOL)scrollCandidates:(NSInteger)rows;
 - (BOOL)dictate:(ProjectKey::DictationStep)step;
 - (BOOL)willInterceptTabWithShift:(BOOL)shift;
@@ -115,6 +116,18 @@ PKPanelContent *Content(const ProjectKey::PanelContent &panel) {
   content.excluding = panel.excluding;
   content.vertical = panel.vertical;
   content.transient = panel.transient;
+  if (panel.symbolKeyboard) {
+    const auto &sk = *panel.symbolKeyboard;
+    NSMutableArray<NSString *> *tabs = [NSMutableArray arrayWithCapacity:sk.tabs.size()];
+    for (const std::string &tab : sk.tabs) [tabs addObject:String(tab)];
+    content.symbolTabs = tabs;
+    content.symbolActiveTab = sk.activeTab;
+    NSMutableArray<NSString *> *keys = [NSMutableArray arrayWithCapacity:ProjectKey::kSymbolSlotCount];
+    for (const std::string &sym : sk.symbols) [keys addObject:String(sym)];
+    content.symbolKeys = keys;
+    content.symbolSelectedSlot = sk.selectedSlot;
+    content.symbolPinned = sk.pinned;
+  }
   return content;
 }
 
@@ -855,6 +868,7 @@ ProjectKey::Environment &SharedEnvironment() {
     // What the user typed, learned on this Mac only. Only the installed input method learns:
     // the tests run from a bare executable without a bundle and must not touch the user's file.
     if (NSBundle.mainBundle.bundleIdentifier) {
+      env->symbolTablePath = [PKSupportDirectory() URLByAppendingPathComponent:@(ProjectKey::kSymbolKeyboardFile)].fileSystemRepresentation;
       env->personal = std::make_shared<ProjectKey::PersonalModel>();
       env->userChoices = std::make_shared<ProjectKey::UserChoices>();
       PrepareLearning(env, NO);
@@ -1178,14 +1192,21 @@ class ClientAdapter : public ProjectKey::Client {
     PKCandidatePanel.shared.clicked = ^(NSInteger row, NSInteger index) {
       [owner clickCandidateRow:row index:index];
     };
+    PKCandidatePanel.shared.symbolClicked = ^(NSInteger kind, NSInteger index) {
+      [owner clickSymbolKind:kind index:index];
+    };
     PKCandidatePanel.shared.scrolled = ^BOOL(NSInteger rows) {
       return [owner scrollCandidates:rows];
     };
     if (PKOnScreenKeyboard.shared.visible) {
-      [PKOnScreenKeyboard.shared updatePanel:Content(panel)];
-      [PKCandidatePanel.shared hide];
-      [PKCandidatePanel.proof hide];
-      return;
+      if (panel.symbolKeyboard) {
+        [PKOnScreenKeyboard.shared updatePanel:nil];
+      } else {
+        [PKOnScreenKeyboard.shared updatePanel:Content(panel)];
+        [PKCandidatePanel.shared hide];
+        [PKCandidatePanel.proof hide];
+        return;
+      }
     }
     CGFloat textSize = 0;
     // LINE can report a plausible but stale position for index zero during keyDown.
@@ -1386,8 +1407,9 @@ class ClientAdapter : public ProjectKey::Client {
     ProjectKey::PanelContent sentence = panel, column = panel;
     sentence.rows.clear();
     sentence.pageLabel.clear();
+    sentence.symbolKeyboard.reset();
     column.showsProof = false;
-    PKPanelContent *proof = Content(sentence), *rows = panel.rows.empty() ? nil : Content(column);
+    PKPanelContent *proof = Content(sentence), *rows = (panel.rows.empty() && !panel.symbolKeyboard) ? nil : Content(column);
     proof.textSize = rows.textSize = textSize;
     [PKCandidatePanel.shared show:rows proof:proof below:line];
   }
@@ -1584,7 +1606,8 @@ ProjectKey::KeyEvent KeyEventFrom(NSEvent *event) {
       0,0,82,79,80,81,75,76,77,71,0,72,73,124,89,0,
       63,64,65,61,66,67,0,87,0,0,0,0,0,68,0,88,
       0,0,110,102,104,111,62,107,60,109,59,105,106,108,103,0};
-  if (!event.isARepeat && event.keyCode < 128) key.physicalKey = positions[event.keyCode];
+  key.repeat = event.isARepeat;
+  if (event.keyCode < 128) key.physicalKey = positions[event.keyCode];
   switch (event.keyCode) {
     case kVK_Space: key.key = Key::kSpace; break;
     case kVK_Return:
@@ -2003,7 +2026,7 @@ static int InterfaceLanguage() {
   [osk syncLayoutForRomanization:(layout >= 5)];
   [osk toggle];
   if (osk.visible) {
-    if (_controller->panel()) {
+    if (_controller->panel() && !_controller->panel()->symbolKeyboard) {
       [osk updatePanel:Content(*_controller->panel())];
       [PKCandidatePanel.shared hide];
       [PKCandidatePanel.proof hide];
@@ -2090,6 +2113,20 @@ static int InterfaceLanguage() {
     _controller->toggleGrid();
   } else {
     _review->clickCandidate(static_cast<int>(row), static_cast<int>(index));
+  }
+}
+
+- (void)clickSymbolKind:(NSInteger)kind index:(NSInteger)index {
+  [self syncContextPolicy:_client->client];
+  using Kind = ProjectKey::Metrics::PanelHit::Kind;
+  switch (static_cast<Kind>(kind)) {
+    case Kind::kSymbolTab: _controller->clickSymbolTab(static_cast<int>(index)); break;
+    case Kind::kSymbolKey: _controller->clickSymbolSlot(static_cast<int>(index)); break;
+    case Kind::kSymbolPin: _controller->toggleSymbolPin(); break;
+    case Kind::kSymbolClose: _controller->closeSymbolKeyboard(); break;
+    case Kind::kSymbolActionTab: _controller->nextSymbolTab(false); break;
+    case Kind::kSymbolActionEnter: _controller->confirmSymbolSelection(); break;
+    default: break;
   }
 }
 
@@ -2242,7 +2279,7 @@ static int InterfaceLanguage() {
       return handled;
     }
   }
-  if (_controller->isComposing() || key.key != Key::kCharacter || key.characters.size() != 1 ||
+  if (_controller->isComposing() || _controller->isSymbolKeyboardOpen() || key.key != Key::kCharacter || key.characters.size() != 1 ||
       (key.shift && std::isalpha(static_cast<unsigned char>(key.characters[0]))) ||
       key.control || key.win || key.alt || key.numpad || key.capsLock || event.isARepeat ||
       !_controller->personalEnabled() || _controller->englishMode() || !BrowserClient(_client->bundleId) ||

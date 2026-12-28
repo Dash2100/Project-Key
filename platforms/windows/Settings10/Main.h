@@ -100,6 +100,8 @@ class SettingsWindow : public XamlWindow {
   std::wstring DiagnosticsReport();
   fire_and_forget ShowDiagnostics();
   fire_and_forget OpenUserFile(Button button, const wchar_t* name, std::string_view header, const char* title);
+  fire_and_forget OpenSymbolKeyboardFile(Button button);
+  fire_and_forget ResetSymbolKeyboardFile(Button button);
 
   // MainLearning.cpp.
   fire_and_forget ManageLearning();

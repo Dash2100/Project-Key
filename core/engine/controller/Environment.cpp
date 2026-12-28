@@ -219,6 +219,54 @@ void ReloadUserPhrases(Environment& env) {
   }
 }
 
+std::string SymbolTablePath(const Environment& env) {
+  if (!env.symbolTablePath.empty()) return env.symbolTablePath;
+  if (env.userPhrasesPath.empty()) return {};
+  return Utf8(Path(env.userPhrasesPath).parent_path() / kSymbolKeyboardFile);
+}
+
+void ReloadSymbolTable(Environment& env) {
+  const std::string path = SymbolTablePath(env);
+  if (path.empty()) {
+    if (!env.symbolTable) env.symbolTable = std::make_shared<SymbolTable>(DefaultSymbolTable());
+    return;
+  }
+  const auto stamp = FileStamp(path);
+  if (env.symbolTableLoaded && env.symbolTable && stamp == env.symbolTableStamp) {
+    if (stamp) return;
+    std::error_code ec;
+    const auto sym = std::filesystem::symlink_status(Path(path), ec);
+    if (!ec && !std::filesystem::exists(sym)) return;
+  }
+  std::string text;
+  bool existed = false;
+  const SymbolFileStatus status = ReadSymbolKeyboardFile(path, text, existed);
+  if (status != SymbolFileStatus::kOk) {
+    // Never mark loaded on read failure: if permissions are later restored without changing
+    // mtime/size/inode, or if a directory/broken symlink/unreadable file is fixed or removed,
+    // the next open must retry immediately.
+    auto fallback = std::make_shared<SymbolTable>(DefaultSymbolTable());
+    fallback->problem = status == SymbolFileStatus::kTooLarge
+                            ? "鍵盤符號表檔案過大，暫時使用預設符號表"
+                            : status == SymbolFileStatus::kInvalidUtf8
+                                  ? "鍵盤符號表編碼無效，暫時使用預設符號表"
+                                  : "無法讀取鍵盤符號表，暫時使用預設符號表";
+    const bool sameFailure = env.symbolTableFailedStamp == stamp && env.symbolTable &&
+                             env.symbolTable->problem == fallback->problem;
+    env.symbolTableLoaded = false;
+    env.symbolTableStamp.reset();
+    env.symbolTableFailedStamp = stamp;
+    env.symbolTable = std::move(fallback);
+    if (!sameFailure) env.symbolTableVersion++;
+    return;
+  }
+  env.symbolTableLoaded = true;
+  env.symbolTableStamp = existed ? stamp : std::nullopt;
+  env.symbolTableFailedStamp.reset();
+  env.symbolTableVersion++;
+  env.symbolTable = std::make_shared<SymbolTable>(existed ? ParseSymbolTable(text) : DefaultSymbolTable());
+}
+
 std::vector<std::string> DictationWords(const Environment& env) {
   std::vector<std::string> words;
   std::unordered_set<std::string> seen, blocked;

@@ -163,6 +163,7 @@ bool Controller::setJapaneseMode(bool japanese) {
 void Controller::setMode(InputMode mode) {
   finishReview(false);  // its candidates are for 中's keys
   endLookup();
+  closeSymbolKeyboard();
   if (mode == InputMode::kJapanese && env_.settings->flag(Setting::kJapanese)) {
     env_.japaneseMode = loadJapanese(/*pairs=*/true);
   } else {
@@ -723,7 +724,7 @@ bool Controller::convertEnglishRun() {
 
 bool Controller::willHandleTab(bool shift) const {
   if (fieldKind_ == FieldKind::kPassword || fieldLatin_ || game_.suspended()) return false;
-  if (lookup_) return true;
+  if (lookup_ || symbolKeyboard_) return true;
   if (!env_.lm) return false;
   const bool inEnglish = EnglishModeActive(env_) &&
                          (!composer_->isEmpty() || env_.systemSwitch || SwitchesMode(*env_.settings, Setting::kShiftToggle) ||
