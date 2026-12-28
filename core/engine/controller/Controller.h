@@ -417,7 +417,8 @@ class Controller {
   void chooseFor(const Segment& segment, int index);  // puts candidates_[index] there and saves what is learned
   void pickFromTypingRow(int index);  // typing goes on
 
-  void commit(std::string_view suffix = {});
+  void commit(std::string_view suffix = {}, bool recoverEnglish = false);
+  void commitForModeSwitch(InputMode target);
   // 送出整句: the sentence as the proof row has it, guesses for syllables still shown as Zhuyin, as Tab sends it.
   void commitSentence();
   // Commits `text`, the composition as Enter or Tab sends it, with `learning` excluding macro segments.

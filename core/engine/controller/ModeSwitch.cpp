@@ -201,6 +201,14 @@ void Controller::exitFieldLatin() {
   setMode(target == InputMode::kEnglish ? (ChineseOn(*env_.settings) ? InputMode::kChinese : InputMode::kJapanese) : target);
 }
 
+void Controller::commitForModeSwitch(InputMode target) {
+  const bool toEnglish = CurrentMode(env_) == InputMode::kChinese &&
+                         target == InputMode::kEnglish &&
+                         env_.settings->flag(Setting::kEnglishMode);
+  forgetEnglishRun();
+  commit({}, toEnglish);
+}
+
 void Controller::handleCapsLock(std::optional<bool> on) {
   shiftAlone_ = false;
   dictation_.interrupt();
@@ -214,17 +222,18 @@ void Controller::handleCapsLock(std::optional<bool> on) {
     exitFieldLatin();
     return;
   }
-  commit();
-  forgetEnglishRun();
-  env_.shiftWalk.reset();
   InputMode now = CurrentMode(env_);
+  InputMode target;
   if (env_.settings->flag(Setting::kJapanese) && ChineseOn(*env_.settings) && !SwitchesMode(*env_.settings, Setting::kShiftToggle)) {
     // Without the Shift switch it is the only way to 日: 中, 英, 日 in turn.
-    setMode(now == InputMode::kChinese ? InputMode::kEnglish : now == InputMode::kEnglish ? InputMode::kJapanese : InputMode::kChinese);
+    target = now == InputMode::kChinese ? InputMode::kEnglish : now == InputMode::kEnglish ? InputMode::kJapanese : InputMode::kChinese;
   } else {
     // Between 英 and the other mode, 中 or 日 as last typed in, like the system's Caps Lock switch to and from ABC.
-    setMode(now != InputMode::kEnglish ? InputMode::kEnglish : modeBeforeEnglish());
+    target = now != InputMode::kEnglish ? InputMode::kEnglish : modeBeforeEnglish();
   }
+  commitForModeSwitch(target);
+  env_.shiftWalk.reset();
+  setMode(target);
 }
 
 InputMode Controller::modeBeforeEnglish() const {
@@ -250,10 +259,10 @@ void Controller::setOpen(bool open) {
     return;
   }
   if (!env_.settings->flag(Setting::kEnglishMode) || open != EnglishModeActive(env_)) return;
-  commit();
-  forgetEnglishRun();
+  InputMode target = open ? modeBeforeEnglish() : InputMode::kEnglish;
+  commitForModeSwitch(target);
   env_.shiftWalk.reset();
-  setMode(open ? modeBeforeEnglish() : InputMode::kEnglish);
+  setMode(target);
 }
 
 void Controller::handleShift(bool down, ShiftKey key, GameMode::Clock::time_point now) {
@@ -339,8 +348,6 @@ void Controller::toggleMode() {
     env_.shiftWalk.reset();
     return;
   }
-  commit();
-  forgetEnglishRun();
   std::vector<InputMode> modes;
   if (ChineseOn(*env_.settings)) modes.push_back(InputMode::kChinese);
   if (env_.settings->flag(Setting::kEnglishMode)) modes.push_back(InputMode::kEnglish);
@@ -359,7 +366,9 @@ void Controller::toggleMode() {
   for (InputMode mode : modes) {
     if (mode != start && mode != first) walk.push_back(mode);
   }
-  setMode(walk[(at(walk, now) + 1) % walk.size()]);
+  InputMode target = walk[(at(walk, now) + 1) % walk.size()];
+  commitForModeSwitch(target);
+  setMode(target);
 }
 
 void Controller::forgetEnglishRun() {
