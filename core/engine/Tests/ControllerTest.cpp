@@ -2089,7 +2089,7 @@ int main(int argc, char** argv) {
     settings.set(Setting::kControlPunctuation, 0);
     for (int half : {0, 0x3ffff}) {
       settings.set(Setting::kHalfWidthMarks, half);
-      for (const char* key : {"<", ":", "?", "!", "(", ")", "@", "#", "$", "%", "&", "*", "+", "=", "|"}) {
+      for (const char* key : {"<", ":", "?", "!", "(", ")", "@", "#", "$", "%", "&", "*", "+", "=", "|", "_"}) {
         auto typed = [&](const ProjectKey::KeyEvent& event) {
           size_t before = client.committed.size();
           assert(controller.handleKey(event));
@@ -2100,15 +2100,68 @@ int main(int argc, char** argv) {
         assert(plain == typed(Shifted(key)) && (plain.size() == 1) == (half != 0));
       }
     }
-    settings.set(Setting::kControlPunctuation, 1);
-    settings.set(Setting::kHalfWidthMarks, 0);
-    settings.set(Setting::kKeyboardLayout, 5);  // 漢語拼音, whose Shift+- is ＿
-    assert(controller.handleKey(Shifted("_")) && HasSuffix(client.committed + client.marked, "＿"));
-    controller.handleKey(Special(ProjectKey::Key::kReturn));
-    settings.remove(Setting::kHalfWidthMarks);
-    assert(controller.handleKey(Shifted("_")) && HasSuffix(client.committed + client.marked, "_"));
-    controller.handleKey(Special(ProjectKey::Key::kReturn));
+    // #268: _ respects 標點寬度 across all Zhuyin layouts (Standard/ETen/ETen26/IBM lead with — when full-width,
+    // Hsu and Hanyu Pinyin with ＿) and both ControlPunctuation modes, standalone and within a composition.
+    auto typeUnderscore = [&](bool inComposition) {
+      if (inComposition) Type(controller, "rup ");
+      size_t before = client.committed.size();
+      assert(controller.handleKey(Shifted("_")));
+      if (!inComposition && client.marked.empty()) return client.committed.substr(before);
+      std::string out = client.committed.substr(before) + client.marked;
+      assert(controller.handleKey(Special(ProjectKey::Key::kReturn)) && client.marked.empty());
+      return out;
+    };
+    for (int ctrlMode : {0, 1}) {
+      settings.set(Setting::kControlPunctuation, ctrlMode);
+      for (int layout = 0; layout < 6; layout++) {
+        settings.set(Setting::kKeyboardLayout, layout);
+        const std::string fullMark = (layout == 2 || layout == 5) ? "＿" : "—";
+        settings.set(Setting::kHalfWidthPunctuation, 0);
+        assert(typeUnderscore(false) == fullMark);
+        settings.set(Setting::kHalfWidthPunctuation, 1);
+        assert(typeUnderscore(false) == "_");
+        if (layout == 0) assert(HasSuffix(typeUnderscore(true), "_"));
+        settings.set(Setting::kHalfWidthPunctuation, 2);
+        settings.set(Setting::kHalfWidthMarks, 0);
+        assert(typeUnderscore(false) == fullMark);
+        settings.set(Setting::kHalfWidthMarks, 1 << 17);  // only ＿
+        assert(typeUnderscore(false) == "_");
+        settings.remove(Setting::kHalfWidthMarks);
+        assert(typeUnderscore(false) == "_");
+        if (layout == 0) {
+          for (int mixed : {0, 1}) {
+            settings.set(Setting::kMixedInput, mixed);
+            assert(HasSuffix(typeUnderscore(true), "_"));
+            settings.set(Setting::kHalfWidthMarks, 0);
+            assert(HasSuffix(typeUnderscore(true), "—"));
+            settings.remove(Setting::kHalfWidthMarks);
+          }
+          settings.remove(Setting::kMixedInput);
+        }
+      }
+    }
     settings.remove(Setting::kKeyboardLayout);
+    settings.set(Setting::kControlPunctuation, 1);
+    settings.set(Setting::kHalfWidthPunctuation, 2);
+    // A user phrase overriding _punctuation__ still wins over the half-width _ fallback.
+    {
+      const std::string customPath = (TestRoot() / "ControllerTest-underscore-custom.txt").string();
+      std::ofstream(customPath, std::ios::binary) << "★ _punctuation__\n";
+      MemorySettings customPrefs;
+      customPrefs.set(Setting::kHalfWidthPunctuation, 2);
+      Environment customEnv;
+      customEnv.settings = &customPrefs;
+      customEnv.lm = std::make_shared<Lexicon>();
+      customEnv.lm->loadLanguageModel(argv[1]);
+      customEnv.userPhrasesPath = customPath;
+      customEnv.lm->loadUserPhrases(customPath.c_str(), "");
+      FakeClient customClient;
+      Controller customCtrl(customEnv, customClient);
+      assert(customCtrl.handleKey(Shifted("_")));
+      if (!customClient.marked.empty()) assert(customCtrl.handleKey(Special(ProjectKey::Key::kReturn)));
+      assert(customClient.committed == "★");
+      std::filesystem::remove(customPath);
+    }
   }
   settings.remove(Setting::kHalfWidthPunctuation);
   // Every mark listed has the half-width form listed, its bit fits, and 符號 are the default's.
