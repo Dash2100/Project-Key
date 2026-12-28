@@ -307,13 +307,45 @@ LRESULT CALLBACK CandidateWindow::WindowProc(HWND hwnd, UINT message, WPARAM wPa
       return 0;
     case WM_NCHITTEST: {
       // Only what a click does something on takes it; elsewhere it goes to the app.
+      // For the keyboard-style symbol table, keep the whole window interactive so gaps between keys
+      // never click through to the app behind it.
       POINT at{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
       if (!self) return HTTRANSPARENT;
+      if (self->content_ && self->content_->symbolKeyboard && !self->hiding_) return HTCLIENT;
       ScreenToClient(hwnd, &at);
       return self->hitAt(at).kind != PanelHit::kNone ? HTCLIENT : HTTRANSPARENT;
     }
+    case WM_SETCURSOR:
+      if (self && LOWORD(lParam) == HTCLIENT && self->content_ && self->content_->symbolKeyboard) {
+        SetCursor(LoadCursorW(nullptr, (self->draggingSymbol_ || self->hoverDrag_) ? IDC_SIZEALL : IDC_ARROW));
+        return TRUE;
+      }
+      break;
     case WM_MOUSEMOVE:
       if (self) {
+        if (self->draggingSymbol_) {
+          POINT screen{};
+          if (GetCursorPos(&screen)) {
+            RECT cur = self->frame();
+            const int w = cur.right - cur.left;
+            const int h = cur.bottom - cur.top;
+            const int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+            const int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+            const int vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+            const int vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+            int x = screen.x - self->dragOffset_.x;
+            int y = screen.y - self->dragOffset_.y;
+            if (vw > 0 && vh > 0) {
+              x = std::clamp(x, vx - w + 48, vx + vw - 48);
+              y = std::clamp(y, vy, vy + vh - 36);
+            }
+            self->symbolDraggedPos_ = POINT{x, y};
+            self->placed_ = {x, y, x + w, y + h};
+            self->badge_.avoid(self->placed_);
+            SetWindowPos(hwnd, HWND_TOPMOST, x, y, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE);
+          }
+          return 0;
+        }
         TRACKMOUSEEVENT leave{sizeof(leave), TME_LEAVE, hwnd, 0};
         TrackMouseEvent(&leave);
         self->hoverAt({static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))});
@@ -326,13 +358,42 @@ LRESULT CALLBACK CandidateWindow::WindowProc(HWND hwnd, UINT message, WPARAM wPa
       }
       return 0;
     case WM_LBUTTONDOWN:
-      if (self) self->pressed_ = self->hitAt({static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))});
+      if (self) {
+        POINT pt{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
+        if (self->isDragHandleAt(pt)) {
+          POINT screen{};
+          GetCursorPos(&screen);
+          RECT r = self->frame();
+          self->draggingSymbol_ = true;
+          self->hoverDrag_ = true;
+          self->pressed_ = {};
+          self->dragOffset_ = {screen.x - r.left, screen.y - r.top};
+          SetCapture(hwnd);
+          SetCursor(LoadCursorW(nullptr, IDC_SIZEALL));
+          InvalidateRect(hwnd, nullptr, FALSE);
+          return 0;
+        }
+        self->pressed_ = self->hitAt(pt);
+      }
       return 0;
     case WM_LBUTTONUP:
       if (self) {
+        if (self->draggingSymbol_) {
+          self->draggingSymbol_ = false;
+          if (GetCapture() == hwnd) ReleaseCapture();
+          self->hoverAt({static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))});
+          InvalidateRect(hwnd, nullptr, FALSE);
+          return 0;
+        }
         PanelHit hit = self->hitAt({static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))});
         PanelHit pressed = std::exchange(self->pressed_, {});
         if (hit.kind != PanelHit::kNone && hit.kind == pressed.kind && hit.row == pressed.row && hit.index == pressed.index) self->clicked(hit);
+      }
+      return 0;
+    case WM_CAPTURECHANGED:
+      if (self && self->draggingSymbol_) {
+        self->draggingSymbol_ = false;
+        InvalidateRect(hwnd, nullptr, FALSE);
       }
       return 0;
     case WM_MOUSEWHEEL:
@@ -364,6 +425,9 @@ LRESULT CALLBACK CandidateWindow::WindowProc(HWND hwnd, UINT message, WPARAM wPa
         self->pageLine_ = {};
         self->reservedPageWidth_ = 0;
         self->symbolLayout_.reset();
+        self->draggingSymbol_ = false;
+        self->hoverDrag_ = false;
+        self->symbolDraggedPos_.reset();
         self->lastAccent_ = 0;
         self->sliding_ = self->resizing_ = self->fading_ = self->hiding_ = self->cloaked_ = false;
         self->announced_.clear();
@@ -374,12 +438,19 @@ LRESULT CALLBACK CandidateWindow::WindowProc(HWND hwnd, UINT message, WPARAM wPa
   return DefWindowProcW(hwnd, message, wParam, lParam);
 }
 
+bool CandidateWindow::isDragHandleAt(POINT client) const {
+  if (!content_ || !content_->symbolKeyboard || !symbolLayout_ || hiding_) return false;
+  return symbolLayout_->dragRect.contains(client.x / scale_, client.y / scale_);
+}
+
 void CandidateWindow::hoverAt(POINT client) {
-  PanelHit hit = hitAt(client);
+  const bool nextHoverDrag = isDragHandleAt(client);
+  PanelHit hit = nextHoverDrag ? PanelHit{} : hitAt(client);
   bool hoverable = hit.kind == PanelHit::kCandidate ||
                    (content_ && content_->symbolKeyboard && hit.kind != PanelHit::kNone);
   if (!hoverable) hit = {};
-  if (hit.kind == hover_.kind && hit.row == hover_.row && hit.index == hover_.index) return;
+  if (nextHoverDrag == hoverDrag_ && hit.kind == hover_.kind && hit.row == hover_.row && hit.index == hover_.index) return;
+  hoverDrag_ = nextHoverDrag;
   hover_ = hit;
   InvalidateRect(hwnd_, nullptr, FALSE);
 }
@@ -546,6 +617,10 @@ D2D1_RECT_F CandidateWindow::shownSelectionRect() const {
 CandidateWindow::Placement CandidateWindow::placeAt(const PanelContent& content, const RECT& anchor, D2D1_SIZE_F size,
                                                     int extra, float dpiScale, float proofScale) const {
   int width = static_cast<int>(std::ceil(size.width * scale_)), height = static_cast<int>(std::ceil(size.height * scale_));
+  if (content.symbolKeyboard && symbolDraggedPos_) {
+    RECT frame{symbolDraggedPos_->x, symbolDraggedPos_->y, symbolDraggedPos_->x + width, symbolDraggedPos_->y + height};
+    return {frame, proofBelow_, false};
+  }
   RECT work = WorkArea(anchor);
   int gap = static_cast<int>(std::lround(kGapToText * dpiScale));
   RECT frame;
@@ -590,6 +665,12 @@ void CandidateWindow::measure(bool wordsChanged, bool cellsChanged) {
     return;
   }
   symbolLayout_.reset();
+  if (draggingSymbol_) {
+    draggingSymbol_ = false;
+    if (hwnd_ && GetCapture() == hwnd_) ReleaseCapture();
+  }
+  hoverDrag_ = false;
+  symbolDraggedPos_.reset();
   if (cachedLabels_ != content_->labels) {
     cachedLabels_ = content_->labels;
     labelLines_.clear();
@@ -942,6 +1023,12 @@ void CandidateWindow::tick() {
 
 void CandidateWindow::hide(int durationMs) {
   if (hwnd_) KillTimer(hwnd_, kAutoHideTimer);
+  if (draggingSymbol_) {
+    draggingSymbol_ = false;
+    if (hwnd_ && GetCapture() == hwnd_) ReleaseCapture();
+  }
+  hoverDrag_ = false;
+  symbolDraggedPos_.reset();
   if (!visible()) return;
   announced_.clear();
   NotifyWinEvent(EVENT_OBJECT_IME_HIDE, hwnd_, OBJID_CLIENT, CHILDID_SELF);
@@ -961,6 +1048,12 @@ void CandidateWindow::finishHide() {
   KillTimer(hwnd_, kAnimationTimer);
   KillTimer(hwnd_, kAutoHideTimer);
   sliding_ = resizing_ = fading_ = hiding_ = false;
+  if (draggingSymbol_) {
+    draggingSymbol_ = false;
+    if (hwnd_ && GetCapture() == hwnd_) ReleaseCapture();
+  }
+  hoverDrag_ = false;
+  symbolDraggedPos_.reset();
   oldContent_.reset();
   progress_ = 1;
   Cloak(hwnd_, true);
@@ -1238,6 +1331,29 @@ void CandidateWindow::drawSymbolKeyboard(ID2D1RenderTarget* target, float /*widt
   const D2D1_COLOR_F keyBorder = Color(colors.line, material() ? 0.75f : 1.0f);
   const float tabRadius = RoundsCorners() ? SymbolMetrics::kTabRadius : 0;
   const float keyRadius = RoundsCorners() ? SymbolMetrics::kKeyRadius : 0;
+
+  // 0. Drag grip handle (6-dot 2x3 handle on left of top bar)
+  {
+    const bool active = draggingSymbol_ || hoverDrag_;
+    D2D1_RECT_F rect = D2D1::RectF(layout.dragRect.x, layout.dragRect.y, layout.dragRect.x + layout.dragRect.w, layout.dragRect.y + layout.dragRect.h);
+    if (active) {
+      if (ID2D1SolidColorBrush* fill = solidBrush(hoverColor)) {
+        target->FillRoundedRectangle(D2D1::RoundedRect(rect, tabRadius, tabRadius), fill);
+      }
+    }
+    if (ID2D1SolidColorBrush* dotBrush = solidBrush(active ? textColor : mutedColor)) {
+      const float cx = (rect.left + rect.right) / 2.0f;
+      const float cy = (rect.top + rect.bottom) / 2.0f;
+      const float dx = 2.25f;
+      const float dy = 4.5f;
+      const float r = 1.35f;
+      for (int row = -1; row <= 1; ++row) {
+        for (int col = -1; col <= 1; col += 2) {
+          target->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx + col * dx, cy + row * dy), r, r), dotBrush);
+        }
+      }
+    }
+  }
 
   // 1. Category tabs
   for (const auto& tab : layout.tabs) {

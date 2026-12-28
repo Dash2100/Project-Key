@@ -4593,8 +4593,9 @@ int main(int argc, char** argv) {
     assert(controller.handleKey(Special(ProjectKey::Key::kEscape)) && client.marked.empty());
     // #182: pressed again with nothing looked up, the shortcut types ： with Ctrl's punctuation, and is the app's without.
     int punctuation = settings.get(Setting::kControlPunctuation);
-    for (const char* mark : {":", ";"}) {  // the character with Shift applied, or not
+    for (const char* mark : {":", ";"}) {  // the character with Shift applied, or not (US ; key is physical 39)
       lookup.characters = mark;
+      lookup.physicalKey = mark[0] == ';' ? 39 : 0;
       settings.set(Setting::kControlPunctuation, 0);
       auto before = client.committed.size();
       assert(controller.handleKey(lookup) && controller.isComposing());
@@ -4602,6 +4603,7 @@ int main(int argc, char** argv) {
       assert(client.committed.size() == before);
     }
     lookup.characters = ":";
+    lookup.physicalKey = 0;
     settings.set(Setting::kControlPunctuation, 1);
     for (int i = 0; i < 2; i++) {  // and the lookup opens again after it
       auto before = client.committed.size();
@@ -9843,7 +9845,9 @@ int main(int argc, char** argv) {
     // Layout and hit-testing sanity check.
     assert(ctrl.handleKey(Press("`")));
     auto layout = BuildSymbolKeyboardLayout(*host.panel.symbolKeyboard, [](const std::string& s) { return static_cast<float>(s.size()) * 6.0f; });
+    assert(layout.dragRect.w > 0 && layout.dragRect.h > 0);
     assert(layout.tabs.size() == 4 && layout.keys.size() == 53);
+    assert(layout.tabs[0].rect.x >= layout.dragRect.x + layout.dragRect.w);
     auto tabHit = HitSymbolKeyboard(layout, layout.tabs[1].rect.x + 2, layout.tabs[1].rect.y + 2);
     assert(tabHit.kind == Metrics::PanelHit::kSymbolTab && tabHit.index == 1);
     auto pinHit = HitSymbolKeyboard(layout, layout.pinRect.x + 2, layout.pinRect.y + 2);

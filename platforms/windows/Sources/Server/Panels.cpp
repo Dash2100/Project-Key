@@ -375,13 +375,33 @@ void SendTap(const OskTapResult& tap) {
     events.push_back(input);
   };
   if (tap.hasKeyEvent) {
+    HWND foreground = GetForegroundWindow();
+    HKL layout = foreground ? GetKeyboardLayout(GetWindowThreadProcessId(foreground, nullptr)) : GetKeyboardLayout(0);
     SHORT code = tap.keyEvent.key == Key::kBackspace ? VK_BACK :
-                 tap.keyEvent.key == Key::kReturn ? VK_RETURN : VkKeyScanW(Widen(tap.directText).front());
+                 tap.keyEvent.key == Key::kReturn ? VK_RETURN : VkKeyScanExW(Widen(tap.directText).front(), layout);
     if (code == -1) return;
-    if (code & 0x100) key(VK_SHIFT, 0, 0);
+    const bool shift = (code & 0x100) != 0;
+    const bool ctrl = (code & 0x200) != 0;
+    const bool alt = (code & 0x400) != 0;
+    const bool altGr = ctrl && alt;
+    if (altGr) {
+      key(VK_LCONTROL, 0, 0);
+      key(VK_RMENU, 0, KEYEVENTF_EXTENDEDKEY);
+    } else {
+      if (ctrl) key(VK_CONTROL, 0, 0);
+      if (alt) key(VK_MENU, 0, 0);
+    }
+    if (shift) key(VK_SHIFT, 0, 0);
     key(LOBYTE(code), 0, 0);
     key(LOBYTE(code), 0, KEYEVENTF_KEYUP);
-    if (code & 0x100) key(VK_SHIFT, 0, KEYEVENTF_KEYUP);
+    if (shift) key(VK_SHIFT, 0, KEYEVENTF_KEYUP);
+    if (altGr) {
+      key(VK_RMENU, 0, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP);
+      key(VK_LCONTROL, 0, KEYEVENTF_KEYUP);
+    } else {
+      if (alt) key(VK_MENU, 0, KEYEVENTF_KEYUP);
+      if (ctrl) key(VK_CONTROL, 0, KEYEVENTF_KEYUP);
+    }
   } else {
     for (wchar_t ch : Widen(tap.directText)) {
       key(0, ch, KEYEVENTF_UNICODE);

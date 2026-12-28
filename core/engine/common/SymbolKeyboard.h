@@ -119,6 +119,8 @@ constexpr float kPadTop = 8.0f;
 constexpr float kPadBottom = 8.0f;
 constexpr float kTopBarHeight = 30.0f;
 constexpr float kTopBarGap = 8.0f;
+constexpr float kDragHandleWidth = 22.0f;
+constexpr float kDragHandleGap = 6.0f;
 constexpr float kTabHeight = 28.0f;
 constexpr float kTabPadX = 13.0f;
 constexpr float kTabMinWidth = 48.0f;
@@ -157,6 +159,7 @@ struct SymbolKeyItem {
 struct SymbolKeyboardLayout {
   float width = SymbolMetrics::kWidth;
   float height = SymbolMetrics::kHeight;
+  SymbolRect dragRect;
   std::vector<SymbolTabItem> tabs;
   SymbolRect pinRect;
   SymbolRect closeRect;

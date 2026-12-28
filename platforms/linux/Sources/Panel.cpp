@@ -545,6 +545,7 @@ void Panel::createPanelWindow() {
                                  [this] {
                                    if (owner_ && content_ && panel_->mapped) show(*owner_, givenContent(), anchor_);
                                  });
+  panel_->pressed = [this](int x, int y) { pressPanel(x, y); };
   panel_->clicked = [this](int x, int y) { clickPanel(x, y); };
   panel_->moved = [this](int x, int y) { hoverPanel(x, y); };
   panel_->scrolled = [this](int notches) {
@@ -563,6 +564,9 @@ void Panel::layOutRows(const std::optional<PanelContent>& old) {
     return;
   }
   symbolLayout_.reset();
+  draggingSymbol_ = false;
+  hoverDrag_ = false;
+  symbolDraggedPos_.reset();
   // Laid out once for these rows, not on each frame or pointer move: Pango shapes every candidate.
   if (!old || old->rows != content_->rows) {
     words_.clear();
@@ -693,6 +697,10 @@ void Panel::show(fcitx::InputContext& ic, const PanelContent& content, const fci
   auto span = AlignedPopups(left, screen_->width(), width, proofWindowWidth, hintWidth);
   left = span.left;
   panel_->minimumSurfaceWidth = split || shownHint ? span.right() : 0;
+  if (content.symbolKeyboard && symbolDraggedPos_ && !screen_->compositorPlaces()) {
+    left = symbolDraggedPos_->first;
+    top = symbolDraggedPos_->second;
+  }
 
   Rect to = selectionRect();
   sliding_ = animate && !from.empty() && !to.empty() && !(from == to);
@@ -757,17 +765,60 @@ PanelHit Panel::hitPanel(int x, int y) const {
   return HitCandidates(cells_, !content_->pageLabel.empty() && !content_->vertical, cellsRight(), x / panelScale_, y / panelScale_ - shownRowTop());
 }
 
+bool Panel::isDragHandleAt(int x, int y) const {
+  if (!screen_ || screen_->compositorPlaces() || !owner_ || !content_ || !content_->symbolKeyboard || !symbolLayout_ ||
+      panelFade_.hiding() || x < 0) {
+    return false;
+  }
+  return symbolLayout_->dragRect.contains(x / panelScale_, y / panelScale_ - shownRowTop());
+}
+
+void Panel::pressPanel(int x, int y) {
+  if (!isDragHandleAt(x, y)) return;
+  draggingSymbol_ = true;
+  hoverDrag_ = true;
+  dragStartX_ = x;
+  dragStartY_ = y;
+  paintPanel();
+}
+
 void Panel::clickPanel(int x, int y) {
+  if (draggingSymbol_) {
+    draggingSymbol_ = false;
+    hoverDrag_ = isDragHandleAt(x, y);
+    paintPanel();
+    return;
+  }
   PanelHit hit = hitPanel(x, y);
   if (hit.kind != PanelHit::kNone) clicked(*owner_, hit);
 }
 
 void Panel::hoverPanel(int x, int y) {
-  PanelHit hit = hitPanel(x, y);
+  if (draggingSymbol_ && panel_ && screen_ && !screen_->compositorPlaces()) {
+    if (x < 0) return;
+    const int dx = x - dragStartX_;
+    const int dy = y - dragStartY_;
+    if (dx == 0 && dy == 0) return;
+    Frame f = panel_->frame;
+    f.x = std::clamp(f.x + dx, -f.width + 48, screen_->width() - 48);
+    f.y = std::clamp(f.y + dy, 0, screen_->height() - 36);
+    symbolDraggedPos_ = {f.x, f.y};
+    panel_->place(f);
+    placeRows();
+    if (badge_ && badge_->mapped) {
+      avoidPanel();
+      paintBadge();
+    }
+    screen_->sync();
+    return;
+  }
+  const bool nextHoverDrag = isDragHandleAt(x, y);
+  PanelHit hit = nextHoverDrag ? PanelHit{} : hitPanel(x, y);
   bool hoverable = hit.kind == PanelHit::kCandidate ||
                    (hit.kind >= PanelHit::kSymbolTab && hit.kind <= PanelHit::kSymbolActionEnter);
   if (!hoverable) hit = {};
-  if (hit.kind == hover_.kind && hit.row == hover_.row && hit.index == hover_.index) return;
+  if (nextHoverDrag == hoverDrag_ && hit.kind == hover_.kind && hit.row == hover_.row && hit.index == hover_.index) return;
+  hoverDrag_ = nextHoverDrag;
   hover_ = hit;
   paintPanel();
 }
@@ -843,6 +894,9 @@ void Panel::finishHide() {
   panel_->unmap();
   content_.reset();
   symbolLayout_.reset();
+  draggingSymbol_ = false;
+  hoverDrag_ = false;
+  symbolDraggedPos_.reset();
   words_.clear();
   labels_.clear();
   textWidths_.clear();
@@ -1272,6 +1326,29 @@ void Panel::drawSymbolKeyboard(cairo_t* cr, float top, float /*windowWidth*/) {
   const float fnKeyFillAlpha = light_ ? (blurred ? 0.50f : 0.90f) : (blurred ? 0.45f : 0.85f);
   const float tabRadius = rounded_ ? SymbolMetrics::kTabRadius : 0;
   const float keyRadius = rounded_ ? SymbolMetrics::kKeyRadius : 0;
+
+  // 0. Drag grip handle (6-dot 2x3 handle on left of top bar when window can be freely positioned)
+  if (screen_ && !screen_->compositorPlaces()) {
+    const bool active = draggingSymbol_ || hoverDrag_;
+    const float x = layout.dragRect.x, y = top + layout.dragRect.y, w = layout.dragRect.w, h = layout.dragRect.h;
+    if (active) {
+      RoundedRect(cr, x, y, x + w, y + h, tabRadius);
+      SetColor(cr, colors.text, kHoverAlpha);
+      cairo_fill(cr);
+    }
+    SetColor(cr, active ? colors.text : colors.muted);
+    const float cx = x + w / 2.f;
+    const float cy = y + h / 2.f;
+    const float dx = 2.25f;
+    const float dy = 4.5f;
+    const float r = 1.35f;
+    for (int row = -1; row <= 1; ++row) {
+      for (int col = -1; col <= 1; col += 2) {
+        cairo_arc(cr, cx + col * dx, cy + row * dy, r, 0, 2.0 * M_PI);
+        cairo_fill(cr);
+      }
+    }
+  }
 
   // 1. Category tabs
   for (const auto& tab : layout.tabs) {

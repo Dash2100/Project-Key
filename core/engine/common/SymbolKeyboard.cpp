@@ -493,15 +493,17 @@ SymbolKeyboardLayout BuildSymbolKeyboardLayout(const SymbolKeyboardView& view,
   using namespace SymbolMetrics;
   SymbolKeyboardLayout layout;
 
-  // Top bar: close (rightmost), pin (left of close), tabs (left-aligned within remaining space).
+  // Top bar: drag handle (leftmost), tabs, pin (left of close), close (rightmost).
   const float topY = kPadTop + (kTopBarHeight - kTabHeight) / 2.0f;
+  layout.dragRect = {kPadX, topY, kDragHandleWidth, kTabHeight};
+  const float tabsLeft = kPadX + kDragHandleWidth + kDragHandleGap;
   const float closeX = kWidth - kPadX - kActionButtonSize;
   layout.closeRect = {closeX, topY, kActionButtonSize, kTabHeight};
   const float pinX = closeX - kActionButtonGap - kPinButtonWidth;
   layout.pinRect = {pinX, topY, kPinButtonWidth, kTabHeight};
 
   const float tabsRightLimit = pinX - 8.0f;
-  const float maxTabsWidth = std::max(0.0f, tabsRightLimit - kPadX);
+  const float maxTabsWidth = std::max(0.0f, tabsRightLimit - tabsLeft);
   const int tabCount = static_cast<int>(view.tabs.size());
   std::vector<float> tabWidths;
   tabWidths.reserve(tabCount);
@@ -514,7 +516,7 @@ SymbolKeyboardLayout BuildSymbolKeyboardLayout(const SymbolKeyboardView& view,
     allTabsWidth += w;
   }
 
-  float tabX = kPadX;
+  float tabX = tabsLeft;
   if (allTabsWidth <= maxTabsWidth) {
     for (int i = 0; i < tabCount; ++i) {
       layout.tabs.push_back(SymbolTabItem{i, {tabX, topY, tabWidths[i], kTabHeight}, view.tabs[i]});

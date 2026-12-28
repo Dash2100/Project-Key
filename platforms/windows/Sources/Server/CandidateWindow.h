@@ -57,6 +57,7 @@ class CandidateWindow {
     float width = 0, height = 0, baseline = 0;
   };
   Metrics::PanelHit hitAt(POINT client) const;
+  bool isDragHandleAt(POINT client) const;
   void hoverAt(POINT client);  // the candidate under the pointer, drawn on a faint highlight
   bool ensureWindow();
   bool useAppearance(int appearance);    // Setting::kAppearance, as the system's mode is now; true when changed
@@ -147,6 +148,10 @@ class CandidateWindow {
   int wheelRest_ = 0;  // what the wheel turned short of a notch (WHEEL_DELTA), as a precise touchpad sends it
   std::vector<std::vector<Metrics::CellBox>> cells_;  // where content_'s candidates sit, for drawing and hitAt
   std::optional<SymbolKeyboardLayout> symbolLayout_;  // layout for PanelContent::symbolKeyboard
+  bool draggingSymbol_ = false;
+  bool hoverDrag_ = false;
+  POINT dragOffset_{0, 0};
+  std::optional<POINT> symbolDraggedPos_;  // screen origin kept while the symbol keyboard stays open
   std::wstring announced_;  // what screen readers last heard of the selection; empty while typing or hidden
 };
 

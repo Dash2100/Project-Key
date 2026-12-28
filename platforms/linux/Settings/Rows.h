@@ -1359,6 +1359,19 @@ const char* RowDetail(const Row& row, Value value) {
   return row.detail;
 }
 
+// ASCII symbols and their X11/Fcitx5 keysym names, shared by KeyLabel and RecordedKey.
+inline constexpr char kAsciiSymbols[] = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~";
+inline constexpr const char* kAsciiSymbolNames[] = {
+    "exclam",       "quotedbl",    "numbersign", "dollar",    "percent",   "ampersand", "apostrophe", "parenleft",
+    "parenright",   "asterisk",    "plus",       "comma",     "minus",     "period",    "slash",      "colon",
+    "semicolon",    "less",        "equal",      "greater",   "question",  "at",        "bracketleft", "backslash",
+    "bracketright", "asciicircum", "underscore", "grave",     "braceleft", "bar",       "braceright", "asciitilde"};
+
+inline bool IsAsciiSymbolKeyName(std::string_view name) {
+  if (name.size() == 1) return std::string_view(kAsciiSymbols).find(name[0]) != std::string_view::npos;
+  return std::any_of(std::begin(kAsciiSymbolNames), std::end(kAsciiSymbolNames), [&](const char* sym) { return name == sym; });
+}
+
 // A kKey or kShortcut row's key as it shows, from the config's form (Fcitx5's: modifiers and a
 // keysym name, which X and GDK share, joined by +), with the sides of lone modifiers spelled out.
 inline std::string KeyLabel(const std::string& key) {
@@ -1375,15 +1388,8 @@ inline std::string KeyLabel(const std::string& key) {
       if (part == std::string(prefix) + "_L") shown = std::string("左 ") + name;
       if (part == std::string(prefix) + "_R") shown = std::string("右 ") + name;
     }
-    // ASCII's symbols by their keysym names, in the order of kSymbolNames.
-    static const char kSymbols[] = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~";
-    static const char* const kSymbolNames[] = {
-        "exclam",      "quotedbl",  "numbersign",   "dollar",     "percent",     "ampersand", "apostrophe", "parenleft",
-        "parenright",  "asterisk",  "plus",         "comma",      "minus",       "period",    "slash",      "colon",
-        "semicolon",   "less",      "equal",        "greater",    "question",    "at",        "bracketleft", "backslash",
-        "bracketright", "asciicircum", "underscore", "grave",     "braceleft",   "bar",       "braceright", "asciitilde"};
-    for (size_t i = 0; i < std::size(kSymbolNames); ++i) {
-      if (part == kSymbolNames[i]) shown = std::string(1, kSymbols[i]);
+    for (size_t i = 0; i < std::size(kAsciiSymbolNames); ++i) {
+      if (part == kAsciiSymbolNames[i]) shown = std::string(1, kAsciiSymbols[i]);
     }
     label += (label.empty() ? "" : "+") + shown;
     start = end + 1;
@@ -1405,12 +1411,14 @@ bool TurnsOffLastLanguage(const std::string& key, const std::string& value, Text
 // empty while the row waits for another. A key that would no longer type is taken only with Ctrl,
 // Alt or Super. A kKey row is held: a modifier released with no key after it, so that it can start
 // a combination too, a key that types nothing, or a combination. A kShortcut row is a key that types
-// nothing, a combination, or a symbol typed with Shift (~).
+// nothing, a combination, or an ASCII symbol typed with Shift (~) — rejecting Shift+letter on
+// non-US layouts (e.g. German Odiaeresis / Adiaeresis / Udiaeresis / ssharp).
 inline std::string RecordedKey(bool shortcut, const std::string& name, bool modifier, bool released, bool types, bool control,
                                bool alt, bool super, bool shift) {
   if (modifier) return released && !shortcut ? name : "";
   bool letter = name.size() == 1 && std::isalpha(static_cast<unsigned char>(name[0]));
-  if (released || (types && !control && !alt && !super && !(shortcut && shift && !letter))) return "";
+  bool symbol = IsAsciiSymbolKeyName(name);
+  if (released || (types && !control && !alt && !super && !(shortcut && shift && symbol))) return "";
   // A symbol's keysym has Shift in it already (colon, not Shift+semicolon), as Fcitx5 matches it.
   return std::string(control ? "Control+" : "") + (alt ? "Alt+" : "") + (super ? "Super+" : "") +
          (shift && (letter || !types) ? "Shift+" : "") + name;

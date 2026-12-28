@@ -398,9 +398,9 @@ int main() {
   assert(emojiDecoded.key.emojiList);
 
   // #240: Windows AltGr (Ctrl+Alt) yielding printable layout text clears control & alt so the engine
-  // treats \ [ ] { } ~ | @ € as typed characters (matching Linux ISO_Level3_Shift), while real
+  // treats \ [ ] { } ~ | @ € ² ³ µ as typed characters (matching Linux ISO_Level3_Shift), while real
   // Ctrl+Alt shortcuts, control bytes, non-character keys, dead keys, and Win chords stay untouched.
-  for (const char* text : {"\\", "[", "]", "{", "}", "~", "|", "@", "€", "²"}) {
+  for (const char* text : {"\\", "[", "]", "{", "}", "~", "|", "@", "€", "²", "³", "µ"}) {
     KeyEvent altGrKey;
     altGrKey.key = Key::kCharacter;
     altGrKey.characters = text;
@@ -408,6 +408,16 @@ int main() {
     altGrKey.alt = true;
     NormalizeWindowsAltGr(altGrKey);
     assert(!altGrKey.control && !altGrKey.alt && altGrKey.characters == text);
+  }
+  // Dead-key spacing characters (` ^ ~ ´) survive the pipe round-trip alongside key.dead.
+  for (const char* deadChar : {"`", "^", "~", "\xc2\xb4"}) {
+    Protocol::Message deadMsg{Protocol::Request::kKeyDown};
+    deadMsg.key.key = Key::kCharacter;
+    deadMsg.key.characters = deadChar;
+    deadMsg.key.dead = true;
+    Protocol::Message deadDecoded;
+    assert(Protocol::ReadMessage(Protocol::WriteMessage(deadMsg), deadDecoded));
+    assert(deadDecoded.key.dead && deadDecoded.key.characters == deadChar);
   }
   {
     KeyEvent altGrShift;

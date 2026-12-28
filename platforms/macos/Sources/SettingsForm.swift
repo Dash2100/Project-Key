@@ -3001,20 +3001,32 @@ private func formatModifiersPrefix(_ flags: NSEvent.ModifierFlags) -> String {
   return result
 }
 
+private func layoutKeyLabel(_ keyCode: Int, shiftHeld: Bool = false) -> String? {
+  guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
+        let raw = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { return nil }
+  let data = Unmanaged<CFData>.fromOpaque(raw).takeUnretainedValue() as Data
+  return data.withUnsafeBytes { bytes -> String? in
+    guard let layout = bytes.bindMemory(to: UCKeyboardLayout.self).baseAddress else { return nil }
+    var deadState: UInt32 = 0
+    var chars = [UniChar](repeating: 0, count: 4)
+    var length = 0
+    let mods: UInt32 = shiftHeld ? UInt32((shiftKey >> 8) & 0xFF) : 0
+    let status = UCKeyTranslate(layout, UInt16(keyCode), UInt16(kUCKeyActionDisplay), mods,
+                                UInt32(LMGetKbdType()), OptionBits(kUCKeyTranslateNoDeadKeysMask),
+                                &deadState, chars.count, &length, &chars)
+    guard status == noErr, length > 0 else { return nil }
+    let text = String(utf16CodeUnits: chars, count: length).trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !text.isEmpty, text.unicodeScalars.allSatisfy({ $0.value >= 0x21 && $0.value != 0x7F }) else { return nil }
+    if shiftHeld { return text }
+    let upper = text.uppercased()
+    // Preserve characters whose uppercase expands to multiple characters (e.g. German ß -> SS).
+    return upper.count == text.count ? upper : text
+  }
+}
+
 private func formatKeyName(_ keyCode: Int, shiftHeld: Bool = false) -> String {
   if let modifier = findModifier(keyCode) { return modifier.label }
   switch keyCode {
-  case Int(kVK_ANSI_Grave): return shiftHeld ? "~" : "`"
-  case Int(kVK_ANSI_Minus): return shiftHeld ? "_" : "-"
-  case Int(kVK_ANSI_Equal): return shiftHeld ? "+" : "="
-  case Int(kVK_ANSI_LeftBracket): return shiftHeld ? "{" : "["
-  case Int(kVK_ANSI_RightBracket): return shiftHeld ? "}" : "]"
-  case Int(kVK_ANSI_Backslash): return shiftHeld ? "|" : "\\"
-  case Int(kVK_ANSI_Semicolon): return shiftHeld ? ":" : ";"
-  case Int(kVK_ANSI_Quote): return shiftHeld ? "\"" : "'"
-  case Int(kVK_ANSI_Comma): return shiftHeld ? "<" : ","
-  case Int(kVK_ANSI_Period): return shiftHeld ? ">" : "."
-  case Int(kVK_ANSI_Slash): return shiftHeld ? "?" : "/"
   case Int(kVK_Space): return "Space"
   case Int(kVK_Tab): return "⇥"
   case Int(kVK_Return): return "↩"
@@ -3050,8 +3062,28 @@ private func formatKeyName(_ keyCode: Int, shiftHeld: Bool = false) -> String {
   case Int(kVK_F18): return "F18"
   case Int(kVK_F19): return "F19"
   case Int(kVK_F20): return "F20"
-  default:
+  case Int(kVK_ANSI_Keypad0), Int(kVK_ANSI_Keypad1), Int(kVK_ANSI_Keypad2), Int(kVK_ANSI_Keypad3),
+       Int(kVK_ANSI_Keypad4), Int(kVK_ANSI_Keypad5), Int(kVK_ANSI_Keypad6), Int(kVK_ANSI_Keypad7),
+       Int(kVK_ANSI_Keypad8), Int(kVK_ANSI_Keypad9), Int(kVK_ANSI_KeypadMultiply), Int(kVK_ANSI_KeypadPlus),
+       Int(kVK_ANSI_KeypadMinus), Int(kVK_ANSI_KeypadDecimal), Int(kVK_ANSI_KeypadDivide),
+       Int(kVK_ANSI_KeypadEquals), Int(kVK_ANSI_KeypadEnter), Int(kVK_ANSI_KeypadClear):
     return ansiKeyLabel(keyCode) ?? "Key \(keyCode)"
+  default:
+    if let label = layoutKeyLabel(keyCode, shiftHeld: shiftHeld) { return label }
+    switch keyCode {
+    case Int(kVK_ANSI_Grave): return shiftHeld ? "~" : "`"
+    case Int(kVK_ANSI_Minus): return shiftHeld ? "_" : "-"
+    case Int(kVK_ANSI_Equal): return shiftHeld ? "+" : "="
+    case Int(kVK_ANSI_LeftBracket): return shiftHeld ? "{" : "["
+    case Int(kVK_ANSI_RightBracket): return shiftHeld ? "}" : "]"
+    case Int(kVK_ANSI_Backslash): return shiftHeld ? "|" : "\\"
+    case Int(kVK_ANSI_Semicolon): return shiftHeld ? ":" : ";"
+    case Int(kVK_ANSI_Quote): return shiftHeld ? "\"" : "'"
+    case Int(kVK_ANSI_Comma): return shiftHeld ? "<" : ","
+    case Int(kVK_ANSI_Period): return shiftHeld ? ">" : "."
+    case Int(kVK_ANSI_Slash): return shiftHeld ? "?" : "/"
+    default: return ansiKeyLabel(keyCode) ?? "Key \(keyCode)"
+    }
   }
 }
 
@@ -3079,7 +3111,7 @@ private func ansiKeyLabel(_ keyCode: Int) -> String? {
 }
 
 private let shiftSymbolKeyCodes: Set<Int> = [
-  Int(kVK_ANSI_Grave), Int(kVK_ANSI_Minus), Int(kVK_ANSI_Equal),
+  Int(kVK_ANSI_Grave), Int(kVK_ISO_Section), Int(kVK_ANSI_Minus), Int(kVK_ANSI_Equal),
   Int(kVK_ANSI_LeftBracket), Int(kVK_ANSI_RightBracket), Int(kVK_ANSI_Backslash),
   Int(kVK_ANSI_Semicolon), Int(kVK_ANSI_Quote), Int(kVK_ANSI_Comma),
   Int(kVK_ANSI_Period), Int(kVK_ANSI_Slash),
@@ -3095,6 +3127,7 @@ private let nonTypingFunctionKeyCodes: Set<Int> = [
 
 private func formatHotkey(keyCode: Int, modifiers: Int) -> String {
   let flags = NSEvent.ModifierFlags(rawValue: UInt(modifiers)).intersection(hotkeyModifierMask)
+  if flags == .shift && keyCode == Int(kVK_ANSI_Grave) { return "~" }
   if flags == .shift && shiftSymbolKeyCodes.contains(keyCode) {
     return formatKeyName(keyCode, shiftHeld: true)
   }
@@ -3107,7 +3140,14 @@ private func isAcceptableHotkey(keyCode: Int, modifiers: NSEvent.ModifierFlags, 
   let relevant = modifiers.intersection(hotkeyModifierMask)
   if !relevant.intersection([.control, .option, .command]).isEmpty { return true }
   if nonTypingFunctionKeyCodes.contains(keyCode) { return true }
-  if !allowLoneModifier && relevant == .shift && shiftSymbolKeyCodes.contains(keyCode) { return true }
+  if !allowLoneModifier && relevant == .shift && shiftSymbolKeyCodes.contains(keyCode) {
+    // Classify the shifted character so German Shift+ß (?) is allowed while Shift+ü/ö/ä (Ü/Ö/Ä) stay rejected.
+    if let label = layoutKeyLabel(keyCode, shiftHeld: true),
+       label.unicodeScalars.allSatisfy({ CharacterSet.letters.contains($0) }) {
+      return false
+    }
+    return true
+  }
   return false
 }
 

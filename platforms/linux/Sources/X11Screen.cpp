@@ -218,6 +218,13 @@ void X11Screen::sync() {
           break;
         }
       }
+    } else if (type == XCB_BUTTON_PRESS) {
+      auto* button = reinterpret_cast<xcb_button_press_event_t*>(event);
+      for (X11Window* window : windows) {
+        if (window->id_ != button->event) continue;
+        if (button->detail == XCB_BUTTON_INDEX_1 && window->pressed) window->pressed(button->event_x, button->event_y);
+        break;
+      }
     } else if (type == XCB_BUTTON_RELEASE) {
       auto* button = reinterpret_cast<xcb_button_release_event_t*>(event);
       for (X11Window* window : windows) {

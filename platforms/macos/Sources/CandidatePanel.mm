@@ -256,6 +256,8 @@ NSColor *PKThemePresetColor(NSInteger choice) {
 - (CGFloat)shownRowTop;
 // What a click at this point in the window lands on.
 - (PanelHit)hitAt:(NSPoint)location;
+- (BOOL)isDragHandleAt:(NSPoint)location;
+@property(nonatomic) BOOL draggingSymbol;
 // A change of shape, as the window moves and resizes to the new content: the rows move from
 // rowTop to where the content puts them, and a proof row that comes, goes or changes sides
 // fades out of its old place and into its new one. progress runs from 0 to 1.
@@ -274,6 +276,7 @@ NSColor *PKThemePresetColor(NSInteger choice) {
   BOOL _oldProofBelow;
   CGFloat _oldRowTop;
   PanelHit _hover;  // the candidate under the pointer
+  BOOL _hoverDrag;
   NSTrackingArea *_tracking;
   PKPanelContent *_cellsContent;
   CGFloat _cellsReservedPageWidth;
@@ -342,11 +345,27 @@ NSColor *PKThemePresetColor(NSInteger choice) {
   return _cachedSymbolLayout;
 }
 
+- (BOOL)isDragHandleAt:(NSPoint)location {
+  if (!self.hasSymbolKeyboard) return NO;
+  NSPoint point = [self convertPoint:location fromView:nil];
+  return self.symbolLayout.dragRect.contains(static_cast<float>(point.x), static_cast<float>(point.y - self.shownRowTop));
+}
+
 - (void)hoverAt:(NSPoint)location {
-  PanelHit hit = self.content ? [self hitAt:location] : PanelHit{};
+  BOOL nextHoverDrag = self.content && [self isDragHandleAt:location];
+  PanelHit hit = (self.content && !nextHoverDrag) ? [self hitAt:location] : PanelHit{};
   BOOL hoverable = hit.kind == PanelHit::kCandidate ||
                    (hit.kind >= PanelHit::kSymbolTab && hit.kind <= PanelHit::kSymbolActionEnter);
   if (!hoverable) hit = PanelHit{};
+  if (nextHoverDrag != _hoverDrag) {
+    _hoverDrag = nextHoverDrag;
+    if (!self.draggingSymbol) {
+      [(nextHoverDrag ? NSCursor.openHandCursor : NSCursor.arrowCursor) set];
+    }
+    _hover = hit;
+    self.needsDisplay = YES;
+    return;
+  }
   if (hit.kind == _hover.kind && hit.row == _hover.row && hit.index == _hover.index) return;
   _hover = hit;
   self.needsDisplay = YES;
@@ -357,6 +376,7 @@ NSColor *PKThemePresetColor(NSInteger choice) {
 - (void)setContent:(PKPanelContent *)content {
   _content = content;
   _hover = PanelHit{};
+  _hoverDrag = NO;
 }
 
 - (void)morphFrom:(PKPanelContent *)old proofBelow:(BOOL)oldProofBelow rowTop:(CGFloat)rowTop {
@@ -759,6 +779,28 @@ NSColor *PKThemePresetColor(NSInteger choice) {
   const CGFloat tabRadius = ProjectKey::SymbolMetrics::kTabRadius;
   const CGFloat keyRadius = ProjectKey::SymbolMetrics::kKeyRadius;
 
+  // 0. Drag grip handle (6-dot 2x3 handle on left of top bar)
+  {
+    BOOL active = self.draggingSymbol || _hoverDrag;
+    NSRect rect = NSMakeRect(layout.dragRect.x, top + layout.dragRect.y, layout.dragRect.w, layout.dragRect.h);
+    if (active) {
+      [hoverColor setFill];
+      [[NSBezierPath bezierPathWithRoundedRect:rect xRadius:tabRadius yRadius:tabRadius] fill];
+    }
+    [(active ? textColor : mutedColor) setFill];
+    CGFloat cx = NSMidX(rect);
+    CGFloat cy = NSMidY(rect);
+    const CGFloat dx = 2.25;
+    const CGFloat dy = 4.5;
+    const CGFloat r = 1.35;
+    for (int row = -1; row <= 1; ++row) {
+      for (int col = -1; col <= 1; col += 2) {
+        NSRect dot = NSMakeRect(cx + col * dx - r, cy + row * dy - r, r * 2, r * 2);
+        [[NSBezierPath bezierPathWithOvalInRect:dot] fill];
+      }
+    }
+  }
+
   // 1. Category tabs
   for (const auto &tab : layout.tabs) {
     BOOL active = tab.index == self.content.symbolActiveTab;
@@ -879,6 +921,8 @@ NSColor *PKThemePresetColor(NSInteger choice) {
 
 // Never the key window, so it hears of a click here rather than through its views' responder chain.
 @interface PKClickablePanel : NSPanel
+@property(nonatomic, copy) void (^pressed)(NSEvent *event);
+@property(nonatomic, copy) void (^dragged)(NSEvent *event);
 @property(nonatomic, copy) void (^released)(NSPoint location);
 @property(nonatomic, copy) void (^wheeled)(NSEvent *event);
 @end
@@ -886,6 +930,8 @@ NSColor *PKThemePresetColor(NSInteger choice) {
 @implementation PKClickablePanel
 
 - (void)sendEvent:(NSEvent *)event {
+  if (event.type == NSEventTypeLeftMouseDown && self.pressed) self.pressed(event);
+  if (event.type == NSEventTypeLeftMouseDragged && self.dragged) self.dragged(event);
   if (event.type == NSEventTypeLeftMouseUp && self.released) self.released(event.locationInWindow);
   if (event.type == NSEventTypeScrollWheel && self.wheeled) self.wheeled(event);
   [super sendEvent:event];
@@ -906,6 +952,10 @@ NSColor *PKThemePresetColor(NSInteger choice) {
   CGFloat _scale;  // the size the container's corners were made for
   CGFloat _wheelRest;  // what the wheel or swipe moved short of a row
   NSUInteger _autoHideGeneration;
+  BOOL _draggingSymbol;
+  NSPoint _dragOffset;
+  BOOL _hasSymbolDraggedOrigin;
+  NSPoint _symbolDraggedOrigin;
 }
 
 + (instancetype)shared {
@@ -946,7 +996,38 @@ NSColor *PKThemePresetColor(NSInteger choice) {
   _panel.ignoresMouseEvents = !_clicked && !_symbolClicked;
 }
 
+- (void)pressedEvent:(NSEvent *)event {
+  if (_hiding) return;
+  if ([_view isDragHandleAt:event.locationInWindow]) {
+    NSPoint screenPoint = NSEvent.mouseLocation;
+    _draggingSymbol = YES;
+    _view.draggingSymbol = YES;
+    _dragOffset = NSMakePoint(screenPoint.x - _panel.frame.origin.x, screenPoint.y - _panel.frame.origin.y);
+    [NSCursor.closedHandCursor set];
+    _view.needsDisplay = YES;
+  }
+}
+
+- (void)draggedEvent:(NSEvent *)event {
+  (void)event;
+  if (!_draggingSymbol || _hiding) return;
+  NSPoint screenPoint = NSEvent.mouseLocation;
+  NSPoint origin = NSMakePoint(screenPoint.x - _dragOffset.x, screenPoint.y - _dragOffset.y);
+  _hasSymbolDraggedOrigin = YES;
+  _symbolDraggedOrigin = origin;
+  [_panel setFrameOrigin:origin];
+  _target.origin = origin;
+  [PKModeIndicator.shared avoid:_panel.frame];
+}
+
 - (void)releasedAt:(NSPoint)location {
+  if (_draggingSymbol) {
+    _draggingSymbol = NO;
+    _view.draggingSymbol = NO;
+    [([_view isDragHandleAt:location] ? NSCursor.openHandCursor : NSCursor.arrowCursor) set];
+    _view.needsDisplay = YES;
+    return;
+  }
   if (_hiding) return;
   PanelHit hit = [_view hitAt:location];
   if (hit.kind >= PanelHit::kSymbolTab && hit.kind <= PanelHit::kSymbolActionEnter) {
@@ -987,6 +1068,12 @@ NSColor *PKThemePresetColor(NSInteger choice) {
     _panel.backgroundColor = NSColor.clearColor;
     _panel.hasShadow = YES;
     _panel.ignoresMouseEvents = YES;
+    clickable.pressed = ^(NSEvent *event) {
+      [weakSelf pressedEvent:event];
+    };
+    clickable.dragged = ^(NSEvent *event) {
+      [weakSelf draggedEvent:event];
+    };
     clickable.released = ^(NSPoint location) {
       [weakSelf releasedAt:location];
     };
@@ -1152,7 +1239,16 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
   CGFloat top = edge - CandidateTopOffset(_aboveText, pagedColumn, fullPage, size.height);
   NSRect frame = NSMakeRect(NSMinX(lineRect) - kAnchorInset, top - size.height, size.width, size.height);
   _view.proofBelow = YES;
-  frame.origin.x = MAX(NSMinX(visible), MIN(NSMinX(frame), NSMaxX(visible) - MAX(size.width, proofSize.width)));
+  if (content.symbolTabs.count > 0 && _hasSymbolDraggedOrigin) {
+    frame.origin = _symbolDraggedOrigin;
+  } else {
+    if (content.symbolTabs.count == 0) {
+      _hasSymbolDraggedOrigin = NO;
+      _draggingSymbol = NO;
+      _view.draggingSymbol = NO;
+    }
+    frame.origin.x = MAX(NSMinX(visible), MIN(NSMinX(frame), NSMaxX(visible) - MAX(size.width, proofSize.width)));
+  }
   // Snap the anchor immediately, but animate size and selection in local coordinates.
   // The proof is already at its final position, so keep its adjoining edge fixed.
   BOOL pinMaxY = !_aboveText || pagedColumn;
@@ -1241,6 +1337,9 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
 
 - (void)hideWithDuration:(NSTimeInterval)duration {
   ++_autoHideGeneration;
+  _draggingSymbol = NO;
+  _view.draggingSymbol = NO;
+  _hasSymbolDraggedOrigin = NO;
   if (!self.isVisible) return;
   _announced = nil;
   _hiding = YES;
