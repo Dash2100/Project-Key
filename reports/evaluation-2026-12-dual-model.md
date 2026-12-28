@@ -4,20 +4,22 @@
 
 ## 摘要
 
-本報告記錄 Project Key 雙 Q4 模型重排升級版（`modelsv2-2026-12-29`：單向 12 層 Group-32 INT4 `PKSM0003` **25.01 MiB** + 雙向 16 層凍結基底 Llama-Pro 擴展 Group-32 INT4 QAT `PKBM0002` **68.37 MiB**，雙神經模型合計 **93.38 MiB**，仍小於初版雙模型 `93.96 MiB`；搭配純台灣雙層《樂詞網》v4 詞庫 `24.17 MiB`／`.pklx 15.21 MiB` 與 `bigram.bin` `min_count=4` `122.96 MiB`）結合擴充重排候選召回設定（`kSentencePaths = 24`、`kSentencePathPruneGap = 4.5`、`kBidirectionalGap = 3.5`、`kBidirectionalTopK = 4`、`kSentenceProposals = 16`），在**全程關閉學習**條件下於全部凍結盲測集（`tests/fair/` 共 **7,329 句 / 81,327 字**）、`tests/rerank-900`（900 拼音 + 900 注音）、11 組非盲測防迴歸套件（3,362 句）以及 **Windows x64 / Linux x64（WSL）** 實機效能實測結果。
+本報告記錄 Project Key 雙 Q4 模型重排升級版（`modelsv2-2026-12-29`：單向 12 層 Group-32 INT4 `PKSM0003` **25.01 MiB** + 雙向 16 層凍結基底 Llama-Pro 擴展 Group-32 INT4 QAT `PKBM0002` **68.37 MiB**，雙神經模型合計 **93.38 MiB**，仍小於初版雙模型 `93.96 MiB`；搭配純台灣雙層《樂詞網》v4 詞庫 `24.17 MiB`／`.pklx 15.21 MiB` 與 `bigram.bin` `min_count=4` `122.96 MiB`）結合擴充重排候選召回設定（`kSentencePaths = 24`、`kSentencePathPruneGap = 4.5`、`kBidirectionalGap = 3.5`、`kBidirectionalTopK = 4`、`kSentenceProposals = 16`）與桌面前綴快取擴容／MLM Head 並行化優化，在**全程關閉學習**條件下於全部凍結盲測集（`tests/fair/` 共 **7,329 句 / 81,327 字**）、`tests/rerank-900`（900 拼音 + 900 注音）、11 組非盲測防迴歸套件（3,362 句）以及 **Windows x64 / Linux x64（WSL）/ macOS Apple Silicon（M1 Pro）** 三平台實機效能實測結果。
 
 - **第三批 5,700 句（19 領域）**：主要條件 **`90.81%`**（5,176 句，CER `1.10%`，較 `v0.21.5` 88.65% **+2.16% / +123 句**、較 `modelsv2-2026-12-28` **+25 句**）、打字習慣 **`91.26%`**（5,202 句，CER `1.05%`，較 `v0.21.5` **+2.15% / +123 句**、較 `modelsv2-2026-12-28` **+26 句**）、帶前文 **`92.67%`**（5,282 句，CER `0.84%`，字正確率 **`99.16%`**，較 `v0.21.5` **+2.35% / +134 句**、較 `modelsv2-2026-12-28` **+18 句**）；`17–40 字` 長句帶前文首度突破 91% 達 **`91.02%`**。
 - **全部三批 7,329 句合計**：主要條件 **`91.50%`**（6,706 句，CER `1.04%`，較 `modelsv2-2026-12-28` **+22 句**）、打字習慣 **`91.92%`**（6,737 句，CER `1.00%`，**+23 句**）、帶前文 **`93.25%`**（6,834 句，CER `0.79%`，字正確率 **`99.21%`**，**+14 句**）。
 - **`tests/rerank-900`**：無聲調漢語拼音 **`735/900（81.67%`, CER `2.24%`, `+22` / `+2.45%` vs `modelsv2-2026-12-28`）**；注音 **`837/900（93.00%`, CER `0.61%`, `+4`）**，首度達 93.00%。
-- **跨平台實測一致**：Windows x64（Ryzen 9 9900X）與 Linux x64（WSL GCC `-O3`）在 300 句（`289/300` 折疊、`273/300` 嚴格）與 100 句帶前文（`95/100` 折疊、`92/100` 嚴格）輸出 **100% 逐句一致**：
-  - **Windows x64（預設雙常駐）**：`refine` `P50 5.44 / P95 34.14 ms`、`pause` 聲調 `P50 0.50 / P95 1.28 ms`（Enter `≥30ms: 0`）、`wide` Enter `P50 2.77 / P95 27.43 / max 54.25 ms`（`≥30ms: 13/300`，95.7% <30ms）、混打 `wide` Enter `P50 1.12 / P95 13.31 ms`（`≥30ms: 2/541`）；`PeakCommit 25.1 – 36.4 MiB`、`PeakWS 122.2 – 135.6 MiB`。
-  - **Linux x64（WSL GCC `-O3`）**：`refine` `P50 7.51 / P95 40.21 ms`、`pause` 聲調 `P50 0.32 / P95 0.70 ms`（Enter `≥30ms: 0`）、峰值 RSS 僅 **`23.8 – 32.9 MiB`**。
+- **跨平台實測一致（含快取擴容與 MLM Head 並行化）**：Windows x64（Ryzen 9 9900X）、Linux x64（WSL GCC `-O3`）與 macOS Apple Silicon（Apple M1 Pro，原生 `arm64` Accelerate）在 300 句（`289/300` 折疊、`273/300` 嚴格）與 100 句帶前文（`95/100` 折疊、`92/100` 嚴格）輸出 **100% 逐句一致**：
+  - **Windows x64（預設雙常駐）**：`refine` `P50 5.53 / P95 27.31 / max 128.65 ms`（最佳化前 P95 `34.14 ms`，`-20.0%`）、`wide` Enter **`P50 1.60 / P95 20.29 / max 47.41 ms`**（`≥30ms: 8/300`，97.3% <30ms，`-38.5%`）；`PeakCommit 34.0 – 41.4 MiB`、`PeakWS 131.5 – 138.3 MiB`。
+  - **macOS Apple Silicon（M1 Pro，原生 `arm64` Accelerate）**：`refine` `P50 7.72 / P95 39.98 / max 179.15 ms`（`-19.6%`）、100 句帶前文 `P95 46.98 ms`（`-28.2%`）、`pause` 聲調 `P50 0.15 / P95 0.40 ms`（Enter `≥30ms: 0`）、`wide` Enter **`P50 0.52 / P95 49.97 ms`**（`≥30ms: 35/300`，`-18.6%`）；`phys_footprint 23.1 – 36.3 MiB`（`wide` 反降至 `33.25 MiB`）。
+  - **Linux x64（WSL GCC `-O3`）**：`refine` `P50 7.99 / P95 36.28 / max 125.63 ms`（`-9.8%`）、`pause` 聲調 `P50 0.33 / P95 0.79 ms`（Enter `≥30ms: 0`）、`wide` Enter `P50 21.04 / P95 74.36 ms`（`≥30ms: 101/300`，`-25.2%`）；峰值 RSS 僅 **`23.5 – 36.8 MiB`**。
 
 ## 測試環境與模型雜湊（`modelsv2-2026-12-29`）
 
 - 測試平台：
   - **Windows x64**：AMD Ryzen 9 9900X（12 核 / 24 執行緒，AVX-512F + AVX-512DQ），MSVC Release `/O2 /MT`（空載延遲／記憶體、`rerank-900` 與全套單元測試）。
   - **Linux x64**：WSL2 Ubuntu 26.04（同機 Ryzen 9 9900X），GCC `-std=c++20 -O3`（效能實測與全套單元測試）；全量 7,329 × 3 句盲測由 GCP Cloud Run Linux x64 同版引擎並行執行並以官方 `score.py` 計分。
+  - **macOS Apple Silicon**：MacBook Pro（Apple M1 Pro，macOS 27.3），Clang `-std=c++20 -O3 -framework Accelerate`（全套 7 支 macOS 測試、`UpgradesTest` Accelerate 與獨立 ARM64 NEON 雙路徑、以及完整 Part 1–4 循序實測）。
 - 模型發行版：`modelsv2-2026-12-29`（沿用不以 `models-` 開頭之 `modelsv2-` 前綴，確保所有舊版如 `v0.4.0–v0.13.0` 與 `v0.14.0–v0.21.5` 均不會自動下載 `PKSM0003`）：
   - `data.txt`（純台灣雙層《樂詞網》v4，24.17 MiB）：`9a26b622989468b35c70eebda30bb78a4aad99f221271c457ca7fe4cd3b6346c`
   - `bigram.bin`（約 2.67 億字台灣語料 `min_count=4`，122.96 MiB）：`1e89be7a9742722978e7019481d95300dc8395ef2ec23a83ff8951ac56746fd3`
@@ -77,29 +79,35 @@
 
 ## 三、跨平台引擎效能與記憶體實測
 
-完整細節同步收錄於 [docs/engine-performance.md](../docs/engine-performance.md#16-層雙向模型與重排召回擴充modelsv2-2026-12-29pksm0003-12l--pkbm0002-16l9338-mib實測)。
+完整細節（含最佳化前後完整對照與 Part 4B 混打明細）同步收錄於 [docs/engine-performance.md](../docs/engine-performance.md#桌面前綴快取擴容與雙向-mlm-head-並行化100-位元一致延遲優化)。
 
-### 3.1 Windows x64（Ryzen 9 9900X，預設雙常駐）
+### 3.1 Windows x64（Ryzen 9 9900X，預設雙常駐，快取擴容與 MLM Head 並行化後）
 
 | 項目 | P50 | P95 | P99 / max | 提交量 `PeakCommit` / 含唯讀頁 `PeakWS` |
 |---|---:|---:|---:|---:|
-| 前景單鍵（`RefineReplay pause`，3,320 鍵） | **0.50 ms** | **1.28 ms** | `2.39` / `3.86 ms` | `28.81` / `127.31 MiB` |
-| 停頓提交（`RefineReplay pause`，300 句） | **0.86 ms** | **1.32 ms** | `1.48` / `1.57 ms`（≥30ms：0） | `28.81` / `127.31 MiB` |
-| 零停頓秒按 Enter（`strict` 4 核 / `wide` 8 核） | 27.80 / **2.77 ms** | 83.15 / **27.43 ms** | max 154.90 / **54.25 ms**（wide ≥30ms：**13**） | `28.52–36.36` / `127.30–135.56 MiB` |
-| 打字搶佔中斷（`RefineReplay cancel`） | **0.52 ms** | **1.66 ms** | `1.86` / `2.26 ms`（67 句先完成） | `26.60` / `111.11 MiB` |
-| 中英混打 `MixedInput.tsv`（541 筆，`wide` Enter） | **1.12 ms** | **13.31 ms** | `24.48` / `41.29 ms`（≥30ms：**2**） | `27.69` / `124.66 MiB` |
-| 引擎同步重排（300 句 `--candidates`） | **5.44 ms** | **34.14 ms** | max `162.78 ms` | `29.55` / `127.15 MiB` |
-| 引擎同步重排（100 句 `--context`） | **6.57 ms** | **44.51 ms** | max `175.88 ms` | `32.88` / `129.16 MiB` |
+| 引擎同步重排（300 句 `--candidates`） | **5.53 ms** | **27.31 ms**（`-20.0%`） | max `128.65 ms`（`-21.0%`） | `34.92` / `132.54 MiB` |
+| 引擎同步重排（100 句 `--context`） | **7.27 ms** | **36.13 ms**（`-18.8%`） | — | `35.33` / `132.22 MiB` |
+| `RefineReplay sync`（3,320 鍵） | **6.41 ms** | **28.79 ms**（`-15.8%`） | `46.90` / `109.08 ms`（P99 `-25.7%`） | `34.04` / `131.62 MiB` |
+| 零停頓秒按 Enter（`strict` 4 核 / `wide` 8 核） | 26.69 / **1.60 ms** | 78.81 / **20.29 ms** | max 129.34 / **47.41 ms**（wide ≥30ms：**8**，`-38.5%`） | `34.95–41.36` / `131.46–138.32 MiB` |
 
-### 3.2 Linux x64（WSL GCC `-O3`）
+### 3.2 macOS Apple Silicon（Apple M1 Pro，原生 `arm64` `-O3` Accelerate，快取擴容與 MLM Head 並行化後）
+
+| 項目 | P50 | P95 | P99 / max | `phys_footprint` / Max RSS |
+|---|---:|---:|---:|---:|
+| 300 句 `--candidates`（`refine`） | **7.72 ms** | **39.98 ms**（`-19.6%`） | max `179.15 ms`（`-16.3%`） | **`36.33 MiB`** / `351.84 MiB` |
+| 100 句 `--context`（`refine`） | **9.46 ms** | **46.98 ms**（`-28.2%`） | max `204.83 ms`（`-16.8%`） | **`35.39 MiB`** / `346.36 MiB` |
+| `RefineReplay pause`（聲調 / Enter） | **0.15** / **0.21 ms** | **0.40** / **0.53 ms** | Enter max `3.85 ms`（≥30ms：**0**） | **`33.61 MiB`** / `353.55 MiB` |
+| `RefineReplay wide` Enter / `cancel` | **0.52** / **0.36 ms** | **49.97** / **0.88 ms** | wide `89.49` / `133.23 ms`（≥30ms：**35**，`-18.6%`） | **`33.25`** / **`23.05 MiB`**（wide 較優化前 `-6.08 MiB`） |
+
+### 3.3 Linux x64（WSL GCC `-O3`，快取擴容與 MLM Head 並行化後）
 
 | 項目 | P50 | P95 | P99 / max | 峰值 RSS |
 |---|---:|---:|---:|---:|
-| 300 句 `--candidates`（`refine`） | **7.51 ms** | **40.21 ms** | max `150.74 ms` | **`32.62 MiB`** |
-| 100 句 `--context`（`refine`） | **8.65 ms** | **47.62 ms** | max `183.29 ms` | **`32.59 MiB`** |
-| `RefineReplay pause`（聲調 / Enter） | **0.32** / **0.91 ms** | **0.70** / **1.33 ms** | Enter max `1.89 ms`（≥30ms：**0**） | **`30.82 MiB`** |
-| `RefineReplay wide` Enter / `cancel` | `27.77` / **0.58 ms** | `86.80` / **2.28 ms** | cancel max `3.99 ms` | **`24.98`** / **`23.75 MiB`** |
+| 300 句 `--candidates`（`refine`） | **7.99 ms** | **36.28 ms**（`-9.8%`） | max `125.63 ms`（`-16.7%`） | **`36.81 MiB`** |
+| 100 句 `--context`（`refine`） | **9.67 ms** | **42.29 ms**（`-11.2%`） | — | **`36.39 MiB`** |
+| `RefineReplay pause`（聲調 / Enter） | **0.33** / **0.95 ms** | **0.79** / **1.63 ms** | Enter ≥30ms：**0** | **`35.90 MiB`** |
+| `RefineReplay wide` Enter / `cancel` | **21.04** / **0.48 ms** | **74.36** / **2.26 ms** | wide P99 `109.41 ms`（≥30ms：**101**，`-25.2%`） | **`29.50`** / **`23.52 MiB`** |
 
 ## 限制
 
-本報告全部 7,329 句盲測成績以跨平台核心引擎直接逐鍵回放測得，不包含 macOS IMK、Windows TSF 或 Linux Fcitx5 前端事件派送、候選視窗繪製與跨行程 IPC 延遲；Windows x64 與 Linux x64（WSL）已完成實機建置、全套單元測試與 300 句／100 句對齊驗證（100% 逐句一致），macOS Apple Silicon 原生實機補測待裝置連線後補齊（macOS / iOS 建置與單元測試由 CI 驗證）。
+本報告全部 7,329 句盲測成績以跨平台核心引擎直接逐鍵回放測得，不包含 macOS IMK、Windows TSF 或 Linux Fcitx5 前端事件派送、候選視窗繪製與跨行程 IPC 延遲；Windows x64、Linux x64（WSL）與 macOS Apple Silicon（M1 Pro）均已完成實機建置、全套單元測試與 300 句／100 句對齊驗證（三平台 100% 逐句一致）。

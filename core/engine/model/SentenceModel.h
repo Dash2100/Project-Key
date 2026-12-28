@@ -152,7 +152,8 @@ class SentenceModel {
     }
   };
   // With kSentencePaths = 24, a typed sentence reaches 150-240 prefixes: 256 avoids mid-sentence
-  // cache thrashing on desktop (~4.75 MiB more slab vs 128); iOS keeps 64 for extension limits.
+  // cache thrashing on desktop (~4.75 MiB more 12L causal KV slab vs 128); iOS keeps 64 for
+  // extension limits.
 #if defined(__APPLE__) && TARGET_OS_IOS
   static constexpr size_t kCacheSize = 64;   // ~1.7 MiB of cached prefixes to fit iOS extension memory limits
 #else
