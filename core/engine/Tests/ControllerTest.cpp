@@ -10002,6 +10002,15 @@ int main(int argc, char** argv) {
       assert(SaveSymbolKeyboardFile(symPath, v1, true, v2) == SymbolFileStatus::kConflict);
       assert(!std::filesystem::exists(dir / kSymbolKeyboardFile));
       assert(ResetSymbolKeyboardFile(symPath));  // idempotent when already absent
+
+      // A directory at symbol-keyboard.txt causes FileStamp to return nullopt, yet ReloadSymbolTable
+      // must detect it even from a previously loaded missing-file state and report a read problem.
+      std::filesystem::create_directories(dir / kSymbolKeyboardFile);
+      ReloadSymbolTable(local);
+      assert(!local.symbolTableLoaded && local.symbolTable && !local.symbolTable->problem.empty());
+      std::filesystem::remove_all(dir / kSymbolKeyboardFile);
+      ReloadSymbolTable(local);
+      assert(local.symbolTableLoaded && local.symbolTable && local.symbolTable->problem.empty());
     }
   }
 

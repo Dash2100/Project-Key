@@ -232,21 +232,19 @@ void ReloadSymbolTable(Environment& env) {
     return;
   }
   const auto stamp = FileStamp(path);
-  if (env.symbolTableLoaded && env.symbolTable && stamp == env.symbolTableStamp) return;
-  if (!stamp) {
-    env.symbolTableLoaded = true;
-    env.symbolTableStamp = stamp;
-    env.symbolTableFailedStamp.reset();
-    env.symbolTableVersion++;
-    env.symbolTable = std::make_shared<SymbolTable>(DefaultSymbolTable());
-    return;
+  if (env.symbolTableLoaded && env.symbolTable && stamp == env.symbolTableStamp) {
+    if (stamp) return;
+    std::error_code ec;
+    const auto sym = std::filesystem::symlink_status(Path(path), ec);
+    if (!ec && !std::filesystem::exists(sym)) return;
   }
   std::string text;
   bool existed = false;
   const SymbolFileStatus status = ReadSymbolKeyboardFile(path, text, existed);
   if (status != SymbolFileStatus::kOk) {
     // Never mark loaded on read failure: if permissions are later restored without changing
-    // mtime/size/inode, or if the broken file is deleted, the next open must retry immediately.
+    // mtime/size/inode, or if a directory/broken symlink/unreadable file is fixed or removed,
+    // the next open must retry immediately.
     auto fallback = std::make_shared<SymbolTable>(DefaultSymbolTable());
     fallback->problem = status == SymbolFileStatus::kTooLarge
                             ? "鍵盤符號表檔案過大，暫時使用預設符號表"
@@ -263,7 +261,7 @@ void ReloadSymbolTable(Environment& env) {
     return;
   }
   env.symbolTableLoaded = true;
-  env.symbolTableStamp = stamp;
+  env.symbolTableStamp = existed ? stamp : std::nullopt;
   env.symbolTableFailedStamp.reset();
   env.symbolTableVersion++;
   env.symbolTable = std::make_shared<SymbolTable>(existed ? ParseSymbolTable(text) : DefaultSymbolTable());

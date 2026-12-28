@@ -46,8 +46,9 @@ std::string Session::answer(Protocol::Message& message) {
         message.type != Protocol::Request::kState) awaitingRefine_ = false;
     if (message.type == Protocol::Request::kShowMode) {
       // Focus moved to a new field (the text service already committed any real old composition via kDeactivate);
-      // discard any orphaned composition (e.g. if StartComposition failed) so setFieldKind never commits into the new field.
+      // discard any orphaned composition or unplaced symbol keyboard so the new field starts clean.
       if (controller_->isComposing()) controller_->reset();
+      controller_->closeSymbolKeyboard();
       controller_->setFieldKind(message.fieldKind);
     } else if (message.type == Protocol::Request::kKeyDown || message.type == Protocol::Request::kShift ||
                message.type == Protocol::Request::kCapsLock || message.type == Protocol::Request::kDictationKey) {
