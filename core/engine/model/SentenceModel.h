@@ -151,12 +151,12 @@ class SentenceModel {
       slotCount = 0;
     }
   };
-  // A typed sentence reaches past 64 prefixes: 128 keeps hot prefixes cached while bounding
-  // 12-layer KV slabs across desktop platforms; iOS keeps 64 to fit extension memory limits.
+  // With kSentencePaths = 24, a typed sentence reaches 150-240 prefixes: 256 avoids mid-sentence
+  // cache thrashing on desktop (~4.75 MiB more slab vs 128); iOS keeps 64 for extension limits.
 #if defined(__APPLE__) && TARGET_OS_IOS
   static constexpr size_t kCacheSize = 64;   // ~1.7 MiB of cached prefixes to fit iOS extension memory limits
 #else
-  static constexpr size_t kCacheSize = 128;
+  static constexpr size_t kCacheSize = 256;
 #endif
 
   // log10 P(sentence, then its end) for each encoded sentence. Set `ephemeral` for speculative

@@ -57,19 +57,18 @@ constexpr int kMaxContext = 4096;
 // Amortize per-layer page population and barriers across more prefixes
 // on Linux x86 without increasing the cache eviction threshold.
 constexpr size_t kCacheSlack = 32;
-// Keep one context of hot prefixes for incremental reads. makeRoom protects
-// every ancestor still needed by a live branch, even beyond this target.
+// Keep enough hot prefixes for incremental reads across kSentencePaths = 24 without thrashing.
+// makeRoom protects every ancestor still needed by a live branch, even beyond this target.
 #if defined(__APPLE__) && TARGET_OS_IOS
 constexpr size_t kPrefixBudget = 48 + kCacheSlack;
-#elif defined(__APPLE__)
-constexpr size_t kPrefixBudget = 80 + kCacheSlack;
 #else
-constexpr size_t kPrefixBudget = 64;
+constexpr size_t kPrefixBudget = 160;
 #endif
-constexpr size_t kPrefixRows = 32;
-#if defined(__linux__) && defined(__x86_64__)
+#if (defined(__linux__) || defined(_WIN32)) && (defined(__x86_64__) || defined(_M_X64))
+constexpr size_t kPrefixRows = 64;
 constexpr size_t kRunRows = 64;
 #else
+constexpr size_t kPrefixRows = 32;
 constexpr size_t kRunRows = 32;
 #endif
 #if PK_USE_APPLE_ACCELERATE
@@ -1512,10 +1511,13 @@ std::vector<std::vector<double>> SentenceModel::scoreMaskedQueries(
   [[maybe_unused]] auto populateRange = [](size_t, size_t) {};
 #endif
 
-  // Bound peak activation buffers (x + a + out + hidden <= ~3.3 MiB for 160 rows at embd=768)
-  // while keeping multi-candidate long sentences within 1-2 sweeps to stay well inside settleRefine's deadline.
+  // Bound peak activation buffers while keeping 4-candidate long sentences within 1 sweep on desktop.
   constexpr size_t kChunkSeqs = 16;
+#if defined(__APPLE__) && TARGET_OS_IOS
   constexpr int kMaxChunkRows = 160;
+#else
+  constexpr int kMaxChunkRows = 256;
+#endif
   [[maybe_unused]] constexpr int kVocabSlices = 3;
   Cache::Scratch localScratch;
   Cache::Scratch& buf = externalScratch ? *externalScratch : localScratch;
@@ -1747,7 +1749,7 @@ std::vector<std::vector<double>> SentenceModel::scoreMaskedQueries(
     const bool isQ4 = blocks_[0].attnW.q4 != nullptr;
     constexpr int kStagesPerLayer = 7;
     const int vocabStages = normalize ? kVocabSlices : 0;
-    BurstStages stages(1 + layers_ * kStagesPerLayer + vocabStages);
+    BurstStages stages(1 + layers_ * kStagesPerLayer + 2 + vocabStages);
     std::atomic<bool> stale{false};
     std::atomic<bool> timedOut{false};
     const size_t tokEmbBase =
@@ -1879,30 +1881,20 @@ std::vector<std::vector<double>> SentenceModel::scoreMaskedQueries(
                 populateMatrix(blocks_[l + 1].attnW, blocks_[l + 1].projW);
               }
             }
-          } else if (c == 0) {
-            if (isQ4) releaseMatrix(layer.attnW, layer.fcProjW);
-            else releaseMatrix(layer.fcProjW, layer.fcProjW);
-            populateMatrix(head.headW, head.headW);
-            // Final layer: batch the B masked rows through the BERT MLM transform together.
-            for (size_t b = 0; b < B; ++b) {
+          } else {
+            if (c == 0) {
+              if (isQ4) releaseMatrix(layer.attnW, layer.fcProjW);
+              else releaseMatrix(layer.fcProjW, layer.fcProjW);
+              populateMatrix(head.headW, head.headW);
+            }
+            const auto [bFrom, bTo] = ThreadRange(static_cast<int>(B), c, chunks, 1);
+            for (int b = bFrom; b < bTo; ++b) {
               float* xr = x.data() + static_cast<size_t>(mRow[b]) * e;
-              const float* orow = out.data() + b * static_cast<size_t>(e);
+              const float* orow = out.data() + static_cast<size_t>(b) * e;
               for (int i = 0; i < e; ++i) xr[i] += orow[i];
-              float* hi = headInBatch.data() + b * static_cast<size_t>(e);
+              float* hi = headInBatch.data() + static_cast<size_t>(b) * e;
               LayerNormRow(xr, e, layer.ln2w.data(), layer.ln2b.data(), hi, 1e-12f);
               scaleInput(hi, head.headW, 0, e);
-            }
-            matMulColsRange(headInBatch.data(), static_cast<int>(B), e, e, head.headW, head.headB,
-                            headOutBatch.data(), 0, e);
-            for (size_t b = 0; b < B; ++b) {
-              float* ho = headOutBatch.data() + b * static_cast<size_t>(e);
-              GeluRange(ho, e);
-              LayerNormRow(ho, e, head.headLnW.data(), head.headLnB.data(), maskedA.data() + b * e, 1e-12f);
-            }
-            releaseMatrix(head.headW, head.headW);
-            if (normalize) {
-              const int slice0End = std::min(vocab_, (vocab_ + kVocabSlices - 1) / kVocabSlices);
-              populateRange(tokEmbBase, tokEmbBase + static_cast<size_t>(slice0End) * e);
             }
           }
           if (c == 0 && cancel) {
@@ -1912,6 +1904,28 @@ std::vector<std::vector<double>> SentenceModel::scoreMaskedQueries(
         });
         if (stale.load(std::memory_order_relaxed) || timedOut.load(std::memory_order_relaxed)) return;
       }
+
+      // Parallel BERT MLM head projection + GELU + LayerNorm across chunks threads.
+      stages.run(stage++, chunks, [&](int c) {
+        const auto [from, to] = ThreadRange(e, c, chunks, colAlign);
+        matMulColsRange(headInBatch.data(), static_cast<int>(B), e, e, head.headW, head.headB,
+                        headOutBatch.data(), from, to);
+      });
+      stages.run(stage++, chunks, [&](int c) {
+        const auto [bFrom, bTo] = ThreadRange(static_cast<int>(B), c, chunks, 1);
+        for (int b = bFrom; b < bTo; ++b) {
+          float* ho = headOutBatch.data() + static_cast<size_t>(b) * e;
+          GeluRange(ho, e);
+          LayerNormRow(ho, e, head.headLnW.data(), head.headLnB.data(), maskedA.data() + static_cast<size_t>(b) * e, 1e-12f);
+        }
+        if (c == 0) {
+          releaseMatrix(head.headW, head.headW);
+          if (normalize) {
+            const int slice0End = std::min(vocab_, (vocab_ + kVocabSlices - 1) / kVocabSlices);
+            populateRange(tokEmbBase, tokEmbBase + static_cast<size_t>(slice0End) * e);
+          }
+        }
+      });
 
       // Stream tokenEmbedding in kVocabSlices slices (~2.1 MiB each) only when logSumExp is needed.
       for (int s = 0; s < vocabStages; ++s) {
