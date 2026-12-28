@@ -40,6 +40,7 @@ FOUNDATION_EXPORT NSString *const PKReturnActionKey;       // Return with a comp
 FOUNDATION_EXPORT NSString *const PKAddWordCursorKey;      // Cursor after Shift+arrow+Enter adds a user word: 0 移到選取尾端, 1 移到句尾, 2 停在原地
 FOUNDATION_EXPORT NSString *const PKGridColumnsKey;        // candidates per row: 0 to 3 for 6 to 9
 FOUNDATION_EXPORT NSString *const PKInputWindowKey;        // the sentence shows only in the candidate window, the app a placeholder
+FOUNDATION_EXPORT NSString *const PKInputWindowScaleKey;   // independent scale percent (80 to 200) for the separate input window
 FOUNDATION_EXPORT NSString *const PKRowWidthKey;           // the row shown folded: 0 packs its candidates, 1 keeps the grid's width
 FOUNDATION_EXPORT NSString *const PKTypingStatsKey;
 FOUNDATION_EXPORT NSString *const PKSwitchLifeKey;
@@ -54,6 +55,7 @@ FOUNDATION_EXPORT NSString *const PKControlPunctuationKey;
 FOUNDATION_EXPORT NSString *const PKHalfWidthPunctuationKey;  // 標點寬度: 0 全形, 1 半形, 2 自訂 (Setting::kHalfWidthPunctuation)
 FOUNDATION_EXPORT NSString *const PKHalfWidthMarksKey;  // 自訂標點寬度: a bit per PKWidthMarks (Setting::kHalfWidthMarks)
 FOUNDATION_EXPORT NSString *const PKBackslashKeyKey;  // \ 鍵輸入反斜線 (Setting::kBackslashKey)
+FOUNDATION_EXPORT NSString *const PKSymbolKeyboardKey;  // 鍵盤式符號表 (Setting::kSymbolKeyboard)
 FOUNDATION_EXPORT NSString *const PKCompositionLimitKey;
 FOUNDATION_EXPORT NSString *const PKShuangpinKeysKey;
 FOUNDATION_EXPORT NSString *const PKBoBanKey;
@@ -166,6 +168,9 @@ FOUNDATION_EXPORT void PKEditExcludedPhrases(void);
 // 日's, with kana readings (japanese-phrases.txt, japanese-exclude-phrases.txt).
 FOUNDATION_EXPORT void PKEditJapanesePhrases(void);
 FOUNDATION_EXPORT void PKEditJapaneseExcludedPhrases(void);
+// Plain UTF-8 keyboard symbol table (symbol-keyboard.txt).
+FOUNDATION_EXPORT void PKEditSymbolKeyboard(void);
+FOUNDATION_EXPORT BOOL PKResetSymbolKeyboard(void);
 // Shows the folder of the user's files (phrases.txt, exclude-phrases.txt, personal.txt) in Finder.
 FOUNDATION_EXPORT void PKShowDataFolder(void);
 // 恢復原廠設定: every setting back to its default, the obsolete ones gone too; the input method

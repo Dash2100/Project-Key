@@ -7,6 +7,7 @@
 
 #include "common/Client.h"
 #include "common/PanelMetrics.h"
+#include "common/SymbolKeyboard.h"
 
 NSString *const PKAppearanceKey = @"Appearance";
 NSString *const PKCandidateSizeKey = @"CandidateSize";
@@ -93,8 +94,12 @@ BOOL UsesGlass() {
 
 // The whole window is drawn at the shared metrics and scaled, so it keeps its proportions: to the
 // size the settings give, or, as 自動, to the text being typed into (14 pt text, common on web
-// pages, keeps the metrics as designed).
-CGFloat ScaleFor(PKPanelContent *content) {
+// pages, keeps the metrics as designed). With 獨立輸入視窗 on, the separate input window uses its
+// own scale independently of CandidateSize.
+CGFloat ScaleFor(PKPanelContent *content, BOOL isProof = NO) {
+  if (isProof && [PKDefaults() boolForKey:PKInputWindowKey]) {
+    return InputWindowScale(static_cast<int>([PKDefaults() integerForKey:PKInputWindowScaleKey]));
+  }
   NSInteger percent = [PKDefaults() integerForKey:PKCandidateSizeKey];
   if (percent > 0) return percent / 100.0;
   if (content.textSize <= 0) return 1;
@@ -238,6 +243,7 @@ NSColor *PKThemePresetColor(NSInteger choice) {
 
 @interface PKCandidateView : NSView
 @property(nonatomic, strong) PKPanelContent *content;
+@property(nonatomic) BOOL isProof;     // the separate proof / input window
 @property(nonatomic) BOOL proofBelow;  // draw the proof after the candidates
 @property(nonatomic) BOOL glass;  // on Liquid Glass: no fill, system label colors
 @property(nonatomic) BOOL light;  // the light fill and colors (淺色)
@@ -250,6 +256,8 @@ NSColor *PKThemePresetColor(NSInteger choice) {
 - (CGFloat)shownRowTop;
 // What a click at this point in the window lands on.
 - (PanelHit)hitAt:(NSPoint)location;
+- (BOOL)isDragHandleAt:(NSPoint)location;
+@property(nonatomic) BOOL draggingSymbol;
 // A change of shape, as the window moves and resizes to the new content: the rows move from
 // rowTop to where the content puts them, and a proof row that comes, goes or changes sides
 // fades out of its old place and into its new one. progress runs from 0 to 1.
@@ -260,6 +268,7 @@ NSColor *PKThemePresetColor(NSInteger choice) {
 
 @implementation PKCandidateView {
   NSFont *_proofFont, *_candidateFont, *_labelFont, *_pageFont;
+  NSFont *_symbolTabFont, *_symbolKeyFont, *_symbolGlyphFont, *_symbolSmallFont;
   NSRect _pillFrom, _pillTo;  // the highlight slides from one to the other, relative to the rows
   NSTimeInterval _slideStart;
   NSTimer *_slideTimer;
@@ -267,10 +276,13 @@ NSColor *PKThemePresetColor(NSInteger choice) {
   BOOL _oldProofBelow;
   CGFloat _oldRowTop;
   PanelHit _hover;  // the candidate under the pointer
+  BOOL _hoverDrag;
   NSTrackingArea *_tracking;
   PKPanelContent *_cellsContent;
   CGFloat _cellsReservedPageWidth;
   std::vector<std::vector<CellBox>> _cachedCells;
+  PKPanelContent *_symbolContent;
+  ProjectKey::SymbolKeyboardLayout _cachedSymbolLayout;
 }
 
 - (instancetype)initWithFrame:(NSRect)frame {
@@ -279,6 +291,10 @@ NSColor *PKThemePresetColor(NSInteger choice) {
     _candidateFont = CandidateFont();
     _labelFont = LabelFont();
     _pageFont = [NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightRegular];
+    _symbolTabFont = TextFont(13);
+    _symbolKeyFont = [NSFont systemFontOfSize:10.5 weight:NSFontWeightMedium];
+    _symbolGlyphFont = TextFont(14);
+    _symbolSmallFont = TextFont(11);
     _progress = 1;
   }
   return self;
@@ -304,9 +320,52 @@ NSColor *PKThemePresetColor(NSInteger choice) {
   [self hoverAt:NSMakePoint(-1, -1)];
 }
 
+- (BOOL)hasSymbolKeyboard {
+  return self.content.symbolTabs.count > 0 && self.content.symbolKeys.count == ProjectKey::kSymbolSlotCount;
+}
+
+- (const ProjectKey::SymbolKeyboardLayout &)symbolLayout {
+  if (_symbolContent == self.content && self.content != nil) return _cachedSymbolLayout;
+  ProjectKey::SymbolKeyboardView view;
+  for (NSString *tab in self.content.symbolTabs) {
+    view.tabs.push_back(tab.UTF8String ?: "");
+  }
+  view.activeTab = static_cast<int>(self.content.symbolActiveTab);
+  for (NSUInteger i = 0; i < self.content.symbolKeys.count && i < ProjectKey::kSymbolSlotCount; ++i) {
+    view.symbols[i] = self.content.symbolKeys[i].UTF8String ?: "";
+  }
+  view.selectedSlot = static_cast<int>(self.content.symbolSelectedSlot);
+  view.pinned = self.content.symbolPinned;
+  NSFont *tabFont = _symbolTabFont;
+  _cachedSymbolLayout = ProjectKey::BuildSymbolKeyboardLayout(view, [tabFont](const std::string &label) {
+    NSString *str = [[NSString alloc] initWithBytes:label.data() length:label.size() encoding:NSUTF8StringEncoding] ?: @"";
+    return static_cast<float>(WidthOf(str, tabFont));
+  });
+  _symbolContent = self.content;
+  return _cachedSymbolLayout;
+}
+
+- (BOOL)isDragHandleAt:(NSPoint)location {
+  if (!self.hasSymbolKeyboard) return NO;
+  NSPoint point = [self convertPoint:location fromView:nil];
+  return ProjectKey::IsSymbolDragArea(self.symbolLayout, static_cast<float>(point.x), static_cast<float>(point.y - self.shownRowTop));
+}
+
 - (void)hoverAt:(NSPoint)location {
-  PanelHit hit = self.content ? [self hitAt:location] : PanelHit{};
-  if (hit.kind != PanelHit::kCandidate) hit = PanelHit{};
+  BOOL nextHoverDrag = self.content && [self isDragHandleAt:location];
+  PanelHit hit = (self.content && !nextHoverDrag) ? [self hitAt:location] : PanelHit{};
+  BOOL hoverable = hit.kind == PanelHit::kCandidate ||
+                   (hit.kind >= PanelHit::kSymbolTab && hit.kind <= PanelHit::kSymbolActionEnter);
+  if (!hoverable) hit = PanelHit{};
+  if (nextHoverDrag != _hoverDrag) {
+    _hoverDrag = nextHoverDrag;
+    if (!self.draggingSymbol) {
+      [(nextHoverDrag ? NSCursor.openHandCursor : NSCursor.arrowCursor) set];
+    }
+    _hover = hit;
+    self.needsDisplay = YES;
+    return;
+  }
   if (hit.kind == _hover.kind && hit.row == _hover.row && hit.index == _hover.index) return;
   _hover = hit;
   self.needsDisplay = YES;
@@ -317,6 +376,7 @@ NSColor *PKThemePresetColor(NSInteger choice) {
 - (void)setContent:(PKPanelContent *)content {
   _content = content;
   _hover = PanelHit{};
+  _hoverDrag = NO;
 }
 
 - (void)morphFrom:(PKPanelContent *)old proofBelow:(BOOL)oldProofBelow rowTop:(CGFloat)rowTop {
@@ -362,6 +422,9 @@ NSColor *PKThemePresetColor(NSInteger choice) {
 
 - (PanelHit)hitAt:(NSPoint)location {
   NSPoint point = [self convertPoint:location fromView:nil];
+  if (self.hasSymbolKeyboard) {
+    return ProjectKey::HitSymbolKeyboard(self.symbolLayout, static_cast<float>(point.x), static_cast<float>(point.y - self.shownRowTop));
+  }
   std::vector<std::vector<CellBox>> cells = self.cells;
   return HitCandidates(cells, self.content.pageLabel != nil && !self.content.vertical, static_cast<float>([self cellsRight:cells]), point.x, point.y - self.shownRowTop);
 }
@@ -380,6 +443,7 @@ NSColor *PKThemePresetColor(NSInteger choice) {
 }
 
 - (CGFloat)rowHeight {
+  if (self.hasSymbolKeyboard) return self.symbolLayout.height;
   return RowsHeight(self.cells, self.content.vertical && self.content.pageLabel);
 }
 
@@ -408,21 +472,23 @@ NSColor *PKThemePresetColor(NSInteger choice) {
     width = MAX(width, kProofLeft + [self widthOf:sentence font:_proofFont] + key + kProofRight);
     if (self.content.spelling) width = MAX(width, kProofLeft + [self widthOf:self.content.spelling font:_proofFont] + kProofRight);
   }
-  if (self.content.rows.count) {
+  if (self.hasSymbolKeyboard) {
+    width = MAX(width, self.symbolLayout.width);
+  } else if (self.content.rows.count) {
     // The same from typing to choosing: a row is as wide as its cells, and a page label and chevron follow;
     // 直式's page label is under the column.
     BOOL tail = self.content.pageLabel && !self.content.vertical;
     width = MAX(width, [self cellsRight:self.cells] + (tail ? self.tailWidth : kRowLeft));
   }
-  CGFloat separator = self.content.showsProof && self.content.rows ? 1 : 0;
-  CGFloat scale = ScaleFor(self.content);
+  CGFloat separator = self.content.showsProof && (self.content.rows || self.hasSymbolKeyboard) ? 1 : 0;
+  CGFloat scale = ScaleFor(self.content, self.isProof);
   return NSMakeSize(ceil(width * scale), ceil((self.proofHeight + separator + self.rowHeight) * scale));
 }
 
 // Drawing and hit testing stay in unscaled metrics; the bounds map them onto the scaled frame.
 - (void)setFrameSize:(NSSize)size {
   [super setFrameSize:size];
-  CGFloat scale = ScaleFor(self.content);
+  CGFloat scale = ScaleFor(self.content, self.isProof);
   [self setBoundsSize:NSMakeSize(size.width / scale, size.height / scale)];
 }
 
@@ -439,7 +505,7 @@ NSColor *PKThemePresetColor(NSInteger choice) {
 }
 
 - (CGFloat)rowTop {
-  BOOL both = self.content.showsProof && self.content.rows;
+  BOOL both = self.content.showsProof && (self.content.rows || self.hasSymbolKeyboard);
   return self.proofBelow ? 0 : self.proofHeight + (both ? 1 : 0);
 }
 
@@ -505,7 +571,14 @@ NSColor *PKThemePresetColor(NSInteger choice) {
   BOOL moves = self.proofMoves;
   if (moves && _oldContent.showsProof) [self drawProofOf:_oldContent below:_oldProofBelow alpha:1 - _progress];
   if (self.content.showsProof) [self drawProofOf:self.content below:self.proofBelow alpha:moves ? _progress : 1];
-  if (self.content.rows) {
+  if (self.hasSymbolKeyboard) {
+    [NSGraphicsContext saveGraphicsState];
+    if (!moves && self.proofBelow && self.content.showsProof) {
+      NSRectClip(NSMakeRect(0, 0, NSWidth(bounds), NSHeight(bounds) - self.proofHeight - 1));
+    }
+    [self drawSymbolKeyboardAt:self.shownRowTop];
+    [NSGraphicsContext restoreGraphicsState];
+  } else if (self.content.rows) {
     // While the window grows above the text, rows laid out for the final size
     // would run over the pinned proof row; keep them above it.
     [NSGraphicsContext saveGraphicsState];
@@ -525,7 +598,7 @@ NSColor *PKThemePresetColor(NSInteger choice) {
   CGContextSaveGState(context);
   CGContextSetAlpha(context, alpha);
   CGContextBeginTransparencyLayer(context, NULL);
-  if (content.rows) {
+  if (content.rows || (content.symbolTabs.count > 0 && content.symbolKeys.count == ProjectKey::kSymbolSlotCount)) {
     [(self.glass ? NSColor.separatorColor : self.light ? kLightLine : kLine) setFill];
     NSRectFill(NSMakeRect(0, below ? top - 1 : height, NSWidth(self.bounds), 1));
   }
@@ -690,11 +763,146 @@ NSColor *PKThemePresetColor(NSInteger choice) {
   }
 }
 
+- (void)drawSymbolKeyboardAt:(CGFloat)top {
+  const ProjectKey::SymbolKeyboardLayout &layout = self.symbolLayout;
+  NSColor *accent = Hex(self.theme.accent);
+  NSColor *accentSoft = self.accentSoftColor;
+  NSColor *textColor = self.textColor;
+  NSColor *mutedColor = self.mutedColor;
+  NSColor *hoverColor = [textColor colorWithAlphaComponent:Colors::kHoverAlpha];
+  NSColor *keyFill = self.glass ? [textColor colorWithAlphaComponent:0.08]
+                                : self.light ? Hex(0xffffff, 0.95) : Hex(0x2d3338, 0.92);
+  NSColor *fnKeyFill = self.glass ? [textColor colorWithAlphaComponent:0.04]
+                                  : self.light ? Hex(0xe7ebee, 0.90) : Hex(0x262b30, 0.85);
+  NSColor *keyBorder = self.glass ? [NSColor.separatorColor colorWithAlphaComponent:0.6]
+                                  : (self.light ? kLightLine : kLine);
+  const CGFloat tabRadius = ProjectKey::SymbolMetrics::kTabRadius;
+  const CGFloat keyRadius = ProjectKey::SymbolMetrics::kKeyRadius;
+
+  // 0. Top centered drag handle pill (grab anywhere on top bar / empty header to move keyboard)
+  {
+    BOOL active = self.draggingSymbol || _hoverDrag;
+    CGFloat cx = layout.dragRect.x + layout.dragRect.w / 2.0;
+    CGFloat cy = top + layout.dragRect.y + ProjectKey::SymbolMetrics::kDragBarHeight / 2.0 + 1.0;
+    CGFloat hw = ProjectKey::SymbolMetrics::kDragPillWidth / 2.0;
+    CGFloat hh = ProjectKey::SymbolMetrics::kDragPillHeight / 2.0;
+    NSRect pill = NSMakeRect(cx - hw, cy - hh, hw * 2.0, hh * 2.0);
+    [(active ? textColor : [mutedColor colorWithAlphaComponent:0.55]) setFill];
+    [[NSBezierPath bezierPathWithRoundedRect:pill xRadius:hh yRadius:hh] fill];
+  }
+
+  // 1. Category tabs
+  for (const auto &tab : layout.tabs) {
+    BOOL active = tab.index == self.content.symbolActiveTab;
+    BOOL hovered = _hover.kind == PanelHit::kSymbolTab && _hover.index == tab.index;
+    NSRect rect = NSMakeRect(tab.rect.x, top + tab.rect.y, tab.rect.w, tab.rect.h);
+    if (active || hovered) {
+      [(active ? accent : hoverColor) setFill];
+      [[NSBezierPath bezierPathWithRoundedRect:rect xRadius:tabRadius yRadius:tabRadius] fill];
+    }
+    NSString *label = [[NSString alloc] initWithBytes:tab.label.data() length:tab.label.size() encoding:NSUTF8StringEncoding] ?: @"";
+    CGFloat w = WidthOf(label, _symbolTabFont);
+    NSDictionary *attrs = Attributes(_symbolTabFont, active ? NSColor.whiteColor : hovered ? textColor : mutedColor);
+    DrawPanelText(label, NSMakePoint(NSMinX(rect) + (NSWidth(rect) - w) / 2, TextTop(_symbolTabFont, NSMinY(rect), NSHeight(rect))), attrs);
+  }
+
+  // 2. Pin button
+  {
+    BOOL pinned = self.content.symbolPinned;
+    BOOL hovered = _hover.kind == PanelHit::kSymbolPin;
+    NSRect rect = NSMakeRect(layout.pinRect.x, top + layout.pinRect.y, layout.pinRect.w, layout.pinRect.h);
+    if (pinned) {
+      [[accent colorWithAlphaComponent:0.22] setFill];
+      NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(rect, 0.5, 0.5) xRadius:tabRadius yRadius:tabRadius];
+      [path fill];
+      [accentSoft setStroke];
+      path.lineWidth = 1.0;
+      [path stroke];
+    } else if (hovered) {
+      [hoverColor setFill];
+      [[NSBezierPath bezierPathWithRoundedRect:rect xRadius:tabRadius yRadius:tabRadius] fill];
+    }
+    NSString *pinLabel = @"釘選";
+    CGFloat w = WidthOf(pinLabel, _symbolKeyFont);
+    NSDictionary *attrs = Attributes(_symbolKeyFont, pinned ? accentSoft : hovered ? textColor : mutedColor);
+    DrawPanelText(pinLabel, NSMakePoint(NSMinX(rect) + (NSWidth(rect) - w) / 2, TextTop(_symbolKeyFont, NSMinY(rect), NSHeight(rect))), attrs);
+  }
+
+  // 3. Close button
+  {
+    BOOL hovered = _hover.kind == PanelHit::kSymbolClose;
+    NSRect rect = NSMakeRect(layout.closeRect.x, top + layout.closeRect.y, layout.closeRect.w, layout.closeRect.h);
+    if (hovered) {
+      [hoverColor setFill];
+      [[NSBezierPath bezierPathWithRoundedRect:rect xRadius:tabRadius yRadius:tabRadius] fill];
+    }
+    NSString *closeLabel = @"✕";
+    CGFloat w = WidthOf(closeLabel, _symbolTabFont);
+    NSDictionary *attrs = Attributes(_symbolTabFont, hovered ? textColor : mutedColor);
+    [closeLabel drawAtPoint:NSMakePoint(NSMinX(rect) + (NSWidth(rect) - w) / 2, TextTop(_symbolTabFont, NSMinY(rect), NSHeight(rect))) withAttributes:attrs];
+  }
+
+  // 4. 4-row ANSI keyboard
+  for (const auto &item : layout.keys) {
+    BOOL isSlot = item.kind == ProjectKey::SymbolKeyItem::Kind::kSlot;
+    BOOL selected = isSlot && item.slot == self.content.symbolSelectedSlot;
+    BOOL hovered = (isSlot && _hover.kind == PanelHit::kSymbolKey && _hover.index == item.slot) ||
+                   (item.kind == ProjectKey::SymbolKeyItem::Kind::kTab && _hover.kind == PanelHit::kSymbolActionTab) ||
+                   (item.kind == ProjectKey::SymbolKeyItem::Kind::kEnter && _hover.kind == PanelHit::kSymbolActionEnter) ||
+                   (item.kind == ProjectKey::SymbolKeyItem::Kind::kBackspace && _hover.kind == PanelHit::kSymbolClose);
+    NSString *sym = (isSlot && item.slot >= 0 && item.slot < (int)self.content.symbolKeys.count) ? self.content.symbolKeys[item.slot] : @"";
+    BOOL emptySlot = isSlot && sym.length == 0;
+
+    NSRect rect = NSMakeRect(item.rect.x, top + item.rect.y, item.rect.w, item.rect.h);
+    NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(rect, 0.5, 0.5) xRadius:keyRadius yRadius:keyRadius];
+    [(selected ? accent : isSlot ? (emptySlot ? fnKeyFill : keyFill) : fnKeyFill) setFill];
+    [path fill];
+    if (!selected && hovered) {
+      [hoverColor setFill];
+      [path fill];
+    }
+    if (!selected) {
+      [keyBorder setStroke];
+      path.lineWidth = 1.0;
+      [path stroke];
+    }
+
+    if (!item.legend.empty()) {
+      NSString *legend = [[NSString alloc] initWithBytes:item.legend.data() length:item.legend.size() encoding:NSUTF8StringEncoding] ?: @"";
+      NSDictionary *attrs = Attributes(_symbolKeyFont, selected ? [NSColor colorWithWhite:1 alpha:0.78] : mutedColor);
+      [legend drawAtPoint:NSMakePoint(NSMinX(rect) + 4.5, TextTop(_symbolKeyFont, NSMinY(rect) + 1.5, 13.0)) withAttributes:attrs];
+    }
+
+    if (isSlot && sym.length > 0) {
+      NSFont *font = _symbolGlyphFont;
+      CGFloat maxW = NSWidth(rect) - 6.0;
+      CGFloat w = WidthOf(sym, font);
+      if (w > maxW) {
+        font = _symbolSmallFont;
+        w = WidthOf(sym, font);
+      }
+      NSDictionary *attrs = Attributes(font, selected ? NSColor.whiteColor : textColor);
+      CGFloat symX = NSMinX(rect) + MAX(3.0, (NSWidth(rect) - MIN(w, maxW)) / 2.0 + 2.0);
+      CGFloat symY = TextTop(font, NSMinY(rect) + 11.0, NSHeight(rect) - 12.0);
+      if (w > maxW) {
+        NSMutableParagraphStyle *style = [[NSMutableParagraphStyle alloc] init];
+        style.lineBreakMode = NSLineBreakByTruncatingTail;
+        NSMutableDictionary *trunc = [attrs mutableCopy];
+        trunc[NSParagraphStyleAttributeName] = style;
+        [sym drawInRect:NSMakeRect(symX, symY, maxW, NSHeight(rect) - 12.0) withAttributes:trunc];
+      } else {
+        DrawPanelText(sym, NSMakePoint(symX, symY), attrs);
+      }
+    }
+  }
+}
+
 - (void)releaseCachedDisplay {
   [_slideTimer invalidate];
   _slideTimer = nil;
   _oldContent = nil;
   _cellsContent = nil;
+  _symbolContent = nil;
   _cachedCells.clear();
   _cachedCells.shrink_to_fit();
 }
@@ -703,6 +911,8 @@ NSColor *PKThemePresetColor(NSInteger choice) {
 
 // Never the key window, so it hears of a click here rather than through its views' responder chain.
 @interface PKClickablePanel : NSPanel
+@property(nonatomic, copy) void (^pressed)(NSEvent *event);
+@property(nonatomic, copy) void (^dragged)(NSEvent *event);
 @property(nonatomic, copy) void (^released)(NSPoint location);
 @property(nonatomic, copy) void (^wheeled)(NSEvent *event);
 @end
@@ -710,6 +920,8 @@ NSColor *PKThemePresetColor(NSInteger choice) {
 @implementation PKClickablePanel
 
 - (void)sendEvent:(NSEvent *)event {
+  if (event.type == NSEventTypeLeftMouseDown && self.pressed) self.pressed(event);
+  if (event.type == NSEventTypeLeftMouseDragged && self.dragged) self.dragged(event);
   if (event.type == NSEventTypeLeftMouseUp && self.released) self.released(event.locationInWindow);
   if (event.type == NSEventTypeScrollWheel && self.wheeled) self.wheeled(event);
   [super sendEvent:event];
@@ -730,6 +942,11 @@ NSColor *PKThemePresetColor(NSInteger choice) {
   CGFloat _scale;  // the size the container's corners were made for
   CGFloat _wheelRest;  // what the wheel or swipe moved short of a row
   NSUInteger _autoHideGeneration;
+  BOOL _draggingSymbol;
+  BOOL _swallowNextRelease;
+  NSPoint _dragOffset;
+  BOOL _hasSymbolDraggedOrigin;
+  NSPoint _symbolDraggedOrigin;
 }
 
 + (instancetype)shared {
@@ -746,6 +963,7 @@ NSColor *PKThemePresetColor(NSInteger choice) {
   static dispatch_once_t once;
   dispatch_once(&once, ^{
     proof = [[PKCandidatePanel alloc] init];
+    proof->_view.isProof = YES;
   });
   return proof;
 }
@@ -761,12 +979,74 @@ NSColor *PKThemePresetColor(NSInteger choice) {
 
 - (void)setClicked:(void (^)(NSInteger, NSInteger))clicked {
   _clicked = [clicked copy];
-  _panel.ignoresMouseEvents = !clicked;
+  _panel.ignoresMouseEvents = !_clicked && !_symbolClicked;
+}
+
+- (void)setSymbolClicked:(void (^)(NSInteger, NSInteger))symbolClicked {
+  _symbolClicked = [symbolClicked copy];
+  _panel.ignoresMouseEvents = !_clicked && !_symbolClicked;
+}
+
+- (void)pressedEvent:(NSEvent *)event {
+  if (_hiding) return;
+  if ([_view isDragHandleAt:event.locationInWindow]) {
+    if (_morphTimer) {
+      [_morphTimer invalidate];
+      _morphTimer = nil;
+      _view.progress = 1;
+      NSRect settled = NSMakeRect(_panel.frame.origin.x, _panel.frame.origin.y, _target.size.width, _target.size.height);
+      [_panel setFrame:settled display:YES];
+      [_panel invalidateShadow];
+      _target = settled;
+    }
+    NSPoint screenPoint = NSEvent.mouseLocation;
+    _draggingSymbol = YES;
+    _swallowNextRelease = YES;
+    _view.draggingSymbol = YES;
+    _dragOffset = NSMakePoint(screenPoint.x - _panel.frame.origin.x, screenPoint.y - _panel.frame.origin.y);
+    [NSCursor.closedHandCursor set];
+    _view.needsDisplay = YES;
+  } else {
+    _swallowNextRelease = NO;
+  }
+}
+
+- (void)draggedEvent:(NSEvent *)event {
+  (void)event;
+  if (!_draggingSymbol || _hiding) return;
+  NSPoint screenPoint = NSEvent.mouseLocation;
+  NSPoint origin = NSMakePoint(screenPoint.x - _dragOffset.x, screenPoint.y - _dragOffset.y);
+  _hasSymbolDraggedOrigin = YES;
+  _symbolDraggedOrigin = origin;
+  [_panel setFrameOrigin:origin];
+  _target.origin = origin;
+  [PKModeIndicator.shared avoid:_panel.frame];
+  if (self == PKCandidatePanel.shared && PKCandidatePanel.proof.isVisible) {
+    PKCandidatePanel *proof = PKCandidatePanel.proof;
+    NSSize pSize = proof->_panel.frame.size;
+    CGFloat py = _aboveText ? NSMaxY(_target) + kProofWindowGap : NSMinY(_target) - kProofWindowGap - pSize.height;
+    proof->_target = NSMakeRect(NSMinX(_target), py, pSize.width, pSize.height);
+    [proof->_panel setFrameOrigin:proof->_target.origin];
+    [PKModeIndicator.shared avoid:proof->_target];
+  }
 }
 
 - (void)releasedAt:(NSPoint)location {
-  if (_hiding || !self.clicked) return;
+  if (_draggingSymbol || _swallowNextRelease) {
+    _draggingSymbol = NO;
+    _swallowNextRelease = NO;
+    _view.draggingSymbol = NO;
+    [([_view isDragHandleAt:location] ? NSCursor.openHandCursor : NSCursor.arrowCursor) set];
+    _view.needsDisplay = YES;
+    return;
+  }
+  if (_hiding) return;
   PanelHit hit = [_view hitAt:location];
+  if (hit.kind >= PanelHit::kSymbolTab && hit.kind <= PanelHit::kSymbolActionEnter) {
+    if (self.symbolClicked) self.symbolClicked(static_cast<NSInteger>(hit.kind), hit.index);
+    return;
+  }
+  if (!self.clicked) return;
   if (hit.kind == PanelHit::kCandidate) self.clicked(hit.row, hit.index);
   if (hit.kind == PanelHit::kChevron) self.clicked(-1, -1);
 }
@@ -800,6 +1080,12 @@ NSColor *PKThemePresetColor(NSInteger choice) {
     _panel.backgroundColor = NSColor.clearColor;
     _panel.hasShadow = YES;
     _panel.ignoresMouseEvents = YES;
+    clickable.pressed = ^(NSEvent *event) {
+      [weakSelf pressedEvent:event];
+    };
+    clickable.dragged = ^(NSEvent *event) {
+      [weakSelf draggedEvent:event];
+    };
     clickable.released = ^(NSPoint location) {
       [weakSelf releasedAt:location];
     };
@@ -817,7 +1103,7 @@ NSColor *PKThemePresetColor(NSInteger choice) {
 
 - (void)useCurrentAppearanceFor:(PKPanelContent *)content {
   BOOL glass = UsesGlass(), light = !glass && UsesLight();
-  CGFloat scale = ScaleFor(content);
+  CGFloat scale = ScaleFor(content, _view.isProof);
   Colors::Theme theme = CurrentTheme();
   if (light != _view.light || theme != _view.theme) {
     _view.light = light;
@@ -829,6 +1115,8 @@ NSColor *PKThemePresetColor(NSInteger choice) {
     _scale = scale;
     [_view removeFromSuperview];
     _panel.contentView = Container(_view, glass, kRadius * scale);
+    if (!NSIsEmptyRect(_view.frame)) [_view setFrameSize:_view.frame.size];
+    _view.needsDisplay = YES;
   }
 }
 
@@ -896,10 +1184,12 @@ static NSRect VisibleFrame(NSRect lineRect) {
 // Reserve space for a full page and the optional proof even on a short last page.
 // Only placement uses the reserve. The visible window still fits its contents.
 static CGFloat PlacementHeight(PKPanelContent *content, CGFloat actual) {
-  CGFloat scale = ScaleFor(content);
+  if (content.symbolTabs.count > 0) return actual;
+  CGFloat scale = ScaleFor(content, NO);
+  CGFloat proofScale = ScaleFor(content, YES);
   CGFloat rows = FullPageHeight(content.vertical, content.columns, scale);
   CGFloat proof = ProofRowHeight(content.spelling != nil);
-  CGFloat reserve = rows + kProofWindowGap + ceil(proof * scale);
+  CGFloat reserve = rows + kProofWindowGap + ceil(proof * proofScale);
   return MAX(actual, reserve);
 }
 
@@ -956,12 +1246,21 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
   CGFloat extra = proofSize.height > 0 ? proofSize.height + kProofWindowGap : 0;
   _aboveText = PlaceAbove(lineRect, visible, PlacementHeight(content, size.height + extra));
   CGFloat edge = _aboveText ? NSMaxY(lineRect) + kGapToText : NSMinY(lineRect) - kGapToText;
-  int fullPage = FullPageHeight(content.vertical, content.columns, ScaleFor(content));
+  int fullPage = FullPageHeight(content.vertical, content.columns, ScaleFor(content, _view.isProof));
   BOOL pagedColumn = content.vertical && content.pageLabel != nil;
   CGFloat top = edge - CandidateTopOffset(_aboveText, pagedColumn, fullPage, size.height);
   NSRect frame = NSMakeRect(NSMinX(lineRect) - kAnchorInset, top - size.height, size.width, size.height);
   _view.proofBelow = YES;
-  frame.origin.x = MAX(NSMinX(visible), MIN(NSMinX(frame), NSMaxX(visible) - MAX(size.width, proofSize.width)));
+  if (content.symbolTabs.count > 0 && _hasSymbolDraggedOrigin) {
+    frame.origin = _symbolDraggedOrigin;
+  } else {
+    if (content.symbolTabs.count == 0) {
+      _hasSymbolDraggedOrigin = NO;
+      _draggingSymbol = NO;
+      _view.draggingSymbol = NO;
+    }
+    frame.origin.x = MAX(NSMinX(visible), MIN(NSMinX(frame), NSMaxX(visible) - MAX(size.width, proofSize.width)));
+  }
   // Snap the anchor immediately, but animate size and selection in local coordinates.
   // The proof is already at its final position, so keep its adjoining edge fixed.
   BOOL pinMaxY = !_aboveText || pagedColumn;
@@ -1012,7 +1311,16 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
 - (void)announceSelection {
   PKPanelContent *content = _view.content;
   NSString *text = nil;
-  if (content.selectedRow >= 0 && content.selectedRow < (NSInteger)content.rows.count) {
+  if (content.symbolTabs.count > 0 && content.symbolSelectedSlot >= 0 && content.symbolSelectedSlot < (NSInteger)content.symbolKeys.count) {
+    NSString *sym = content.symbolKeys[content.symbolSelectedSlot];
+    if (sym.length > 0) {
+      if (content.symbolActiveTab >= 0 && content.symbolActiveTab < (NSInteger)content.symbolTabs.count) {
+        text = [NSString stringWithFormat:@"%@，%@", sym, content.symbolTabs[content.symbolActiveTab]];
+      } else {
+        text = sym;
+      }
+    }
+  } else if (content.selectedRow >= 0 && content.selectedRow < (NSInteger)content.rows.count) {
     NSArray<NSString *> *row = content.rows[content.selectedRow];
     if (content.selection >= 0 && content.selection < (NSInteger)row.count) {
       text = [NSString stringWithFormat:@"%@，%ld/%lu", row[content.selection], (long)content.selection + 1, (unsigned long)row.count];
@@ -1041,6 +1349,10 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
 
 - (void)hideWithDuration:(NSTimeInterval)duration {
   ++_autoHideGeneration;
+  _draggingSymbol = NO;
+  _swallowNextRelease = NO;
+  _view.draggingSymbol = NO;
+  _hasSymbolDraggedOrigin = NO;
   if (!self.isVisible) return;
   _announced = nil;
   _hiding = YES;
@@ -1182,7 +1494,7 @@ static BOOL PlaceAbove(NSRect line, NSRect visible, CGFloat height) {
   NSTextField *_label;
   PKModeGlyphView *_mode;
   PKVoiceBars *_bars;
-  NSUInteger _generation;
+  NSUInteger _generation, _recoveryGeneration;
   BOOL _glass;
   BOOL _dictating;  // showing dictation, which stays until hideDictation
   NSString *_said;  // dictation's state as VoiceOver last heard it
@@ -1244,6 +1556,37 @@ static NSRect Beside(NSRect badge, NSRect rect) {
   if (_panel.visible) [_panel setFrame:Beside(_panel.frame, rect) display:NO];
 }
 
+// After ABC takes over, the last IMK caret may belong to a different app.
+// Use only window geometry, without asking for Accessibility access.
+static NSRect FrontWindowFrame() {
+  pid_t pid = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+  NSArray *windows = CFBridgingRelease(CGWindowListCopyWindowInfo(
+      kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
+  for (NSDictionary *window in windows) {
+    if ([window[(id)kCGWindowOwnerPID] intValue] != pid || [window[(id)kCGWindowLayer] intValue] != 0) continue;
+    CGRect rect;
+    if (!CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)window[(id)kCGWindowBounds], &rect) ||
+        CGRectIsEmpty(rect)) continue;
+    rect.origin.y = NSMaxY(NSScreen.screens.firstObject.frame) - CGRectGetMaxY(rect);
+    return rect;
+  }
+  return NSZeroRect;
+}
+
+static NSRect RecoveryFrame(NSRect window, CGFloat width, CGFloat height) {
+  NSPoint center = NSMakePoint(NSMidX(window), NSMidY(window));
+  NSRect visible = NSIsEmptyRect(window) ? NSScreen.mainScreen.visibleFrame : VisibleFrame((NSRect){center, NSZeroSize});
+  NSRect area = NSIntersectionRect(window, visible);
+  if (NSIsEmptyRect(area)) area = visible;
+  CGFloat x = round(NSMidX(area) - width / 2);
+  // Stay outside small dialogs. In a large editor, leave the bottom rows clear for typing.
+  CGFloat y = NSMinY(area) - height - 8;
+  if (NSHeight(area) > NSHeight(visible) / 2) y = NSMinY(area) + NSHeight(area) / 4;
+  else if (y < NSMinY(visible)) y = NSMaxY(area) + 8;
+  return NSMakeRect(MAX(NSMinX(visible), MIN(x, NSMaxX(visible) - width)),
+                    MAX(NSMinY(visible), MIN(round(y), NSMaxY(visible) - height)), width, height);
+}
+
 // Styles the badge, lays out the label after the bars (levels, none when empty), and places it under the line.
 - (void)setLabel:(NSString *)label levels:(NSArray<NSNumber *> *)levels below:(NSRect)lineRect {
   constexpr CGFloat kSide = kBadgeSide;
@@ -1300,9 +1643,9 @@ static NSRect Beside(NSRect badge, NSRect rect) {
   [_panel setFrame:frame display:YES];
 }
 
-// Fades the badge in, and out after the hold unless it holds: a newer showing restarts it.
-- (void)fadeInHolding:(BOOL)holds {
-  constexpr CGFloat kHold = kBadgeHoldMs / 1000.0, kFadeIn = kBadgeFadeInMs / 1000.0;
+// A zero hold keeps the badge visible until explicitly dismissed.
+- (void)fadeInFor:(NSTimeInterval)hold {
+  constexpr CGFloat kFadeIn = kBadgeFadeInMs / 1000.0;
   BOOL still = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
   NSUInteger generation = ++_generation;
   _panel.alphaValue = still ? 1 : 0;
@@ -1313,8 +1656,8 @@ static NSRect Beside(NSRect badge, NSRect rect) {
       self->_panel.animator.alphaValue = 1;
     }];
   }
-  if (holds) return;
-  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((kFadeIn + kHold) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+  if (hold == 0) return;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((kFadeIn + hold) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
     if (generation == self->_generation) [self fadeOut];
   });
 }
@@ -1376,7 +1719,24 @@ static NSRect Beside(NSRect badge, NSRect rect) {
   _dictating = NO;
   [self breathe:NO];
   [self setLabel:label levels:@[] below:lineRect];
-  [self fadeInHolding:NO];
+  [self fadeInFor:kBadgeHoldMs / 1000.0];
+}
+
+- (void)showRecoveryHint:(NSString *)label {
+  if (_dictating) return;
+  [self breathe:NO];
+  [self setLabel:label levels:@[] below:NSZeroRect];
+  [_panel setFrame:RecoveryFrame(FrontWindowFrame(), NSWidth(_panel.frame), NSHeight(_panel.frame)) display:YES];
+  [self fadeInFor:4];
+  _recoveryGeneration = _generation;
+}
+
+- (BOOL)showingRecoveryHint {
+  return _recoveryGeneration == _generation && _panel.visible;
+}
+
+- (void)hideRecoveryHint {
+  if (self.showingRecoveryHint) [self hide];
 }
 
 - (void)showDictationLevels:(NSArray<NSNumber *> *)levels label:(NSString *)label below:(NSRect)lineRect {
@@ -1391,7 +1751,7 @@ static NSRect Beside(NSRect badge, NSRect rect) {
   }
   if (_dictating && _panel.visible) return;
   _dictating = YES;
-  [self fadeInHolding:YES];
+  [self fadeInFor:0];
 }
 
 - (void)hideDictation {

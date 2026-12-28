@@ -14,6 +14,7 @@
 #include "common/InterfaceMessages.h"
 #include "common/Settings.h"
 #include "common/SettingsSearch.h"
+#include "common/SymbolKeyboard.h"
 #include "ocr/OcrModel.h"
 
 void PKCheckRelease(void (^completion)(NSString *, NSString *, NSNumber *)) {
@@ -88,11 +89,13 @@ NSString *const PKControlPunctuationKey = @"ControlPunctuation";
 NSString *const PKHalfWidthPunctuationKey = @"HalfWidthPunctuation";
 NSString *const PKHalfWidthMarksKey = @"HalfWidthMarks";
 NSString *const PKBackslashKeyKey = @"BackslashKey";
+NSString *const PKSymbolKeyboardKey = @"SymbolKeyboard";
 NSString *const PKCompositionLimitKey = @"CompositionLimit";
 NSString *const PKShuangpinKeysKey = @"ShuangpinKeys";
 NSString *const PKBoBanKey = @"BoBan";
 NSString *const PKVerticalKey = @"Vertical";
 NSString *const PKInputWindowKey = @"InputWindow";
+NSString *const PKInputWindowScaleKey = @"InputWindowScale";
 NSString *const PKKeyboardLayoutKey = @"KeyboardLayout";
 NSString *const PKInputMethodBundleID = @"org.projectkey.inputmethod.ProjectKey";
 NSString *const PKSettingsAppBundleID = @"org.projectkey.Settings";
@@ -538,6 +541,57 @@ void PKEditJapaneseExcludedPhrases(void) {
   EditUserFile(@"japanese-exclude-phrases.txt", @"# 每行一個不要出現的日文詞：詞、空白、讀音，格式同日文自訂詞\n# 選字時按 ⌦ 也會加到這裡\n# 存檔後，下一次打字就會用到；# 開頭的行不會讀入\n");
 }
 
+void PKEditSymbolKeyboard(void) {
+  if (!NSBundle.mainBundle.bundleIdentifier) return;
+  NSURL *folder = PKSupportDirectory();
+  NSURL *url = [folder URLByAppendingPathComponent:@(ProjectKey::kSymbolKeyboardFile)];
+  const std::string utf8Path(url.fileSystemRepresentation);
+  [NSApp activateIgnoringOtherApps:YES];
+  std::string original;
+  bool existed = false;
+  while (YES) {
+    auto status = ProjectKey::ReadSymbolKeyboardFile(utf8Path, original, existed);
+    if (status == ProjectKey::SymbolFileStatus::kOk) break;
+    NSAlert *error = [NSAlert new];
+    error.messageText = StorageText("自訂鍵盤符號表");
+    error.informativeText = StorageText(ProjectKey::SymbolFileErrorMessage(status));
+    [error addButtonWithTitle:StorageText("重試")];
+    [error addButtonWithTitle:StorageText("取消")];
+    if ([error runModal] != NSAlertFirstButtonReturn) return;
+  }
+  const std::string initialUtf8 = original.empty() ? ProjectKey::DefaultSymbolTableTemplate() : original;
+  NSString *initial = [[NSString alloc] initWithBytes:initialUtf8.data() length:initialUtf8.size() encoding:NSUTF8StringEncoding];
+  NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 560, 360)];
+  scroll.hasVerticalScroller = YES;
+  NSTextView *editor = PKCreatePlainTextEditor(scroll.bounds);
+  editor.font = [NSFont monospacedSystemFontOfSize:12 weight:NSFontWeightRegular];
+  editor.string = initial ?: @"";
+  scroll.documentView = editor;
+  NSAlert *alert = [NSAlert new];
+  alert.messageText = StorageText("自訂鍵盤符號表");
+  alert.accessoryView = scroll;
+  [alert addButtonWithTitle:StorageText("儲存")].keyEquivalent = @"";
+  [alert addButtonWithTitle:StorageText("取消")];
+  alert.window.initialFirstResponder = editor;
+  while ([alert runModal] == NSAlertFirstButtonReturn) {
+    NSData *data = [editor.string dataUsingEncoding:NSUTF8StringEncoding];
+    std::string body = data ? std::string(static_cast<const char *>(data.bytes), data.length) : std::string();
+    auto status = ProjectKey::SaveSymbolKeyboardFile(utf8Path, original, existed, body);
+    if (status == ProjectKey::SymbolFileStatus::kOk) return;
+    alert.informativeText = StorageText(ProjectKey::SymbolFileErrorMessage(status));
+  }
+}
+
+BOOL PKResetSymbolKeyboard(void) {
+  if (!NSBundle.mainBundle.bundleIdentifier) return YES;
+  NSURL *file = [PKSupportDirectory() URLByAppendingPathComponent:@(ProjectKey::kSymbolKeyboardFile)];
+  if (!ProjectKey::ResetSymbolKeyboardFile(file.fileSystemRepresentation)) {
+    NSLog(@"Project Key: cannot remove %@", file.path);
+    return NO;
+  }
+  return YES;
+}
+
 void PKShowDataFolder(void) {
   if (!NSBundle.mainBundle.bundleIdentifier) return;
   NSURL *folder = PKSupportDirectory();
@@ -581,7 +635,7 @@ NSArray<NSNumber *> *PKFindSettings(NSString *query, NSString *settings) {
 BOOL PKRemoveUserWords(void) {
   if (!NSBundle.mainBundle.bundleIdentifier) return YES;  // the tests must not touch the user's files
   BOOL removed = YES;
-  for (NSString *name in @[ @"phrases.txt", @"exclude-phrases.txt", @"japanese-phrases.txt", @"japanese-exclude-phrases.txt", @"typing-stats.txt" ]) {
+  for (NSString *name in @[ @"phrases.txt", @"exclude-phrases.txt", @"japanese-phrases.txt", @"japanese-exclude-phrases.txt", @"typing-stats.txt", @(ProjectKey::kSymbolKeyboardFile) ]) {
     NSURL *file = [PKSupportDirectory() URLByAppendingPathComponent:name];
     NSError *error = nil;
     if (![NSFileManager.defaultManager removeItemAtURL:file error:&error] && !(error.domain == NSCocoaErrorDomain && error.code == NSFileNoSuchFileError)) {

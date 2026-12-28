@@ -42,12 +42,14 @@ std::string Session::answer(Protocol::Message& message) {
     recorder_.context = message.context;
     if (message.type == Protocol::Request::kKeyDown) recorder_.contextUnknown = message.contextUnknown;
     controller_->setDeferredRerank(message.refines);
+    controller_->setSymbolKeyboardSupported(message.version >= Protocol::kFirstSymbolKeyboard);
     if (message.type != Protocol::Request::kRefine && message.type != Protocol::Request::kPlace &&
         message.type != Protocol::Request::kState) awaitingRefine_ = false;
     if (message.type == Protocol::Request::kShowMode) {
       // Focus moved to a new field (the text service already committed any real old composition via kDeactivate);
-      // discard any orphaned composition (e.g. if StartComposition failed) so setFieldKind never commits into the new field.
+      // discard any orphaned composition or unplaced symbol keyboard so the new field starts clean.
       if (controller_->isComposing()) controller_->reset();
+      controller_->closeSymbolKeyboard();
       controller_->setFieldKind(message.fieldKind);
     } else if (message.type == Protocol::Request::kKeyDown || message.type == Protocol::Request::kShift ||
                message.type == Protocol::Request::kCapsLock || message.type == Protocol::Request::kDictationKey) {
@@ -118,6 +120,17 @@ void Session::handle(Protocol::Message& message) {
     case Protocol::Request::kToggleGame: controller_->toggleGameMode(); break;
     case Protocol::Request::kToggleKeyboard: Panels::ToggleKeyboard(settings_.get(Setting::kKeyboardLayout) >= 5); break;
     case Protocol::Request::kClickCandidate: controller_->clickCandidate(message.row, message.index); break;
+    case Protocol::Request::kClickSymbol:
+      switch (static_cast<Metrics::PanelHit::Kind>(message.row)) {
+        case Metrics::PanelHit::kSymbolTab: controller_->clickSymbolTab(message.index); break;
+        case Metrics::PanelHit::kSymbolKey: controller_->clickSymbolSlot(message.index); break;
+        case Metrics::PanelHit::kSymbolPin: controller_->toggleSymbolPin(); break;
+        case Metrics::PanelHit::kSymbolClose: controller_->closeSymbolKeyboard(); break;
+        case Metrics::PanelHit::kSymbolActionTab: controller_->nextSymbolTab(false); break;
+        case Metrics::PanelHit::kSymbolActionEnter: controller_->confirmSymbolSelection(); break;
+        default: break;
+      }
+      break;
     case Protocol::Request::kToggleGrid: controller_->toggleGrid(); break;
     case Protocol::Request::kScrollCandidates: controller_->scrollCandidates(message.row); break;
     case Protocol::Request::kShowMode:
@@ -159,8 +172,12 @@ void Session::place(Protocol::Place& place) {
   }
   const int appearance = settings_.get(Setting::kAppearance);
   placedAppearance_ = appearance;
+  const float proofScale = settings_.flag(Setting::kInputWindow)
+                               ? Metrics::InputWindowScale(settings_.get(Setting::kInputWindowScale))
+                               : 1.f;
   Panels::Place(connection_, std::exchange(unplaced_, {}), place, appearance,
-                settings_.get(Setting::kThemeColor), static_cast<uint32_t>(settings_.get(Setting::kCustomThemeColor)));
+                settings_.get(Setting::kThemeColor), static_cast<uint32_t>(settings_.get(Setting::kCustomThemeColor)),
+                proofScale);
 }
 
 void Session::refine(bool polls) {

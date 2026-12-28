@@ -19,6 +19,7 @@
 #include "common/Client.h"
 #include "common/LearningFile.h"
 #include "common/Settings.h"
+#include "common/SymbolKeyboard.h"
 #include "common/Utf8.h"
 #include "controller/RefineCoordinator.h"
 #include "model/Bigram.h"
@@ -63,7 +64,8 @@ struct Environment {
   std::shared_ptr<Lexicon> lm;
   std::shared_ptr<const Bigram> bigram;
   std::shared_ptr<const CharModel> chars;
-  std::shared_ptr<const SentenceModel> sentences;  // reranks whole sentences (Composer::setSentenceModel)
+  std::shared_ptr<const SentenceModel> sentences;      // reranks whole sentences (Composer::setSentenceModel)
+  std::shared_ptr<const SentenceModel> bidirectional;  // optional PKBM0001/PKBM0002 masked LM rescorer (bidir.bin)
   unsigned models = 0;  // counts UseNewestModels loads; controllers make a new composer when it changes
   std::shared_ptr<McBopomofo::UserOverrideModel> userModel;  // replaced by value to clear it
   // 日's, made beside userModel: forgetting a pick clears it whole, which Zhuyin's must outlive.
@@ -102,9 +104,18 @@ struct Environment {
   std::optional<FileVersion> japanesePhrasesStamp, japaneseExcludedStamp;  // 日's
   uint64_t userPhrasesVersion = 0;  // changes with each load
   Romanization userPhrasesRomanization = Romanization::kNone;  // the layout's they were read in (Lexicon::loadUserPhrases)
+  // User-customizable keyboard symbol table (symbol-keyboard.txt beside phrases.txt, or symbolTablePath when set).
+  std::string symbolTablePath;
+  std::shared_ptr<const SymbolTable> symbolTable;
+  bool symbolTableLoaded = false;
+  std::optional<FileVersion> symbolTableStamp;
+  std::optional<FileVersion> symbolTableFailedStamp;
+  uint64_t symbolTableVersion = 0;
   Settings* settings = nullptr;
   // Whether text (letters and spaces) is English words; UseNewestModels makes it the bundled english-words.txt's.
   std::function<bool(const std::string&)> isEnglish;
+  // Whether any English word starts with prefix (used to keep an in-progress English word from flashing Zhuyin).
+  std::function<bool(const std::string&)> isEnglishPrefix;
   // Grid columns a candidate takes, 1 to kMaxGridColumns.
   std::function<int(const std::string&)> columnsSpannedBy;
   DictationState dictation;
@@ -301,6 +312,10 @@ void AttachLearning(Environment& env, const std::string& folder);
 // Loads Environment::userPhrasesPath into the lexicon when it was written since the last load,
 // or was removed, and likewise 日's (JapanesePhrasesPath) into Environment::japanese once that is read.
 void ReloadUserPhrases(Environment& env);
+// symbol-keyboard.txt, beside Environment::userPhrasesPath.
+std::string SymbolTablePath(const Environment& env);
+// Loads symbol-keyboard.txt when it changed on disk; never overwrites a broken file.
+void ReloadSymbolTable(Environment& env);
 
 // The user's own words (phrases.txt), newest first, that the speech model is asked to spell as they do.
 std::vector<std::string> DictationWords(const Environment& env);
@@ -344,6 +359,9 @@ class SimplifiedClient final : public Client {
 // their next composition. Then removes the downloaded releases it did not choose, except one still
 // downloading. False, leaving env as it was, when that folder's data.txt cannot be loaded.
 bool UseNewestModels(Environment& env, const std::string& bundled, const std::string& downloaded);
+
+// Idle duration before desktop platforms return clean read-only model pages via ReleaseModelPages.
+inline constexpr int kIdleReleaseSeconds = 60;
 
 // Gives back the pages of env's model files that composers keep between compositions
 // (FileReads::kComposersKeepPages), for the platform to call once typing pauses or memory runs short.

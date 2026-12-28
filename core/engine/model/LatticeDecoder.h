@@ -104,9 +104,15 @@ class LatticeDecoder {
 
   static constexpr double kSentenceWeight = 3.0;
   static constexpr double kChatSentenceWeight = 3.0;
-  static constexpr size_t kSentencePaths = 10;
+  static constexpr double kBidirectionalWeight = 1.5;
+  static constexpr double kBidirectionalGap = 3.5;
+  static constexpr size_t kBidirectionalTopK = 4;
+  static constexpr size_t kBidirectionalMaxDiff = 4;
+  static constexpr size_t kBidirectionalMaxQueries = 8;
+  static constexpr size_t kBidirectionalContext = 16;
+  static constexpr size_t kSentencePaths = 24;
   static constexpr int kSentenceJoins = 3;
-  static constexpr size_t kSentenceProposals = 12;
+  static constexpr size_t kSentenceProposals = 16;
   static constexpr double kSentenceProposalGain = -1.5;
   static constexpr double kSentenceFunctionWorse = 2.0;
   static constexpr double kSentenceProposalMargin = 0.2;
@@ -122,7 +128,7 @@ class LatticeDecoder {
   static constexpr double kReadingCap = 3.5;
   static constexpr double kRecurBonus = 3.5;
   static constexpr double kSentenceDoubtfulGap = 1.8;
-  static constexpr double kSentencePathPruneGap = 3.5;
+  static constexpr double kSentencePathPruneGap = 4.5;
   static constexpr double kSandhiPenalty = 3.5;
   static constexpr double kWalkBeam = 8.0;
 
@@ -144,6 +150,7 @@ class LatticeDecoder {
   void setTextBefore(const std::string& text);
   const std::string& hanBefore() const { return hanBefore_; }
   void setSentenceModel(std::shared_ptr<const SentenceModel> sentences);
+  void setBidirectionalModel(std::shared_ptr<const SentenceModel> bidirectional);
   void setDeferredRerank(bool deferred) { deferRerank_ = deferred; }
   void setUserChoices(std::shared_ptr<UserChoices> userChoices);
   void setProfile(DecodeProfile profile) {
@@ -200,7 +207,8 @@ class LatticeDecoder {
   double sentenceWeight() const { return profile_ == DecodeProfile::kChat ? kChatSentenceWeight : kSentenceWeight; }
 
   // The steps of decode().
-  std::vector<uint32_t> tokensBefore() const;
+  std::vector<uint32_t> tokensBefore(const SentenceModel& model) const;
+  std::vector<uint32_t> tokensBefore() const { return tokensBefore(*sentences_); }
   std::vector<size_t> readPath(const Walk& walk, const std::vector<uint32_t>& prefixTokens);
   void rankCandidates(Walk& walk, size_t i, const std::vector<bool>& sentenceDoubtful,
                       const std::vector<size_t>& tokenAt, DecodeResult& out);
@@ -221,6 +229,7 @@ class LatticeDecoder {
   std::shared_ptr<UserChoices> userChoices_;
   uint64_t userChoicesVersion_ = 0;
   std::shared_ptr<const SentenceModel> sentences_;
+  std::shared_ptr<const SentenceModel> bidirectional_;
   bool deferRerank_ = false;
   bool refinePending_ = false;
   mutable SentenceModel::Cache sentenceCache_;

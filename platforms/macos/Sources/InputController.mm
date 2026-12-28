@@ -35,6 +35,7 @@
 #include "controller/Controller.h"
 #include "controller/InPlaceReview.h"
 #include "DiagLog.h"
+#include "SecureInputRecovery.h"
 #include "common/CaretTracker.h"
 #include "common/InputMenu.h"
 #include "common/InterfaceMessages.h"
@@ -46,6 +47,7 @@ using ProjectKey::Key;
 - (void)refreshPanelAnchor:(NSUInteger)revision;
 - (void)retakeTypedKeys;
 - (void)clickCandidateRow:(NSInteger)row index:(NSInteger)index;  // row -1: the chevron
+- (void)clickSymbolKind:(NSInteger)kind index:(NSInteger)index;
 - (BOOL)scrollCandidates:(NSInteger)rows;
 - (BOOL)dictate:(ProjectKey::DictationStep)step;
 - (BOOL)willInterceptTabWithShift:(BOOL)shift;
@@ -114,6 +116,18 @@ PKPanelContent *Content(const ProjectKey::PanelContent &panel) {
   content.excluding = panel.excluding;
   content.vertical = panel.vertical;
   content.transient = panel.transient;
+  if (panel.symbolKeyboard) {
+    const auto &sk = *panel.symbolKeyboard;
+    NSMutableArray<NSString *> *tabs = [NSMutableArray arrayWithCapacity:sk.tabs.size()];
+    for (const std::string &tab : sk.tabs) [tabs addObject:String(tab)];
+    content.symbolTabs = tabs;
+    content.symbolActiveTab = sk.activeTab;
+    NSMutableArray<NSString *> *keys = [NSMutableArray arrayWithCapacity:ProjectKey::kSymbolSlotCount];
+    for (const std::string &sym : sk.symbols) [keys addObject:String(sym)];
+    content.symbolKeys = keys;
+    content.symbolSelectedSlot = sk.selectedSlot;
+    content.symbolPinned = sk.pinned;
+  }
   return content;
 }
 
@@ -825,7 +839,7 @@ static void PublishMicrophones() {
 
 // Composers keep the model pages they read between compositions (FileReads::kComposersKeepPages); they go
 // back a while after the last key, and when the system runs short of memory.
-constexpr int64_t kReleasePagesAfterIdle = 60 * NSEC_PER_SEC;
+constexpr int64_t kReleasePagesAfterIdle = ProjectKey::kIdleReleaseSeconds * NSEC_PER_SEC;
 static dispatch_source_t gIdlePages, gMemoryPressure;
 
 static void ReleasePagesWhenIdle() {
@@ -854,6 +868,7 @@ ProjectKey::Environment &SharedEnvironment() {
     // What the user typed, learned on this Mac only. Only the installed input method learns:
     // the tests run from a bare executable without a bundle and must not touch the user's file.
     if (NSBundle.mainBundle.bundleIdentifier) {
+      env->symbolTablePath = [PKSupportDirectory() URLByAppendingPathComponent:@(ProjectKey::kSymbolKeyboardFile)].fileSystemRepresentation;
       env->personal = std::make_shared<ProjectKey::PersonalModel>();
       env->userChoices = std::make_shared<ProjectKey::UserChoices>();
       PrepareLearning(env, NO);
@@ -1177,14 +1192,21 @@ class ClientAdapter : public ProjectKey::Client {
     PKCandidatePanel.shared.clicked = ^(NSInteger row, NSInteger index) {
       [owner clickCandidateRow:row index:index];
     };
+    PKCandidatePanel.shared.symbolClicked = ^(NSInteger kind, NSInteger index) {
+      [owner clickSymbolKind:kind index:index];
+    };
     PKCandidatePanel.shared.scrolled = ^BOOL(NSInteger rows) {
       return [owner scrollCandidates:rows];
     };
     if (PKOnScreenKeyboard.shared.visible) {
-      [PKOnScreenKeyboard.shared updatePanel:Content(panel)];
-      [PKCandidatePanel.shared hide];
-      [PKCandidatePanel.proof hide];
-      return;
+      if (panel.symbolKeyboard) {
+        [PKOnScreenKeyboard.shared updatePanel:nil];
+      } else {
+        [PKOnScreenKeyboard.shared updatePanel:Content(panel)];
+        [PKCandidatePanel.shared hide];
+        [PKCandidatePanel.proof hide];
+        return;
+      }
     }
     CGFloat textSize = 0;
     // LINE can report a plausible but stale position for index zero during keyDown.
@@ -1385,8 +1407,9 @@ class ClientAdapter : public ProjectKey::Client {
     ProjectKey::PanelContent sentence = panel, column = panel;
     sentence.rows.clear();
     sentence.pageLabel.clear();
+    sentence.symbolKeyboard.reset();
     column.showsProof = false;
-    PKPanelContent *proof = Content(sentence), *rows = panel.rows.empty() ? nil : Content(column);
+    PKPanelContent *proof = Content(sentence), *rows = (panel.rows.empty() && !panel.symbolKeyboard) ? nil : Content(column);
     proof.textSize = rows.textSize = textSize;
     [PKCandidatePanel.shared show:rows proof:proof below:line];
   }
@@ -1519,6 +1542,56 @@ class ClientAdapter : public ProjectKey::Client {
   bool deferredRetried_ = false;
 };
 
+// Resolves the spacing character for a genuine dead key (e.g. German Shift+´ -> `, ^ -> ^, ⌥N -> ~)
+// without altering the system's dead-key state; returns empty if `keyCode` is not a dead key in the
+// current layout (preserving synthetic empty events). Normalizes Unicode spacing circumflex/tilde
+// (ˆ U+02C6, ˜ U+02DC) to ASCII ^ / ~. Sets *needsOptionTilde when Shift+Grave does not produce ~
+// on the active layout (so US ⌥N stays a dead key for ñ while German ⌥N reaches ~).
+std::string DeadKeyDisplayCharacter(uint16_t keyCode, NSEventModifierFlags flags, bool *needsOptionTilde = nullptr) {
+  if (needsOptionTilde) *needsOptionTilde = false;
+  TISInputSourceRef source = TISCopyCurrentKeyboardLayoutInputSource();
+  if (!source) return {};
+  CFDataRef layoutData = static_cast<CFDataRef>(TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData));
+  if (!layoutData) {
+    CFRelease(source);
+    return {};
+  }
+  const auto *layout = reinterpret_cast<const UCKeyboardLayout *>(CFDataGetBytePtr(layoutData));
+  UInt32 mods = 0;
+  if (flags & NSEventModifierFlagShift) mods |= shiftKey;
+  if (flags & NSEventModifierFlagOption) mods |= optionKey;
+  if (flags & NSEventModifierFlagCapsLock) mods |= alphaLock;
+  UInt32 modState = (mods >> 8) & 0xFF;
+  UInt32 deadState = 0;
+  UniChar chars[4]{};
+  UniCharCount length = 0;
+  OSStatus status = UCKeyTranslate(layout, keyCode, kUCKeyActionDown, modState, LMGetKbdType(), 0, &deadState, 4, &length, chars);
+  if (status != noErr || deadState == 0) {
+    CFRelease(source);
+    return {};
+  }
+  UInt32 displayState = 0;
+  length = 0;
+  status = UCKeyTranslate(layout, keyCode, kUCKeyActionDisplay, modState, LMGetKbdType(),
+                          kUCKeyTranslateNoDeadKeysMask, &displayState, 4, &length, chars);
+  if (needsOptionTilde) {
+    UInt32 graveDead = 0;
+    UniChar graveChars[4]{};
+    UniCharCount graveLen = 0;
+    OSStatus gs = UCKeyTranslate(layout, kVK_ANSI_Grave, kUCKeyActionDisplay, (shiftKey >> 8) & 0xFF, LMGetKbdType(),
+                                 kUCKeyTranslateNoDeadKeysMask, &graveDead, 4, &graveLen, graveChars);
+    *needsOptionTilde = (gs != noErr || graveLen != 1 || graveChars[0] != '~');
+  }
+  CFRelease(source);
+  if (status != noErr || length == 0) return {};
+  if (length == 1) {
+    if (chars[0] == 0x02C6) return "^";
+    if (chars[0] == 0x02DC) return "~";
+  }
+  NSString *str = [[NSString alloc] initWithCharacters:chars length:length];
+  return str.UTF8String ?: "";
+}
+
 // The key event as the shared Controller sees it.
 ProjectKey::KeyEvent KeyEventFrom(NSEvent *event) {
   NSEventModifierFlags flags = event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask;
@@ -1533,7 +1606,8 @@ ProjectKey::KeyEvent KeyEventFrom(NSEvent *event) {
       0,0,82,79,80,81,75,76,77,71,0,72,73,124,89,0,
       63,64,65,61,66,67,0,87,0,0,0,0,0,68,0,88,
       0,0,110,102,104,111,62,107,60,109,59,105,106,108,103,0};
-  if (!event.isARepeat && event.keyCode < 128) key.physicalKey = positions[event.keyCode];
+  key.repeat = event.isARepeat;
+  if (event.keyCode < 128) key.physicalKey = positions[event.keyCode];
   switch (event.keyCode) {
     case kVK_Space: key.key = Key::kSpace; break;
     case kVK_Return:
@@ -1584,16 +1658,23 @@ ProjectKey::KeyEvent KeyEventFrom(NSEvent *event) {
   NSString *characters = controlShift ? [event charactersByApplyingModifiers:flags & (NSEventModifierFlagShift | NSEventModifierFlagCapsLock)]
                                       : event.characters;
   key.characters = characters.UTF8String ?: "";
-  // A dead key brings no characters; the layout types them with the next key.
+  // A dead key brings no characters; resolve its spacing character (e.g. German `, ^, ⌥N ~) so the
+  // engine can open the symbol/emoji table or type ^ in Chinese mode while English keeps dead keys.
   key.dead = key.key == Key::kCharacter && key.characters.empty();
+  bool needsOptionTilde = false;
+  if (key.dead && !key.control && !key.win && !key.numpad) {
+    key.characters = DeadKeyDisplayCharacter(event.keyCode, flags, &needsOptionTilde);
+  }
   if (flags & NSEventModifierFlagNumericPad) key.numpad = true;  // arrows carry it too; handleComposing handles them before characters
-  // On non-US macOS layouts (e.g. German ⌥5/6/8/9/⇧7, French ⌥(), Option is the third-level
+  // On non-US macOS layouts (e.g. German ⌥5/6/8/9/⇧7/N, French ⌥(), Option is the third-level
   // character layer for ASCII punctuation (\ [ ] { } | ~ @ # ^). Main-block US Option chords never
-  // produce printable ASCII (0x21..0x7E), so clearing alt treats those characters as typed text
-  // while keeping Option shortcuts, numpad chords, and non-ASCII symbols untouched.
-  if (key.key == Key::kCharacter && key.alt && !key.control && !key.win && !key.dead && !key.numpad &&
+  // produce printable non-dead ASCII (0x21..0x7E), so clearing alt treats those characters as typed
+  // text while keeping Option shortcuts, US dead keys (⌥` / ⌥N), numpad chords, and non-ASCII symbols
+  // untouched; Option dead ~ is cleared only on layouts where Shift+Grave does not produce ~.
+  if (key.key == Key::kCharacter && key.alt && !key.control && !key.win && !key.numpad &&
       key.characters.size() == 1 && static_cast<unsigned char>(key.characters[0]) >= 0x21 &&
-      static_cast<unsigned char>(key.characters[0]) <= 0x7e) {
+      static_cast<unsigned char>(key.characters[0]) <= 0x7e &&
+      (!key.dead || (needsOptionTilde && key.characters[0] == '~'))) {
     key.alt = false;
   }
   static constexpr unsigned short kDigitKeys[] = {kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5,
@@ -1875,13 +1956,17 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
   return nil;
 }
 
+static int InterfaceLanguage() {
+  NSInteger choice = [PKDefaults() integerForKey:@"InterfaceLanguage"];
+  NSString *locale = NSLocale.preferredLanguages.firstObject;
+  return choice ? (int)choice - 1 : [locale hasPrefix:@"ja"] ? 3 : ![locale hasPrefix:@"zh"] ? 2 : [locale containsString:@"Hans"] ? 1 : 0;
+}
+
 - (NSMenu *)menu {
   NSMenu *menu = [[NSMenu alloc] init];
   const ProjectKey::Settings &settings = *SharedEnvironment().settings;
   std::string release = gNewerRelease && settings.flag(ProjectKey::Setting::kCheckForUpdates) ? gNewerRelease.UTF8String : "";
-  NSInteger choice = [PKDefaults() integerForKey:@"InterfaceLanguage"];
-  NSString *locale = NSLocale.preferredLanguages.firstObject;
-  int language = choice ? (int)choice - 1 : [locale hasPrefix:@"ja"] ? 3 : ![locale hasPrefix:@"zh"] ? 2 : [locale containsString:@"Hans"] ? 1 : 0;
+  int language = InterfaceLanguage();
   NSMenuItem *status = [menu addItemWithTitle:MenuModeStatusTitle(SharedEnvironment(), language) action:nil keyEquivalent:@""];
   status.enabled = NO;
   [menu addItem:NSMenuItem.separatorItem];
@@ -1941,7 +2026,7 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
   [osk syncLayoutForRomanization:(layout >= 5)];
   [osk toggle];
   if (osk.visible) {
-    if (_controller->panel()) {
+    if (_controller->panel() && !_controller->panel()->symbolKeyboard) {
       [osk updatePanel:Content(*_controller->panel())];
       [PKCandidatePanel.shared hide];
       [PKCandidatePanel.proof hide];
@@ -2028,6 +2113,20 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
     _controller->toggleGrid();
   } else {
     _review->clickCandidate(static_cast<int>(row), static_cast<int>(index));
+  }
+}
+
+- (void)clickSymbolKind:(NSInteger)kind index:(NSInteger)index {
+  [self syncContextPolicy:_client->client];
+  using Kind = ProjectKey::Metrics::PanelHit::Kind;
+  switch (static_cast<Kind>(kind)) {
+    case Kind::kSymbolTab: _controller->clickSymbolTab(static_cast<int>(index)); break;
+    case Kind::kSymbolKey: _controller->clickSymbolSlot(static_cast<int>(index)); break;
+    case Kind::kSymbolPin: _controller->toggleSymbolPin(); break;
+    case Kind::kSymbolClose: _controller->closeSymbolKeyboard(); break;
+    case Kind::kSymbolActionTab: _controller->nextSymbolTab(false); break;
+    case Kind::kSymbolActionEnter: _controller->confirmSymbolSelection(); break;
+    default: break;
   }
 }
 
@@ -2180,8 +2279,9 @@ static SEL MenuAction(ProjectKey::MenuCommand command) {
       return handled;
     }
   }
-  if (_controller->isComposing() || key.key != Key::kCharacter || key.characters.size() != 1 ||
-      key.shift || key.control || key.win || key.alt || key.numpad || key.capsLock || event.isARepeat ||
+  if (_controller->isComposing() || _controller->isSymbolKeyboardOpen() || key.key != Key::kCharacter || key.characters.size() != 1 ||
+      (key.shift && std::isalpha(static_cast<unsigned char>(key.characters[0]))) ||
+      key.control || key.win || key.alt || key.numpad || key.capsLock || event.isARepeat ||
       !_controller->personalEnabled() || _controller->englishMode() || !BrowserClient(_client->bundleId) ||
       SharedEnvironment().settings->flag(ProjectKey::Setting::kInputWindow)) {
     return _review->handleKey(key);
@@ -2378,9 +2478,49 @@ void InsertOcrTextIfFocused(NSString *text, PKInputController *origin, uint64_t 
   PKInputController *target = gFocused;
   if (target && origin && target == origin) [target insertOcrText:text];
 }
+
+using Recovery = ProjectKey::SecureInputRecovery;
+
+Recovery::Source CurrentInputSource() {
+  TISInputSourceRef source = TISCopyCurrentKeyboardInputSource();
+  if (!source) return Recovery::Source::Other;
+  NSString *bundle = (__bridge NSString *)TISGetInputSourceProperty(source, kTISPropertyBundleID);
+  NSString *identifier = (__bridge NSString *)TISGetInputSourceProperty(source, kTISPropertyInputSourceID);
+  CFRelease(source);
+  if ([bundle isEqualToString:PKInputMethodBundleID]) return Recovery::Source::ProjectKey;
+  return [identifier isEqualToString:@"com.apple.keylayout.ABC"] ? Recovery::Source::ABC : Recovery::Source::Other;
+}
+
+void CheckSecureInputRecovery() {
+  static Recovery recovery;
+  static NSTimer *timer;
+  auto source = CurrentInputSource();
+  bool secure = IsSecureEventInputEnabled();
+  if (recovery.shouldShow(source, secure, NSProcessInfo.processInfo.systemUptime)) {
+    [PKModeIndicator.shared showRecoveryHint:@(Interface::Translate("macOS 因安全輸入切到英文，請切到其他 App 再切回來。", InterfaceLanguage()))];
+  } else if (timer && (secure || source != Recovery::Source::ABC)) {
+    [PKModeIndicator.shared hideRecoveryHint];
+  }
+  // A release need not change the input source or deliver any more IMK events.
+  if (timer && !recovery.watching() && !PKModeIndicator.shared.showingRecoveryHint) {
+    [timer invalidate];
+    timer = nil;
+  } else if (!timer && recovery.watching()) {
+    timer = [NSTimer scheduledTimerWithTimeInterval:0.25 repeats:YES block:^(NSTimer *) { CheckSecureInputRecovery(); }];
+  }
+}
+
+void StartSecureInputRecovery() {
+  CheckSecureInputRecovery();
+  [NSDistributedNotificationCenter.defaultCenter addObserverForName:(__bridge NSString *)kTISNotifySelectedKeyboardInputSourceChanged
+      object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *) {
+        CheckSecureInputRecovery();
+      }];
+}
 }  // namespace
 
 void PKStartInputServices(void) {
+  StartSecureInputRecovery();
   if (NSBundle.mainBundle.bundleIdentifier) {
     CheckForUpdate();
     [NSTimer scheduledTimerWithTimeInterval:86400 repeats:YES block:^(NSTimer *) { CheckForUpdate(); }];

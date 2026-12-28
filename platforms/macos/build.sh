@@ -109,6 +109,7 @@ python3 ../../tools/compile-lexicon.py "$APP/Contents/Resources/data.txt" "$APP/
 if [ -f "$TRAINED/bigram.bin" ]; then cp "$TRAINED/bigram.bin" "$APP/Contents/Resources/"; else echo "no $TRAINED/bigram.bin: building without context ranking"; fi
 if [ -f "$TRAINED/chars.bin" ]; then cp "$TRAINED/chars.bin" "$APP/Contents/Resources/"; fi
 if [ -f "$TRAINED/sentence.bin" ]; then cp "$TRAINED/sentence.bin" "$APP/Contents/Resources/"; fi  # optional: tools/lm-trainer
+if [ -f "$TRAINED/bidir.bin" ]; then cp "$TRAINED/bidir.bin" "$APP/Contents/Resources/"; fi  # optional: PKBM0001 bidirectional MLM
 # optional: 日's lexicon and its notices (tools/bigram-trainer/japanese.py)
 if [ -f "$TRAINED/japanese.txt" ]; then cp ../../core/data/japanese-context.bin ../../core/data/japanese-sentence.bin ../../core/data/JAPANESE-SENTENCE-NOTICE.txt ../../core/data/japanese-postal.txt ../../core/data/jmnedict.tsv ../../core/data/JMNEDICT-NOTICE.txt "$TRAINED"/japanese.txt "$TRAINED"/japanese-bigram.bin "$TRAINED"/japanese-readings.tsv "$TRAINED"/JAPANESE-NOTICE.txt "$APP/Contents/Resources/"; fi
 if [ -f "$TRAINED/models-version.txt" ]; then cp "$TRAINED/models-version.txt" "$APP/Contents/Resources/"; fi
@@ -123,7 +124,7 @@ rm -rf "$SETTINGS"
 mkdir -p "$SETTINGS/Contents/MacOS" "$SETTINGS/Contents/Resources"
 # shellcheck disable=SC2086
 c++ $CXXFLAGS -fobjc-arc -ISources Sources/SettingsApp/main.mm Sources/SettingsWindow.mm Sources/CandidatePanel.mm $CORE/common/Settings.cpp \
-  $CORE/model/LearningRecords.cpp $CORE/model/UserChoices.cpp $CORE/model/PersonalModel.cpp $BUILD/SettingsForm.o $STORAGE_LINK \
+  $CORE/common/SymbolKeyboard.cpp $CORE/model/LearningRecords.cpp $CORE/model/UserChoices.cpp $CORE/model/PersonalModel.cpp $BUILD/SettingsForm.o $STORAGE_LINK \
   -framework Cocoa -framework QuartzCore -framework Carbon -framework ApplicationServices -framework UserNotifications -o "$SETTINGS/Contents/MacOS/ProjectKeySettings"
 cp Resources/SettingsApp/Info.plist "$SETTINGS/Contents/"
 . ./build-updater.sh

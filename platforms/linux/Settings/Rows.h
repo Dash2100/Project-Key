@@ -220,14 +220,6 @@ struct NewerModels {
 };
 
 // The release metadata is fetched, so what it names must stay inside the download folder and come over TLS.
-inline bool SafeDate(const std::string& date) {
-  if (date.size() != 10) return false;
-  for (size_t i = 0; i < date.size(); i++) {
-    if (!(i == 4 || i == 7 ? date[i] == '-' : std::isdigit(static_cast<unsigned char>(date[i])))) return false;
-  }
-  return true;
-}
-
 inline bool SafeFile(const ModelsFile& file) {
   return !file.name.empty() && file.name.find_first_of("/\\") == std::string::npos && file.name.find("..") == std::string::npos &&
          file.url.rfind("https://", 0) == 0;
@@ -243,7 +235,7 @@ inline NewerModels FindNewer(const std::vector<ModelsRelease>& releases, const s
       return std::any_of(release.files.begin(), release.files.end(), [&](const ModelsFile& file) { return file.name == name && SafeFile(file); });
     };
     if (release.tag.rfind(prefix, 0) != 0 || release.draft || release.tag <= newestTag) continue;
-    if (!SafeDate(release.tag.substr(prefix.size())) || !std::all_of(required.begin(), required.end(), has)) continue;
+    if (!ProjectKey::IsModelsReleaseDate(release.tag.substr(prefix.size())) || !std::all_of(required.begin(), required.end(), has)) continue;
     newestTag = release.tag;
     newest.files.clear();
     for (const ModelsFile& file : release.files) {
@@ -255,10 +247,11 @@ inline NewerModels FindNewer(const std::vector<ModelsRelease>& releases, const s
   return newest;
 }
 
-// The newest models-YYYY-MM-DD release fetch-models.sh published with all three files, when newer
+// The newest modelsv2-YYYY-MM-DD release fetch-models.sh published with all three files, when newer
 // than the models in use.
 inline NewerModels FindNewerModels(const std::vector<ModelsRelease>& releases) {
-  return FindNewer(releases, "models-", {"data.txt", "bigram.bin", "chars.bin"}, ProjectKey::ModelsVersion(ModelsInUse()));
+  return FindNewer(releases, ProjectKey::kModelsReleasePrefix, {"data.txt", "bigram.bin", "chars.bin"},
+                   ProjectKey::ModelsVersion(ModelsInUse()));
 }
 
 // The add-on's version, empty when none is downloaded.
@@ -271,7 +264,7 @@ inline bool HasPartialDownload(const AddOn& addOn) {
   std::error_code error;
   for (const auto& entry : std::filesystem::directory_iterator(addOn.downloaded(), error)) {
     const auto& path = entry.path();
-    if (path.extension() == ".partial" && SafeDate(path.stem().string()) && entry.is_directory(error)) return true;
+    if (path.extension() == ".partial" && ProjectKey::IsModelsReleaseDate(path.stem().string()) && entry.is_directory(error)) return true;
   }
   return false;
 }
@@ -355,14 +348,14 @@ struct ModelsStage {
 
 inline ModelsStage StartModels(const std::string& date, const std::filesystem::path& folder) {
   auto lock = LockModels(folder);
-  if (!lock || !SafeDate(date)) return {};
+  if (!lock || !ProjectKey::IsModelsReleaseDate(date)) return {};
   std::error_code error;
   std::filesystem::create_directories(folder, error);
   if (error) return {};
   std::filesystem::directory_iterator entry(folder, error), end;
   for (; !error && entry != end; entry.increment(error)) {
     const auto& path = entry->path();
-    if (path.extension() == ".partial" && SafeDate(path.stem().string())) {
+    if (path.extension() == ".partial" && ProjectKey::IsModelsReleaseDate(path.stem().string())) {
       std::filesystem::remove_all(path, error);
       if (error) return {};
     }
@@ -1047,6 +1040,11 @@ inline bool RemoveUserData() {
     std::filesystem::remove(data / name, error);  // false, without an error, when it is not there
     if (error) removed = false;
   }
+  {
+    std::error_code error;
+    std::filesystem::remove(data / "symbol-keyboard.txt", error);
+    if (error) removed = false;
+  }
   return removed;
 }
 
@@ -1190,7 +1188,7 @@ struct Row {
   // kHeading begins another group on the page, under its title; an empty title for none.
   // kInputMethod shares a line with the preceding language toggle.
   enum Kind {
-    kToggle, kChoice, kStats, kKey, kShortcut, kLearningRecords, kEditPhrases, kShowFolder, kRestore, kSpeechModel, kHeading, kInputMethod,
+    kToggle, kChoice, kStats, kKey, kShortcut, kLearningRecords, kEditPhrases, kEditSymbolKeyboard, kShowFolder, kRestore, kSpeechModel, kHeading, kInputMethod,
     kMicrophone,  // 麥克風: a kChoice of the microphones there are (MicrophoneChoice)
     kThemeColor,  // a swatch for each of values, then the color CustomThemeColor keeps (ThemeSwatches)
     kSelectionKeys,  // 自訂選字鍵's field: saved once SelectionKeysError finds nothing wrong, which it shows otherwise
@@ -1223,7 +1221,7 @@ inline constexpr MarkGroup kMarkGroups[] = {{"標點", 0, kPunctuationMarks},
                                             {"符號", kPunctuationMarks, static_cast<int>(std::size(kWidthMarks))}};
 // Under them; the second only with 標點組合鍵 at Ctrl.
 inline constexpr char kFullWidthOnlyNote[] = "引號、書名號、頓號和刪節號沒有半形，一律是全形。";
-inline constexpr char kControlPunctuationNote[] = "標點組合鍵是 Ctrl，注音模式下 Shift+標點鍵仍直接打出半形的 < > ? : ! \"。";
+inline constexpr char kControlPunctuationNote[] = "標點組合鍵是 Ctrl，注音模式下 Shift+標點鍵打出 < > ? : ! \"，全形或半形依此設定。";
 
 // 麥克風's row as the kChoice it is shown as: 跟隨系統, saved as empty, then the microphones by name
 // (Microphone::Names), and the saved one too while it is unplugged. Kept as long as the windows that
@@ -1279,6 +1277,7 @@ bool ShowRow(const Row& row, Value value) {
   }
   if (key == "CapsLockToggle") return value("EnglishMode") == "True";
   if (key == "HalfWidthMarks") return value("HalfWidthPunctuation") == "自訂";
+  if (key == "SymbolKeyboardFile") return value("SymbolKeyboard") == "True";
   if (key == "EnglishPhraseFirst") return value("ZhuyinToEnglish") == "True" || !RowEnabled(Row{Row::kToggle, "ZhuyinToEnglish", ""}, value);
   if (key == "AutomaticSpeech" || key == "SpeechChinese" || key == "SpeechEnglish" || key == "SpeechJapanese") return BothSpeechModels();
   return true;
@@ -1360,6 +1359,19 @@ const char* RowDetail(const Row& row, Value value) {
   return row.detail;
 }
 
+// ASCII symbols and their X11/Fcitx5 keysym names, shared by KeyLabel and RecordedKey.
+inline constexpr char kAsciiSymbols[] = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~";
+inline constexpr const char* kAsciiSymbolNames[] = {
+    "exclam",       "quotedbl",    "numbersign", "dollar",    "percent",   "ampersand", "apostrophe", "parenleft",
+    "parenright",   "asterisk",    "plus",       "comma",     "minus",     "period",    "slash",      "colon",
+    "semicolon",    "less",        "equal",      "greater",   "question",  "at",        "bracketleft", "backslash",
+    "bracketright", "asciicircum", "underscore", "grave",     "braceleft", "bar",       "braceright", "asciitilde"};
+
+inline bool IsAsciiSymbolKeyName(std::string_view name) {
+  if (name.size() == 1) return std::string_view(kAsciiSymbols).find(name[0]) != std::string_view::npos;
+  return std::any_of(std::begin(kAsciiSymbolNames), std::end(kAsciiSymbolNames), [&](const char* sym) { return name == sym; });
+}
+
 // A kKey or kShortcut row's key as it shows, from the config's form (Fcitx5's: modifiers and a
 // keysym name, which X and GDK share, joined by +), with the sides of lone modifiers spelled out.
 inline std::string KeyLabel(const std::string& key) {
@@ -1376,15 +1388,8 @@ inline std::string KeyLabel(const std::string& key) {
       if (part == std::string(prefix) + "_L") shown = std::string("左 ") + name;
       if (part == std::string(prefix) + "_R") shown = std::string("右 ") + name;
     }
-    // ASCII's symbols by their keysym names, in the order of kSymbolNames.
-    static const char kSymbols[] = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~";
-    static const char* const kSymbolNames[] = {
-        "exclam",      "quotedbl",  "numbersign",   "dollar",     "percent",     "ampersand", "apostrophe", "parenleft",
-        "parenright",  "asterisk",  "plus",         "comma",      "minus",       "period",    "slash",      "colon",
-        "semicolon",   "less",      "equal",        "greater",    "question",    "at",        "bracketleft", "backslash",
-        "bracketright", "asciicircum", "underscore", "grave",     "braceleft",   "bar",       "braceright", "asciitilde"};
-    for (size_t i = 0; i < std::size(kSymbolNames); ++i) {
-      if (part == kSymbolNames[i]) shown = std::string(1, kSymbols[i]);
+    for (size_t i = 0; i < std::size(kAsciiSymbolNames); ++i) {
+      if (part == kAsciiSymbolNames[i]) shown = std::string(1, kAsciiSymbols[i]);
     }
     label += (label.empty() ? "" : "+") + shown;
     start = end + 1;
@@ -1406,12 +1411,14 @@ bool TurnsOffLastLanguage(const std::string& key, const std::string& value, Text
 // empty while the row waits for another. A key that would no longer type is taken only with Ctrl,
 // Alt or Super. A kKey row is held: a modifier released with no key after it, so that it can start
 // a combination too, a key that types nothing, or a combination. A kShortcut row is a key that types
-// nothing, a combination, or a symbol typed with Shift (~).
+// nothing, a combination, or an ASCII symbol typed with Shift (~) — rejecting Shift+letter on
+// non-US layouts (e.g. German Odiaeresis / Adiaeresis / Udiaeresis / ssharp).
 inline std::string RecordedKey(bool shortcut, const std::string& name, bool modifier, bool released, bool types, bool control,
                                bool alt, bool super, bool shift) {
   if (modifier) return released && !shortcut ? name : "";
   bool letter = name.size() == 1 && std::isalpha(static_cast<unsigned char>(name[0]));
-  if (released || (types && !control && !alt && !super && !(shortcut && shift && !letter))) return "";
+  bool symbol = IsAsciiSymbolKeyName(name);
+  if (released || (types && !control && !alt && !super && !(shortcut && shift && symbol))) return "";
   // A symbol's keysym has Shift in it already (colon, not Shift+semicolon), as Fcitx5 matches it.
   return std::string(control ? "Control+" : "") + (alt ? "Alt+" : "") + (super ? "Super+" : "") +
          (shift && (letter || !types) ? "Shift+" : "") + name;
@@ -1502,7 +1509,7 @@ inline const std::vector<Group>& Groups() {
            Row::Heading("中文共用", Row::Section::Shared),
            {Row::kToggle, "Abbreviated", "簡拼", "ㄨㄇ 成「我們」"},
            {Row::kToggle, "FuzzySounds", "近似音", "ㄓ/ㄗ、ㄣ/ㄥ 等的字也列出"},
-           {Row::kToggle, "MixedInput", "中英混打", "中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub"},
+           {Row::kToggle, "MixedInput", "中英混打", "中文模式直接輸入英文與中英混合詞，如 USB線、CP值、GitHub。關閉後不自動辨識英文"},
            {Row::kToggle, "CjkSpacing", "中英間加空格"},
        }, "語言"},
       {"英文", "Ａ",
@@ -1538,10 +1545,12 @@ inline const std::vector<Group>& Groups() {
            {Row::kHeading, "", "全半形"},
            {Row::kToggle, "FullWidthToggle", "Shift+Space 切換全形", "全形時英數與符號打成全形"},
            {Row::kHeading, "", "標點符號"},
-           {Row::kChoice, "ControlPunctuation", "標點組合鍵", "中文模式下搭配標點鍵輸入全形標點；選 Ctrl 時，注音的 Shift+標點鍵輸入半形", {"Shift", "Ctrl"}},
+           {Row::kChoice, "ControlPunctuation", "標點組合鍵", "中文模式下搭配標點鍵輸入中文標點；選 Ctrl 時，注音的 Shift+標點鍵輸入鍵面上的符號", {"Shift", "Ctrl"}},
            {Row::kChoice, "HalfWidthPunctuation", "標點寬度", "中文模式的標點打成全形或半形；選「自訂」可逐個指定", {"全形", "半形", "自訂"}},
            {Row::kWidthMarks, "HalfWidthMarks", "自訂標點寬度", "點標點切換：底色填滿是全形，只填左半是半形"},
            {Row::kToggle, "BackslashKey", "\\ 鍵輸入反斜線"},
+           {Row::kToggle, "SymbolKeyboard", "鍵盤式符號表", "按 ` 開啟鍵盤式符號表，按 Tab 切換頁面；關閉時顯示清單式符號表"},
+           {Row::kEditSymbolKeyboard, "SymbolKeyboardFile", "自訂鍵盤符號表", "編輯各鍵符號或新增分頁，存檔後下次按 ` 生效"},
            {Row::kHeading, "", "表情符號"},
            {Row::kToggle, "EmojiList", "表情符號表"},
            {Row::kShortcut, "EmojiKey", "表情符號表鍵", nullptr, {}, {}, "EmojiList"},
@@ -1614,6 +1623,8 @@ inline const std::vector<Group>& Groups() {
            {Row::kChoice, "ProofPreview", "輸入時", "候選視窗上方列出整句，標出可疑字", proofModes},
            {Row::kChoice, "ChoosingProof", "選字時", nullptr, proofModes},
            {Row::kToggle, "InputWindow", "獨立輸入視窗", "整句只顯示在候選視窗，App 內先放一個空白"},
+           {Row::kChoice, "InputWindowScale", "獨立輸入視窗縮放比例", "調整獨立輸入視窗的顯示大小，不影響候選字視窗",
+            {"80", "100", "120", "150", "175", "200"}, {"80%", "100%", "120%", "150%", "175%", "200%"}, "InputWindow"},
        }},
       {kLearning, "accessories-dictionary-symbolic",
        {

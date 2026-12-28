@@ -3,7 +3,7 @@
 # X11 or as a Wayland input method popup, and the settings windows (Settings/).
 # build.sh fetches McBopomofo (MIT) into build/mcbopomofo and points MCBOPOMOFO here.
 cmake_minimum_required(VERSION 3.16)
-project(fcitx5-projectkey VERSION 0.21.5 LANGUAGES C CXX)
+project(fcitx5-projectkey VERSION 0.21.6 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -83,7 +83,7 @@ if(PROJECTKEY_LLAMA)
   target_link_libraries(projectkey-speech PRIVATE llama mtmd)
 endif()
 
-foreach(test ComposerTest ControllerTest JapaneseEval RefineReplay)
+foreach(test ComposerTest ControllerTest GermanKeyboardTest JapaneseEval RefineReplay)
   add_executable(${test} "${CORE}/Tests/${test}.cpp")
   target_link_libraries(${test} engine)
 endforeach()
@@ -140,7 +140,7 @@ install(TARGETS projectkey-ocr DESTINATION "${CMAKE_INSTALL_BINDIR}")
 # The settings window, opened from the Fcitx5 menu or the app launcher through the
 # projectkey-settings script: Qt on KDE, GTK (libadwaita) on GNOME when it is built.
 file(GLOB SETTINGS_QT CONFIGURE_DEPENDS Settings/Qt*.cpp)
-add_executable(projectkey-settings-qt ${SETTINGS_QT})
+add_executable(projectkey-settings-qt ${SETTINGS_QT} "${CORE}/common/SymbolKeyboard.cpp")
 # Fcitx5's key names, for the key the 語音輸入鍵 row records.
 target_link_libraries(projectkey-settings-qt PRIVATE learning Qt${PROJECTKEY_QT}::Widgets Qt${PROJECTKEY_QT}::DBus Qt${PROJECTKEY_QT}::Network Fcitx5::Utils)
 target_include_directories(projectkey-settings-qt PRIVATE "${CORE}")  # Models.h
@@ -149,7 +149,7 @@ target_compile_definitions(projectkey-settings-qt PRIVATE PROJECTKEY_VERSION="${
 pkg_check_modules(ADWAITA IMPORTED_TARGET libadwaita-1>=1.5 libsoup-3.0 json-glib-1.0)
 if(ADWAITA_FOUND)
   file(GLOB SETTINGS_GTK CONFIGURE_DEPENDS Settings/Gtk*.cpp)
-  add_executable(projectkey-settings-gtk ${SETTINGS_GTK})
+  add_executable(projectkey-settings-gtk ${SETTINGS_GTK} "${CORE}/common/SymbolKeyboard.cpp")
   target_link_libraries(projectkey-settings-gtk PRIVATE learning PkgConfig::ADWAITA)
   target_include_directories(projectkey-settings-gtk PRIVATE "${CORE}")  # Models.h
   target_compile_definitions(projectkey-settings-gtk PRIVATE PROJECTKEY_VERSION="${PROJECT_VERSION}" PROJECTKEY_DATA_DIR="${DATA_DIR}")
@@ -270,6 +270,9 @@ if(EXISTS "${TRAINED}/japanese.txt")  # optional: 日's lexicon and its notices 
 endif()
 if(EXISTS "${TRAINED}/sentence.bin")  # optional: tools/lm-trainer
   install(FILES "${TRAINED}/sentence.bin" DESTINATION "${DATA_DIR}")
+endif()
+if(EXISTS "${TRAINED}/bidir.bin")  # optional: PKBM0001 bidirectional MLM
+  install(FILES "${TRAINED}/bidir.bin" DESTINATION "${DATA_DIR}")
 endif()
 # Their licenses and sources go with them.
 if(EXISTS "${TRAINED}/data.txt" OR EXISTS "${TRAINED}/bigram.bin")

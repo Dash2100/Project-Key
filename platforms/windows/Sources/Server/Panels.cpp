@@ -42,6 +42,7 @@ struct Windows {
   HWND clicks = nullptr;        // its text service's window for clicks
   HWND owner = nullptr;
   int appearance = 0;
+  float proofScale = 1.f;
   RECT dictationAnchor{};       // where dictation showed when it started
   HWND dictationOwner = nullptr;
 };
@@ -100,16 +101,19 @@ LRESULT CALLBACK WorkProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
 
 // Keep the candidates closest to the text in either layout.
 void ShowPanel(Windows& w, const PanelContent& content, const RECT& anchor, HWND owner) {
-  if (!content.showsProof || content.rows.empty()) {
+  bool hasBody = !content.rows.empty() || content.symbolKeyboard;
+  if (!content.showsProof || !hasBody) {
     w.proof.hide();
-    w.candidates.show(content, anchor, owner, w.appearance);
+    float userScale = content.showsProof && !hasBody ? w.proofScale : 1.f;
+    w.candidates.show(content, anchor, owner, w.appearance, 0, userScale, w.proofScale);
     return;
   }
   PanelContent proof = content, rows = content;
   proof.rows.clear();
   proof.pageLabel.clear();
+  proof.symbolKeyboard.reset();
   rows.showsProof = false;
-  w.proof.showProof(proof, w.candidates, rows, anchor, owner, w.appearance);
+  w.proof.showProof(proof, w.candidates, rows, anchor, owner, w.appearance, w.proofScale);
 }
 
 RECT FallbackAnchor(HWND owner) {
@@ -149,16 +153,20 @@ void Show(Windows& w, uint64_t connection, const std::vector<Protocol::Operation
   w.candidates.scrolled = [clicks, scrolls](int rows) {
     if (clicks && scrolls) PostMessageW(clicks, clickMessage, Protocol::kScrolled, rows);
   };
+  w.candidates.dragged = [&w] {
+    if (w.proof.visible()) w.proof.followPanel(w.candidates);
+  };
   if (operations.empty()) {  // the document laid out again
     if (!anchor) return;
     if (w.candidates.visible() && w.candidates.content()) {
       if (w.proof.visible() && w.proof.content()) {
         PanelContent proof = *w.proof.content();
         PanelContent rows = *w.candidates.content();
-        w.proof.showProof(proof, w.candidates, rows, *anchor, owner, w.appearance);
+        w.proof.showProof(proof, w.candidates, rows, *anchor, owner, w.appearance, w.proofScale);
       } else {
         PanelContent content = *w.candidates.content();
-        w.candidates.show(content, *anchor, owner, w.appearance);
+        float userScale = content.showsProof && content.rows.empty() && !content.symbolKeyboard ? w.proofScale : 1.f;
+        w.candidates.show(content, *anchor, owner, w.appearance, 0, userScale, w.proofScale);
       }
     }
     if (w.hint.visible() && w.hint.content()) {
@@ -325,12 +333,13 @@ void NotifyStorageFailure(const char* category, const char* reason) {
 }
 
 void Place(uint64_t connection, std::vector<Protocol::Operation> operations, const Protocol::Place& place, int appearance,
-           int themeColor, uint32_t customThemeColor) {
-  Run([connection, operations = std::move(operations), place, appearance, themeColor, customThemeColor] {
+           int themeColor, uint32_t customThemeColor, float proofScale) {
+  Run([connection, operations = std::move(operations), place, appearance, themeColor, customThemeColor, proofScale] {
     Windows& w = *gWindows;
     // Moving the windows is for the connection that shows them; another's layout changes leave them.
     if (operations.empty() && connection != w.shownFor) return;
     w.appearance = appearance;
+    w.proofScale = proofScale;
     bool system = themeColor == Metrics::Colors::kSystemTheme;
     gTheme = Metrics::Colors::ThemeOf(themeColor, system ? SystemAccent() : Metrics::Colors::kNoColor, customThemeColor);
     Show(w, connection, operations, place);
@@ -369,13 +378,33 @@ void SendTap(const OskTapResult& tap) {
     events.push_back(input);
   };
   if (tap.hasKeyEvent) {
+    HWND foreground = GetForegroundWindow();
+    HKL layout = foreground ? GetKeyboardLayout(GetWindowThreadProcessId(foreground, nullptr)) : GetKeyboardLayout(0);
     SHORT code = tap.keyEvent.key == Key::kBackspace ? VK_BACK :
-                 tap.keyEvent.key == Key::kReturn ? VK_RETURN : VkKeyScanW(Widen(tap.directText).front());
+                 tap.keyEvent.key == Key::kReturn ? VK_RETURN : VkKeyScanExW(Widen(tap.directText).front(), layout);
     if (code == -1) return;
-    if (code & 0x100) key(VK_SHIFT, 0, 0);
+    const bool shift = (code & 0x100) != 0;
+    const bool ctrl = (code & 0x200) != 0;
+    const bool alt = (code & 0x400) != 0;
+    const bool altGr = ctrl && alt;
+    if (altGr) {
+      key(VK_LCONTROL, 0, 0);
+      key(VK_RMENU, 0, KEYEVENTF_EXTENDEDKEY);
+    } else {
+      if (ctrl) key(VK_CONTROL, 0, 0);
+      if (alt) key(VK_MENU, 0, 0);
+    }
+    if (shift) key(VK_SHIFT, 0, 0);
     key(LOBYTE(code), 0, 0);
     key(LOBYTE(code), 0, KEYEVENTF_KEYUP);
-    if (code & 0x100) key(VK_SHIFT, 0, KEYEVENTF_KEYUP);
+    if (shift) key(VK_SHIFT, 0, KEYEVENTF_KEYUP);
+    if (altGr) {
+      key(VK_RMENU, 0, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP);
+      key(VK_LCONTROL, 0, KEYEVENTF_KEYUP);
+    } else {
+      if (alt) key(VK_MENU, 0, KEYEVENTF_KEYUP);
+      if (ctrl) key(VK_CONTROL, 0, KEYEVENTF_KEYUP);
+    }
   } else {
     for (wchar_t ch : Widen(tap.directText)) {
       key(0, ch, KEYEVENTF_UNICODE);
