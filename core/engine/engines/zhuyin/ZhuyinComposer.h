@@ -220,10 +220,10 @@ class ZhuyinComposer final : public GridComposer {
   void addReorderedEdges(KeyRun& run) const;
   void addPunctuationRunEdges(KeyRun& run, size_t i) const;
   void addNumberSpanEdges(KeyRun& run, size_t start, size_t i, bool trailing, bool leadingMultiDot, bool splitField,
-                          std::vector<bool>* numberChunkStarts = nullptr) const;
+                          std::vector<bool>& numberChunkStarts) const;
   void addNumberEdges(KeyRun& run, size_t i, bool onlyDigits, std::vector<bool>& numberChunkStarts) const;
   void addFormattedNumberEdges(KeyRun& run, size_t i, const std::vector<std::vector<size_t>>& phrasesByFrom) const;
-  void addTrailingNumberEdges(KeyRun& run, size_t k) const;
+  void addTrailingNumberEdges(KeyRun& run, size_t k, std::vector<bool>& numberChunkStarts) const;
   void addMixedWordEdges(KeyRun& run, size_t i) const;
   void addEnglishEdges(KeyRun& run, size_t i) const;
   bool isZhuyinPunct(char key) const;

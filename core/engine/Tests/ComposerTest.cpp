@@ -2594,7 +2594,7 @@ int main(int argc, char** argv) {
                                   Composer::kCharWeight, nullptr, /*abbreviated=*/false, /*omitTones=*/false, false);
     ProjectKey::ZhuyinMixedConfig cfg;
     cfg.englishEnabled = true;
-    cfg.isEnglish = [](const std::string& w) { return w == "github" || w == "gitlab"; };
+    cfg.isEnglish = [](const std::string& w) { return w == "github" || w == "gitlab" || w == "hello"; };
     zh.setMixedConfig(cfg);
     auto runKeys = [&](const std::string& keys) {
       zh.clear();
@@ -2608,6 +2608,11 @@ int main(int argc, char** argv) {
     std::string digits65 = "56" + std::string(63, '8');
     assert(runKeys(digits64) == digits64);
     assert(runKeys(digits65) == digits65);
+    assert(runKeys(std::string(64, '8') + std::string(8, '.')) == std::string(64, '8') + std::string(8, '.'));
+    assert(runKeys(std::string(64, '8') + std::string(9, '.')) == std::string(64, '8') + std::string(9, '.'));
+    assert(runKeys("hello" + std::string(64, '8')) == "hello" + std::string(64, '8'));
+    assert(runKeys("hello" + std::string(65, '8')) == "hello" + std::string(65, '8'));
+    assert(runKeys("hello" + std::string(66, '8')) == "hello" + std::string(66, '8'));
     zh.clear();
     assert(zh.typeKeys("1/48"));
     zh.finishNumber();
