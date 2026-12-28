@@ -117,11 +117,15 @@ std::string LayoutText(WPARAM vk, UINT scanCode, bool* dead) {
   // With Ctrl the layout types no , or . at all; the key's own character is what the engine looks up
   // (Setting::kControlPunctuation). Ctrl with Alt is AltGr, part of the character.
   if ((state[VK_CONTROL] & 0x80) && !(state[VK_MENU] & 0x80)) state[VK_CONTROL] = state[VK_LCONTROL] = state[VK_RCONTROL] = 0;
-  wchar_t text[8];
+  wchar_t text[8]{};
   // 4: leaves the keyboard state as it is, a dead key waiting in it among the rest.
   int length = ToUnicodeEx(static_cast<UINT>(vk), scanCode, state, text, 8, 4, GetKeyboardLayout(0));
   *dead = length < 0;
-  return length > 0 ? Narrow(std::wstring(text, length)) : std::string();
+  if (length > 0) return Narrow(std::wstring(text, length));
+  // Preserve the spacing dead-key character (e.g. German `, ^, ´) so the engine can open the
+  // symbol table or type ^ in Chinese mode while still passing dead keys through in English mode.
+  if (length < 0 && text[0]) return Narrow(std::wstring(text, 1));
+  return {};
 }
 
 // The composition's underline (DisplayAttributes) draws in 主題色.

@@ -718,7 +718,7 @@ bool Controller::defersRefine(const KeyEvent& event) const {
   if (event.key != Key::kCharacter) return false;
   char c = SingleCharacter(event);
   if (c < 0x20 || c > 0x7e) return !event.emojiList;  // Non-ASCII characters (e.g. ü) insert into the composition without committing.
-  return !event.shift && !digitsPick() && composer_->isReadingKey(c);
+  return (!event.shift || !std::isalpha(static_cast<unsigned char>(c))) && !digitsPick() && composer_->isReadingKey(c);
 }
 
 void Controller::settleBeforeKey(const KeyEvent& event) {
@@ -756,14 +756,9 @@ void Controller::prepareComposer() {
 }
 
 bool Controller::normalizeKey(KeyEvent& event) {
-  // 全拼 types ü as v, which a keyboard with an ü key types with it too, within a syllable (lü: 綠).
-  if (romanized() && RomanizationOf(spec_.keyboardLayout) < Romanization::kMicrosoft && event.characters == "ü" &&
-      composer_->hasPendingReading() && composer_->isReadingKey('v')) {
-    event.characters = "v";
-  }
   // With Caps Lock the switch, the lock it leaves on does not capitalize; and in 中 a lock left on
   // never does, so Caps Lock alone never turns 中 into English. The key acts as its lowercase
-  // letter (Shift still capitalizes).
+  // letter (Shift still capitalizes), including German Ä Ö Ü.
   env_.capsLock = event.capsLock;
   std::string lowered = Lowercase(event.characters);
   bool capsLetter = event.capsLock && !event.shift && lowered != event.characters &&
@@ -771,6 +766,11 @@ bool Controller::normalizeKey(KeyEvent& event) {
   if (capsLetter) {
     event.capsLock = false;
     event.characters = lowered;
+  }
+  // 全拼 types ü as v, which a keyboard with an ü key types with it too, within a syllable (lü: 綠).
+  if (romanized() && RomanizationOf(spec_.keyboardLayout) < Romanization::kMicrosoft && event.characters == "ü" &&
+      composer_->hasPendingReading() && composer_->isReadingKey('v')) {
+    event.characters = "v";
   }
   // The Shift a layout takes for a digit or a mark, as AZERTY's tones and German's ', is part of the character.
   if (char c = SingleCharacter(event); event.key == Key::kCharacter && c >= 0x20 && !std::isalpha(c) && !event.control &&
@@ -782,8 +782,13 @@ bool Controller::normalizeKey(KeyEvent& event) {
 
 bool Controller::handleKeyEvent(const KeyEvent& original) {
   if (!env_.lm) return false;  // no dictionary loaded, even the bundled one: the keys go to the app
-  const bool lookupShortcut = original.control && original.shift && !original.alt && !original.win &&
-                              (original.characters == ";" || original.characters == ":");
+  // On German/European layouts ; requires Shift (Shift+,), so Ctrl+; arrives as Ctrl+Shift+; on both
+  // initial press (physicalKey 51) and key repeat (physicalKey 0). US Ctrl+Shift+; normally reports ":"
+  // across Windows, macOS, and Linux, or ";" from physical key 39 when a platform leaves Shift out under
+  // Control. Requiring ":" or physicalKey 39 keeps US lookup working without hijacking German Ctrl+;.
+  const bool lookupShortcut =
+      original.control && original.shift && !original.alt && !original.win &&
+      (original.characters == ":" || (original.characters == ";" && original.physicalKey == 39));
   const bool lookupOpen = lookup_.has_value();
   // Pressed again before anything is looked up, or with no phrases to look up, the shortcut is the key it is
   // without the lookup: ： with Ctrl's punctuation.
@@ -809,17 +814,24 @@ bool Controller::handleKeyEvent(const KeyEvent& original) {
   if ((!corrections_.empty() || (choosing_ && event.shift && event.key == Key::kReturn)) &&
       handleCorrection(event)) return true;
   if (composer_->isEmpty()) prepareComposer();
-  // A dead key types nothing itself; only the system's layout can join it to the next key, in the app.
   if (event.key == Key::kBackspace && event.shift && !event.control && !event.alt && !event.win &&
       composer_->isEmpty() && reconvertJapanese()) return true;
   lastJapaneseText_.clear();
   lastJapaneseKana_.clear();
-  if (event.dead) {
+  const char deadAscii = event.dead ? SingleCharacter(event) : 0;
+  // A dead key types nothing itself; only the system's layout can join it to the next key, in the app.
+  // In Chinese mode, dead `, ^, and ~ (German Shift+´, ^, macOS ⌥N) open the symbol/emoji lists or
+  // type their punctuation mark. In Japanese Romaji/Zhuyin modes (1/2), only ~ has a mapping (〜 /
+  // emoji); in JIS Kana (3), ~ maps to ろ, so all dead keys stay dead there.
+  const bool deadSymbol = event.dead && !env_.englishMode && !event.control && !event.alt && !event.win &&
+                          ((deadAscii == '~' && japanese_ != 3) || (!japanese_ && (deadAscii == '`' || deadAscii == '^')));
+  if (event.dead && !deadSymbol) {
     forgetEnglishRun();
     commit();
     recentText_.clear();
     return false;
   }
+  if (deadSymbol) event.dead = false;
   const bool capsLetter = normalizeKey(event);
 
   if (event.emojiList && !env_.englishMode && !choosing_ && !composer_->hasPendingReading() && openSymbolList("_emoji_groups_alone")) {

@@ -1520,6 +1520,56 @@ class ClientAdapter : public ProjectKey::Client {
   bool deferredRetried_ = false;
 };
 
+// Resolves the spacing character for a genuine dead key (e.g. German Shift+´ -> `, ^ -> ^, ⌥N -> ~)
+// without altering the system's dead-key state; returns empty if `keyCode` is not a dead key in the
+// current layout (preserving synthetic empty events). Normalizes Unicode spacing circumflex/tilde
+// (ˆ U+02C6, ˜ U+02DC) to ASCII ^ / ~. Sets *needsOptionTilde when Shift+Grave does not produce ~
+// on the active layout (so US ⌥N stays a dead key for ñ while German ⌥N reaches ~).
+std::string DeadKeyDisplayCharacter(uint16_t keyCode, NSEventModifierFlags flags, bool *needsOptionTilde = nullptr) {
+  if (needsOptionTilde) *needsOptionTilde = false;
+  TISInputSourceRef source = TISCopyCurrentKeyboardLayoutInputSource();
+  if (!source) return {};
+  CFDataRef layoutData = static_cast<CFDataRef>(TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData));
+  if (!layoutData) {
+    CFRelease(source);
+    return {};
+  }
+  const auto *layout = reinterpret_cast<const UCKeyboardLayout *>(CFDataGetBytePtr(layoutData));
+  UInt32 mods = 0;
+  if (flags & NSEventModifierFlagShift) mods |= shiftKey;
+  if (flags & NSEventModifierFlagOption) mods |= optionKey;
+  if (flags & NSEventModifierFlagCapsLock) mods |= alphaLock;
+  UInt32 modState = (mods >> 8) & 0xFF;
+  UInt32 deadState = 0;
+  UniChar chars[4]{};
+  UniCharCount length = 0;
+  OSStatus status = UCKeyTranslate(layout, keyCode, kUCKeyActionDown, modState, LMGetKbdType(), 0, &deadState, 4, &length, chars);
+  if (status != noErr || deadState == 0) {
+    CFRelease(source);
+    return {};
+  }
+  UInt32 displayState = 0;
+  length = 0;
+  status = UCKeyTranslate(layout, keyCode, kUCKeyActionDisplay, modState, LMGetKbdType(),
+                          kUCKeyTranslateNoDeadKeysMask, &displayState, 4, &length, chars);
+  if (needsOptionTilde) {
+    UInt32 graveDead = 0;
+    UniChar graveChars[4]{};
+    UniCharCount graveLen = 0;
+    OSStatus gs = UCKeyTranslate(layout, kVK_ANSI_Grave, kUCKeyActionDisplay, (shiftKey >> 8) & 0xFF, LMGetKbdType(),
+                                 kUCKeyTranslateNoDeadKeysMask, &graveDead, 4, &graveLen, graveChars);
+    *needsOptionTilde = (gs != noErr || graveLen != 1 || graveChars[0] != '~');
+  }
+  CFRelease(source);
+  if (status != noErr || length == 0) return {};
+  if (length == 1) {
+    if (chars[0] == 0x02C6) return "^";
+    if (chars[0] == 0x02DC) return "~";
+  }
+  NSString *str = [[NSString alloc] initWithCharacters:chars length:length];
+  return str.UTF8String ?: "";
+}
+
 // The key event as the shared Controller sees it.
 ProjectKey::KeyEvent KeyEventFrom(NSEvent *event) {
   NSEventModifierFlags flags = event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask;
@@ -1585,16 +1635,23 @@ ProjectKey::KeyEvent KeyEventFrom(NSEvent *event) {
   NSString *characters = controlShift ? [event charactersByApplyingModifiers:flags & (NSEventModifierFlagShift | NSEventModifierFlagCapsLock)]
                                       : event.characters;
   key.characters = characters.UTF8String ?: "";
-  // A dead key brings no characters; the layout types them with the next key.
+  // A dead key brings no characters; resolve its spacing character (e.g. German `, ^, ⌥N ~) so the
+  // engine can open the symbol/emoji table or type ^ in Chinese mode while English keeps dead keys.
   key.dead = key.key == Key::kCharacter && key.characters.empty();
+  bool needsOptionTilde = false;
+  if (key.dead && !key.control && !key.win && !key.numpad) {
+    key.characters = DeadKeyDisplayCharacter(event.keyCode, flags, &needsOptionTilde);
+  }
   if (flags & NSEventModifierFlagNumericPad) key.numpad = true;  // arrows carry it too; handleComposing handles them before characters
-  // On non-US macOS layouts (e.g. German ⌥5/6/8/9/⇧7, French ⌥(), Option is the third-level
+  // On non-US macOS layouts (e.g. German ⌥5/6/8/9/⇧7/N, French ⌥(), Option is the third-level
   // character layer for ASCII punctuation (\ [ ] { } | ~ @ # ^). Main-block US Option chords never
-  // produce printable ASCII (0x21..0x7E), so clearing alt treats those characters as typed text
-  // while keeping Option shortcuts, numpad chords, and non-ASCII symbols untouched.
-  if (key.key == Key::kCharacter && key.alt && !key.control && !key.win && !key.dead && !key.numpad &&
+  // produce printable non-dead ASCII (0x21..0x7E), so clearing alt treats those characters as typed
+  // text while keeping Option shortcuts, US dead keys (⌥` / ⌥N), numpad chords, and non-ASCII symbols
+  // untouched; Option dead ~ is cleared only on layouts where Shift+Grave does not produce ~.
+  if (key.key == Key::kCharacter && key.alt && !key.control && !key.win && !key.numpad &&
       key.characters.size() == 1 && static_cast<unsigned char>(key.characters[0]) >= 0x21 &&
-      static_cast<unsigned char>(key.characters[0]) <= 0x7e) {
+      static_cast<unsigned char>(key.characters[0]) <= 0x7e &&
+      (!key.dead || (needsOptionTilde && key.characters[0] == '~'))) {
     key.alt = false;
   }
   static constexpr unsigned short kDigitKeys[] = {kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5,
@@ -2186,7 +2243,8 @@ static int InterfaceLanguage() {
     }
   }
   if (_controller->isComposing() || key.key != Key::kCharacter || key.characters.size() != 1 ||
-      key.shift || key.control || key.win || key.alt || key.numpad || key.capsLock || event.isARepeat ||
+      (key.shift && std::isalpha(static_cast<unsigned char>(key.characters[0]))) ||
+      key.control || key.win || key.alt || key.numpad || key.capsLock || event.isARepeat ||
       !_controller->personalEnabled() || _controller->englishMode() || !BrowserClient(_client->bundleId) ||
       SharedEnvironment().settings->flag(ProjectKey::Setting::kInputWindow)) {
     return _review->handleKey(key);
